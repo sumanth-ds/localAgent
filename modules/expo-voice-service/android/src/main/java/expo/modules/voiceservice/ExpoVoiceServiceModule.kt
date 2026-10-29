@@ -21,9 +21,10 @@ class ExpoVoiceServiceModule : Module() {
         }
 
         AsyncFunction("stopWakeWordDetection") {
-            val context = appContext.reactContext ?: return@AsyncFunction
+            val context = appContext.reactContext ?: return@AsyncFunction false
             val serviceIntent = Intent(context, VoiceForegroundService::class.java)
             context.stopService(serviceIntent)
+            true
         }
 
         Function("setMuted") { muted: Boolean ->
