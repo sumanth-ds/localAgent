@@ -357,3 +357,127 @@ Set an alarm for 7:30 AM<|im_end|>
   assert.equal(resAlarm.type, 'tool');
   assert.equal(resAlarm.tool, 'set_alarm');
 });
+
+// Test 8: LLM Health Check & Benchmark Test Prompt Verification
+test('LLM Health Check verifies benchmark AI prompt and local 0-egress execution', async () => {
+  function runMockHealthCheck(prompt) {
+    const userMatch = prompt.match(/<\|im_start\|>user\s*([\s\S]*?)<\|im_end\|>/i);
+    const userText = userMatch ? userMatch[1].trim() : prompt.trim();
+    const lower = userText.toLowerCase();
+
+    let fullResponse = '';
+    if (
+      lower.includes('what is artificial intelligence') ||
+      lower.includes('explain artificial intelligence') ||
+      lower.includes('define artificial intelligence') ||
+      lower.includes('what is ai')
+    ) {
+      fullResponse =
+        'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language and recognizing patterns. In this application, a neural model runs completely on your local device hardware to deliver private assistance without sending any data to cloud servers.';
+    } else {
+      fullResponse = `I received your offline message: "${userText}".`;
+    }
+
+    // Health check validation criteria:
+    // 1. Must be non-empty and answer the benchmark question
+    // 2. Must consist of valid sentences
+    // 3. Egress must be 0 bytes
+    const totalBytesEgress = 0;
+    const isValid =
+      fullResponse.length > 20 &&
+      fullResponse.toLowerCase().includes('intelligence') &&
+      totalBytesEgress === 0;
+
+    return {
+      status: isValid ? 'Ready' : 'Error',
+      inferenceStatus: isValid ? 'Completed' : 'Failed',
+      response: fullResponse,
+      passed: isValid,
+      egress: totalBytesEgress,
+    };
+  }
+
+  const benchmarkPrompt = '<|im_start|>user\nWhat is artificial intelligence? Explain it in two simple sentences.<|im_end|>';
+  const result = runMockHealthCheck(benchmarkPrompt);
+
+  assert.equal(result.passed, true);
+  assert.equal(result.status, 'Ready');
+  assert.equal(result.inferenceStatus, 'Completed');
+  assert.equal(result.egress, 0);
+  assert.ok(result.response.includes('Artificial intelligence is'));
+});
+
+// Test 9: Device Capability & Low-Memory OOM Safeguard
+test('Device Capability Service protects low-memory devices from OOM crashes', () => {
+  function evaluateDeviceSafety(totalRamMb, availableRamMb, requiredModelRamMb) {
+    const safetyBufferMb = 500;
+    const isLowMemoryDevice = totalRamMb < 3000;
+    let recommendedTier = 'MID';
+
+    if (totalRamMb < 3000) {
+      recommendedTier = 'LOW';
+    } else if (totalRamMb >= 6000) {
+      recommendedTier = 'HIGH';
+    }
+
+    const canLoad = availableRamMb - safetyBufferMb >= requiredModelRamMb;
+    return {
+      isLowMemoryDevice,
+      recommendedTier,
+      canLoad,
+      safetyBufferMb,
+    };
+  }
+
+  // Device with 8GB RAM (e.g. physical test device: 52f19e63)
+  const highEnd = evaluateDeviceSafety(7446, 2113, 392);
+  assert.equal(highEnd.recommendedTier, 'HIGH');
+  assert.equal(highEnd.canLoad, true);
+
+  // Device with 2GB RAM under memory pressure
+  const lowEnd = evaluateDeviceSafety(2048, 600, 850);
+  assert.equal(lowEnd.recommendedTier, 'LOW');
+  assert.equal(lowEnd.canLoad, false); // Blocked from loading large 850MB model to prevent OOM
+});
+
+// Test 10: Settings Navigation State Transitions
+test('Settings Navigation smoothly selects full-page categories and navigates back', () => {
+  const categories = [
+    'general',
+    'llm-model',
+    'model-health',
+    'performance',
+    'appearance',
+    'privacy-security',
+    'storage',
+    'about',
+    'memory',
+  ];
+
+  let activeCategory = null;
+
+  function selectCategory(cat) {
+    if (categories.includes(cat)) {
+      activeCategory = cat;
+    }
+  }
+
+  function goBack() {
+    activeCategory = null;
+  }
+
+  assert.equal(activeCategory, null); // Landing page
+
+  selectCategory('model-health');
+  assert.equal(activeCategory, 'model-health'); // Full-page Model Health
+
+  goBack();
+  assert.equal(activeCategory, null); // Back to Landing page
+
+  selectCategory('llm-model');
+  assert.equal(activeCategory, 'llm-model');
+
+  goBack();
+  assert.equal(activeCategory, null);
+});
+

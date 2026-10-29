@@ -9,13 +9,14 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { AudioPipeline } from '../../engine/voice/AudioPipeline';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
 
 const orchestrator = new AIOrchestrator();
 const audioPipeline = new AudioPipeline();
 
 export const HomeScreen: React.FC = () => {
+  const theme = useTheme();
   const { status, streamingResponse, activeToolName, error, setError, setStatus } = useVoiceSessionStore();
   const { rmsLevel } = useAudioVisualizerStore();
 
@@ -111,13 +112,13 @@ export const HomeScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.outer}>
+    <View style={[styles.outer, { backgroundColor: theme.background }]}>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <SimulationModeBanner />
 
         <View style={styles.header}>
-          <Text style={styles.appTitle}>Private Voice Agent</Text>
-          <Text style={styles.privacyBadge}>🟢 OFFLINE | 0 B EGRESS</Text>
+          <Text style={[styles.appTitle, { color: theme.textPrimary }]}>Private Voice Agent</Text>
+          <Text style={[styles.privacyBadge, { color: theme.accentSecondary }]}>🟢 OFFLINE | 0 B EGRESS</Text>
         </View>
 
         <View style={styles.orbWrapper}>
@@ -125,90 +126,90 @@ export const HomeScreen: React.FC = () => {
         </View>
 
         {/* Live Status and Response Box */}
-        <View style={styles.responseContainer}>
-          <Text style={[styles.responseLabel, status === 'ERROR' && { color: DesignTokens.colors.error }]}>
+        <View style={[styles.responseContainer, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
+          <Text style={[styles.responseLabel, { color: status === 'ERROR' ? theme.accentDanger : theme.accentPrimary }]}>
             {activeToolName ? `Executing ${activeToolName}...` : status}
           </Text>
-          <Text style={styles.responseText}>
+          <Text style={[styles.responseText, { color: theme.textPrimary }]}>
             {status === 'ERROR' && error ? error : (streamingResponse || 'Say "Hey Agent" or tap a sample query below.')}
           </Text>
           {status === 'ERROR' && (
             <TouchableOpacity onPress={() => setError(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
-              <Text style={{ color: DesignTokens.colors.accentPrimary, fontSize: 13, fontWeight: '600' }}>Tap to clear error</Text>
+              <Text style={{ color: theme.accentPrimary, fontSize: 13, fontWeight: '600' }}>Tap to clear error</Text>
             </TouchableOpacity>
           )}
         </View>
 
         {/* Hands-Free Wake-Word Card */}
-        <View style={styles.wakeWordCard}>
+        <View style={[styles.wakeWordCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
           <View style={styles.wakeWordHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.wakeWordTitle}>Wake Word: "Hey Agent"</Text>
-              <Text style={styles.wakeWordSubtitle}>
+              <Text style={[styles.wakeWordTitle, { color: theme.textPrimary }]}>Wake Word: "Hey Agent"</Text>
+              <Text style={[styles.wakeWordSubtitle, { color: theme.textMuted }]}>
                 {wakeWordEnabled ? '🟢 Listening continuously on-device' : '⚪ Wake-word detection disabled'}
               </Text>
             </View>
             <Switch
               value={wakeWordEnabled}
               onValueChange={handleToggleWakeWord}
-              thumbColor={wakeWordEnabled ? DesignTokens.colors.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: '#1A365D' }}
+              thumbColor={wakeWordEnabled ? theme.accentPrimary : '#666'}
+              trackColor={{ false: '#333', true: theme.activeTabBg }}
             />
           </View>
 
           {wakeWordEnabled && (
             <TouchableOpacity
-              style={styles.wakeWordTestBtn}
+              style={[styles.wakeWordTestBtn, { borderColor: theme.accentPrimary, backgroundColor: theme.activeTabBg }]}
               onPress={() => wakeWordRef.current?.triggerWake()}
             >
-              <Text style={styles.wakeWordTestBtnText}>🗣️ Test "Hey Agent" Wake-Up</Text>
+              <Text style={[styles.wakeWordTestBtnText, { color: theme.accentPrimary }]}>🗣️ Test "Hey Agent" Wake-Up</Text>
             </TouchableOpacity>
           )}
         </View>
 
         {/* Quick Offline Voice Commands */}
         <View style={styles.quickCommands}>
-          <Text style={styles.quickLabel}>Sample Offline Voice Commands:</Text>
+          <Text style={[styles.quickLabel, { color: theme.textSecondary }]}>Sample Offline Voice Commands:</Text>
           <TouchableOpacity
-            style={styles.chip}
+            style={[styles.chip, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => handleSimulateCommand('Set an alarm for 7:30 AM')}
           >
-            <Text style={styles.chipText}>⏰ Set an alarm for 7:30 AM</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>⏰ Set an alarm for 7:30 AM</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.chip}
+            style={[styles.chip, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => handleSimulateCommand('Check device battery status')}
           >
-            <Text style={styles.chipText}>🔋 Check device battery status</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>🔋 Check device battery status</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.chip}
+            style={[styles.chip, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => handleSimulateCommand('Turn on the flashlight')}
           >
-            <Text style={styles.chipText}>🔦 Turn on the flashlight</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>🔦 Turn on the flashlight</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.chip}
+            style={[styles.chip, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => handleSimulateCommand('Remember that my gate code is 4821')}
           >
-            <Text style={styles.chipText}>🧠 Remember that my gate code is 4821</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>🧠 Remember that my gate code is 4821</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.chip}
+            style={[styles.chip, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => handleSimulateCommand('What is my gate code?')}
           >
-            <Text style={styles.chipText}>🔍 What is my gate code?</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>🔍 What is my gate code?</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={[styles.chip, styles.chipDanger]}
             onPress={() => handleSimulateCommand('Delete calendar event')}
           >
-            <Text style={styles.chipText}>⚠️ Delete calendar event (Tier 3 Modal)</Text>
+            <Text style={[styles.chipText, { color: theme.textPrimary }]}>⚠️ Delete calendar event (Tier 3 Modal)</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -216,7 +217,7 @@ export const HomeScreen: React.FC = () => {
       {/* Floating Microphone Action Button */}
       <View style={styles.micDock}>
         <TouchableOpacity
-          style={[styles.micButton, status === 'LISTENING' && styles.micButtonActive]}
+          style={[styles.micButton, { backgroundColor: theme.accentPrimary }, status === 'LISTENING' && styles.micButtonActive]}
           onPress={handleMicToggle}
         >
           <Text style={styles.micButtonIcon}>{status === 'LISTENING' ? '⏹️' : '🎙️'}</Text>
@@ -262,7 +263,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingBottom: 110,
+    paddingBottom: 150,
   },
   header: {
     alignItems: 'center',
@@ -371,8 +372,9 @@ const styles = StyleSheet.create({
   },
   micDock: {
     position: 'absolute',
-    bottom: 16,
+    bottom: 84,
     alignSelf: 'center',
+    zIndex: 10,
   },
   micButton: {
     width: 64,

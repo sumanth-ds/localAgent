@@ -12,7 +12,7 @@ import {
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { useTheme } from '../../constants/DesignTokens';
 
 interface Message {
   id: string;
@@ -24,11 +24,13 @@ interface Message {
 const orchestrator = new AIOrchestrator();
 
 export const ChatScreen: React.FC = () => {
+  const theme = useTheme();
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'msg-1',
       role: 'assistant',
-      content: 'Hello! I am your private on-device assistant. All conversation stays strictly on your device.',
+      content:
+        'Hello! I am your private on-device assistant. All conversation stays strictly on your device.',
       timestamp: Date.now() - 60000,
     },
   ]);
@@ -62,12 +64,20 @@ export const ChatScreen: React.FC = () => {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: theme.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.header}>
-        <Text style={styles.title}>Private Chat</Text>
-        <Text style={styles.statusIndicator}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
+        <Text style={[styles.title, { color: theme.textPrimary }]}>Private Chat</Text>
+        <Text style={[styles.statusIndicator, { color: theme.accentSecondary }]}>
           {status === 'IDLE' ? '🟢 Ready (Offline)' : `⚡ ${status}`}
         </Text>
       </View>
@@ -80,39 +90,94 @@ export const ChatScreen: React.FC = () => {
           <View
             style={[
               styles.messageBubble,
-              item.role === 'user' ? styles.userBubble : styles.assistantBubble,
+              item.role === 'user'
+                ? [styles.userBubble, { backgroundColor: theme.accentPrimary }]
+                : [
+                    styles.assistantBubble,
+                    {
+                      backgroundColor: theme.card,
+                      borderColor: theme.cardBorder,
+                    },
+                  ],
             ]}
           >
-            <Text style={styles.roleLabel}>{item.role === 'user' ? 'You' : 'Agent'}</Text>
-            <Text style={styles.messageText}>{item.content}</Text>
+            <Text
+              style={[
+                styles.roleLabel,
+                { color: item.role === 'user' ? '#E0E7FF' : theme.accentPrimary },
+              ]}
+            >
+              {item.role === 'user' ? 'You' : 'Agent'}
+            </Text>
+            <Text
+              style={[
+                styles.messageText,
+                { color: item.role === 'user' ? '#FFFFFF' : theme.textPrimary },
+              ]}
+            >
+              {item.content}
+            </Text>
           </View>
         )}
       />
 
       {status !== 'IDLE' && streamingResponse && !streamingResponse.trim().startsWith('{') ? (
-        <View style={styles.liveBubble}>
-          <Text style={styles.liveLabel}>Agent Generating ({status}):</Text>
-          <Text style={styles.messageText}>{streamingResponse}</Text>
+        <View
+          style={[
+            styles.liveBubble,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderLeftColor: theme.accentPrimary,
+            },
+          ]}
+        >
+          <Text style={[styles.liveLabel, { color: theme.accentPrimary }]}>
+            Agent Generating ({status}):
+          </Text>
+          <Text style={[styles.messageText, { color: theme.textPrimary }]}>
+            {streamingResponse}
+          </Text>
         </View>
       ) : null}
 
       {recentToolInvocations.length > 0 && (
         <View style={styles.toolTray}>
-          <Text style={styles.toolTrayTitle}>Latest Native Tool Execution:</Text>
+          <Text style={[styles.toolTrayTitle, { color: theme.textSecondary }]}>
+            Latest Native Tool Execution:
+          </Text>
           <ToolExecutionCard record={recentToolInvocations[0]} />
         </View>
       )}
 
-      <View style={styles.inputContainer}>
+      <View
+        style={[
+          styles.inputContainer,
+          {
+            backgroundColor: theme.surface,
+            borderTopColor: theme.border,
+          },
+        ]}
+      >
         <TextInput
-          style={styles.textInput}
+          style={[
+            styles.textInput,
+            {
+              backgroundColor: theme.surfaceElevated,
+              color: theme.textPrimary,
+              borderColor: theme.border,
+            },
+          ]}
           placeholder="Ask a question or issue a command..."
-          placeholderTextColor={DesignTokens.colors.textMuted}
+          placeholderTextColor={theme.textMuted}
           value={inputText}
           onChangeText={setInputText}
           onSubmitEditing={handleSend}
         />
-        <TouchableOpacity style={styles.sendButton} onPress={handleSend}>
+        <TouchableOpacity
+          style={[styles.sendButton, { backgroundColor: theme.accentPrimary }]}
+          onPress={handleSend}
+          activeOpacity={0.7}
+        >
           <Text style={styles.sendButtonText}>Send</Text>
         </TouchableOpacity>
       </View>
@@ -123,14 +188,12 @@ export const ChatScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DesignTokens.colors.backgroundDark,
   },
   header: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: DesignTokens.colors.borderDark,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -138,57 +201,49 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '800',
-    color: DesignTokens.colors.textPrimary,
   },
   statusIndicator: {
     fontSize: 12,
-    color: DesignTokens.colors.accentSecondary,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   messageList: {
     padding: 16,
+    paddingBottom: 24,
   },
   messageBubble: {
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 12,
     marginBottom: 10,
     maxWidth: '85%',
   },
   userBubble: {
     alignSelf: 'flex-end',
-    backgroundColor: DesignTokens.colors.accentPrimary,
   },
   assistantBubble: {
     alignSelf: 'flex-start',
-    backgroundColor: DesignTokens.colors.surfaceDark,
     borderWidth: 1,
-    borderColor: DesignTokens.colors.borderDark,
   },
   roleLabel: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#E0E7FF',
+    fontWeight: '800',
     textTransform: 'uppercase',
     marginBottom: 4,
+    letterSpacing: 0.5,
   },
   messageText: {
     fontSize: 14,
-    color: DesignTokens.colors.textPrimary,
     lineHeight: 20,
   },
   liveBubble: {
-    backgroundColor: DesignTokens.colors.surfaceElevated,
     marginHorizontal: 16,
     padding: 12,
     borderRadius: 10,
     borderLeftWidth: 3,
-    borderLeftColor: DesignTokens.colors.accentPrimary,
     marginBottom: 8,
   },
   liveLabel: {
     fontSize: 11,
-    fontWeight: '700',
-    color: DesignTokens.colors.accentPrimary,
+    fontWeight: '800',
     marginBottom: 4,
   },
   toolTray: {
@@ -198,28 +253,24 @@ const styles = StyleSheet.create({
   toolTrayTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: DesignTokens.colors.textSecondary,
     marginBottom: 4,
   },
   inputContainer: {
     flexDirection: 'row',
     padding: 12,
+    marginBottom: 80, // Clearance above floating ModernBottomNav
     borderTopWidth: 1,
-    borderTopColor: DesignTokens.colors.borderDark,
-    backgroundColor: DesignTokens.colors.surfaceDark,
     gap: 8,
   },
   textInput: {
     flex: 1,
-    backgroundColor: DesignTokens.colors.surfaceElevated,
-    color: DesignTokens.colors.textPrimary,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 20,
+    borderWidth: 1,
     fontSize: 14,
   },
   sendButton: {
-    backgroundColor: DesignTokens.colors.accentPrimary,
     paddingHorizontal: 18,
     borderRadius: 20,
     justifyContent: 'center',

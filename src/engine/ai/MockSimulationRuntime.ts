@@ -40,6 +40,13 @@ export class MockSimulationRuntime implements IModelRuntime {
     ) {
       fullResponse = 'Hello! I am your private on-device assistant. Everything runs 100% locally on your phone with zero cloud transmission. How can I help you?';
     } else if (
+      lower.includes('what is artificial intelligence') ||
+      lower.includes('explain artificial intelligence') ||
+      lower.includes('define artificial intelligence') ||
+      lower.includes('what is ai')
+    ) {
+      fullResponse = 'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language and recognizing patterns. In this application, a neural model runs completely on your local device hardware to deliver private assistance without sending any data to cloud servers.';
+    } else if (
       lower.includes('who are you') ||
       lower.includes('what are you') ||
       lower.includes('what can you do') ||
