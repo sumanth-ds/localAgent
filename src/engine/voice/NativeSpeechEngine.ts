@@ -83,17 +83,22 @@ export class NativeSpeechEngine {
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean }) => {
-          this.setState('ERROR');
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
-          const err = data?.message || 'Speech recognition encountered an error.';
-          // Soft errors (no-match, timeout) just return to idle — no red error state
-          if (data?.soft) {
+          const err = data?.message || 'No speech recognized';
+
+          // Soft events (no speech, timeout, language pack fallback) return cleanly to IDLE with no error flash
+          if (
+            data?.soft ||
+            err.toLowerCase().includes('no speech') ||
+            err.toLowerCase().includes('no match') ||
+            err.toLowerCase().includes('language') ||
+            err.toLowerCase().includes('pack')
+          ) {
             this.setState('IDLE');
-            if (this.callbacks.onError) {
-              this.callbacks.onError(err);
-            }
             return;
           }
+
+          this.setState('ERROR');
           if (this.callbacks.onError) {
             this.callbacks.onError(err);
           }

@@ -227,23 +227,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         isRecognizerBusy = true
 
         try {
-            // Priority 1: Official Android on-device speech recognizer (Android 12+ / API 31+)
-            // Priority 2: Google Speech Services / TTS offline recognizer
-            // Priority 3: Default system recognizer with EXTRA_PREFER_OFFLINE = true
-            val recognizer: SpeechRecognizer = when {
-                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> {
-                    try {
-                        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                    } catch (_: Exception) {
-                        createFallbackRecognizer(context)
-                    }
-                }
-                else -> createFallbackRecognizer(context)
-            }
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
             speechRecognizer = recognizer
 
-            // Prefer requested language, else device default locale, falling back to en-US
             val langTag: String = when {
                 !requestedLanguage.isNullOrBlank() -> requestedLanguage
                 else -> {
@@ -261,12 +247,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-                // Prefer offline local processing
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
 
             var clientRetried = false
-            var languageRetried = false
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -302,37 +286,22 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                         return
                     }
 
-                    // Language pack not installed / unavailable on device (codes 12, 13)
-                    if ((error == 12 || error == 13) && !languageRetried) {
-                        languageRetried = true
-                        destroyRecognizerThen(delayMs = 300L) {
-                            startFallbackRecognitionSession(context, "en-US")
-                        }
-                        return
-                    }
-
-                    // Soft no-match events — don't treat as hard error in the UI
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        sendEvent("onSpeechError", mapOf(
-                            "code" to error,
-                            "message" to "No speech recognized",
-                            "soft" to true
-                        ))
-                        return
-                    }
+                    // Treat no-match, timeouts, and language warnings as soft events (not red errors)
+                    val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                                 error == 12 ||
+                                 error == 13
 
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Microphone audio recording error"
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
-                        SpeechRecognizer.ERROR_NETWORK,
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Offline speech model not active. Enable offline voice typing in Android Settings."
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy — try again"
-                        SpeechRecognizer.ERROR_SERVER -> "Recognition engine error (offline mode active)"
-                        12, 13 -> "Voice recognition pack not ready. Try speaking again."
-                        else -> "Speech recognition error code: $error"
+                        12, 13,
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech recognized"
+                        else -> "Speech recognition ended (code $error)"
                     }
-                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to false))
+                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to isSoft))
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -370,79 +339,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     }
 
     private fun createFallbackRecognizer(context: Context): SpeechRecognizer {
-        // Try Google TTS offline service first
-        return try {
-            val comp = android.content.ComponentName(
-                "com.google.android.tts",
-                "com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
-            )
-            SpeechRecognizer.createSpeechRecognizer(context, comp)
-        } catch (_: Exception) {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        }
+        return SpeechRecognizer.createSpeechRecognizer(context)
     }
 
     private fun startFallbackRecognitionSession(context: Context, language: String) {
-        if (isRecognizerBusy) return
-        isRecognizerBusy = true
-        try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            speechRecognizer = recognizer
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            }
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    isListening = true
-                    sendEvent("onSpeechReady", mapOf("ready" to true))
-                }
-                override fun onBeginningOfSpeech() {
-                    sendEvent("onSpeechStart", mapOf("started" to true))
-                }
-                override fun onRmsChanged(rmsdB: Float) {
-                    sendEvent("onSpeechRms", mapOf("rms" to rmsdB))
-                }
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {
-                    isListening = false
-                    sendEvent("onSpeechEndpoint", mapOf("ended" to true))
-                }
-                override fun onError(error: Int) {
-                    isListening = false
-                    isRecognizerBusy = false
-                    val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                    sendEvent("onSpeechError", mapOf(
-                        "code" to error,
-                        "message" to "No speech recognized",
-                        "soft" to isSoft
-                    ))
-                }
-                override fun onResults(results: Bundle?) {
-                    isListening = false
-                    isRecognizerBusy = false
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val recognized = matches?.firstOrNull() ?: ""
-                    sendEvent("onSpeechResults", mapOf(
-                        "text" to recognized,
-                        "matches" to (matches ?: emptyList<String>())
-                    ))
-                }
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val partial = matches?.firstOrNull() ?: ""
-                    if (partial.isNotEmpty()) {
-                        sendEvent("onSpeechPartialResults", mapOf("text" to partial))
-                    }
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            isListening = false
-            isRecognizerBusy = false
-        }
+        startRecognitionSession(context, language)
     }
 }

@@ -62,7 +62,13 @@ export const HomeScreen: React.FC = () => {
       },
       onError: (err) => {
         isListeningRef.current = false;
-        if (err.toLowerCase().includes('no speech') || err.toLowerCase().includes('no match')) {
+        const lower = err.toLowerCase();
+        if (
+          lower.includes('no speech') ||
+          lower.includes('no match') ||
+          lower.includes('language') ||
+          lower.includes('pack')
+        ) {
           useVoiceSessionStore.getState().setStatus('IDLE');
           useVoiceSessionStore.getState().setStreamingResponse('');
         } else {
