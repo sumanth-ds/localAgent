@@ -53,6 +53,8 @@ import {
   Phone,
   Navigation,
   ExternalLink,
+  Bell,
+  Wifi,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -114,7 +116,9 @@ export type IconName =
   | 'map-pin'
   | 'phone'
   | 'navigation'
-  | 'external-link';
+  | 'external-link'
+  | 'bell'
+  | 'wifi';
 
 interface AppIconProps {
   name: IconName;
@@ -245,6 +249,10 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <Navigation size={size} color={color} strokeWidth={strokeWidth} />;
     case 'external-link':
       return <ExternalLink size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'bell':
+      return <Bell size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'wifi':
+      return <Wifi size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

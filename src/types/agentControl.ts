@@ -32,6 +32,7 @@ export interface ActionDetails {
   latitude?: number;
   longitude?: number;
   settingName?: string;
+  enabled?: boolean;
 }
 
 export interface AgentActionPayload {

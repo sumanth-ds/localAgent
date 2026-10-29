@@ -12,6 +12,7 @@ import { WritingSkill } from './WritingSkill';
 import { MeetingNotesSkill } from './MeetingNotesSkill';
 import { MemorySkill } from './MemorySkill';
 import { DeviceCommandsSkill } from './DeviceCommandsSkill';
+import { NotificationSkill } from './NotificationSkill';
 import { AgentOrchestratorSkill } from './AgentOrchestratorSkill';
 
 export class SkillRegistry {
@@ -44,6 +45,7 @@ export class SkillRegistry {
       new MeetingNotesSkill(),
       new MemorySkill(),
       new DeviceCommandsSkill(),
+      new NotificationSkill(),
       new AgentOrchestratorSkill(),
     ];
 
@@ -83,6 +85,38 @@ export class SkillRegistry {
     if (lower.includes('torch') || lower.includes('flashlight') || lower.includes('flash light')) {
       const enable = !lower.includes('off') && !lower.includes('disable');
       return { skillId: 'device_commands', action: 'torch', params: { enabled: enable } };
+    }
+
+    // 2b. Wi-Fi Control
+    if (lower.includes('wifi') || lower.includes('wi-fi')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return { skillId: 'device_commands', action: 'wifi', params: { enabled: enable } };
+    }
+
+    // 2c. Hotspot / Tethering
+    if (lower.includes('hotspot') || lower.includes('tethering')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return { skillId: 'device_commands', action: 'hotspot', params: { enabled: enable } };
+    }
+
+    // 2d. Mobile Data / Cellular Network
+    if (lower.includes('mobile net') || lower.includes('mobile data') || lower.includes('cellular') || lower.includes('turn on data') || lower.includes('turn off data')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return { skillId: 'device_commands', action: 'mobile_data', params: { enabled: enable } };
+    }
+
+    // 2e. Bluetooth
+    if (lower.includes('bluetooth')) {
+      return { skillId: 'device_commands', action: 'bluetooth', params: {} };
+    }
+
+    // 2f. Notifications (Summarize & Reply)
+    if (lower.includes('notification') || lower.includes('unread messages') || lower.includes('read my notifications')) {
+      if (lower.includes('reply') || lower.includes('respond')) {
+        const text = utterance.replace(/.*(?:reply|respond)\s*(?:saying|with|to)?\s*[:,-]?\s*/i, '').trim();
+        return { skillId: 'notifications', action: 'reply', params: { replyText: text || 'Acknowledged' } };
+      }
+      return { skillId: 'notifications', action: 'summarize', params: {} };
     }
 
     // 3. Battery

@@ -300,6 +300,89 @@ export class IntentRouter {
       };
     }
 
+    // ─── 8. Device Hardware & Connectivity ──────────────────────────────────
+    if (lower.includes('wifi') || lower.includes('wi-fi')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'wifi',
+          'System · Wi-Fi Controls',
+          enable ? 'Turn ON Wi-Fi' : 'Turn OFF Wi-Fi',
+          { enabled: enable },
+          'low'
+        ),
+      };
+    }
+
+    if (lower.includes('hotspot') || lower.includes('tethering')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'hotspot',
+          'System · Hotspot Settings',
+          enable ? 'Turn ON Hotspot' : 'Turn OFF Hotspot',
+          { enabled: enable },
+          'low'
+        ),
+      };
+    }
+
+    if (lower.includes('mobile net') || lower.includes('mobile data') || lower.includes('cellular') || lower.includes('turn on data') || lower.includes('turn off data')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'mobile_data',
+          'System · Cellular & Mobile Data',
+          enable ? 'Turn ON Data' : 'Turn OFF Data',
+          { enabled: enable },
+          'low'
+        ),
+      };
+    }
+
+    if (lower.includes('bluetooth')) {
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'bluetooth',
+          'System · Bluetooth Settings',
+          undefined,
+          {},
+          'low'
+        ),
+      };
+    }
+
+    if (lower.includes('torch') || lower.includes('flashlight')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'torch',
+          'System · Flashlight',
+          enable ? 'Turn ON' : 'Turn OFF',
+          { enabled: enable },
+          'low'
+        ),
+      };
+    }
+
+    if (lower.includes('battery') || lower.includes('power level')) {
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'battery',
+          'System · Battery Status',
+          undefined,
+          {},
+          'low'
+        ),
+      };
+    }
+
     return null;
   }
 

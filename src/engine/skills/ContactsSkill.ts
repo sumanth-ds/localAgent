@@ -1,3 +1,4 @@
+import { Platform, PermissionsAndroid } from 'react-native';
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
@@ -30,16 +31,47 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
       };
     }
 
+    if (Platform.OS === 'android') {
+      try {
+        const hasPermission = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_CONTACTS);
+        if (!hasPermission) {
+          const granted = await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
+            {
+              title: 'Contacts Access Required',
+              message: 'Allow your private assistant to look up contacts securely on your phone.',
+              buttonPositive: 'Allow',
+              buttonNegative: 'Don\'t Allow',
+            }
+          );
+          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+            return {
+              success: false,
+              message: 'Contacts permission was denied. Please allow contacts access in Settings to view contact details.',
+            };
+          }
+        }
+      } catch (permErr: any) {
+        console.warn('Contacts permission check exception:', permErr);
+      }
+    }
+
     if (ExpoAgentTools) {
       try {
         const res = await ExpoAgentTools.executeTool('search_contacts', JSON.stringify({ query: searchTerm }));
         const parsed = typeof res === 'string' ? JSON.parse(res) : res;
         if (parsed.contacts && parsed.contacts.length > 0) {
-          const first = parsed.contacts[0];
+          const lines = parsed.contacts.map((c: any) => `• **${c.name}**: ${c.phone || 'No phone'}`).join('\n');
           return {
             success: true,
-            message: `Found contact **${first.name}**: ${first.phone || first.email || 'No phone recorded'}.`,
+            message: `Found ${parsed.contacts.length} contact(s) matching "${searchTerm}":\n${lines}`,
             data: parsed.contacts,
+          };
+        } else {
+          return {
+            success: true,
+            message: `No contacts found matching "${searchTerm}" in your phone address book.`,
+            data: [],
           };
         }
       } catch (e: any) {
@@ -47,10 +79,9 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
       }
     }
 
-    // Graceful response when permission is needed or no contacts match
     return {
       success: true,
-      message: `Searching contacts for "${searchTerm}". Ensure READ_CONTACTS permission is granted in Android settings.`,
+      message: `No contacts matching "${searchTerm}" could be retrieved.`,
       data: [],
     };
   }

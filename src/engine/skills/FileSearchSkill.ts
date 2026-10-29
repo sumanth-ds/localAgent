@@ -1,3 +1,4 @@
+import { Platform, PermissionsAndroid } from 'react-native';
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
@@ -9,10 +10,18 @@ const FileSearchParamsSchema = z.object({
   path: z.coerce.string().optional(),
 });
 
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
 export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSchema>> {
   id = 'file_search' as const;
   name = 'File Search';
-  description = 'Locate local user-accessible documents, PDFs, and files using Android Storage Access Framework.';
+  description = 'Locate local user-accessible documents, PDFs, downloads, and files across on-device storage.';
   category = 'utility' as const;
   supportedActions = ['search', 'list'];
   requiredPermissions = ['android.permission.READ_EXTERNAL_STORAGE'];
@@ -21,17 +30,44 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
 
   protected async handleAction(action: string, params: z.infer<typeof FileSearchParamsSchema>): Promise<SkillActionResult> {
     const query = (params.query || '').trim();
-    const fileType = (params.fileType || '').toLowerCase();
+    const fileType = (params.fileType || '').toLowerCase().trim();
+
+    if (Platform.OS === 'android') {
+      try {
+        if (Platform.Version <= 32) {
+          const hasPerm = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE);
+          if (!hasPerm) {
+            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE, {
+              title: 'Storage Access Required',
+              message: 'Allow your private assistant to find files and documents on your phone.',
+              buttonPositive: 'Allow',
+            });
+          }
+        }
+      } catch (permErr: any) {
+        console.warn('File search permission check exception:', permErr);
+      }
+    }
 
     if (ExpoAgentTools) {
       try {
         const res = await ExpoAgentTools.executeTool('search_files', JSON.stringify({ query, fileType }));
         const parsed = typeof res === 'string' ? JSON.parse(res) : res;
         if (parsed.files && parsed.files.length > 0) {
+          const fileItems = parsed.files.slice(0, 10);
+          const listText = fileItems
+            .map((f: any) => `• 📄 **${f.name}** (${formatFileSize(f.sizeBytes)})\n  \`${f.path}\``)
+            .join('\n');
           return {
             success: true,
-            message: `Found ${parsed.files.length} file(s) matching "${query}".`,
+            message: `Found **${parsed.files.length}** file(s) matching "${query || fileType}":\n\n${listText}`,
             data: parsed.files,
+          };
+        } else {
+          return {
+            success: true,
+            message: `No files found matching "${query || fileType}" in Downloads, Documents, or public storage.`,
+            data: [],
           };
         }
       } catch (e: any) {
@@ -41,7 +77,7 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
 
     return {
       success: true,
-      message: `Searching on-device storage for files matching "${query}"${fileType ? ` [${fileType}]` : ''}.`,
+      message: `No files found matching "${query}". Check that files are saved in Downloads or Documents.`,
       data: [],
     };
   }

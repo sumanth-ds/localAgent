@@ -7,56 +7,53 @@ export class WhatsAppHandler extends BaseAppHandler {
   readonly app: AppTarget = 'whatsapp';
 
   async handle(action: string, details: ActionDetails): Promise<HandlerResult> {
-    const registry = AppCapabilityRegistry.getInstance();
-    const isInstalled = await registry.isAppInstalled('whatsapp');
-
-    if (!isInstalled) {
-      const playStoreUrl = 'market://details?id=com.whatsapp';
-      const webFallback = 'https://play.google.com/store/apps/details?id=com.whatsapp';
-      try {
-        if (await Linking.canOpenURL(playStoreUrl)) {
-          await Linking.openURL(playStoreUrl);
-        } else {
-          await Linking.openURL(webFallback);
-        }
-      } catch {}
-      return {
-        success: false,
-        message: "WhatsApp isn't installed on this device. Opening Google Play Store.",
-        fallbackOccurred: true,
-      };
-    }
-
-    if (action === 'open') {
-      const openUrl = 'whatsapp://';
-      await Linking.openURL(openUrl);
-      return { success: true, message: 'Opening WhatsApp.', openedUrl: openUrl };
-    }
-
-    // Compose / Send message
+    // Compose / Send message URL
     const message = details.message || '';
     const phone = details.phone ? details.phone.replace(/[^0-9]/g, '') : '';
     const encoded = encodeURIComponent(message);
 
-    let sendUrl = `whatsapp://send?text=${encoded}`;
-    if (phone) {
-      sendUrl = `whatsapp://send?phone=${phone}&text=${encoded}`;
-    }
+    let sendUrl = action === 'open' && !message
+      ? 'whatsapp://'
+      : (phone ? `whatsapp://send?phone=${phone}&text=${encoded}` : `whatsapp://send?text=${encoded}`);
 
     try {
       await Linking.openURL(sendUrl);
       return {
         success: true,
         message: details.contact
-          ? `Prepared WhatsApp message for ${details.contact}. Opening WhatsApp for your final review.`
-          : 'Prepared WhatsApp message. Opening WhatsApp for review.',
+          ? `Prepared WhatsApp message for ${details.contact}. Opening WhatsApp for your review.`
+          : 'Opening WhatsApp.',
         openedUrl: sendUrl,
       };
     } catch (err: any) {
-      return {
-        success: false,
-        message: `Could not open WhatsApp: ${err.message}`,
-      };
+      // If direct scheme fails, try browser/universal fallback wa.me
+      const universalUrl = phone
+        ? `https://wa.me/${phone}?text=${encoded}`
+        : `https://api.whatsapp.com/send?text=${encoded}`;
+      try {
+        await Linking.openURL(universalUrl);
+        return {
+          success: true,
+          message: 'Opening WhatsApp Web link.',
+          openedUrl: universalUrl,
+        };
+      } catch (e2) {
+        // App is genuinely not installed and web failed, redirect to Play Store
+        const playStoreUrl = 'market://details?id=com.whatsapp';
+        const webFallback = 'https://play.google.com/store/apps/details?id=com.whatsapp';
+        try {
+          if (await Linking.canOpenURL(playStoreUrl)) {
+            await Linking.openURL(playStoreUrl);
+          } else {
+            await Linking.openURL(webFallback);
+          }
+        } catch {}
+        return {
+          success: false,
+          message: "WhatsApp isn't installed on this device. Opening Google Play Store.",
+          fallbackOccurred: true,
+        };
+      }
     }
   }
 }

@@ -15,6 +15,7 @@ export type SkillId =
   | 'meeting_notes'
   | 'personal_memory'
   | 'device_commands'
+  | 'notifications'
   | 'agent_orchestrator';
 
 export type SkillStatus = 'ready' | 'loading' | 'disabled' | 'error';
