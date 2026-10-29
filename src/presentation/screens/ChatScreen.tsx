@@ -79,6 +79,11 @@ export const ChatScreen: React.FC = () => {
         setSttState('IDLE');
       },
       onError: (errMsg) => {
+        // Soft errors (no match, no speech) just reset state — don't show permanent error
+        if (errMsg.toLowerCase().includes('no speech') || errMsg.toLowerCase().includes('no match') || errMsg.toLowerCase().includes('no speech recognized')) {
+          setSttState('IDLE');
+          return;
+        }
         setSttState('ERROR');
         console.warn('STT Error:', errMsg);
       },

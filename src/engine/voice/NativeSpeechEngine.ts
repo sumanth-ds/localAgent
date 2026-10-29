@@ -76,10 +76,18 @@ export class NativeSpeechEngine {
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechError', (data: { message?: string }) => {
+        emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean }) => {
           this.setState('ERROR');
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           const err = data?.message || 'Speech recognition encountered an error.';
+          // Soft errors (no-match, timeout) just return to idle — no red error state
+          if (data?.soft) {
+            this.setState('IDLE');
+            if (this.callbacks.onError) {
+              this.callbacks.onError(err);
+            }
+            return;
+          }
           if (this.callbacks.onError) {
             this.callbacks.onError(err);
           }

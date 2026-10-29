@@ -69,9 +69,10 @@ export const HomeScreen: React.FC = () => {
         }
       },
       onError: (err) => {
-        // If error is "No speech recognized", just return to idle gracefully
+        // Soft errors (no speech detected, no match) just return to idle — do NOT show error state
         if (err.toLowerCase().includes('no speech') || err.toLowerCase().includes('no match')) {
           setStatus('IDLE');
+          useVoiceSessionStore.getState().setStreamingResponse('');
         } else {
           setError(err);
           setStatus('ERROR');
