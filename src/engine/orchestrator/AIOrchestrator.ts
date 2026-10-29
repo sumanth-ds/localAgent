@@ -12,6 +12,7 @@ import { MemoryTool } from '../tools/MemoryTool';
 import { MemoryEngine } from '../memory/MemoryEngine';
 import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
+import { SkillRegistry } from '../skills/SkillRegistry';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
@@ -53,7 +54,45 @@ export class AIOrchestrator {
 
     audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${sanitized}"`);
 
-    // 1. Check for direct explicit memory intent
+    // 1. High-confidence deterministic Skill & Intent Router across all 14 skills
+    const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
+    if (intent) {
+      session.setStatus('EXECUTING_TOOL');
+      session.setActiveTool(intent.skillId);
+      audit.logEvent('TOOL_EXEC', `Routed intent to skill [${intent.skillId}] action "${intent.action}"`);
+
+      const res = await SkillRegistry.getInstance().executeSkill(intent.skillId, intent.action, intent.params);
+      let finalMessage = res.message;
+
+      // Handle multi-step chained workflow (e.g., "...and remind me tomorrow at 8 AM")
+      if (sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
+        const remMatch = sanitized.match(/and remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
+        const remTitle = remMatch ? remMatch[1].trim() : 'Follow-up';
+        const remTime = remMatch && remMatch[2] ? remMatch[2].trim() : 'at 8 AM tomorrow';
+        const remRes = await SkillRegistry.getInstance().executeSkill('reminders', 'create', {
+          title: remTitle,
+          dueTime: remTime,
+        });
+        finalMessage += `\n\n⏰ ${remRes.message}`;
+      }
+
+      session.setStatus('SPEAKING');
+      session.resetStreamingResponse();
+      session.appendStreamingResponse(finalMessage);
+
+      if (useSettingsStore.getState().audioFeedbackEnabled) {
+        this.tts.speak(finalMessage);
+      }
+
+      setTimeout(() => {
+        session.setStatus('IDLE');
+        session.setActiveTool(null);
+      }, 1500);
+
+      return finalMessage;
+    }
+
+    // 2. Direct explicit memory intent fallback
     const memoryIntent = MemoryEngine.extractMemoryIntent(sanitized);
     if (memoryIntent.isMemoryIntent) {
       memory.addMemory(memoryIntent.factText, 'personal_fact');

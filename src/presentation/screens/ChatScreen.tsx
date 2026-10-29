@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
@@ -22,6 +23,8 @@ import { VoiceStatusBanner } from '../components/VoiceStatusBanner';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
 import { ChatHistoryDrawer } from '../components/ChatHistoryDrawer';
 import { PrivacyBadge } from '../components/PrivacyBadge';
+import { SkillShortcutBar } from '../components/SkillShortcutBar';
+import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 
 const orchestrator = new AIOrchestrator();
@@ -50,6 +53,7 @@ export const ChatScreen: React.FC = () => {
   const [sttState, setSttState] = useState<STTState>('IDLE');
   const [isGenerating, setIsGenerating] = useState(false);
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
+  const [skillsHubVisible, setSkillsHubVisible] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -175,14 +179,25 @@ export const ChatScreen: React.FC = () => {
             <PrivacyBadge label="On-device" />
           </View>
 
-          <TouchableOpacity
-            style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
-            onPress={() => createConversation()}
-            activeOpacity={0.7}
-            accessibilityLabel="Start new conversation"
-          >
-            <AppIcon name="plus" size={19} color={theme.textPrimary} />
-          </TouchableOpacity>
+          <View style={styles.headerRightActions}>
+            <TouchableOpacity
+              style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+              onPress={() => setSkillsHubVisible(true)}
+              activeOpacity={0.7}
+              accessibilityLabel="Open 14 Skills Hub"
+            >
+              <AppIcon name="apps" size={18} color={theme.accentPrimary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+              onPress={() => createConversation()}
+              activeOpacity={0.7}
+              accessibilityLabel="Start new conversation"
+            >
+              <AppIcon name="plus" size={19} color={theme.textPrimary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <VoiceStatusBanner
@@ -228,6 +243,14 @@ export const ChatScreen: React.FC = () => {
             ))}
           </View>
         )}
+
+        {/* 14 Skills Shortcut Bar */}
+        <SkillShortcutBar
+          onSelectShortcut={(prompt) => {
+            setInputText(prompt);
+          }}
+          onOpenSkillsHub={() => setSkillsHubVisible(true)}
+        />
 
         {/* Composer Bar */}
         <View
@@ -320,6 +343,22 @@ export const ChatScreen: React.FC = () => {
         onClose={() => setHistoryDrawerVisible(false)}
         onNewChat={() => createConversation()}
       />
+
+      {/* 14 Integrated Skills Hub Modal */}
+      <Modal
+        visible={skillsHubVisible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setSkillsHubVisible(false)}
+      >
+        <SkillsHubScreen
+          onBack={() => setSkillsHubVisible(false)}
+          onExecutePrompt={(prompt) => {
+            setSkillsHubVisible(false);
+            handleSend(prompt);
+          }}
+        />
+      </Modal>
     </View>
   );
 };
@@ -347,6 +386,11 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   historyCountBadge: {
     position: 'absolute',

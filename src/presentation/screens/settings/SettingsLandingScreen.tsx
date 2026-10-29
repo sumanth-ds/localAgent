@@ -10,6 +10,7 @@ export type SettingsCategoryKey =
   | 'general'
   | 'llm-model'
   | 'model-health'
+  | 'skills-hub'
   | 'performance'
   | 'appearance'
   | 'privacy-security'
@@ -53,6 +54,14 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           description: `${activeModelName.split(' ')[0]} GGUF • Local weights`,
           badge: modelStatus === 'Ready' ? 'AI READY' : modelStatus.toUpperCase(),
           badgeColor: modelStatus === 'Ready' ? theme.accentSecondary : theme.accentWarning,
+        },
+        {
+          key: 'skills-hub',
+          icon: 'apps',
+          title: '14 Integrated Skills',
+          description: 'Notes, Tasks, Reminders, Calculator, Calendar & Tools',
+          badge: '14 READY',
+          badgeColor: theme.accentPrimary,
         },
         {
           key: 'model-health',

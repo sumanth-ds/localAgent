@@ -1,0 +1,198 @@
+import type { AgentSkill, SkillHealth, SkillId, SkillActionResult } from '../../types/skills';
+import { NotesSkill } from './NotesSkill';
+import { TasksSkill } from './TasksSkill';
+import { RemindersSkill } from './RemindersSkill';
+import { CalculatorSkill } from './CalculatorSkill';
+import { CalendarSkill } from './CalendarSkill';
+import { ContactsSkill } from './ContactsSkill';
+import { FileSearchSkill } from './FileSearchSkill';
+import { DocumentSummarySkill } from './DocumentSummarySkill';
+import { TranslationSkill } from './TranslationSkill';
+import { WritingSkill } from './WritingSkill';
+import { MeetingNotesSkill } from './MeetingNotesSkill';
+import { MemorySkill } from './MemorySkill';
+import { DeviceCommandsSkill } from './DeviceCommandsSkill';
+import { AgentOrchestratorSkill } from './AgentOrchestratorSkill';
+
+export class SkillRegistry {
+  private static instance: SkillRegistry | null = null;
+  private skills = new Map<SkillId, AgentSkill>();
+
+  private constructor() {
+    this.registerAllSkills();
+  }
+
+  static getInstance(): SkillRegistry {
+    if (!this.instance) {
+      this.instance = new SkillRegistry();
+    }
+    return this.instance;
+  }
+
+  private registerAllSkills(): void {
+    const list: AgentSkill[] = [
+      new NotesSkill(),
+      new TasksSkill(),
+      new RemindersSkill(),
+      new CalculatorSkill(),
+      new CalendarSkill(),
+      new ContactsSkill(),
+      new FileSearchSkill(),
+      new DocumentSummarySkill(),
+      new TranslationSkill(),
+      new WritingSkill(),
+      new MeetingNotesSkill(),
+      new MemorySkill(),
+      new DeviceCommandsSkill(),
+      new AgentOrchestratorSkill(),
+    ];
+
+    for (const skill of list) {
+      this.skills.set(skill.id, skill);
+    }
+  }
+
+  getSkill(id: SkillId): AgentSkill | undefined {
+    return this.skills.get(id);
+  }
+
+  getAllSkills(): AgentSkill[] {
+    return Array.from(this.skills.values());
+  }
+
+  getAllHealthReports(): SkillHealth[] {
+    return this.getAllSkills().map((s) => s.getHealth());
+  }
+
+  /**
+   * Deterministically routes user utterance to the best skill matching intent.
+   */
+  classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+    const lower = utterance.toLowerCase().trim();
+
+    // 1. Math / Calculation
+    const mathMatch = lower.match(/(\d+\s*%\s*(?:of|\*)\s*\d+|[\d\s+\-*/()^.]{3,})/i);
+    const hasMathWords = lower.includes('calculate') || lower.includes('what is') || lower.includes('compute') || lower.includes('% of');
+    const hasMathOperator = /[+\-*/^%]/.test(lower);
+    if ((hasMathWords && hasMathOperator) || (hasMathOperator && !lower.includes('pm') && !lower.includes('am') && !lower.includes(':') && mathMatch)) {
+      const expr = lower.replace(/^(?:calculate|compute|what is|solve)\s*/i, '').replace(/[?=]/g, '').trim();
+      return { skillId: 'calculator', action: 'calculate', params: { expression: expr } };
+    }
+
+    // 2. Flashlight / Torch
+    if (lower.includes('torch') || lower.includes('flashlight') || lower.includes('flash light')) {
+      const enable = !lower.includes('off') && !lower.includes('disable');
+      return { skillId: 'device_commands', action: 'torch', params: { enabled: enable } };
+    }
+
+    // 3. Battery
+    if (lower.includes('battery') || lower.includes('charge level') || lower.includes('power remaining')) {
+      return { skillId: 'device_commands', action: 'battery', params: {} };
+    }
+
+    // 4. Reminders
+    if (lower.startsWith('remind me') || lower.includes('set a reminder') || lower.includes('create a reminder')) {
+      const match = utterance.match(/remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow|on)\s+(.*))?$/i);
+      const title = match ? match[1].trim() : utterance;
+      const dueTime = match && match[2] ? match[2].trim() : 'at 8 AM tomorrow';
+      return { skillId: 'reminders', action: 'create', params: { title, dueTime } };
+    }
+
+    // 5. Tasks
+    if (lower.includes('task') || lower.includes('todo') || lower.includes('to-do')) {
+      if (lower.includes('create') || lower.includes('add') || lower.includes('new') || lower.includes('save') || lower.includes('set')) {
+        const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
+        const cleanTitle = utterance.replace(/.*(?:create|add|new|save|set)\s*(?:a\s*)?(?:high-priority|urgent|low-priority|medium-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
+        return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
+      }
+      if (lower.includes('list') || lower.includes('show') || lower.includes('pending') || lower.includes('my tasks')) {
+        return { skillId: 'tasks', action: 'list', params: {} };
+      }
+      if (lower.includes('complete') || lower.includes('done') || lower.startsWith('finish') || lower.includes('mark done') || lower.includes('mark complete')) {
+        return { skillId: 'tasks', action: 'complete', params: {} };
+      }
+      const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
+      const cleanTitle = utterance.replace(/.*(?:create|add|new)\s*(?:high-priority|urgent|low-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
+      return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
+    }
+
+    // 6. Notes
+    if (lower.includes('note') && !lower.includes('meeting')) {
+      if (lower.includes('list') || lower.includes('show notes') || lower.includes('my notes')) {
+        return { skillId: 'notes', action: 'list', params: {} };
+      }
+      if (lower.includes('search note') || lower.includes('find note')) {
+        const q = utterance.replace(/.*(?:search|find)\s*notes?\s*(?:for|about)?\s*/i, '').trim();
+        return { skillId: 'notes', action: 'search', params: { query: q } };
+      }
+      const noteContent = utterance.replace(/.*(?:save|take|create|write|add)\s*(?:a\s*)?note\s*(?:that|about|:)?\s*/i, '').trim();
+      return { skillId: 'notes', action: 'create', params: { title: 'Personal Note', content: noteContent || utterance } };
+    }
+
+    // 7. Meeting Notes
+    if (lower.includes('meeting note') || lower.includes('meeting transcript') || lower.includes('minutes of')) {
+      const raw = utterance.replace(/.*(?:turn|convert|summarize|extract)?\s*(?:this|the)?\s*(?:meeting|transcript)\s*(?:into|to|as)?\s*/i, '').trim();
+      return { skillId: 'meeting_notes', action: 'structure', params: { transcript: raw || utterance, title: 'Meeting Notes' } };
+    }
+
+    // 8. Translation
+    if (lower.includes('translate') || lower.includes('in hindi') || lower.includes('in spanish') || lower.includes('in french')) {
+      const langMatch = lower.match(/into\s+([a-z]+)|in\s+([a-z]+)/i);
+      const target = langMatch ? (langMatch[1] || langMatch[2]) : 'Hindi';
+      const textToTranslate = utterance.replace(/.*translate\s*(?:this\s*)?(?:message|text)?\s*(?:into|in|to)?\s*[a-z]*\s*[:,-]?\s*/i, '').trim();
+      return { skillId: 'translation', action: 'translate', params: { text: textToTranslate || utterance, targetLanguage: target } };
+    }
+
+    // 9. Writing Assistant
+    if (lower.includes('rewrite') || lower.includes('proofread') || lower.includes('draft email') || lower.includes('draft a message')) {
+      const style = lower.includes('professionally') || lower.includes('professional') ? 'professional' : lower.includes('casual') ? 'casual' : lower.includes('concise') ? 'concise' : 'formal';
+      const clean = utterance.replace(/.*(?:rewrite|draft|proofread)\s*(?:this|an)?\s*(?:email|message)?\s*(?:professionally|casually|concisely)?\s*[:,-]?\s*/i, '').trim();
+      return { skillId: 'writing_assistant', action: 'rewrite', params: { text: clean || utterance, style } };
+    }
+
+    // 10. Document Summarization
+    if (lower.includes('summarize') && (lower.includes('pdf') || lower.includes('doc') || lower.includes('file') || lower.includes('text'))) {
+      const clean = utterance.replace(/.*summarize\s*(?:this\s*)?(?:pdf|document|file)?\s*[:,-]?\s*/i, '').trim();
+      return { skillId: 'document_summary', action: 'summarize', params: { content: clean || utterance, fileName: 'Attached Document' } };
+    }
+
+    // 11. Contacts
+    if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('find rahul') || lower.startsWith('call ')) {
+      const q = utterance.replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(.*?)('s\s*(?:phone|email|contact)|$)/i, '$1').trim();
+      return { skillId: 'contacts', action: 'search', params: { query: q || utterance } };
+    }
+
+    // 12. File Search
+    if (lower.includes('file') || lower.includes('pdf') || lower.includes('document') && (lower.includes('find') || lower.includes('search'))) {
+      const q = utterance.replace(/.*(?:find|search)\s*(?:the\s*)?(?:file|pdf|document)?\s*(?:containing|named)?\s*/i, '').trim();
+      return { skillId: 'file_search', action: 'search', params: { query: q || utterance } };
+    }
+
+    // 13. Calendar
+    if (lower.includes('calendar') || lower.includes('schedule a') || lower.includes('book a meeting')) {
+      const match = utterance.match(/schedule\s*(?:a\s*)?(.*?)\s*(?:for|at|on)\s*(.*)/i);
+      const title = match ? match[1].trim() : 'Project Meeting';
+      const time = match ? match[2].trim() : 'Tomorrow at 3 PM';
+      return { skillId: 'calendar', action: 'create', params: { title, time } };
+    }
+
+    // 14. Personal Memory
+    if (lower.includes('remember that') || lower.includes('remember:') || lower.includes('my memory')) {
+      if (lower.includes('what do you remember') || lower.includes('show memories')) {
+        return { skillId: 'personal_memory', action: 'list', params: {} };
+      }
+      const fact = utterance.replace(/.*remember (?:that\s*)?/i, '').trim();
+      return { skillId: 'personal_memory', action: 'save', params: { fact } };
+    }
+
+    return null;
+  }
+
+  async executeSkill(id: SkillId, action: string, params: any): Promise<SkillActionResult> {
+    const skill = this.skills.get(id);
+    if (!skill) {
+      return { success: false, message: `Skill "${id}" not found.`, error: 'NOT_FOUND' };
+    }
+    return await skill.execute(action, params);
+  }
+}

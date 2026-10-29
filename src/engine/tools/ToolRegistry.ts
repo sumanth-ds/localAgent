@@ -1,5 +1,6 @@
 import type { AgentTool, ToolCallPayload, ToolContext } from '../../types/tools';
-import { ZodError } from 'zod';
+import { SkillRegistry } from '../skills/SkillRegistry';
+import type { SkillId } from '../../types/skills';
 
 export class ToolRegistry {
   private tools = new Map<string, AgentTool>();
@@ -21,15 +22,22 @@ export class ToolRegistry {
       set_alarm: '- set_alarm: Sets a device alarm. Parameters: {"hour": number (0-23), "minutes": number (0-59), "label": string}',
       toggle_torch: '- toggle_torch: Turns device flashlight on or off. Parameters: {"enabled": boolean (true/false)}',
       create_note: '- create_note: Saves a note privately. Parameters: {"title": string, "content": string}',
-      create_calendar_event: '- create_calendar_event: Adds an event. Parameters: {"title": string, "time": string}',
+      create_task: '- create_task: Creates a prioritized to-do task. Parameters: {"title": string, "priority": "low"|"medium"|"high"|"urgent"}',
+      create_reminder: '- create_reminder: Schedules a reminder. Parameters: {"title": string, "dueTime": string}',
+      calculate: '- calculate: Evaluates a math expression accurately. Parameters: {"expression": string}',
+      create_calendar_event: '- create_calendar_event: Adds calendar event. Parameters: {"title": string, "time": string}',
       delete_calendar_event: '- delete_calendar_event: Deletes an event (Tier 3). Parameters: {"eventId": string}',
+      search_contacts: '- search_contacts: Finds phone/email. Parameters: {"query": string}',
+      search_files: '- search_files: Searches local docs/PDFs. Parameters: {"query": string}',
+      summarize_doc: '- summarize_doc: Summarizes text or document. Parameters: {"content": string}',
+      translate_text: '- translate_text: Translates text. Parameters: {"text": string, "targetLanguage": string}',
+      rewrite_text: '- rewrite_text: Elevates text style. Parameters: {"text": string, "style": "professional"|"casual"|"concise"}',
+      meeting_notes: '- meeting_notes: Structures discussion transcript into action items. Parameters: {"transcript": string}',
       save_memory: '- save_memory: Remembers a personal fact. Parameters: {"fact": string}',
       get_battery: '- get_battery: Checks device battery status. Parameters: {}',
     };
 
-    return this.getAllTools()
-      .map((t) => signatures[t.name] || `- ${t.name}: ${t.description} (Security Tier ${t.securityTier})`)
-      .join('\n');
+    return Object.values(signatures).join('\n');
   }
 
   /**
@@ -65,6 +73,27 @@ export class ToolRegistry {
   }
 
   async execute(payload: ToolCallPayload, context: ToolContext): Promise<any> {
+    const cleanParams = this.normalizeParams(payload.params);
+
+    // Map common tool aliases to SkillRegistry skills
+    const skillMapping: Record<string, { skillId: SkillId; action: string }> = {
+      create_task: { skillId: 'tasks', action: 'create' },
+      create_reminder: { skillId: 'reminders', action: 'create' },
+      calculate: { skillId: 'calculator', action: 'calculate' },
+      search_contacts: { skillId: 'contacts', action: 'search' },
+      search_files: { skillId: 'file_search', action: 'search' },
+      summarize_doc: { skillId: 'document_summary', action: 'summarize' },
+      translate_text: { skillId: 'translation', action: 'translate' },
+      rewrite_text: { skillId: 'writing_assistant', action: 'rewrite' },
+      meeting_notes: { skillId: 'meeting_notes', action: 'structure' },
+    };
+
+    if (skillMapping[payload.tool]) {
+      const mapping = skillMapping[payload.tool];
+      const res = await SkillRegistry.getInstance().executeSkill(mapping.skillId, mapping.action, cleanParams);
+      return res.data || { status: res.success ? 'success' : 'failed', message: res.message };
+    }
+
     const tool = this.tools.get(payload.tool);
     if (!tool) {
       throw new Error(`Tool not found: ${payload.tool}`);
@@ -74,9 +103,6 @@ export class ToolRegistry {
     if (tool.securityTier === 3 && !context.isConfirmedByUser) {
       throw new Error(`Security Tier 3 policy violation: explicit confirmation required to execute "${payload.tool}".`);
     }
-
-    // Normalize incoming parameters
-    const cleanParams = this.normalizeParams(payload.params);
 
     // Validate parameters against Zod schema with user-friendly error formatting
     const parseResult = tool.schema.safeParse(cleanParams);

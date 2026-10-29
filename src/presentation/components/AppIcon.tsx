@@ -33,6 +33,19 @@ import {
   Brain,
   Menu,
   X,
+  LayoutGrid,
+  Layers,
+  FileText,
+  CheckSquare,
+  Calendar,
+  Users,
+  Folder,
+  BookOpen,
+  Globe,
+  Edit3,
+  Clipboard,
+  BatteryCharging,
+  Circle,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -70,7 +83,22 @@ export type IconName =
   | 'brain'
   | 'menu'
   | 'x'
-  | 'close';
+  | 'close'
+  | 'apps'
+  | 'layers'
+  | 'file-text'
+  | 'check-square'
+  | 'calendar'
+  | 'users'
+  | 'folder'
+  | 'book-open'
+  | 'globe'
+  | 'edit-3'
+  | 'clipboard'
+  | 'battery-charging'
+  | 'circle'
+  | 'arrow-left'
+  | 'trash-2';
 
 interface AppIconProps {
   name: IconName;
@@ -154,6 +182,36 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'x':
     case 'close':
       return <X size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'apps':
+      return <LayoutGrid size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'layers':
+      return <Layers size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'file-text':
+      return <FileText size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'check-square':
+      return <CheckSquare size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'calendar':
+      return <Calendar size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'users':
+      return <Users size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'folder':
+      return <Folder size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'book-open':
+      return <BookOpen size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'globe':
+      return <Globe size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'edit-3':
+      return <Edit3 size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'clipboard':
+      return <Clipboard size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'battery-charging':
+      return <BatteryCharging size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'circle':
+      return <Circle size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'arrow-left':
+      return <ArrowLeft size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'trash-2':
+      return <Trash2 size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

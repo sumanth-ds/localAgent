@@ -1,0 +1,116 @@
+import React from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
+import { AppIcon, type IconName } from './AppIcon';
+import type { SkillId } from '../../types/skills';
+
+interface SkillShortcut {
+  id: SkillId;
+  label: string;
+  icon: IconName;
+  prompt: string;
+}
+
+const SHORTCUTS: SkillShortcut[] = [
+  { id: 'notes', label: 'Notes', icon: 'file-text', prompt: 'Save a note that ' },
+  { id: 'tasks', label: 'Tasks', icon: 'check-square', prompt: 'Create a high-priority task to ' },
+  { id: 'reminders', label: 'Reminders', icon: 'clock', prompt: 'Remind me to ' },
+  { id: 'calculator', label: 'Calculator', icon: 'cpu', prompt: 'What is 18% of 4,500?' },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', prompt: 'Schedule a project meeting for tomorrow at 3 PM' },
+  { id: 'contacts', label: 'Contacts', icon: 'users', prompt: "Find Rahul's phone number" },
+  { id: 'file_search', label: 'Files', icon: 'folder', prompt: 'Find the PDF containing project proposal' },
+  { id: 'document_summary', label: 'Summarize', icon: 'book-open', prompt: 'Summarize this document and list 5 key points' },
+  { id: 'translation', label: 'Translate', icon: 'globe', prompt: 'Translate this message into Hindi: ' },
+  { id: 'writing_assistant', label: 'Writing', icon: 'edit-3', prompt: 'Rewrite this email professionally: ' },
+  { id: 'meeting_notes', label: 'Meeting', icon: 'clipboard', prompt: 'Turn this transcript into meeting notes and action items: ' },
+  { id: 'personal_memory', label: 'Memory', icon: 'brain', prompt: 'Remember that I prefer concise technical explanations' },
+  { id: 'device_commands', label: 'Device', icon: 'battery-charging', prompt: 'What is the device battery level?' },
+];
+
+interface SkillShortcutBarProps {
+  onSelectShortcut: (prompt: string) => void;
+  onOpenSkillsHub?: () => void;
+}
+
+export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShortcut, onOpenSkillsHub }) => {
+  const theme = useTheme();
+
+  return (
+    <View style={styles.container}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {onOpenSkillsHub && (
+          <TouchableOpacity
+            style={[styles.hubPill, { backgroundColor: theme.accentPrimary }]}
+            onPress={onOpenSkillsHub}
+            activeOpacity={0.8}
+            accessibilityLabel="Open 14 Skills Hub"
+          >
+            <AppIcon name="apps" size={13} color="#FFFFFF" />
+            <Text style={styles.hubPillText}>14 Skills Hub</Text>
+          </TouchableOpacity>
+        )}
+
+        {SHORTCUTS.map((item) => (
+          <TouchableOpacity
+            key={item.id}
+            style={[
+              styles.pill,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+            onPress={() => onSelectShortcut(item.prompt)}
+            activeOpacity={0.7}
+          >
+            <AppIcon name={item.icon} size={12} color={theme.textSecondary} />
+            <Text style={[styles.pillText, { color: theme.textPrimary }]}>{item.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    paddingVertical: 6,
+  },
+  scrollContent: {
+    paddingHorizontal: DesignTokens.spacing.md,
+    gap: 8,
+    alignItems: 'center',
+  },
+  hubPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: DesignTokens.borderRadius.full,
+  },
+  hubPillText: {
+    ...Typography.smallMeta,
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 11,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+  },
+  pillText: {
+    ...Typography.smallMeta,
+    fontSize: 11,
+    fontWeight: '500',
+  },
+});

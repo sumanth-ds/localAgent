@@ -10,6 +10,7 @@ import { PrivacySecuritySettingsScreen } from './settings/PrivacySecuritySetting
 import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
+import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useTheme } from '../../constants/DesignTokens';
 
 interface SettingsScreenProps {
@@ -30,6 +31,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
         return <GeneralSettingsScreen onBack={handleBack} />;
       case 'llm-model':
         return <LLMModelSettingsScreen onBack={handleBack} />;
+      case 'skills-hub':
+        return <SkillsHubScreen onBack={handleBack} />;
       case 'model-health':
         return <ModelHealthScreen onBack={handleBack} />;
       case 'performance':
