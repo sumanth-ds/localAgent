@@ -31,6 +31,8 @@ import {
   Battery,
   Zap,
   Brain,
+  Menu,
+  X,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -65,7 +67,10 @@ export type IconName =
   | 'history'
   | 'battery'
   | 'zap'
-  | 'brain';
+  | 'brain'
+  | 'menu'
+  | 'x'
+  | 'close';
 
 interface AppIconProps {
   name: IconName;
@@ -144,6 +149,11 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <Zap size={size} color={color} strokeWidth={strokeWidth} />;
     case 'brain':
       return <Brain size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'menu':
+      return <Menu size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'x':
+    case 'close':
+      return <X size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

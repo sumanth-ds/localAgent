@@ -20,6 +20,8 @@ import { ChatMessage } from '../components/ChatMessage';
 import { EmptyState } from '../components/EmptyState';
 import { VoiceStatusBanner } from '../components/VoiceStatusBanner';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
+import { ChatHistoryDrawer } from '../components/ChatHistoryDrawer';
+import { PrivacyBadge } from '../components/PrivacyBadge';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 
 const orchestrator = new AIOrchestrator();
@@ -36,6 +38,7 @@ export const ChatScreen: React.FC = () => {
   const theme = useTheme();
 
   const {
+    conversations,
     activeMessages,
     addMessage,
     updateStreamingMessage,
@@ -46,6 +49,7 @@ export const ChatScreen: React.FC = () => {
   const [inputText, setInputText] = useState('');
   const [sttState, setSttState] = useState<STTState>('IDLE');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -150,15 +154,36 @@ export const ChatScreen: React.FC = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-        <ScreenHeader
-          title="Private AI"
-          showPrivacyBadge={true}
-          rightAction={{
-            icon: <AppIcon name="plus" size={20} color={theme.textPrimary} />,
-            onPress: () => createConversation(),
-            label: 'New Chat',
-          }}
-        />
+        {/* Top Header with Embedded History Drawer Access */}
+        <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
+          <TouchableOpacity
+            style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+            onPress={() => setHistoryDrawerVisible(true)}
+            activeOpacity={0.7}
+            accessibilityLabel="Open chat history"
+          >
+            <AppIcon name="history" size={19} color={theme.textPrimary} />
+            {conversations.length > 0 && (
+              <View style={[styles.historyCountBadge, { backgroundColor: theme.accentPrimary }]}>
+                <Text style={styles.historyCountText}>{conversations.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.headerCenter}>
+            <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
+            <PrivacyBadge label="On-device" />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+            onPress={() => createConversation()}
+            activeOpacity={0.7}
+            accessibilityLabel="Start new conversation"
+          >
+            <AppIcon name="plus" size={19} color={theme.textPrimary} />
+          </TouchableOpacity>
+        </View>
 
         <VoiceStatusBanner
           status={status}
@@ -288,6 +313,13 @@ export const ChatScreen: React.FC = () => {
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      {/* Embedded Chat History Drawer */}
+      <ChatHistoryDrawer
+        visible={historyDrawerVisible}
+        onClose={() => setHistoryDrawerVisible(false)}
+        onNewChat={() => createConversation()}
+      />
     </View>
   );
 };
@@ -299,6 +331,47 @@ const styles = StyleSheet.create({
   kavFlex: {
     flex: 1,
     paddingBottom: 84, // Clean clearance above floating ModernBottomNav
+  },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingTop: DesignTokens.spacing.sm,
+    paddingBottom: DesignTokens.spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: DesignTokens.borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyCountBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  historyCountText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  headerCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerTitle: {
+    ...Typography.screenTitle,
+    fontSize: 20,
   },
   listContent: {
     paddingVertical: DesignTokens.spacing.md,
