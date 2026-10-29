@@ -192,14 +192,24 @@ export class SkillRegistry {
 
     // 11. Contacts
     if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('find rahul') || lower.startsWith('call ')) {
-      const q = utterance.replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(.*?)('s\s*(?:phone|email|contact)|$)/i, '$1').trim();
-      return { skillId: 'contacts', action: 'search', params: { query: q || utterance } };
+      let q = utterance
+        .replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(?:the\s*)?/i, '')
+        .replace(/('s\s*(?:phone|number|email|contact).*)/i, '')
+        .replace(/(?:phone|number|email|contact)\s*(?:of|for)?/gi, '')
+        .replace(/[?.!,:;]/g, '')
+        .trim();
+      return { skillId: 'contacts', action: 'search', params: { query: q } };
     }
 
     // 12. File Search
     if (lower.includes('file') || lower.includes('pdf') || lower.includes('document') && (lower.includes('find') || lower.includes('search'))) {
-      const q = utterance.replace(/.*(?:find|search)\s*(?:the\s*)?(?:file|pdf|document)?\s*(?:containing|named)?\s*/i, '').trim();
-      return { skillId: 'file_search', action: 'search', params: { query: q || utterance } };
+      const isPdf = lower.includes('pdf');
+      let q = utterance
+        .replace(/.*(?:find|search)\s*(?:the\s*)?(?:file|files|pdf|document|docs)?\s*(?:containing|named)?\s*/i, '')
+        .replace(/files?|pdfs?|documents?/gi, '')
+        .replace(/[?.!,:;]/g, '')
+        .trim();
+      return { skillId: 'file_search', action: 'search', params: { query: q, fileType: isPdf ? 'pdf' : '' } };
     }
 
     // 13. Calendar

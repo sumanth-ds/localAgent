@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { UndoSnackbar } from '../components/UndoSnackbar';
@@ -38,6 +38,23 @@ export const HomeScreen: React.FC = () => {
 
   const wakeWordRef = useRef<WakeWordEngine | null>(null);
   const isListeningRef = useRef(false);
+
+  // Handle Android hardware back press on Voice Screen
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (confirmModalVisible) {
+        setConfirmModalVisible(false);
+        return true;
+      }
+      if (activeAction) {
+        cancelPendingAction();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [confirmModalVisible, activeAction]);
+
 
   // ─── Voice Input Handlers ──────────────────────────────────────────────────
   const startVoiceInput = useCallback(async () => {

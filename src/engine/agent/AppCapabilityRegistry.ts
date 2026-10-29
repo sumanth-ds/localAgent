@@ -1,8 +1,6 @@
 import { Linking } from 'react-native';
 import type { AppTarget, AppCapability } from '../../types/agentControl';
-import { NativeModules } from 'react-native';
-
-const { ExpoAgentTools } = NativeModules;
+import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 
 export class AppCapabilityRegistry {
   private static instance: AppCapabilityRegistry;

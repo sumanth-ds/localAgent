@@ -29,8 +29,12 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
   schema = FileSearchParamsSchema;
 
   protected async handleAction(action: string, params: z.infer<typeof FileSearchParamsSchema>): Promise<SkillActionResult> {
-    const query = (params.query || '').trim();
+    let query = (params.query || '').trim();
     const fileType = (params.fileType || '').toLowerCase().trim();
+
+    if (query.toLowerCase() === 'files' || query.toLowerCase() === 'file' || query.toLowerCase() === 'all' || query.toLowerCase() === 'documents') {
+      query = '';
+    }
 
     if (Platform.OS === 'android') {
       try {

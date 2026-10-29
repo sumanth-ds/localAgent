@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   TextInput,
   Modal,
   FlatList,
+  BackHandler,
 } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
@@ -37,6 +38,21 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   const [activeSubView, setActiveSubView] = useState<'hub' | 'notes' | 'tasks' | 'reminders' | 'memories'>('hub');
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeSubView !== 'hub') {
+        setActiveSubView('hub');
+        return true;
+      }
+      if (onBack) {
+        onBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeSubView, onBack]);
 
   const renderHubGrid = () => (
     <ScrollView contentContainerStyle={styles.gridContent}>
@@ -245,6 +261,11 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         title="AI Skills Hub"
         subtitle="14 On-Device Privacy Skills"
         showPrivacyBadge={true}
+        rightAction={onBack ? {
+          icon: <AppIcon name="close" size={20} color={theme.textPrimary} />,
+          onPress: onBack,
+          label: 'Close',
+        } : undefined}
       />
       {activeSubView === 'hub' && renderHubGrid()}
       {activeSubView === 'notes' && renderNotesView()}

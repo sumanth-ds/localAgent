@@ -10,8 +10,9 @@ import {
   Platform,
   ActivityIndicator,
   Modal,
-  Image,
+  BackHandler,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
@@ -60,11 +61,34 @@ export const ChatScreen: React.FC = () => {
 
   const flatListRef = useRef<FlatList>(null);
 
+
+
+
   const status = useVoiceSessionStore((s) => s.status);
   const recentToolInvocations = useVoiceSessionStore((s) => s.recentToolInvocations);
   const activeAction = useAgentActionStore((s) => s.activeAction);
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
+
+  // Handle Android hardware back button
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (skillsHubVisible) {
+        setSkillsHubVisible(false);
+        return true;
+      }
+      if (historyDrawerVisible) {
+        setHistoryDrawerVisible(false);
+        return true;
+      }
+      if (activeAction) {
+        cancelPendingAction();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [skillsHubVisible, historyDrawerVisible, activeAction]);
 
   // ─── STT Callbacks ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -132,9 +156,20 @@ export const ChatScreen: React.FC = () => {
       });
       scrollToBottom();
 
+      const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
+      useAgentActionStore.getState().setActiveAction(null);
+
       try {
         const reply = await orchestrator.processUtterance(prompt);
-        finalizeStreamingMessage(reply || 'Action completed offline.');
+        const allTools = useVoiceSessionStore.getState().recentToolInvocations;
+        const newTools = allTools.slice(toolsCountBefore);
+        const currentAction = useAgentActionStore.getState().activeAction;
+
+        finalizeStreamingMessage(
+          reply || 'Action completed offline.',
+          newTools.length > 0 ? newTools : undefined,
+          currentAction || undefined
+        );
       } catch (err: any) {
         finalizeStreamingMessage(`Error: ${err.message || 'Local inference failed.'}`);
       } finally {
@@ -181,11 +216,6 @@ export const ChatScreen: React.FC = () => {
           </TouchableOpacity>
 
           <View style={styles.headerCenter}>
-            <Image
-              source={require('../../../assets/kvoice.png')}
-              style={styles.headerLogo}
-              resizeMode="contain"
-            />
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
             <PrivacyBadge label="On-device" />
           </View>
@@ -224,7 +254,19 @@ export const ChatScreen: React.FC = () => {
           ref={flatListRef}
           data={activeMessages}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <ChatMessage message={item} />}
+          renderItem={({ item }) => (
+            <ChatMessage
+              message={item}
+              onConfirmAction={async () => {
+                await executePendingAction();
+                useConversationStore.getState().updateMessageActionState(item.id, 'SUCCESS');
+              }}
+              onCancelAction={() => {
+                cancelPendingAction();
+                useConversationStore.getState().updateMessageActionState(item.id, 'FAILED', 'Action cancelled by user');
+              }}
+            />
+          )}
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
@@ -243,32 +285,7 @@ export const ChatScreen: React.FC = () => {
           keyboardDismissMode="on-drag"
         />
 
-        {/* Tool Tray (if active) */}
-        {recentToolInvocations.length > 0 && (
-          <View style={styles.toolTray}>
-            {recentToolInvocations.slice(-1).map((inv, idx) => (
-              <ToolExecutionCard
-                key={inv.id || idx}
-                record={inv}
-              />
-            ))}
-          </View>
-        )}
 
-        {/* Real-time Agent Action Card (YouTube, WhatsApp, Telegram, etc.) */}
-        {activeAction && (
-          <View style={styles.actionCardTray}>
-            <AgentActionCard
-              action={activeAction}
-              onConfirm={async () => {
-                await executePendingAction();
-              }}
-              onCancel={() => {
-                cancelPendingAction();
-              }}
-            />
-          </View>
-        )}
 
         {/* 14 Skills Shortcut Bar */}
         <SkillShortcutBar
@@ -374,16 +391,19 @@ export const ChatScreen: React.FC = () => {
       <Modal
         visible={skillsHubVisible}
         animationType="slide"
-        presentationStyle="pageSheet"
+        presentationStyle="fullScreen"
+        statusBarTranslucent={true}
         onRequestClose={() => setSkillsHubVisible(false)}
       >
-        <SkillsHubScreen
-          onBack={() => setSkillsHubVisible(false)}
-          onExecutePrompt={(prompt) => {
-            setSkillsHubVisible(false);
-            handleSend(prompt);
-          }}
-        />
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }} edges={['top', 'bottom', 'left', 'right']}>
+          <SkillsHubScreen
+            onBack={() => setSkillsHubVisible(false)}
+            onExecutePrompt={(prompt) => {
+              setSkillsHubVisible(false);
+              handleSend(prompt);
+            }}
+          />
+        </SafeAreaView>
       </Modal>
     </View>
   );

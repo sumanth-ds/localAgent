@@ -22,13 +22,10 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
   schema = ContactsParamsSchema;
 
   protected async handleAction(action: string, params: z.infer<typeof ContactsParamsSchema>): Promise<SkillActionResult> {
-    const searchTerm = (params.query || params.name || '').trim();
-    if (!searchTerm) {
-      return {
-        success: false,
-        message: 'Please specify a name or phone number to look up in contacts.',
-        suggestedFollowUp: 'Whose contact information are you searching for?',
-      };
+    let searchTerm = (params.query || params.name || '').trim();
+    // Normalize generic trigger words
+    if (searchTerm.toLowerCase() === 'contacts' || searchTerm.toLowerCase() === 'contact' || searchTerm.toLowerCase() === 'all') {
+      searchTerm = '';
     }
 
     if (Platform.OS === 'android') {
@@ -64,13 +61,17 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
           const lines = parsed.contacts.map((c: any) => `• **${c.name}**: ${c.phone || 'No phone'}`).join('\n');
           return {
             success: true,
-            message: `Found ${parsed.contacts.length} contact(s) matching "${searchTerm}":\n${lines}`,
+            message: searchTerm
+              ? `Found ${parsed.contacts.length} contact(s) matching "${searchTerm}":\n${lines}`
+              : `Here are your contacts on device:\n${lines}`,
             data: parsed.contacts,
           };
         } else {
           return {
             success: true,
-            message: `No contacts found matching "${searchTerm}" in your phone address book.`,
+            message: searchTerm
+              ? `No contacts found matching "${searchTerm}" in your phone address book.`
+              : 'No contacts found on this device.',
             data: [],
           };
         }

@@ -268,19 +268,25 @@ export class IntentRouter {
       };
     }
 
-    // ─── 6. Phone / Call ───────────────────────────────────────────────────
-    if (lower.startsWith('call ') || lower.startsWith('phone ') || lower.startsWith('dial ')) {
-      const target = cleaned.replace(/^(?:call|phone|dial)\s+/i, '').trim();
+    // ─── 6. Phone / Call (Direct Voice Call without confirmation prompt) ────
+    if (
+      lower.startsWith('call ') ||
+      lower.startsWith('phone ') ||
+      lower.startsWith('dial ') ||
+      lower.startsWith('make a call to ') ||
+      lower.startsWith('make a phone call to ')
+    ) {
+      const target = cleaned.replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '').trim();
       return {
         actionPayload: this.createPayload(
           'phone',
           'call',
-          'Phone · Call',
+          'Phone · Direct Call',
           target,
           { contact: target, phone: target },
-          'medium',
-          true,
-          `Place phone call to ${target}?`
+          'low',
+          false,
+          undefined
         ),
       };
     }

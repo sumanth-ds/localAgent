@@ -28,13 +28,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     <View style={[styles.header, { borderBottomColor: theme.border }]}>
       <View style={styles.titleColumn}>
         <View style={styles.titleRow}>
-          {showLogo && (
-            <Image
-              source={require('../../../assets/kvoice.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-          )}
+          
           <Text style={[styles.title, { color: theme.textPrimary }]}>{title}</Text>
           {showPrivacyBadge && (
             <View style={styles.badgeWrapper}>

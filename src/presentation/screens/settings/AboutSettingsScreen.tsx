@@ -24,11 +24,7 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
       <ScrollView contentContainerStyle={styles.content}>
         {/* App Title & Mission */}
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder, alignItems: 'center' }]}>
-          <Image
-            source={require('../../../../assets/kvoice.png')}
-            style={styles.aboutLogo}
-            resizeMode="contain"
-          />
+          
           <Text style={[styles.appName, { color: theme.textPrimary, textAlign: 'center' }]}>
             Local Private AI Voice Assistant
           </Text>

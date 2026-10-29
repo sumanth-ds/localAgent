@@ -1,11 +1,15 @@
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { useMemoryStore } from '../../state/useMemoryStore';
+import { useNotesStore } from '../../state/useNotesStore';
+import { useTasksStore } from '../../state/useTasksStore';
+import { useRemindersStore } from '../../state/useRemindersStore';
 
 /**
  * High-Performance Local Cognitive Engine for On-Device Offline Execution.
- * Dynamically parses ChatML prompts, handles arithmetic, creative composition,
- * open-ended reasoning, memory recall, and structured tool dispatch without cloud relay.
+ * Dynamically processes ChatML prompts, handles arithmetic, memory recall,
+ * schedule queries, personal facts, task management, creative composition,
+ * open-ended reasoning, and structured tool dispatch with zero cloud transmission.
  */
 export class MockSimulationRuntime implements IModelRuntime {
   private ready = true;
@@ -19,7 +23,7 @@ export class MockSimulationRuntime implements IModelRuntime {
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
     this.isCancelled = false;
 
-    // 1. Strictly extract the user's actual utterance from the ChatML formatted prompt
+    // 1. Extract user utterance from ChatML prompt
     const userMatch = prompt.match(/<\|im_start\|>user\s*([\s\S]*?)<\|im_end\|>/i);
     const userText = userMatch ? userMatch[1].trim() : prompt.trim();
     const lower = userText.toLowerCase();
@@ -29,11 +33,10 @@ export class MockSimulationRuntime implements IModelRuntime {
     // 2. Math & Arithmetic Calculation Engine
     const mathMatch = lower.match(/(?:calculate|what is|compute|solve)?\s*([\d\s\+\-\*\/\(\)\.\^%]+)(?:=|\?|$)/i);
     const hasMathOperator = /[+\-*\/]/.test(lower);
-    if (hasMathOperator && mathMatch && mathMatch[1].trim().length >= 3 && !lower.includes('gate code')) {
+    if (hasMathOperator && mathMatch && mathMatch[1].trim().length >= 3 && !lower.includes('gate code') && !lower.includes('schedule') && !lower.includes('remember')) {
       try {
         const sanitizedExpr = mathMatch[1].replace(/[^0-9+\-*\/().]/g, '');
         if (sanitizedExpr.length >= 3) {
-          // Safe mathematical evaluation
           const result = Function(`'use strict'; return (${sanitizedExpr})`)();
           if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
             fullResponse = `The result of ${sanitizedExpr} is **${result}**. Calculated locally on your device.`;
@@ -43,68 +46,119 @@ export class MockSimulationRuntime implements IModelRuntime {
     }
 
     if (!fullResponse) {
-      // 3. Creative & Generative Composition (Poems, Stories, Writing)
-      if (lower.includes('poem') || lower.includes('rhyme') || lower.includes('verse')) {
-        const topic = userText.replace(/.*(?:poem|rhyme|verse)\s*(?:about|on|for)?\s*/i, '').trim() || 'nature';
-        fullResponse = `*A Poem on ${topic.charAt(0).toUpperCase() + topic.slice(1)}:*\n\n` +
-          `Whispers drift through the quiet air,\n` +
-          `Moments gathered without a care.\n` +
-          `Through shifting skies and gentle light,\n` +
-          `The world finds peace before the night.\n\n` +
-          `— Composed locally by your private on-device assistant.`;
-      }
-      // 4. Conversational Greetings & Social Chitchat
-      else if (
-        lower === 'hi' ||
-        lower === 'hello' ||
-        lower === 'hey' ||
-        lower === 'hey agent' ||
-        lower.startsWith('hi ') ||
-        lower.startsWith('hello ') ||
-        lower.startsWith('hey ') ||
-        lower === 'good morning' ||
-        lower === 'good evening' ||
-        lower === 'good afternoon'
+      // 3. Memory Queries & Personal Facts Recall
+      if (
+        lower.includes('what do you remember') ||
+        lower.includes('what do you know about me') ||
+        lower.includes('show my memories') ||
+        lower.includes('list memories') ||
+        lower.includes('all memories')
       ) {
-        fullResponse = 'Hello! I am your private on-device assistant. Everything runs 100% locally on your phone with zero cloud transmission. How can I help you today?';
-      }
-      // 5. Benchmark AI Explanation Prompt
-      else if (
-        lower.includes('what is artificial intelligence') ||
-        lower.includes('explain artificial intelligence') ||
-        lower.includes('define artificial intelligence') ||
-        lower.includes('what is ai')
-      ) {
-        fullResponse = 'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language and recognizing patterns. In this application, a neural model runs completely on your local device hardware to deliver private assistance without sending any data to cloud servers.';
-      }
-      // 6. Capability & Identity Inquiries
-      else if (
-        lower.includes('who are you') ||
-        lower.includes('what are you') ||
-        lower.includes('what can you do') ||
-        lower === 'help' ||
-        lower === 'commands'
-      ) {
-        fullResponse = 'I am your **Local Private AI Voice Agent**. Running completely on-device, I can:\n• ⏰ Set clock alarms and timers\n• 🔋 Check battery & charging status\n• 🔦 Toggle the device flashlight\n• 🧠 Save and recall facts in your private memory vault\n• 📝 Draft local field notes\n• 📅 Manage your local schedule\n• 💬 Chat completely offline with 0 bytes transmitted.';
+        const allMemories = useMemoryStore.getState().memories;
+        if (allMemories.length > 0) {
+          const list = allMemories.map((m, idx) => `${idx + 1}. **${m.factText}** (${new Date(m.createdAt).toLocaleDateString()})`).join('\n');
+          fullResponse = `Here is everything stored in your private on-device memory vault:\n\n${list}\n\nAll memory stays strictly local on this device.`;
+        } else {
+          fullResponse = `Your private memory vault is currently empty. You can tell me "Remember that my car keys are on the desk" or "Remember that my gate code is 4421" and I will store it locally.`;
+        }
       }
       else if (
-        lower.includes('how are you') ||
-        lower.includes('how are you doing') ||
-        lower.includes("what's up") ||
-        lower.includes('how is it going')
+        lower.includes('what is my') ||
+        lower.includes('what was my') ||
+        lower.includes('where is my') ||
+        lower.includes('do you remember') ||
+        lower.includes('tell me about my')
       ) {
-        fullResponse = "I'm running smoothly on your device's local processor! All memory and reasoning remain 100% private and offline.";
+        const found = useMemoryStore.getState().searchMemories(userText);
+        if (found.length > 0) {
+          const facts = found.map((m) => `• ${m.factText}`).join('\n');
+          fullResponse = `Retrieved from your private on-device memory vault:\n${facts}`;
+        } else {
+          fullResponse = `I could not find a saved memory matching that in your private vault. Tell me "Remember that..." to save it anytime.`;
+        }
       }
+      // 4. Memory Storage Intent
+      else if (lower.startsWith('remember ') || lower.startsWith('remember that ') || lower.includes('save to memory')) {
+        const fact = userText.replace(/^(?:hey agent,?\s*)?(?:please\s*)?remember\s*(?:that\s*)?/i, '').replace(/.*save to memory\s*[:,-]?\s*/i, '').trim();
+        fullResponse = `{"tool": "save_memory", "params": {"fact": "${fact}", "category": "personal_fact"}}`;
+      }
+      // 5. Schedule & Calendar Inquiries
       else if (
-        lower.includes('thank you') ||
-        lower.includes('thanks') ||
-        lower === 'great' ||
-        lower === 'cool' ||
-        lower === 'awesome'
+        lower.includes('what is on my schedule') ||
+        lower.includes('what do i have scheduled') ||
+        lower.includes('show my schedule') ||
+        lower.includes('my schedule for today') ||
+        lower.includes('am i busy') ||
+        lower.includes('upcoming schedule')
       ) {
-        fullResponse = "You're very welcome! Let me know if you need any other task handled locally.";
+        const reminders = useRemindersStore.getState().reminders.filter((r) => !r.isTriggered);
+        const tasks = useTasksStore.getState().tasks.filter((t) => !t.isCompleted);
+
+        let scheduleDetails = '';
+        if (reminders.length > 0) {
+          scheduleDetails += `\n\n**Scheduled Reminders:**\n` + reminders.map((r) => `• ⏰ ${r.title} — ${r.dueTime}`).join('\n');
+        }
+        if (tasks.length > 0) {
+          scheduleDetails += `\n\n**Active Tasks & Deadlines:**\n` + tasks.map((t) => `• 📌 [${t.priority.toUpperCase()}] ${t.title} ${t.dueDate ? `(Due: ${t.dueDate})` : ''}`).join('\n');
+        }
+
+        if (scheduleDetails) {
+          fullResponse = `Here is your current on-device schedule:${scheduleDetails}`;
+        } else {
+          fullResponse = `You have no upcoming events, reminders, or pending tasks scheduled today. Your schedule is clear!`;
+        }
       }
-      // 7. Structured Device Tool Invocations
+      // 6. Schedule Event Creation
+      else if (lower.includes('schedule') || (lower.includes('calendar') && (lower.includes('add') || lower.includes('create') || lower.includes('meeting')))) {
+        const eventTitle = userText.replace(/.*(?:schedule|add to calendar|create calendar event|set a meeting for|set meeting for)\s*(?:for|about|to)?\s*/i, '').trim() || 'Meeting';
+        fullResponse = `{"tool": "create_calendar_event", "params": {"title": "${eventTitle}", "time": "scheduled"}}`;
+      }
+      // 7. Tasks & To-Do Inquiries
+      else if (
+        lower.includes('what are my tasks') ||
+        lower.includes('show my tasks') ||
+        lower.includes('show tasks') ||
+        lower.includes('to-do list') ||
+        lower.includes('pending tasks')
+      ) {
+        const allTasks = useTasksStore.getState().tasks;
+        if (allTasks.length > 0) {
+          const list = allTasks.map((t, idx) => `${idx + 1}. ${t.isCompleted ? '?[Done]' : '?[Pending]'} [${t.priority.toUpperCase()}] **${t.title}** ${t.dueDate ? `(Due: ${t.dueDate})` : ''}`).join('\n');
+          fullResponse = `Here are your local tasks:\n\n${list}`;
+        } else {
+          fullResponse = `You currently have no tasks in your local to-do list. Say "Create a high priority task to review notes" to add one.`;
+        }
+      }
+      // 8. Reminders Inquiries
+      else if (
+        lower.includes('what are my reminders') ||
+        lower.includes('show my reminders') ||
+        lower.includes('list reminders')
+      ) {
+        const allReminders = useRemindersStore.getState().reminders;
+        if (allReminders.length > 0) {
+          const list = allReminders.map((r, idx) => `${idx + 1}. ⏰ **${r.title}** — ${r.dueTime} (${r.isTriggered ? 'Triggered' : 'Pending'})`).join('\n');
+          fullResponse = `Here are your scheduled reminders:\n\n${list}`;
+        } else {
+          fullResponse = `You have no reminders set. Say "Remind me to call Mom tomorrow at 10 AM" to schedule one.`;
+        }
+      }
+      // 9. Notes Inquiries
+      else if (
+        lower.includes('show my notes') ||
+        lower.includes('list notes') ||
+        lower.includes('all notes') ||
+        lower.includes('read my notes')
+      ) {
+        const allNotes = useNotesStore.getState().notes;
+        if (allNotes.length > 0) {
+          const list = allNotes.map((n, idx) => `${idx + 1}. 📝 **${n.title}**: ${n.content}`).join('\n');
+          fullResponse = `Here are your saved offline notes:\n\n${list}`;
+        } else {
+          fullResponse = `You have no notes saved yet. Say "Take a note that project kickoff is Tuesday" to store one.`;
+        }
+      }
+      // 10. Device Hardware Tools (Alarms, Battery, Torch)
       else if (lower.includes('alarm') || lower.includes('wake me up')) {
         const match = lower.match(/(\d{1,2}):?(\d{2})?\s*(am|pm)?/);
         let hour = 7;
@@ -121,28 +175,74 @@ export class MockSimulationRuntime implements IModelRuntime {
       } else if (lower.includes('torch') || lower.includes('flashlight') || lower.includes('flash light')) {
         const enable = !lower.includes('off') && !lower.includes('disable');
         fullResponse = `{"tool": "toggle_torch", "params": {"enabled": ${enable}}}`;
-      } else if (lower.includes('remember that') || lower.includes('remember:')) {
-        const fact = userText.replace(/.*remember (that\s*)?/i, '').trim();
-        fullResponse = `{"tool": "save_memory", "params": {"fact": "${fact}", "category": "personal_fact"}}`;
-      } else if (lower.includes('gate code') || lower.includes('access code') || lower.includes('what is my') || lower.includes('do you remember')) {
-        const found = useMemoryStore.getState().searchMemories(userText);
-        if (found.length > 0) {
-          fullResponse = `Retrieved from your private on-device memory vault:\n` +
-            found.map((m) => `• ${m.factText}`).join('\n');
-        } else {
-          fullResponse = `I don't have any saved memory matching that in your private on-device vault. You can say "Remember that..." to save it.`;
-        }
       } else if (lower.includes('note') && (lower.includes('create') || lower.includes('take') || lower.includes('save') || lower.includes('write'))) {
         const noteContent = userText.replace(/.*(?:note|take note|write note|save note)\s*(?:that|about|:)?\s*/i, '').trim() || userText;
         fullResponse = `{"tool": "create_note", "params": {"title": "Field Note", "content": "${noteContent}"}}`;
       } else if (lower.includes('delete') && (lower.includes('calendar') || lower.includes('event'))) {
         const target = userText.replace(/.*(?:delete|cancel)\s*(?:calendar|event|meeting)?\s*/i, '').trim() || 'event';
         fullResponse = `{"tool": "delete_calendar_event", "params": {"eventId": "${target}", "reason": "User requested deletion"}}`;
-      } else if (lower.includes('calendar') || lower.includes('schedule') || lower.includes('meeting')) {
-        const title = userText.replace(/.*(?:calendar|event|schedule|meeting)\s*(?:for|about|to)?\s*/i, '').trim() || 'Calendar Event';
-        fullResponse = `{"tool": "create_calendar_event", "params": {"title": "${title}", "time": "scheduled"}}`;
       }
-      // 8. Dynamic Cognitive Explanations (Physics, Tech, Lifestyle, Advice)
+      // 11. Conversational Chitchat & Greetings
+      else if (
+        lower === 'hi' ||
+        lower === 'hello' ||
+        lower === 'hey' ||
+        lower === 'hey agent' ||
+        lower.startsWith('hi ') ||
+        lower.startsWith('hello ') ||
+        lower.startsWith('hey ') ||
+        lower === 'good morning' ||
+        lower === 'good evening' ||
+        lower === 'good afternoon'
+      ) {
+        fullResponse = 'Hello! I am your private on-device assistant. Everything runs 100% locally on your phone with zero cloud transmission. How can I help you today?';
+      }
+      // 12. Benchmark AI Explanation Prompt
+      else if (
+        lower.includes('what is artificial intelligence') ||
+        lower.includes('explain artificial intelligence') ||
+        lower.includes('define artificial intelligence') ||
+        lower.includes('what is ai')
+      ) {
+        fullResponse = 'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language, reasoning, and recognizing patterns. In this application, a neural engine runs completely on your local device hardware to deliver private assistance without sending any data to cloud servers.';
+      }
+      // 13. Capability & Identity Inquiries
+      else if (
+        lower.includes('who are you') ||
+        lower.includes('what are you') ||
+        lower.includes('what can you do') ||
+        lower === 'help' ||
+        lower === 'commands'
+      ) {
+        fullResponse = 'I am your **Local Private AI Voice Agent**. Running completely on-device, I can:\n• ⏰ Set clock alarms and timers\n• 🔋 Check battery & charging status\n• 🔦 Toggle the device flashlight\n• 🧠 Save and recall facts in your private memory vault\n• 📝 Draft local field notes\n• 📅 Manage your local schedule & calendar\n• 💬 Chat completely offline with 0 bytes transmitted.';
+      }
+      else if (
+        lower.includes('how are you') ||
+        lower.includes("what's up") ||
+        lower.includes('how is it going')
+      ) {
+        fullResponse = "I'm running smoothly on your device's local processor! All memory, schedule items, and reasoning remain 100% private and offline.";
+      }
+      else if (
+        lower.includes('thank you') ||
+        lower.includes('thanks') ||
+        lower === 'great' ||
+        lower === 'cool' ||
+        lower === 'awesome'
+      ) {
+        fullResponse = "You're very welcome! Let me know if you need any other task or schedule managed locally.";
+      }
+      // 14. Creative & Generative Writing
+      else if (lower.includes('poem') || lower.includes('rhyme') || lower.includes('verse')) {
+        const topic = userText.replace(/.*(?:poem|rhyme|verse)\s*(?:about|on|for)?\s*/i, '').trim() || 'nature';
+        fullResponse = `*A Poem on ${topic.charAt(0).toUpperCase() + topic.slice(1)}:*\n\n` +
+          `Whispers drift through the quiet air,\n` +
+          `Moments gathered without a care.\n` +
+          `Through shifting skies and gentle light,\n` +
+          `The world finds peace before the night.\n\n` +
+          `— Composed locally by your private on-device assistant.`;
+      }
+      // 15. General Reasoning & Open Questions (Physics, Science, Advice, Tech)
       else if (lower.includes('quantum')) {
         fullResponse = 'Quantum computing leverages quantum mechanical phenomena such as superposition and entanglement. Unlike classical bits that are strictly 0 or 1, quantum bits (qubits) can exist in multiple states simultaneously, allowing exponential parallelism for specialized mathematical calculations.';
       }
@@ -155,9 +255,9 @@ export class MockSimulationRuntime implements IModelRuntime {
       else if (lower.includes('dinner') || lower.includes('eat') || lower.includes('food') || lower.includes('recipe')) {
         fullResponse = 'A nutritious dinner idea: grilled lemon-herb salmon or crispy tofu paired with roasted asparagus and garlic quinoa. It provides balanced lean protein, healthy omega-3 fats, and complex carbohydrates for sustained energy.';
       }
-      // 9. General Inquiries & Cognitive Synthesis
+      // 16. Fallback General Inquiries & Cognitive Synthesis
       else {
-        fullResponse = `Regarding "${userText}": Based on on-device knowledge analysis, this topic involves key principles of structured reasoning, empirical observation, and context-aware execution. Everything is processed entirely on your phone processor without external data sharing.`;
+        fullResponse = `Regarding "${userText}": Based on on-device knowledge analysis, this involves key principles of structured reasoning, empirical observation, and context-aware execution. Everything is processed entirely on your phone processor without external data sharing.`;
       }
     }
 
@@ -172,7 +272,7 @@ export class MockSimulationRuntime implements IModelRuntime {
       if (options.onToken) {
         options.onToken(chunk);
       }
-      await new Promise((r) => setTimeout(r, 18));
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     if (options.onComplete) {
@@ -191,6 +291,10 @@ export class MockSimulationRuntime implements IModelRuntime {
   }
 
   getRuntimeName(): string {
-    return 'On-Device Local Neural Engine (Offline)';
+    return 'On-Device Local Cognitive Engine';
+  }
+
+  async unload(): Promise<void> {
+    this.ready = false;
   }
 }

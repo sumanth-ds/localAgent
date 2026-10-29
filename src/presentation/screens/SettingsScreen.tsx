@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, BackHandler } from 'react-native';
 import { SettingsLandingScreen, type SettingsCategoryKey } from './settings/SettingsLandingScreen';
 import { GeneralSettingsScreen } from './settings/GeneralSettingsScreen';
 import { LLMModelSettingsScreen } from './settings/LLMModelSettingsScreen';
@@ -24,6 +24,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
   const handleBack = () => {
     setActiveCategory(null);
   };
+
+  useEffect(() => {
+    if (!activeCategory) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setActiveCategory(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [activeCategory]);
 
   const renderActiveScreen = () => {
     switch (activeCategory) {

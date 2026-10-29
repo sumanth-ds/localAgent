@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import type { ToolInvocationRecord } from '../types/tools';
+import type { AgentActionPayload } from '../types/agentControl';
 
 export interface ChatMessageItem {
   id: string;
@@ -6,6 +8,8 @@ export interface ChatMessageItem {
   text: string;
   timestamp: string;
   isStreaming?: boolean;
+  toolInvocations?: ToolInvocationRecord[];
+  actionPayload?: AgentActionPayload;
 }
 
 export interface Conversation {
@@ -25,7 +29,16 @@ interface ConversationStore {
   setActiveConversation: (id: string) => void;
   addMessage: (message: Omit<ChatMessageItem, 'id' | 'timestamp'>) => void;
   updateStreamingMessage: (token: string) => void;
-  finalizeStreamingMessage: (finalText?: string) => void;
+  finalizeStreamingMessage: (
+    finalText?: string,
+    toolInvocations?: ToolInvocationRecord[],
+    actionPayload?: AgentActionPayload
+  ) => void;
+  updateMessageActionState: (
+    messageId: string,
+    state: AgentActionPayload['state'],
+    errorMessage?: string
+  ) => void;
   deleteConversation: (id: string) => void;
   clearAllConversations: () => void;
 }
@@ -146,7 +159,11 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     }
   },
 
-  finalizeStreamingMessage: (finalText?: string) => {
+  finalizeStreamingMessage: (
+    finalText?: string,
+    toolInvocations?: ToolInvocationRecord[],
+    actionPayload?: AgentActionPayload
+  ) => {
     const { activeConversationId, conversations, activeMessages } = get();
     if (activeMessages.length === 0) return;
 
@@ -154,10 +171,12 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     const lastMsg = activeMessages[lastIdx];
 
     if (lastMsg.sender === 'assistant') {
-      const updated = {
+      const updated: ChatMessageItem = {
         ...lastMsg,
         text: finalText !== undefined ? finalText : lastMsg.text,
         isStreaming: false,
+        toolInvocations: toolInvocations || lastMsg.toolInvocations,
+        actionPayload: actionPayload || lastMsg.actionPayload,
       };
       const updatedMessages = [...activeMessages.slice(0, lastIdx), updated];
 
@@ -178,6 +197,38 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         conversations: updatedConversations,
       });
     }
+  },
+
+  updateMessageActionState: (messageId, state, errorMessage) => {
+    const { activeConversationId, conversations, activeMessages } = get();
+    const updatedMessages = activeMessages.map((m) => {
+      if (m.id === messageId && m.actionPayload) {
+        return {
+          ...m,
+          actionPayload: {
+            ...m.actionPayload,
+            state,
+            errorMessage,
+          },
+        };
+      }
+      return m;
+    });
+
+    const updatedConversations = conversations.map((c) => {
+      if (c.id === activeConversationId) {
+        return {
+          ...c,
+          messages: updatedMessages,
+        };
+      }
+      return c;
+    });
+
+    set({
+      activeMessages: updatedMessages,
+      conversations: updatedConversations,
+    });
   },
 
   deleteConversation: (id: string) => {
