@@ -5,7 +5,7 @@ import { useTheme } from '../../constants/DesignTokens';
 import { Typography } from '../../constants/Typography';
 import { AppIcon, type IconName } from './AppIcon';
 
-export type MainTabType = 'voice' | 'chat' | 'settings';
+export type MainTabType = 'chat' | 'voice' | 'history' | 'settings';
 
 interface ModernBottomNavProps {
   activeTab: MainTabType;
@@ -26,8 +26,9 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
   const bottomPadding = Math.max(insets.bottom, 10);
 
   const tabs: { key: MainTabType; label: string; icon: IconName }[] = [
-    { key: 'voice', label: 'Voice', icon: 'mic' },
     { key: 'chat', label: 'Chat', icon: 'chat' },
+    { key: 'voice', label: 'Voice', icon: 'mic' },
+    { key: 'history', label: 'History', icon: 'history' },
     { key: 'settings', label: 'Settings', icon: 'settings' },
   ];
 

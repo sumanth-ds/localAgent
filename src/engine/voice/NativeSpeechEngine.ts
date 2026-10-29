@@ -194,13 +194,20 @@ export class NativeSpeechEngine {
   }
 
   async stopListening(): Promise<boolean> {
+    if (this.state === 'IDLE') {
+      return true;
+    }
     this.callbacks = {}; // Invalidate callbacks immediately to discard any trailing binder events
     this.state = 'IDLE';
     useAudioVisualizerStore.getState().setAudioMetrics(0.05);
 
-    if (!ExpoVoiceService || typeof ExpoVoiceService.stopSpeechRecognition !== 'function') return false;
+    if (!ExpoVoiceService) return false;
     try {
-      await ExpoVoiceService.stopSpeechRecognition();
+      if (typeof (ExpoVoiceService as any).cancelSpeechRecognition === 'function') {
+        await (ExpoVoiceService as any).cancelSpeechRecognition();
+      } else if (typeof ExpoVoiceService.stopSpeechRecognition === 'function') {
+        await ExpoVoiceService.stopSpeechRecognition();
+      }
       return true;
     } catch (_: any) {
       return false;

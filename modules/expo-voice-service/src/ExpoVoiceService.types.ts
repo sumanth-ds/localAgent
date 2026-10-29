@@ -11,6 +11,7 @@ export interface ExpoVoiceServiceModuleContract {
   stopVoiceCapture?(): Promise<void>;
   startSpeechRecognition(language?: string): Promise<boolean>;
   stopSpeechRecognition(): Promise<boolean>;
+  cancelSpeechRecognition?(): Promise<boolean>;
   isSTTAvailable(): boolean;
   speak(text: string, rate: number, pitch: number): Promise<boolean>;
   stopSpeaking(): Promise<boolean>;

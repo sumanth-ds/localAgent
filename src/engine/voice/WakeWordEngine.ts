@@ -1,4 +1,4 @@
-import { Platform, PermissionsAndroid } from 'react-native';
+import { Platform, PermissionsAndroid, NativeEventEmitter } from 'react-native';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 
 export class WakeWordEngine {
@@ -6,6 +6,7 @@ export class WakeWordEngine {
   private sensitivity = 0.65;
   private onWakeCallback: (() => void) | null = null;
   private permissionGranted = false;
+  private subscriptions: { remove: () => void }[] = [];
 
   constructor(onWake: () => void) {
     this.onWakeCallback = onWake;
@@ -46,17 +47,47 @@ export class WakeWordEngine {
     }
   }
 
+  private checkSpeechForWakeWord(text?: string): void {
+    if (!text || !this.isListening) return;
+    const clean = text.toLowerCase().trim();
+    if (
+      clean.includes('hey agent') ||
+      clean.includes('hello agent') ||
+      clean.includes('ok agent') ||
+      clean.includes('hey assistant') ||
+      clean === 'agent' ||
+      clean.startsWith('agent ')
+    ) {
+      console.log('[WakeWordEngine] Wake word spotted in speech stream:', text);
+      this.triggerWake();
+    }
+  }
+
   async startListening(): Promise<boolean> {
     if (this.isListening) return true;
 
     const permitted = await this.checkAndRequestPermission();
     this.isListening = true;
 
-    if (permitted && ExpoVoiceService && typeof ExpoVoiceService.startWakeWordDetection === 'function') {
+    if (permitted && ExpoVoiceService) {
       try {
-        await ExpoVoiceService.startWakeWordDetection();
+        if (typeof ExpoVoiceService.startWakeWordDetection === 'function') {
+          await ExpoVoiceService.startWakeWordDetection();
+        }
+
+        const emitter = new NativeEventEmitter(ExpoVoiceService as any);
+        this.subscriptions.push(
+          emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
+            this.checkSpeechForWakeWord(data?.text);
+          })
+        );
+        this.subscriptions.push(
+          emitter.addListener('onSpeechResults', (data: { text?: string }) => {
+            this.checkSpeechForWakeWord(data?.text);
+          })
+        );
       } catch (e) {
-        console.warn('Native wake-word service unavailable, running local listener:', e);
+        console.warn('Wake-word event setup error:', e);
       }
     }
 
@@ -73,6 +104,13 @@ export class WakeWordEngine {
 
   async stopListening(): Promise<void> {
     this.isListening = false;
+    this.subscriptions.forEach((sub) => {
+      try {
+        sub.remove();
+      } catch (_) {}
+    });
+    this.subscriptions = [];
+
     if (ExpoVoiceService && typeof ExpoVoiceService.stopWakeWordDetection === 'function' && this.permissionGranted) {
       try {
         await ExpoVoiceService.stopWakeWordDetection();

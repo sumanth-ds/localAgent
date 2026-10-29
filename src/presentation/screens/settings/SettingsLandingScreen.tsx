@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
-import { Typography } from '../../../constants/Typography';
+import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
+import { ScreenHeader } from '../../components/ScreenHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 
@@ -30,6 +30,11 @@ interface CategoryItem {
   badgeColor?: string;
 }
 
+interface SettingsGroup {
+  title: string;
+  items: CategoryItem[];
+}
+
 export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   onSelectCategory,
 }) => {
@@ -37,192 +42,276 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   const { modelStatus, activeModelName, healthCheckPassed } = useLLMHealthStore();
   const totalBytesEgress = usePrivacyAuditStore((s) => s.totalBytesEgress);
 
-  const categories: CategoryItem[] = [
+  const groups: SettingsGroup[] = [
     {
-      key: 'model-health',
-      icon: 'activity',
-      title: 'Model Health & Status',
-      description: 'Latency, RAM safeguards, health checks & diagnostics',
-      badge: healthCheckPassed ? 'HEALTHY' : 'READY',
-      badgeColor: theme.accentSecondary,
+      title: 'AI & Intelligence',
+      items: [
+        {
+          key: 'llm-model',
+          icon: 'cpu',
+          title: 'Model Management',
+          description: `${activeModelName.split(' ')[0]} GGUF • Local weights`,
+          badge: modelStatus === 'Ready' ? 'AI READY' : modelStatus.toUpperCase(),
+          badgeColor: modelStatus === 'Ready' ? theme.accentSecondary : theme.accentWarning,
+        },
+        {
+          key: 'model-health',
+          icon: 'activity',
+          title: 'Diagnostics & Benchmark',
+          description: 'Latency, RAM usage, and verification tests',
+          badge: healthCheckPassed ? 'HEALTHY' : 'READY',
+          badgeColor: theme.accentSecondary,
+        },
+      ],
     },
     {
-      key: 'llm-model',
-      icon: 'cpu',
-      title: 'LLM Model Engine',
-      description: `${activeModelName.split(' ')[0]} GGUF • Quantized on-device weights`,
-      badge: modelStatus.toUpperCase(),
-      badgeColor: modelStatus === 'Ready' ? theme.accentSecondary : theme.accentWarning,
+      title: 'Voice & Interaction',
+      items: [
+        {
+          key: 'general',
+          icon: 'mic',
+          title: 'Voice & Wake Word',
+          description: '"Hey Agent" keyword spotter, TTS speech speed & tone',
+        },
+      ],
     },
     {
-      key: 'general',
-      icon: 'sliders',
-      title: 'General',
-      description: 'Voice feedback, hands-free wake word & core behavior',
-    },
-    {
-      key: 'performance',
-      icon: 'zap',
-      title: 'Performance',
-      description: 'Hardware tier, ARM CPU core allocation & throttling',
-    },
-    {
-      key: 'appearance',
-      icon: 'palette',
-      title: 'Appearance',
-      description: 'OLED Dark mode, high-contrast light mode & previews',
-      badge: theme.isDark ? 'DARK' : 'LIGHT',
-    },
-    {
-      key: 'privacy-security',
-      icon: 'shield',
       title: 'Privacy & Security',
-      description: 'Tool confirmation tiers, biometric gate & audit logs',
-      badge: `${totalBytesEgress} B EGRESS`,
-      badgeColor: theme.accentSecondary,
+      items: [
+        {
+          key: 'privacy-security',
+          icon: 'shield',
+          title: 'Privacy & Security',
+          description: 'Zero cloud egress verification, audit logs & tiers',
+          badge: `${totalBytesEgress} B EGRESS`,
+          badgeColor: theme.accentSecondary,
+        },
+        {
+          key: 'memory',
+          icon: 'database',
+          title: 'Memory Vault',
+          description: 'Declarative facts remembered locally by the assistant',
+        },
+      ],
     },
     {
-      key: 'memory',
-      icon: 'database',
-      title: 'Memory Vault',
-      description: 'Search, review and edit declarative offline facts',
-    },
-    {
-      key: 'storage',
-      icon: 'hard-drive',
-      title: 'Storage & Cache',
-      description: 'Model GGUFs, SQLite database and temporary cache',
-    },
-    {
-      key: 'about',
-      icon: 'info',
-      title: 'About',
-      description: 'System specifications, licenses and security manifest',
+      title: 'Device & Preferences',
+      items: [
+        {
+          key: 'appearance',
+          icon: 'palette',
+          title: 'Appearance',
+          description: 'Dark / Light theme, interface contrast',
+          badge: theme.isDark ? 'DARK' : 'LIGHT',
+        },
+        {
+          key: 'performance',
+          icon: 'zap',
+          title: 'Performance & Hardware',
+          description: 'ARM threadpool configuration & thermal throttling',
+        },
+        {
+          key: 'storage',
+          icon: 'hard-drive',
+          title: 'Storage & Data',
+          description: 'Model GGUF files, cache & conversation storage',
+        },
+        {
+          key: 'about',
+          icon: 'info',
+          title: 'About',
+          description: 'Version 1.0.0, open-source licenses & architecture',
+        },
+      ],
     },
   ];
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
-    >
-      <View style={styles.header}>
-        <Text style={[Typography.pageTitle, { color: theme.textPrimary }]}>Settings</Text>
-        <Text style={[Typography.secondary, { color: theme.textMuted, marginTop: 4 }]}>
-          Manage local runtime, hardware resources & privacy
-        </Text>
-      </View>
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
+      <ScreenHeader
+        title="Settings"
+        subtitle="Manage private runtime and device preferences"
+        showPrivacyBadge={true}
+      />
 
-      <View style={styles.cardList}>
-        {categories.map((item) => (
-          <TouchableOpacity
-            key={item.key}
-            style={[
-              styles.card,
-              {
-                backgroundColor: theme.card,
-                borderColor: theme.cardBorder,
-              },
-            ]}
-            onPress={() => onSelectCategory(item.key)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.title}: ${item.description}`}
-          >
-            <View style={[styles.iconBox, { backgroundColor: theme.surfaceElevated }]}>
-              <AppIcon name={item.icon} size={22} color={theme.accentPrimary} strokeWidth={2.2} />
-            </View>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {groups.map((group, gIdx) => (
+          <View key={gIdx} style={styles.groupContainer}>
+            <Text style={[styles.groupTitle, { color: theme.textSecondary }]}>
+              {group.title}
+            </Text>
 
-            <View style={styles.textContainer}>
-              <View style={styles.titleRow}>
-                <Text style={[Typography.cardTitle, { color: theme.textPrimary }]}>{item.title}</Text>
-                {item.badge && (
-                  <View
+            <View
+              style={[
+                styles.groupCard,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.cardBorder,
+                },
+              ]}
+            >
+              {group.items.map((item, iIdx) => {
+                const isLast = iIdx === group.items.length - 1;
+                return (
+                  <TouchableOpacity
+                    key={item.key}
                     style={[
-                      styles.badge,
-                      {
-                        backgroundColor: item.badgeColor
-                          ? `${item.badgeColor}20`
-                          : theme.activeTabBg,
+                      styles.itemRow,
+                      !isLast && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: theme.border,
                       },
                     ]}
+                    onPress={() => onSelectCategory(item.key)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.title}
                   >
-                    <Text
+                    <View
                       style={[
-                        Typography.statusBadge,
-                        { color: item.badgeColor || theme.accentPrimary },
+                        styles.iconBox,
+                        { backgroundColor: theme.surfaceElevated },
                       ]}
                     >
-                      {item.badge}
-                    </Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[Typography.secondary, { color: theme.textSecondary }]} numberOfLines={2}>
-                {item.description}
-              </Text>
+                      <AppIcon
+                        name={item.icon}
+                        size={18}
+                        color={theme.accentPrimary}
+                        strokeWidth={2}
+                      />
+                    </View>
+
+                    <View style={styles.textCol}>
+                      <View style={styles.titleRow}>
+                        <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                          {item.title}
+                        </Text>
+                        {item.badge && (
+                          <View
+                            style={[
+                              styles.badge,
+                              {
+                                backgroundColor: item.badgeColor
+                                  ? `${item.badgeColor}20`
+                                  : theme.activeTabBg,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.badgeText,
+                                { color: item.badgeColor || theme.accentPrimary },
+                              ]}
+                            >
+                              {item.badge}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text
+                        style={[styles.itemSub, { color: theme.textSecondary }]}
+                        numberOfLines={1}
+                      >
+                        {item.description}
+                      </Text>
+                    </View>
+
+                    <Text style={[styles.chevron, { color: theme.textMuted }]}>›</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-
-            <Text style={[styles.chevron, { color: theme.textMuted }]}>›</Text>
-          </TouchableOpacity>
+          </View>
         ))}
-      </View>
 
-      <Text style={[Typography.caption, { color: theme.textMuted, textAlign: 'center', marginTop: 24 }]}>
-        Local Private AI Voice Assistant • Offline-Default Architecture
-      </Text>
-    </ScrollView>
+        <Text style={[styles.footerText, { color: theme.textMuted }]}>
+          Private by design • Local AI inference • 100% Offline
+        </Text>
+      </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
+    flex: 1,
+  },
+  scroll: {
     flex: 1,
   },
   content: {
-    padding: 16,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingTop: DesignTokens.spacing.md,
     paddingBottom: 110,
   },
-  header: {
-    marginBottom: 18,
-    marginTop: 4,
+  groupContainer: {
+    marginBottom: DesignTokens.spacing.lg,
   },
-  cardList: {
-    gap: 10,
+  groupTitle: {
+    ...Typography.smallMeta,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: DesignTokens.spacing.xs + 2,
+    marginLeft: 4,
   },
-  card: {
+  groupCard: {
+    borderRadius: DesignTokens.borderRadius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.md,
+    minHeight: 58,
   },
   iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: DesignTokens.borderRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: DesignTokens.spacing.md,
   },
-  textContainer: {
+  textCol: {
     flex: 1,
-    marginRight: 8,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 3,
+  },
+  itemTitle: {
+    ...Typography.bodyMedium,
+    fontSize: 15,
   },
   badge: {
     paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingVertical: 1,
+    borderRadius: DesignTokens.borderRadius.sm,
+  },
+  badgeText: {
+    ...Typography.smallMeta,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  itemSub: {
+    ...Typography.smallMeta,
+    marginTop: 2,
   },
   chevron: {
-    fontSize: 22,
-    fontWeight: '700',
-    marginLeft: 4,
+    fontSize: 20,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  footerText: {
+    ...Typography.smallMeta,
+    textAlign: 'center',
+    marginTop: DesignTokens.spacing.sm,
   },
 });

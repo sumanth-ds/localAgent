@@ -62,6 +62,7 @@ export type IconName =
   | 'plus'
   | 'trash'
   | 'clock'
+  | 'history'
   | 'battery'
   | 'zap'
   | 'brain';
@@ -135,6 +136,7 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'trash':
       return <Trash2 size={size} color={color} strokeWidth={strokeWidth} />;
     case 'clock':
+    case 'history':
       return <Clock size={size} color={color} strokeWidth={strokeWidth} />;
     case 'battery':
       return <Battery size={size} color={color} strokeWidth={strokeWidth} />;

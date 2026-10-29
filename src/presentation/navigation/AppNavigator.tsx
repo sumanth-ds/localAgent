@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
+import { HistoryScreen } from '../screens/HistoryScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { ModernBottomNav, type MainTabType } from '../components/ModernBottomNav';
@@ -10,7 +11,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../constants/DesignTokens';
 
 export const AppNavigator: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<MainTabType>('voice');
+  const [activeTab, setActiveTab] = useState<MainTabType>('chat');
   const { isOnboarded } = useSettingsStore();
   const theme = useTheme();
 
@@ -20,10 +21,12 @@ export const AppNavigator: React.FC = () => {
 
   const renderScreen = () => {
     switch (activeTab) {
-      case 'voice':
-        return <HomeScreen />;
       case 'chat':
         return <ChatScreen />;
+      case 'voice':
+        return <HomeScreen />;
+      case 'history':
+        return <HistoryScreen onSelectConversation={() => setActiveTab('chat')} />;
       case 'settings':
         return <SettingsScreen />;
     }
