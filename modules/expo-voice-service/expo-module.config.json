@@ -1,0 +1,8 @@
+{
+  "name": "expo-voice-service",
+  "platforms": ["android"],
+  "android": {
+    "package": "expo.modules.voiceservice",
+    "modules": ["expo.modules.voiceservice.ExpoVoiceServiceModule"]
+  }
+}

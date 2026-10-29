@@ -1,0 +1,8 @@
+{
+  "name": "expo-agent-tools",
+  "platforms": ["android"],
+  "android": {
+    "package": "expo.modules.agenttools",
+    "modules": ["expo.modules.agenttools.ExpoAgentToolsModule"]
+  }
+}
