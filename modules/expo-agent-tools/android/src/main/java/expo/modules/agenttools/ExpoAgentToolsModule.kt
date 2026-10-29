@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
@@ -46,6 +47,20 @@ class ExpoAgentToolsModule : Module() {
                     camManager.setTorchMode(cameraId, state)
                     "{\"status\": \"success\", \"torchEnabled\": " + state + "}"
                 }
+                "create_calendar_event" -> {
+                    val title = params.optString("title", "Event")
+                    val intent = Intent(Intent.ACTION_INSERT).apply {
+                        data = CalendarContract.Events.CONTENT_URI
+                        putExtra(CalendarContract.Events.TITLE, title)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    try {
+                        context.startActivity(intent)
+                        "{\"status\": \"success\", \"message\": \"Calendar event created for " + title + "\"}"
+                    } catch (e: Exception) {
+                        "{\"status\": \"error\", \"message\": \"Calendar unavailable: " + (e.message ?: "") + "\"}"
+                    }
+                }
                 else -> {
                     "{\"status\": \"error\", \"message\": \"Unknown native tool: " + toolName + "\"}"
                 }
@@ -53,7 +68,7 @@ class ExpoAgentToolsModule : Module() {
         }
 
         Function("getAvailableTools") {
-            listOf("set_alarm", "get_battery", "toggle_torch")
+            listOf("set_alarm", "get_battery", "toggle_torch", "create_calendar_event")
         }
     }
 }

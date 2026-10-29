@@ -10,42 +10,17 @@ interface MemoryStore {
 }
 
 export const useMemoryStore = create<MemoryStore>((set, get) => ({
-  memories: [
-    {
-      id: 'mem-1',
-      factText: 'User prefers concise, direct answers without pleasantries',
-      category: 'user_preference',
-      confidence: 0.98,
-      accessCount: 12,
-      createdAt: Date.now() - 86400000 * 5,
-      updatedAt: Date.now() - 86400000 * 5,
-    },
-    {
-      id: 'mem-2',
-      factText: 'Office gate access code is 4821',
-      category: 'personal_fact',
-      confidence: 0.95,
-      accessCount: 4,
-      createdAt: Date.now() - 86400000 * 2,
-      updatedAt: Date.now() - 86400000 * 2,
-    },
-    {
-      id: 'mem-3',
-      factText: 'User is allergic to penicillin',
-      category: 'personal_fact',
-      confidence: 1.0,
-      accessCount: 2,
-      createdAt: Date.now() - 86400000 * 10,
-      updatedAt: Date.now() - 86400000 * 10,
-    },
-  ],
+  memories: [],
 
   addMemory: (factText, category = 'personal_fact') => {
+    const trimmed = factText.trim();
+    if (!trimmed) return;
+
     const newRecord: MemoryRecord = {
       id: `mem-${Date.now()}`,
-      factText,
+      factText: trimmed,
       category,
-      confidence: 0.92,
+      confidence: 0.95,
       accessCount: 1,
       createdAt: Date.now(),
       updatedAt: Date.now(),

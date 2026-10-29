@@ -17,12 +17,12 @@ export const StorageSettingsScreen: React.FC<StorageSettingsScreenProps> = ({ on
   const [cacheCleaned, setCacheCleaned] = useState(false);
 
   const modelMb = Math.round(modelStorageBytes / (1024 * 1024));
-  const databaseKb = Math.round(memories.length * 1.5 + 32);
-  const audioCacheKb = cacheCleaned ? 0 : 384;
+  const databaseKb = Math.round(memories.length * 1.5 + 4);
+  const audioCacheKb = cacheCleaned ? 0 : 128;
 
   const handleCleanCache = () => {
     setCacheCleaned(true);
-    Alert.alert('Cache Cleared', 'Freed 384 KB of ephemeral audio buffers.');
+    Alert.alert('Cache Cleared', 'Temporary audio buffers and runtime cache cleared successfully.');
   };
 
   return (

@@ -6,21 +6,24 @@ const DeviceStatusSchema = z.object({});
 
 export const DeviceStatusTool: AgentTool = {
   name: 'get_battery',
-  description: 'Reads current device battery percentage and charging status.',
+  description: 'Reads current device battery percentage and charging status from native hardware.',
   securityTier: 1, // Read-only Safe
   schema: DeviceStatusSchema,
   async execute() {
     if (ExpoAgentTools) {
       try {
         const res = await ExpoAgentTools.executeTool('get_battery', '{}');
-        return typeof res === 'string' ? JSON.parse(res) : res;
+        const parsed = typeof res === 'string' ? JSON.parse(res) : res;
+        if (parsed && typeof parsed.batteryLevel === 'number') {
+          return {
+            batteryLevel: parsed.batteryLevel,
+            isCharging: Boolean(parsed.isCharging),
+          };
+        }
       } catch (e: any) {
-        console.warn('Native battery status call failed, fallback to simulated state:', e);
+        console.warn('Native battery status call failed:', e);
       }
     }
-    return {
-      batteryLevel: 84,
-      isCharging: false,
-    };
+    throw new Error('Device battery hardware status is currently unavailable.');
   },
 };

@@ -139,18 +139,27 @@ export class AIOrchestrator {
         let confirmationMsg = '';
         if (toolCall.tool === 'get_battery') {
           const resObj = typeof result === 'string' ? JSON.parse(result) : result;
-          confirmationMsg = `Your device battery is currently at ${resObj.batteryLevel ?? 84}%${resObj.isCharging ? ' (charging)' : ''}.`;
+          if (resObj && typeof resObj.batteryLevel === 'number') {
+            confirmationMsg = `Your device battery is currently at ${resObj.batteryLevel}%${resObj.isCharging ? ' (charging)' : ''}.`;
+          } else {
+            confirmationMsg = resObj?.error || resObj?.message || 'Battery status is currently unavailable.';
+          }
         } else if (toolCall.tool === 'set_alarm') {
-          const formattedMinutes = (toolCall.params.minutes ?? 0).toString().padStart(2, '0');
-          confirmationMsg = `Alarm set for ${toolCall.params.hour ?? 7}:${formattedMinutes} (${toolCall.params.label || 'Voice Alarm'}).`;
+          if (result?.status === 'success' && result?.message) {
+            confirmationMsg = result.message;
+          } else {
+            const formattedMinutes = (toolCall.params.minutes ?? 0).toString().padStart(2, '0');
+            confirmationMsg = `Alarm set for ${toolCall.params.hour ?? 0}:${formattedMinutes}${toolCall.params.label ? ` (${toolCall.params.label})` : ''}.`;
+          }
         } else if (toolCall.tool === 'toggle_torch') {
-          confirmationMsg = `Flashlight is now turned ${toolCall.params.enabled ? 'ON' : 'OFF'}.`;
+          const isEnabled = result?.torchEnabled !== undefined ? result.torchEnabled : toolCall.params.enabled;
+          confirmationMsg = `Flashlight is now turned ${isEnabled ? 'ON' : 'OFF'}.`;
         } else if (toolCall.tool === 'create_note') {
-          confirmationMsg = `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
+          confirmationMsg = result?.message || `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
         } else if (toolCall.tool === 'create_calendar_event') {
-          confirmationMsg = `Event "${toolCall.params.title}" added to your local calendar.`;
+          confirmationMsg = result?.message || `Event "${toolCall.params.title}" added to your local calendar.`;
         } else if (toolCall.tool === 'delete_calendar_event') {
-          confirmationMsg = `Calendar event deleted.`;
+          confirmationMsg = result?.message || `Calendar event "${toolCall.params.eventId}" deleted.`;
         } else if (toolCall.tool === 'save_memory') {
           confirmationMsg = `Remembered: "${toolCall.params.fact}".`;
         } else {

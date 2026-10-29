@@ -1,5 +1,6 @@
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
+import { useMemoryStore } from '../../state/useMemoryStore';
 
 /**
  * High-Performance Local Cognitive Engine for On-Device Offline Execution.
@@ -123,15 +124,23 @@ export class MockSimulationRuntime implements IModelRuntime {
       } else if (lower.includes('remember that') || lower.includes('remember:')) {
         const fact = userText.replace(/.*remember (that\s*)?/i, '').trim();
         fullResponse = `{"tool": "save_memory", "params": {"fact": "${fact}", "category": "personal_fact"}}`;
-      } else if (lower.includes('gate code') || lower.includes('access code') || lower.includes('gate access')) {
-        fullResponse = 'Your gate access code is **4821**, retrieved from your private on-device memory vault.';
+      } else if (lower.includes('gate code') || lower.includes('access code') || lower.includes('what is my') || lower.includes('do you remember')) {
+        const found = useMemoryStore.getState().searchMemories(userText);
+        if (found.length > 0) {
+          fullResponse = `Retrieved from your private on-device memory vault:\n` +
+            found.map((m) => `• ${m.factText}`).join('\n');
+        } else {
+          fullResponse = `I don't have any saved memory matching that in your private on-device vault. You can say "Remember that..." to save it.`;
+        }
       } else if (lower.includes('note') && (lower.includes('create') || lower.includes('take') || lower.includes('save') || lower.includes('write'))) {
-        const noteContent = userText.replace(/.*(?:note|take note|write note|save note)\s*(?:that|about|:)?\s*/i, '').trim() || 'Check maintenance checklist.';
+        const noteContent = userText.replace(/.*(?:note|take note|write note|save note)\s*(?:that|about|:)?\s*/i, '').trim() || userText;
         fullResponse = `{"tool": "create_note", "params": {"title": "Field Note", "content": "${noteContent}"}}`;
       } else if (lower.includes('delete') && (lower.includes('calendar') || lower.includes('event'))) {
-        fullResponse = `{"tool": "delete_calendar_event", "params": {"eventId": "event-901", "reason": "User requested deletion"}}`;
+        const target = userText.replace(/.*(?:delete|cancel)\s*(?:calendar|event|meeting)?\s*/i, '').trim() || 'event';
+        fullResponse = `{"tool": "delete_calendar_event", "params": {"eventId": "${target}", "reason": "User requested deletion"}}`;
       } else if (lower.includes('calendar') || lower.includes('schedule') || lower.includes('meeting')) {
-        fullResponse = `{"tool": "create_calendar_event", "params": {"title": "Meeting", "time": "14:00"}}`;
+        const title = userText.replace(/.*(?:calendar|event|schedule|meeting)\s*(?:for|about|to)?\s*/i, '').trim() || 'Calendar Event';
+        fullResponse = `{"tool": "create_calendar_event", "params": {"title": "${title}", "time": "scheduled"}}`;
       }
       // 8. Dynamic Cognitive Explanations (Physics, Tech, Lifestyle, Advice)
       else if (lower.includes('quantum')) {
