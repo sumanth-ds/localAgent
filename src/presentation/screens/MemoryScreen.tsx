@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { DesignTokens } from '../../constants/DesignTokens';
 import type { MemoryRecord } from '../../types/memory';
@@ -34,7 +34,11 @@ export const MemoryScreen: React.FC = () => {
   );
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
+    >
       <Text style={styles.title}>Private Memory Vault</Text>
       <Text style={styles.subtitle}>Retained locally in encrypted SQLite. Never uploaded.</Text>
 
@@ -64,8 +68,9 @@ export const MemoryScreen: React.FC = () => {
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -76,23 +81,23 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   title: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
     color: DesignTokens.colors.textPrimary,
   },
   subtitle: {
     fontSize: 12,
-    color: DesignTokens.colors.textSecondary,
+    color: DesignTokens.colors.textMuted,
     marginBottom: 16,
   },
   searchBar: {
     backgroundColor: DesignTokens.colors.surfaceDark,
-    color: DesignTokens.colors.textPrimary,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: DesignTokens.colors.textPrimary,
     marginBottom: 12,
   },
   addSection: {
@@ -103,11 +108,12 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     backgroundColor: DesignTokens.colors.surfaceDark,
-    color: DesignTokens.colors.textPrimary,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
     borderColor: DesignTokens.colors.borderDark,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: DesignTokens.colors.textPrimary,
   },
   addBtn: {
     backgroundColor: DesignTokens.colors.accentPrimary,
@@ -118,16 +124,17 @@ const styles = StyleSheet.create({
   addBtnText: {
     color: '#FFF',
     fontWeight: '700',
+    fontSize: 14,
   },
   list: {
-    paddingBottom: 24,
+    paddingBottom: 100,
   },
   card: {
     backgroundColor: DesignTokens.colors.surfaceDark,
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
+    borderRadius: 8,
+    padding: 12,
     marginBottom: 10,
   },
   cardHeader: {
@@ -136,24 +143,27 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   categoryBadge: {
-    color: DesignTokens.colors.accentPrimary,
-    fontSize: 11,
+    fontSize: 10,
+    color: DesignTokens.colors.accentSecondary,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   deleteBtn: {
-    color: DesignTokens.colors.accentDanger,
     fontSize: 11,
-    fontWeight: '700',
+    color: DesignTokens.colors.accentDanger,
   },
   factText: {
     color: DesignTokens.colors.textPrimary,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
     marginBottom: 6,
   },
   meta: {
+    fontSize: 10,
     color: DesignTokens.colors.textMuted,
-    fontSize: 11,
   },
 });

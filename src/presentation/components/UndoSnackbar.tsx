@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
 import { DesignTokens } from '../../constants/DesignTokens';
 
@@ -15,7 +15,9 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   onUndo,
   onDismiss,
 }) => {
-  const [slideAnim] = useState(new Animated.Value(80));
+  const slideAnim = useRef(new Animated.Value(80)).current;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   useEffect(() => {
     if (visible) {
@@ -26,7 +28,7 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
       }).start();
 
       const timer = setTimeout(() => {
-        onDismiss();
+        onDismissRef.current?.();
       }, 5000);
 
       return () => clearTimeout(timer);
@@ -37,7 +39,7 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
         useNativeDriver: true,
       }).start();
     }
-  }, [visible, onDismiss, slideAnim]);
+  }, [visible, slideAnim]);
 
   if (!visible) return null;
 

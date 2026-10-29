@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { DesignTokens } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
@@ -17,6 +17,8 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   onCancel,
 }) => {
   const [countdown, setCountdown] = useState(10);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   useEffect(() => {
     if (!visible) {
@@ -24,11 +26,12 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       return;
     }
 
+    setCountdown(10);
     const interval = setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          onCancel(); // Automatic cancel upon timeout
+          onCancelRef.current?.(); // Automatic cancel upon timeout
           return 0;
         }
         return prev - 1;
@@ -36,7 +39,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [visible, onCancel]);
+  }, [visible]);
 
   if (!toolCall) return null;
 

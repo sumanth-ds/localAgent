@@ -1,14 +1,17 @@
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, Text } from 'react-native';
 import { DesignTokens } from '../../constants/DesignTokens';
+import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import type { ConversationStatus } from '../../types/voice';
 
 interface VoiceOrbProps {
   status: ConversationStatus;
-  rmsLevel: number;
+  rmsLevel?: number;
 }
 
-export const VoiceOrb: React.FC<VoiceOrbProps> = ({ status, rmsLevel }) => {
+export const VoiceOrb: React.FC<VoiceOrbProps> = ({ status, rmsLevel: propRms }) => {
+  const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
+  const rmsLevel = propRms !== undefined ? propRms : storeRms;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
 

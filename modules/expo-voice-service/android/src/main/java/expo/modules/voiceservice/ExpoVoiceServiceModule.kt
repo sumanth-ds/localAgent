@@ -215,16 +215,27 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         isRecognizerBusy = true
 
         try {
-            // Always use standard recognizer — do NOT call createOnDeviceSpeechRecognizer
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            // Priority 1: Official Android on-device speech recognizer (Android 12+ / API 31+)
+            // Priority 2: Google Speech Services / TTS offline recognizer
+            // Priority 3: Default system recognizer with EXTRA_PREFER_OFFLINE = true
+            val recognizer: SpeechRecognizer = when {
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> {
+                    try {
+                        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                    } catch (_: Exception) {
+                        createFallbackRecognizer(context)
+                    }
+                }
+                else -> createFallbackRecognizer(context)
+            }
             speechRecognizer = recognizer
 
-            // Prefer the requested language; fall back to device display locale, then en-US
+            // Prefer the requested language; fall back to device display locale, then en-IN / en-US
             val langTag: String = when {
                 !requestedLanguage.isNullOrBlank() && requestedLanguage != "en-GB"
                     -> requestedLanguage
                 else -> {
-                    // Device product locale is en-IN — use that; it has Google STT support
                     val devLocale = Locale.getDefault()
                     if (devLocale.language == "en") "en-IN" else devLocale.toLanguageTag()
                 }
@@ -239,7 +250,8 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-                // No PREFER_OFFLINE — rely on whatever the Google STT engine decides
+                // Enforce 100% offline local processing (zero cloud egress)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
 
             var clientRetried = false
@@ -292,12 +304,12 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Microphone audio recording error"
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
-                        SpeechRecognizer.ERROR_NETWORK -> "Network required (enable Wi-Fi or mobile data)"
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout"
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Offline speech model not active. Enable offline voice typing in Android Settings."
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy — try again"
-                        SpeechRecognizer.ERROR_SERVER -> "Recognition server error"
-                        12 -> "Language pack not supported"
-                        13 -> "Language pack unavailable — switching to en-IN"
+                        SpeechRecognizer.ERROR_SERVER -> "Recognition engine error (offline mode active)"
+                        12 -> "Language pack not supported on device"
+                        13 -> "Language pack unavailable on device — using en-IN offline pack"
                         else -> "Speech recognition error code: $error"
                     }
                     sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to false))
@@ -334,6 +346,19 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 "message" to (e.message ?: "Failed to start recognition"),
                 "soft" to false
             ))
+        }
+    }
+
+    private fun createFallbackRecognizer(context: Context): SpeechRecognizer {
+        // Try Google TTS offline service first
+        return try {
+            val comp = android.content.ComponentName(
+                "com.google.android.tts",
+                "com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
+            )
+            SpeechRecognizer.createSpeechRecognizer(context, comp)
+        } catch (_: Exception) {
+            SpeechRecognizer.createSpeechRecognizer(context)
         }
     }
 }

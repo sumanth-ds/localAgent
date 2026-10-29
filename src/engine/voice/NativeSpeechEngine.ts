@@ -37,19 +37,24 @@ export class NativeSpeechEngine {
     try {
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechReady', () => {
-          this.setState('LISTENING');
+          // Only transition if a session was actively requested (prevents ghost wake-ups on navigation)
+          if (this.state === 'STARTING') {
+            this.setState('LISTENING');
+          }
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechStart', () => {
-          this.setState('RECORDING');
+          if (this.state === 'STARTING' || this.state === 'LISTENING') {
+            this.setState('RECORDING');
+          }
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechRms', (data: { rms?: number }) => {
-          if (data && typeof data.rms === 'number') {
+          if (this.state !== 'IDLE' && data && typeof data.rms === 'number') {
             // Normalize RMS dB (-2 to 10 typical Android range) to 0.0 - 1.0 for visualizer
             const normalized = Math.max(0.1, Math.min(1.0, (data.rms + 2) / 10));
             useAudioVisualizerStore.getState().setAudioMetrics(normalized);
@@ -59,7 +64,7 @@ export class NativeSpeechEngine {
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
-          if (data?.text && this.callbacks.onPartialResult) {
+          if (this.state !== 'IDLE' && data?.text && this.callbacks.onPartialResult) {
             this.callbacks.onPartialResult(data.text);
           }
         })
@@ -67,6 +72,7 @@ export class NativeSpeechEngine {
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechResults', (data: { text?: string }) => {
+          if (this.state === 'IDLE') return;
           this.setState('IDLE');
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           if (data?.text && this.callbacks.onFinalResult) {
@@ -188,14 +194,15 @@ export class NativeSpeechEngine {
   }
 
   async stopListening(): Promise<boolean> {
+    this.callbacks = {}; // Invalidate callbacks immediately to discard any trailing binder events
+    this.state = 'IDLE';
+    useAudioVisualizerStore.getState().setAudioMetrics(0.05);
+
     if (!ExpoVoiceService || typeof ExpoVoiceService.stopSpeechRecognition !== 'function') return false;
     try {
       await ExpoVoiceService.stopSpeechRecognition();
-      this.setState('IDLE');
-      useAudioVisualizerStore.getState().setAudioMetrics(0.05);
       return true;
     } catch (_: any) {
-      this.setState('IDLE');
       return false;
     }
   }

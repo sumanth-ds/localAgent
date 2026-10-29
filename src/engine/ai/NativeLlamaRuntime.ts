@@ -1,58 +1,70 @@
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
-import ExpoLocalAi from '../../../modules/expo-local-ai/src';
-import { MockSimulationRuntime } from './MockSimulationRuntime';
+import { initLlama, type LlamaContext } from 'llama.rn';
 
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
-  private localEngine = new MockSimulationRuntime();
+  private context: LlamaContext | null = null;
+  private activeModelPath = '';
 
-  async initialize(): Promise<boolean> {
-    if (!ExpoLocalAi) {
-      console.warn('[NativeLlamaRuntime] Native ExpoLocalAi module not linked, using local engine.');
-      return false;
-    }
+  async initialize(modelPath?: string): Promise<boolean> {
+    const targetPath = modelPath || '/data/user/0/com.localagent/files/models/qwen2.5-0.5b-instruct-q4_k_m.gguf';
     try {
-      this.ready = await ExpoLocalAi.loadModel('models/qwen2.5-0.5b.gguf', 2048, 4);
-      return this.ready;
+      this.context = await initLlama({
+        model: targetPath,
+        n_ctx: 2048,
+        n_threads: 4,
+        use_mlock: true,
+      });
+      this.ready = true;
+      this.activeModelPath = targetPath;
+      return true;
     } catch (e) {
-      console.warn('[NativeLlamaRuntime] Native llama model not loaded yet, using local engine:', e);
+      console.warn('[NativeLlamaRuntime] Model init:', e);
+      this.ready = false;
       return false;
     }
   }
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
-    // If native C++ engine is loaded and responsive, execute native inference
-    if (this.ready && ExpoLocalAi) {
-      try {
-        const result = await ExpoLocalAi.infer(prompt, 512, 0.2);
-        if (result && result.trim().length > 0) {
-          if (options.onComplete) options.onComplete(result);
-          return result;
-        }
-      } catch (err) {
-        console.warn('[NativeLlamaRuntime] Native infer call error, falling back to on-device engine:', err);
-      }
+    if (!this.ready || !this.context) {
+      const err = 'Local AI model is not available. Check model installation and runtime initialization in Model Settings.';
+      if (options.onComplete) options.onComplete(err);
+      throw new Error(err);
     }
 
-    // Always run through on-device local cognitive engine for dynamic generation
-    return this.localEngine.generate(prompt, options);
+    try {
+      const completion = await this.context.completion(
+        {
+          prompt,
+          n_predict: 256,
+          temperature: 0.3,
+        },
+        (data) => {
+          if (options.onToken && data.token) {
+            options.onToken(data.token);
+          }
+        }
+      );
+      const text = completion.text || '';
+      if (options.onComplete) options.onComplete(text);
+      return text;
+    } catch (e: any) {
+      throw new Error(`On-device inference failed: ${e.message}`);
+    }
   }
 
   cancel(): void {
-    if (this.ready && ExpoLocalAi) {
-      ExpoLocalAi.cancelGeneration();
+    if (this.context) {
+      this.context.stopCompletion().catch(() => {});
     }
-    this.localEngine.cancel();
   }
 
   isReady(): boolean {
-    return this.ready || this.localEngine.isReady();
+    return this.ready;
   }
 
   getRuntimeName(): string {
-    return this.ready
-      ? 'On-Device C++ llama.cpp (ARM64 NEON)'
-      : 'On-Device Local Neural Engine (Offline)';
+    return 'On-Device llama.cpp ARM64 NEON';
   }
 }

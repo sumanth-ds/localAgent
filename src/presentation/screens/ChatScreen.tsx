@@ -61,6 +61,10 @@ export const ChatScreen: React.FC = () => {
 
   // ─── STT Callbacks — stable refs, no re-registration on every render ───────
   useEffect(() => {
+    // Reset STT state on screen mount so navigating to Chat never auto-activates mic
+    setSttState('IDLE');
+    speechEngine.stopListening().catch(() => {});
+
     speechEngine.setCallbacks({
       onStateChange: (newState) => setSttState(newState),
       onPartialResult: (partial) => setInputText(partial),

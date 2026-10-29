@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { SimulationModeBanner } from '../components/SimulationModeBanner';
@@ -6,7 +6,6 @@ import { ConfirmationModal } from '../components/ConfirmationModal';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { AppIcon } from '../components/AppIcon';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
-import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
@@ -18,8 +17,12 @@ const orchestrator = new AIOrchestrator();
 
 export const HomeScreen: React.FC = () => {
   const theme = useTheme();
-  const { status, streamingResponse, activeToolName, error, setError, setStatus } = useVoiceSessionStore();
-  const { rmsLevel } = useAudioVisualizerStore();
+
+  // Granular Zustand subscriptions to avoid whole-screen re-render storms
+  const status = useVoiceSessionStore((s) => s.status);
+  const streamingResponse = useVoiceSessionStore((s) => s.streamingResponse);
+  const activeToolName = useVoiceSessionStore((s) => s.activeToolName);
+  const error = useVoiceSessionStore((s) => s.error);
 
   const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
@@ -28,11 +31,74 @@ export const HomeScreen: React.FC = () => {
   const [undoMessage, setUndoMessage] = useState('');
 
   const wakeWordRef = useRef<WakeWordEngine | null>(null);
+  const isListeningRef = useRef(false);
 
-  // Initialize WakeWordEngine
+  // ─── Voice Input Handlers ──────────────────────────────────────────────────
+  const startVoiceInput = useCallback(async () => {
+    if (isListeningRef.current) return;
+    isListeningRef.current = true;
+
+    useVoiceSessionStore.getState().setError(null);
+    const speechEngine = NativeSpeechEngine.getInstance();
+
+    speechEngine.setCallbacks({
+      onStateChange: (st) => {
+        if (st === 'RECORDING' || st === 'LISTENING') {
+          useVoiceSessionStore.getState().setStatus('LISTENING');
+        } else if (st === 'PROCESSING') {
+          useVoiceSessionStore.getState().setStatus('THINKING');
+        }
+      },
+      onPartialResult: (partialText) => {
+        useVoiceSessionStore.getState().setStreamingResponse(partialText);
+      },
+      onFinalResult: async (finalText) => {
+        isListeningRef.current = false;
+        if (finalText && finalText.trim()) {
+          useVoiceSessionStore.getState().setStreamingResponse(finalText);
+          await orchestrator.processUtterance(finalText.trim());
+        } else {
+          useVoiceSessionStore.getState().setStatus('IDLE');
+        }
+      },
+      onError: (err) => {
+        isListeningRef.current = false;
+        if (err.toLowerCase().includes('no speech') || err.toLowerCase().includes('no match')) {
+          useVoiceSessionStore.getState().setStatus('IDLE');
+          useVoiceSessionStore.getState().setStreamingResponse('');
+        } else {
+          useVoiceSessionStore.getState().setError(err);
+        }
+      },
+    });
+
+    useVoiceSessionStore.getState().setStatus('LISTENING');
+    useVoiceSessionStore.getState().setStreamingResponse('Listening... Speak now.');
+    const ok = await speechEngine.startListening();
+    if (!ok) {
+      isListeningRef.current = false;
+      useVoiceSessionStore.getState().setStatus('IDLE');
+    }
+  }, []);
+
+  const stopVoiceInput = useCallback(async () => {
+    isListeningRef.current = false;
+    const speechEngine = NativeSpeechEngine.getInstance();
+    await speechEngine.stopListening();
+    useVoiceSessionStore.getState().setStatus('IDLE');
+  }, []);
+
+  const startVoiceInputRef = useRef(startVoiceInput);
+  startVoiceInputRef.current = startVoiceInput;
+
+  // ─── Initialize WakeWordEngine ─────────────────────────────────────────────
   useEffect(() => {
+    // Ensure clean idle state upon screen focus / navigation
+    useVoiceSessionStore.getState().setStatus('IDLE');
+    isListeningRef.current = false;
+
     const engine = new WakeWordEngine(() => {
-      handleWakeWordTriggered();
+      startVoiceInputRef.current();
     });
     wakeWordRef.current = engine;
 
@@ -41,64 +107,14 @@ export const HomeScreen: React.FC = () => {
     }
 
     return () => {
+      isListeningRef.current = false;
       engine.stopListening().catch(() => {});
       NativeSpeechEngine.getInstance().stopListening().catch(() => {});
+      useVoiceSessionStore.getState().setStatus('IDLE');
     };
-  }, []);
+  }, [wakeWordEnabled]);
 
-  const startVoiceInput = async () => {
-    setError(null);
-    const speechEngine = NativeSpeechEngine.getInstance();
-    speechEngine.setCallbacks({
-      onStateChange: (st) => {
-        if (st === 'RECORDING' || st === 'LISTENING') {
-          setStatus('LISTENING');
-        } else if (st === 'PROCESSING') {
-          setStatus('THINKING');
-        }
-      },
-      onPartialResult: (partialText) => {
-        useVoiceSessionStore.getState().setStreamingResponse(partialText);
-      },
-      onFinalResult: async (finalText) => {
-        if (finalText && finalText.trim()) {
-          useVoiceSessionStore.getState().setStreamingResponse(finalText);
-          await orchestrator.processUtterance(finalText.trim());
-        } else {
-          setStatus('IDLE');
-        }
-      },
-      onError: (err) => {
-        // Soft errors (no speech detected, no match) just return to idle — do NOT show error state
-        if (err.toLowerCase().includes('no speech') || err.toLowerCase().includes('no match')) {
-          setStatus('IDLE');
-          useVoiceSessionStore.getState().setStreamingResponse('');
-        } else {
-          setError(err);
-          setStatus('ERROR');
-        }
-      },
-    });
-
-    setStatus('LISTENING');
-    useVoiceSessionStore.getState().setStreamingResponse('Listening... Speak now.');
-    const ok = await speechEngine.startListening();
-    if (!ok) {
-      setStatus('IDLE');
-    }
-  };
-
-  const stopVoiceInput = async () => {
-    const speechEngine = NativeSpeechEngine.getInstance();
-    await speechEngine.stopListening();
-    setStatus('IDLE');
-  };
-
-  const handleWakeWordTriggered = async () => {
-    await startVoiceInput();
-  };
-
-  const handleToggleWakeWord = async (val: boolean) => {
+  const handleToggleWakeWord = useCallback(async (val: boolean) => {
     setWakeWordEnabled(val);
     if (wakeWordRef.current) {
       if (val) {
@@ -107,10 +123,10 @@ export const HomeScreen: React.FC = () => {
         await wakeWordRef.current.stopListening();
       }
     }
-  };
+  }, []);
 
-  const handleSimulateCommand = async (cmd: string) => {
-    setError(null);
+  const handleSimulateCommand = useCallback(async (cmd: string) => {
+    useVoiceSessionStore.getState().setError(null);
     if (cmd.toLowerCase().includes('delete') || cmd.toLowerCase().includes('purge')) {
       setPendingToolCall({
         tool: 'delete_calendar_event',
@@ -126,16 +142,37 @@ export const HomeScreen: React.FC = () => {
       setUndoMessage(`Executed: ${cmd}. Tap to undo.`);
       setUndoVisible(true);
     }
-  };
+  }, []);
 
-  const handleMicToggle = async () => {
-    setError(null);
+  const handleMicToggle = useCallback(async () => {
+    useVoiceSessionStore.getState().setError(null);
     if (status === 'LISTENING') {
       await stopVoiceInput();
     } else {
       await startVoiceInput();
     }
-  };
+  }, [status, startVoiceInput, stopVoiceInput]);
+
+  const handleConfirm = useCallback(() => {
+    setConfirmModalVisible(false);
+    setPendingToolCall(null);
+    useVoiceSessionStore.getState().appendStreamingResponse('High-risk action confirmed & executed.');
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    setConfirmModalVisible(false);
+    setPendingToolCall(null);
+    useVoiceSessionStore.getState().appendStreamingResponse('Action rejected by user.');
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoVisible(false);
+    useVoiceSessionStore.getState().appendStreamingResponse('Action undone.');
+  }, []);
+
+  const handleDismissUndo = useCallback(() => {
+    setUndoVisible(false);
+  }, []);
 
   return (
     <View style={[styles.outer, { backgroundColor: theme.background }]}>
@@ -150,9 +187,22 @@ export const HomeScreen: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.orbWrapper}>
-          <VoiceOrb status={status} rmsLevel={rmsLevel} />
-        </View>
+        <TouchableOpacity
+          style={styles.orbWrapper}
+          onPress={handleMicToggle}
+          activeOpacity={0.85}
+        >
+          <VoiceOrb status={status} />
+          <Text style={[styles.orbHintText, { color: status === 'LISTENING' ? theme.accentPrimary : theme.textMuted }]}>
+            {status === 'LISTENING'
+              ? '● Listening... Tap to stop'
+              : status === 'THINKING'
+              ? 'Processing locally...'
+              : status === 'SPEAKING'
+              ? 'Speaking response...'
+              : 'Tap orb or mic to talk'}
+          </Text>
+        </TouchableOpacity>
 
         {/* Live Status and Response Box */}
         <View style={[styles.responseContainer, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
@@ -163,7 +213,7 @@ export const HomeScreen: React.FC = () => {
             {status === 'ERROR' && error ? error : (streamingResponse || 'Say "Hey Agent" or tap a sample query below.')}
           </Text>
           {status === 'ERROR' && (
-            <TouchableOpacity onPress={() => setError(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+            <TouchableOpacity onPress={() => useVoiceSessionStore.getState().setError(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
               <Text style={{ color: theme.accentPrimary, fontSize: 13, fontWeight: '600' }}>Tap to clear error</Text>
             </TouchableOpacity>
           )}
@@ -280,27 +330,16 @@ export const HomeScreen: React.FC = () => {
       <ConfirmationModal
         visible={confirmModalVisible}
         toolCall={pendingToolCall}
-        onConfirm={() => {
-          setConfirmModalVisible(false);
-          setPendingToolCall(null);
-          useVoiceSessionStore.getState().appendStreamingResponse('High-risk action confirmed & executed.');
-        }}
-        onCancel={() => {
-          setConfirmModalVisible(false);
-          setPendingToolCall(null);
-          useVoiceSessionStore.getState().appendStreamingResponse('Action rejected by user.');
-        }}
+        onConfirm={handleConfirm}
+        onCancel={handleCancel}
       />
 
       {/* Tier 2 Reversible Action Undo Snackbar */}
       <UndoSnackbar
         visible={undoVisible}
         message={undoMessage}
-        onUndo={() => {
-          setUndoVisible(false);
-          useVoiceSessionStore.getState().appendStreamingResponse('Action undone.');
-        }}
-        onDismiss={() => setUndoVisible(false)}
+        onUndo={handleUndo}
+        onDismiss={handleDismissUndo}
       />
     </View>
   );
@@ -336,6 +375,12 @@ const styles = StyleSheet.create({
   orbWrapper: {
     alignItems: 'center',
     marginVertical: 18,
+  },
+  orbHintText: {
+    ...Typography.caption,
+    marginTop: 10,
+    fontWeight: '600',
+    letterSpacing: 0.5,
   },
   responseContainer: {
     marginHorizontal: 16,
@@ -419,7 +464,7 @@ const styles = StyleSheet.create({
   },
   micDock: {
     position: 'absolute',
-    bottom: 84,
+    bottom: 96,
     alignSelf: 'center',
     zIndex: 10,
   },
