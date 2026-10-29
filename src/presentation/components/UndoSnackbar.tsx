@@ -1,0 +1,94 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
+import { DesignTokens } from '../../constants/DesignTokens';
+
+interface UndoSnackbarProps {
+  visible: boolean;
+  message: string;
+  onUndo: () => void;
+  onDismiss: () => void;
+}
+
+export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
+  visible,
+  message,
+  onUndo,
+  onDismiss,
+}) => {
+  const [slideAnim] = useState(new Animated.Value(80));
+
+  useEffect(() => {
+    if (visible) {
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 250,
+        useNativeDriver: true,
+      }).start();
+
+      const timer = setTimeout(() => {
+        onDismiss();
+      }, 5000);
+
+      return () => clearTimeout(timer);
+    } else {
+      Animated.timing(slideAnim, {
+        toValue: 80,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [visible, onDismiss, slideAnim]);
+
+  if (!visible) return null;
+
+  return (
+    <Animated.View style={[styles.container, { transform: [{ translateY: slideAnim }] }]}>
+      <Text style={styles.message} numberOfLines={1}>
+        {message}
+      </Text>
+      <TouchableOpacity style={styles.undoBtn} onPress={onUndo}>
+        <Text style={styles.undoText}>UNDO</Text>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'absolute',
+    bottom: 75,
+    left: 16,
+    right: 16,
+    backgroundColor: DesignTokens.colors.surfaceElevated,
+    borderRadius: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderColor: DesignTokens.colors.accentPrimary,
+    borderWidth: 1,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+  },
+  message: {
+    color: DesignTokens.colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+    flex: 1,
+    marginRight: 8,
+  },
+  undoBtn: {
+    backgroundColor: DesignTokens.colors.accentPrimary,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  undoText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+});

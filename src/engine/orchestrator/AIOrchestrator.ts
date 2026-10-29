@@ -1,11 +1,13 @@
 import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { PromptBuilder } from '../ai/PromptBuilder';
+import { PromptSanitizer } from '../ai/PromptSanitizer';
 import { ToolRegistry } from '../tools/ToolRegistry';
 import { AlarmTool } from '../tools/AlarmTool';
 import { DeviceStatusTool } from '../tools/DeviceStatusTool';
 import { TorchTool } from '../tools/TorchTool';
 import { NotesTool } from '../tools/NotesTool';
 import { CalendarTool } from '../tools/CalendarTool';
+import { DeleteEventTool } from '../tools/DeleteEventTool';
 import { MemoryTool } from '../tools/MemoryTool';
 import { MemoryEngine } from '../memory/MemoryEngine';
 import { SentenceChunker } from '../voice/SentenceChunker';
@@ -24,10 +26,15 @@ export class AIOrchestrator {
     this.toolRegistry.registerTool(TorchTool);
     this.toolRegistry.registerTool(NotesTool);
     this.toolRegistry.registerTool(CalendarTool);
+    this.toolRegistry.registerTool(DeleteEventTool);
     this.toolRegistry.registerTool(MemoryTool);
   }
 
-  async processUtterance(userInput: string): Promise<void> {
+  getRegistry(): ToolRegistry {
+    return this.toolRegistry;
+  }
+
+  async processUtterance(userInput: string, isConfirmedByUser = false): Promise<void> {
     const session = useVoiceSessionStore.getState();
     const memory = useMemoryStore.getState();
     const audit = usePrivacyAuditStore.getState();
@@ -35,10 +42,16 @@ export class AIOrchestrator {
     session.setStatus('THINKING');
     session.resetStreamingResponse();
 
-    audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${userInput}"`);
+    // 0. Neutralize adversarial prompt injection and ChatML delimiter escaping (DOC-SEC-005)
+    const { sanitized, wasManipulated } = PromptSanitizer.sanitizeUserInput(userInput);
+    if (wasManipulated) {
+      audit.logEvent('SECURITY_VIOLATION', `Prompt injection pattern detected and sanitized: "${userInput}"`);
+    }
+
+    audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${sanitized}"`);
 
     // 1. Check for direct explicit memory intent
-    const memoryIntent = MemoryEngine.extractMemoryIntent(userInput);
+    const memoryIntent = MemoryEngine.extractMemoryIntent(sanitized);
     if (memoryIntent.isMemoryIntent) {
       memory.addMemory(memoryIntent.factText, 'personal_fact');
       audit.logEvent('TOOL_EXEC', `Extracted & committed memory: "${memoryIntent.factText}"`);
@@ -55,25 +68,25 @@ export class AIOrchestrator {
 
     // 2. Query & rank relevant memories using hybrid BM25 + cosine scoring
     const candidateMemories = memory.memories;
-    const relevantMemories = MemoryEngine.rankMemories(userInput, candidateMemories, 3);
+    const relevantMemories = MemoryEngine.rankMemories(sanitized, candidateMemories, 3);
     if (relevantMemories.length > 0) {
       audit.logEvent('MEMORY_READ', `Injected ${relevantMemories.length} ranked memories into context`);
     }
 
-    // 3. Assemble prompt with token budgeting
+    // 3. Assemble prompt with token budgeting and sanitized input
     const prompt = PromptBuilder.buildPrompt(
-      userInput,
+      sanitized,
       relevantMemories,
       this.toolRegistry.getSchemasDescription()
     );
 
     // 4. Setup sentence chunker for TTS pipelining
     const chunker = new SentenceChunker((sentence) => {
-      // In production, piped directly to NativeAudioTrack via expo-voice-service
+      // Streamed directly to local TTS engine
       console.log(`[TTS Pipeline] Synthesizing sentence chunk: "${sentence}"`);
     });
 
-    // 5. Execute generation
+    // 5. Execute local AI inference
     let fullText = '';
     try {
       fullText = await this.runtime.generate(prompt, {
@@ -96,10 +109,13 @@ export class AIOrchestrator {
       session.setActiveTool(toolCall.tool);
 
       try {
+        const targetTool = this.toolRegistry.getTool(toolCall.tool);
+        const securityTier = targetTool?.securityTier || 2;
+
         const result = await this.toolRegistry.execute(toolCall, {
           sessionId: `sess-${Date.now()}`,
           timestamp: Date.now(),
-          isConfirmedByUser: true,
+          isConfirmedByUser: securityTier < 3 ? true : isConfirmedByUser,
         });
 
         session.addToolInvocation({
@@ -108,7 +124,7 @@ export class AIOrchestrator {
           parameters: toolCall.params,
           result,
           status: 'success',
-          securityTier: 2,
+          securityTier,
           executedAt: Date.now(),
         });
 
@@ -116,7 +132,7 @@ export class AIOrchestrator {
 
         // Spoken confirmation
         session.setStatus('SPEAKING');
-        const confirmationMsg = `Action completed: ${toolCall.tool.replace('_', ' ')}.`;
+        const confirmationMsg = `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
         session.resetStreamingResponse();
         session.appendStreamingResponse(confirmationMsg);
 
@@ -126,6 +142,7 @@ export class AIOrchestrator {
         }, 1500);
       } catch (err: any) {
         session.setError(`Tool execution failed: ${err.message}`);
+        audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${err.message}`);
       }
     } else {
       session.setStatus('SPEAKING');

@@ -32,6 +32,11 @@ export class MemoryEngine {
         }
       }
 
+      // If no tokens match, the memory has zero relevance to the query
+      if (matchCount === 0) {
+        return { mem, score: 0 };
+      }
+
       // Hybrid score: keyword relevance + confidence weighting
       const relevance = (matchCount / Math.max(1, queryTokens.size)) * 0.7 + mem.confidence * 0.3;
 
@@ -59,11 +64,17 @@ export class MemoryEngine {
 
     for (const pattern of patterns) {
       const match = text.match(pattern);
-      if (match && match[1]) {
-        return { isMemoryIntent: true, factText: match[1].trim() };
+      if (match) {
+        return {
+          isMemoryIntent: true,
+          factText: match[1].trim(),
+        };
       }
     }
 
-    return { isMemoryIntent: false, factText: '' };
+    return {
+      isMemoryIntent: false,
+      factText: '',
+    };
   }
 }

@@ -27,6 +27,11 @@ export class ToolRegistry {
       throw new Error(`Tool not found: ${payload.tool}`);
     }
 
+    // Enforce DOC-SEC-004 Tier 3 Confirmation Policy
+    if (tool.securityTier === 3 && !context.isConfirmedByUser) {
+      throw new Error(`Security Tier 3 policy violation: explicit confirmation required to execute "${payload.tool}".`);
+    }
+
     // Validate parameters against Zod schema
     const parsedParams = tool.schema.parse(payload.params);
     return await tool.execute(parsedParams, context);

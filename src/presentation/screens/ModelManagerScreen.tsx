@@ -1,14 +1,33 @@
-import React from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useModelStore } from '../../state/useModelStore';
+import { ModelDownloader, type DownloadProgress } from '../../engine/ai/ModelDownloader';
 import { DesignTokens } from '../../constants/DesignTokens';
 import type { ModelInfo } from '../../constants/ModelCatalog';
 
+const downloader = new ModelDownloader();
+
 export const ModelManagerScreen: React.FC = () => {
   const { models, activeModelId, setActiveModel } = useModelStore();
+  const [downloadStates, setDownloadStates] = useState<Record<string, DownloadProgress>>({});
+
+  const handleDownload = async (modelId: string) => {
+    downloader.setProgressCallback((prog) => {
+      setDownloadStates((prev) => ({ ...prev, [modelId]: prog }));
+    });
+
+    try {
+      await downloader.downloadModel(modelId);
+      setActiveModel(modelId);
+    } catch (e: any) {
+      console.error(e);
+    }
+  };
 
   const renderItem = ({ item }: { item: ModelInfo }) => {
     const isActive = item.id === activeModelId;
+    const progress = downloadStates[item.id];
+    const isDownloading = progress?.status === 'downloading' || progress?.status === 'verifying';
 
     return (
       <View style={[styles.card, isActive && styles.cardActive]}>
@@ -19,15 +38,37 @@ export const ModelManagerScreen: React.FC = () => {
           </Text>
         </View>
         <Text style={styles.description}>{item.description}</Text>
+
         <View style={styles.metaRow}>
           <Text style={styles.meta}>Params: {item.parameterCount}</Text>
           <Text style={styles.meta}>Size: {item.formattedSize}</Text>
           <Text style={styles.meta}>RAM: {item.minRamRequirementMb} MB</Text>
         </View>
-        {!isActive && (
-          <TouchableOpacity style={styles.switchBtn} onPress={() => setActiveModel(item.id)}>
-            <Text style={styles.switchBtnText}>Select Model</Text>
-          </TouchableOpacity>
+
+        {isDownloading && (
+          <View style={styles.progressContainer}>
+            <View style={styles.progressHeader}>
+              <Text style={styles.progressLabel}>
+                {progress.status === 'verifying' ? 'Verifying SHA-256 Checksum...' : `Downloading (${progress.percentage}%)`}
+              </Text>
+              <ActivityIndicator size="small" color={DesignTokens.colors.accentPrimary} />
+            </View>
+            <View style={styles.progressBar}>
+              <View style={[styles.progressFill, { width: `${progress.percentage}%` }]} />
+            </View>
+          </View>
+        )}
+
+        {!isActive && !isDownloading && (
+          <View style={styles.btnRow}>
+            <TouchableOpacity style={styles.switchBtn} onPress={() => setActiveModel(item.id)}>
+              <Text style={styles.switchBtnText}>Set as Active</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.downloadBtn} onPress={() => handleDownload(item.id)}>
+              <Text style={styles.downloadBtnText}>Verify / Re-download</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     );
@@ -121,8 +162,49 @@ const styles = StyleSheet.create({
     color: DesignTokens.colors.textMuted,
     fontSize: 11,
   },
-  switchBtn: {
+  progressContainer: {
     marginTop: 10,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  progressLabel: {
+    color: DesignTokens.colors.accentPrimary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  progressBar: {
+    height: 6,
+    backgroundColor: DesignTokens.colors.surfaceElevated,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: DesignTokens.colors.accentPrimary,
+  },
+  btnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  switchBtn: {
+    flex: 1,
+    backgroundColor: DesignTokens.colors.accentPrimary,
+    paddingVertical: 8,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  switchBtnText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  downloadBtn: {
+    flex: 1,
     backgroundColor: DesignTokens.colors.surfaceElevated,
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
@@ -130,8 +212,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     alignItems: 'center',
   },
-  switchBtnText: {
-    color: DesignTokens.colors.textPrimary,
+  downloadBtnText: {
+    color: DesignTokens.colors.textSecondary,
     fontSize: 12,
     fontWeight: '600',
   },

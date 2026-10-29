@@ -1,12 +1,14 @@
-import React from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
-import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, Modal, ScrollView } from 'react-native';
+import { usePrivacyAuditStore, type AuditEventType } from '../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { DesignTokens } from '../../constants/DesignTokens';
 
 export const PrivacyDashboardScreen: React.FC = () => {
-  const { totalBytesEgress, auditEvents, clearLogs } = usePrivacyAuditStore();
+  const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
   const { clearAll } = useMemoryStore();
+  const [exportModalVisible, setExportModalVisible] = useState(false);
+  const [exportedContent, setExportedContent] = useState('');
 
   const handlePurgeAll = () => {
     Alert.alert(
@@ -27,6 +29,27 @@ export const PrivacyDashboardScreen: React.FC = () => {
     );
   };
 
+  const handleExport = () => {
+    const json = exportAuditJson();
+    setExportedContent(json);
+    setExportModalVisible(true);
+  };
+
+  const getTagColor = (type: AuditEventType) => {
+    switch (type) {
+      case 'SECURITY_VIOLATION':
+        return DesignTokens.colors.error;
+      case 'MIC_ACCESS':
+        return DesignTokens.colors.accentPrimary;
+      case 'TOOL_EXEC':
+        return DesignTokens.colors.warning;
+      case 'MEMORY_READ':
+        return DesignTokens.colors.textSecondary;
+      default:
+        return DesignTokens.colors.success;
+    }
+  };
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Privacy Dashboard</Text>
@@ -38,22 +61,48 @@ export const PrivacyDashboardScreen: React.FC = () => {
         <Text style={styles.meterSubtext}>100% of reasoning, voice & memories remain on device</Text>
       </View>
 
-      <TouchableOpacity style={styles.purgeBtn} onPress={handlePurgeAll}>
-        <Text style={styles.purgeBtnText}>🚨 Shred All Memories & Local Data</Text>
-      </TouchableOpacity>
+      <View style={styles.actionRow}>
+        <TouchableOpacity style={styles.exportBtn} onPress={handleExport}>
+          <Text style={styles.exportBtnText}>📋 Export Audit JSON</Text>
+        </TouchableOpacity>
 
-      <Text style={styles.logTitle}>Device Audit Trail</Text>
+        <TouchableOpacity style={styles.purgeBtn} onPress={handlePurgeAll}>
+          <Text style={styles.purgeBtnText}>🚨 Shred Data</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.logTitle}>Device Audit Trail ({auditEvents.length} events)</Text>
       <FlatList
         data={auditEvents}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <View style={styles.logItem}>
-            <Text style={styles.logType}>{item.type}</Text>
+            <View style={styles.logHeader}>
+              <Text style={[styles.logType, { color: getTagColor(item.type) }]}>{item.type}</Text>
+              <Text style={styles.logTime}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
+            </View>
             <Text style={styles.logDesc}>{item.description}</Text>
-            <Text style={styles.logTime}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
           </View>
         )}
       />
+
+      {/* Audit Export Modal */}
+      <Modal visible={exportModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Local Audit Export (DOC-DAT-007)</Text>
+            <ScrollView style={styles.modalBody}>
+              <Text style={styles.modalJson}>{exportedContent}</Text>
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.closeBtn}
+              onPress={() => setExportModalVisible(false)}
+            >
+              <Text style={styles.closeBtnText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -99,24 +148,43 @@ const styles = StyleSheet.create({
     color: '#D1FAE5',
     fontSize: 12,
   },
-  purgeBtn: {
-    backgroundColor: DesignTokens.colors.surfaceElevated,
-    borderColor: DesignTokens.colors.accentDanger,
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+  },
+  exportBtn: {
+    flex: 1,
+    backgroundColor: DesignTokens.colors.surfaceDark,
+    borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
-    marginBottom: 18,
+  },
+  exportBtnText: {
+    color: DesignTokens.colors.accentPrimary,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  purgeBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    borderColor: DesignTokens.colors.error,
+    borderWidth: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
   },
   purgeBtnText: {
-    color: DesignTokens.colors.accentDanger,
+    color: DesignTokens.colors.error,
     fontWeight: '700',
     fontSize: 13,
   },
   logTitle: {
-    color: DesignTokens.colors.textSecondary,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
+    color: DesignTokens.colors.textPrimary,
     marginBottom: 8,
   },
   logItem: {
@@ -124,21 +192,66 @@ const styles = StyleSheet.create({
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
     borderRadius: 8,
-    padding: 10,
-    marginBottom: 6,
+    padding: 12,
+    marginBottom: 8,
+  },
+  logHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
   logType: {
-    color: DesignTokens.colors.accentPrimary,
     fontSize: 11,
-    fontWeight: '700',
-  },
-  logDesc: {
-    color: DesignTokens.colors.textPrimary,
-    fontSize: 12,
-    marginVertical: 2,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   logTime: {
     color: DesignTokens.colors.textMuted,
-    fontSize: 10,
+    fontSize: 11,
+  },
+  logDesc: {
+    color: DesignTokens.colors.textPrimary,
+    fontSize: 13,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalContent: {
+    backgroundColor: DesignTokens.colors.surfaceDark,
+    borderColor: DesignTokens.colors.borderDark,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 16,
+    maxHeight: '80%',
+  },
+  modalTitle: {
+    color: DesignTokens.colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 12,
+  },
+  modalBody: {
+    backgroundColor: '#0a0d14',
+    padding: 10,
+    borderRadius: 6,
+    marginBottom: 12,
+  },
+  modalJson: {
+    color: '#10B981',
+    fontFamily: 'monospace',
+    fontSize: 11,
+  },
+  closeBtn: {
+    backgroundColor: DesignTokens.colors.accentPrimary,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  closeBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

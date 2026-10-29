@@ -6,10 +6,17 @@ import { MemoryScreen } from '../screens/MemoryScreen';
 import { ModelManagerScreen } from '../screens/ModelManagerScreen';
 import { PrivacyDashboardScreen } from '../screens/PrivacyDashboardScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { OnboardingScreen } from '../screens/OnboardingScreen';
+import { useSettingsStore } from '../../state/useSettingsStore';
 import { DesignTokens } from '../../constants/DesignTokens';
 
 export const AppNavigator: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'home' | 'chat' | 'memory' | 'models' | 'privacy' | 'settings'>('home');
+  const { isOnboarded } = useSettingsStore();
+
+  if (!isOnboarded) {
+    return <OnboardingScreen />;
+  }
 
   const renderScreen = () => {
     switch (activeTab) {

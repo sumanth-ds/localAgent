@@ -1,9 +1,16 @@
 import { create } from 'zustand';
 
+export type AuditEventType =
+  | 'MIC_ACCESS'
+  | 'TOOL_EXEC'
+  | 'MEMORY_READ'
+  | 'NETWORK_BLOCKED'
+  | 'SECURITY_VIOLATION';
+
 export interface AuditEvent {
   id: string;
   timestamp: number;
-  type: 'MIC_ACCESS' | 'TOOL_EXEC' | 'MEMORY_READ' | 'NETWORK_BLOCKED';
+  type: AuditEventType;
   description: string;
   bytesEgress: number; // Always 0
 }
@@ -11,11 +18,12 @@ export interface AuditEvent {
 interface PrivacyAuditStore {
   totalBytesEgress: number;
   auditEvents: AuditEvent[];
-  logEvent: (type: AuditEvent['type'], description: string) => void;
+  logEvent: (type: AuditEventType, description: string) => void;
   clearLogs: () => void;
+  exportAuditJson: () => string;
 }
 
-export const usePrivacyAuditStore = create<PrivacyAuditStore>((set) => ({
+export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
   totalBytesEgress: 0,
   auditEvents: [
     {
@@ -53,4 +61,17 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set) => ({
   },
 
   clearLogs: () => set({ auditEvents: [] }),
+
+  exportAuditJson: () => {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        totalBytesEgress: get().totalBytesEgress,
+        zeroEgressCertified: true,
+        events: get().auditEvents,
+      },
+      null,
+      2
+    );
+  },
 }));
