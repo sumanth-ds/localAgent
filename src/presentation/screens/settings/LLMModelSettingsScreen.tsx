@@ -42,8 +42,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
       await unloadModel();
       setModelLoaded(false);
     } else {
-      await loadModel(activeModel.name);
-      setModelLoaded(true);
+      const ok = await loadModel(activeModel.name);
+      setModelLoaded(ok);
     }
     setActionLoading(false);
   };

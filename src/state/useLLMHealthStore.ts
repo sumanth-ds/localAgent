@@ -81,10 +81,8 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
         // Verify that the inference returned a valid, non-empty response
         // and that total cloud egress remained strictly 0 bytes
         const egress = usePrivacyAuditStore.getState().totalBytesEgress;
-        const isValid =
-          response.length > 20 &&
-          response.toLowerCase().includes('intelligence') &&
-          egress === 0;
+        const isError = response.startsWith('Error:');
+        const isValid = !isError && response.trim().length > 10 && egress === 0;
 
         if (isValid) {
           set({
@@ -104,7 +102,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             modelStatus: 'Error',
             healthCheckPassed: false,
             healthCheckResponse: response,
-            lastError: 'Local inference test failed verification criteria.',
+            lastError: isError ? response : 'Local inference test failed verification criteria.',
             recoverySuggestion: 'Check GGUF weights integrity in Model Manager or re-download model.',
           });
           return false;
@@ -125,20 +123,48 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
 
     loadModel: async (modelName = 'Qwen 2.5 0.5B Instruct (Q4_K_M)') => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
-      await new Promise((r) => setTimeout(r, 600));
-      set({
-        modelStatus: 'Ready',
-        inferenceStatus: 'Idle',
-        modelAvailability: 'Installed',
-        activeModelName: modelName,
-        runtimeInitialized: true,
-      });
-      return true;
+      try {
+        const ok = await runtime.initialize();
+        if (ok) {
+          set({
+            modelStatus: 'Ready',
+            inferenceStatus: 'Idle',
+            modelAvailability: 'Installed',
+            activeModelName: modelName,
+            runtimeInitialized: true,
+            lastError: null,
+          });
+          return true;
+        } else {
+          set({
+            modelStatus: 'Error',
+            inferenceStatus: 'Failed',
+            lastError: 'Local AI model could not be initialized from storage.',
+            recoverySuggestion: 'Ensure model file exists at /data/user/0/com.localagent/files/models/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+            runtimeInitialized: false,
+          });
+          return false;
+        }
+      } catch (err: any) {
+        set({
+          modelStatus: 'Error',
+          inferenceStatus: 'Failed',
+          lastError: err?.message || 'Failed to initialize local model runtime.',
+          runtimeInitialized: false,
+        });
+        return false;
+      }
     },
 
     unloadModel: async () => {
       set({ modelStatus: 'Loading' });
-      await new Promise((r) => setTimeout(r, 300));
+      try {
+        if ('unload' in runtime && typeof (runtime as any).unload === 'function') {
+          await (runtime as any).unload();
+        }
+      } catch (e) {
+        console.warn('[useLLMHealthStore] Unload error:', e);
+      }
       set({
         modelStatus: 'Unavailable',
         inferenceStatus: 'Idle',
