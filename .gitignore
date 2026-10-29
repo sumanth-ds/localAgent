@@ -5,3 +5,6 @@ dist/
 web-build/
 *.log
 scratch/
+.cxx/
+**/build/
+android/.gradle/
