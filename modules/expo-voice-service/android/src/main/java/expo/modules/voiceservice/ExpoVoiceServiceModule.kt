@@ -27,6 +27,20 @@ class ExpoVoiceServiceModule : Module() {
             true
         }
 
+        AsyncFunction("startVoiceCapture") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            val serviceIntent = Intent(context, VoiceForegroundService::class.java)
+            ContextCompat.startForegroundService(context, serviceIntent)
+            true
+        }
+
+        AsyncFunction("stopVoiceCapture") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            val serviceIntent = Intent(context, VoiceForegroundService::class.java)
+            context.stopService(serviceIntent)
+            true
+        }
+
         Function("setMuted") { muted: Boolean ->
             isMuted = muted
         }

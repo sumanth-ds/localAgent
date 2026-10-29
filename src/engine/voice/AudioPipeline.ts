@@ -11,14 +11,19 @@ export class AudioPipeline {
 
     if (ExpoVoiceService) {
       try {
-        await ExpoVoiceService.startVoiceCapture();
-        return true;
+        if (typeof (ExpoVoiceService as any).startVoiceCapture === 'function') {
+          await (ExpoVoiceService as any).startVoiceCapture();
+          return true;
+        } else if (typeof ExpoVoiceService.startWakeWordDetection === 'function') {
+          await ExpoVoiceService.startWakeWordDetection();
+          return true;
+        }
       } catch (e) {
         console.warn('Native voice capture failed, engaging simulation audio pipeline:', e);
       }
     }
 
-    // High-frequency visualizer simulation for Expo Go v58.0.5
+    // High-frequency visualizer simulation
     this.simulatedInterval = setInterval(() => {
       if (!this.isCapturing) return;
       const rms = 0.3 + Math.random() * 0.45;
@@ -39,7 +44,13 @@ export class AudioPipeline {
     useAudioVisualizerStore.getState().setAudioMetrics(0.05);
 
     if (ExpoVoiceService) {
-      ExpoVoiceService.stopVoiceCapture().catch(() => {});
+      try {
+        if (typeof (ExpoVoiceService as any).stopVoiceCapture === 'function') {
+          (ExpoVoiceService as any).stopVoiceCapture().catch(() => {});
+        } else if (typeof ExpoVoiceService.stopWakeWordDetection === 'function') {
+          ExpoVoiceService.stopWakeWordDetection().catch(() => {});
+        }
+      } catch (_) {}
     }
   }
 
