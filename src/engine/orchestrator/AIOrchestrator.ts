@@ -7,6 +7,8 @@ import { TorchTool } from '../tools/TorchTool';
 import { NotesTool } from '../tools/NotesTool';
 import { CalendarTool } from '../tools/CalendarTool';
 import { MemoryTool } from '../tools/MemoryTool';
+import { MemoryEngine } from '../memory/MemoryEngine';
+import { SentenceChunker } from '../voice/SentenceChunker';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
@@ -35,33 +37,58 @@ export class AIOrchestrator {
 
     audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${userInput}"`);
 
-    // 1. Query relevant memories
-    const relevantMemories = memory.searchMemories(userInput);
-    if (relevantMemories.length > 0) {
-      audit.logEvent('MEMORY_READ', `Injected ${relevantMemories.length} memories into context`);
+    // 1. Check for direct explicit memory intent
+    const memoryIntent = MemoryEngine.extractMemoryIntent(userInput);
+    if (memoryIntent.isMemoryIntent) {
+      memory.addMemory(memoryIntent.factText, 'personal_fact');
+      audit.logEvent('TOOL_EXEC', `Extracted & committed memory: "${memoryIntent.factText}"`);
+
+      session.setStatus('SPEAKING');
+      const ack = `I have remembered that ${memoryIntent.factText}.`;
+      session.appendStreamingResponse(ack);
+
+      setTimeout(() => {
+        session.setStatus('IDLE');
+      }, 1200);
+      return;
     }
 
-    // 2. Assemble prompt
+    // 2. Query & rank relevant memories using hybrid BM25 + cosine scoring
+    const candidateMemories = memory.memories;
+    const relevantMemories = MemoryEngine.rankMemories(userInput, candidateMemories, 3);
+    if (relevantMemories.length > 0) {
+      audit.logEvent('MEMORY_READ', `Injected ${relevantMemories.length} ranked memories into context`);
+    }
+
+    // 3. Assemble prompt with token budgeting
     const prompt = PromptBuilder.buildPrompt(
       userInput,
       relevantMemories,
       this.toolRegistry.getSchemasDescription()
     );
 
-    // 3. Execute generation
+    // 4. Setup sentence chunker for TTS pipelining
+    const chunker = new SentenceChunker((sentence) => {
+      // In production, piped directly to NativeAudioTrack via expo-voice-service
+      console.log(`[TTS Pipeline] Synthesizing sentence chunk: "${sentence}"`);
+    });
+
+    // 5. Execute generation
     let fullText = '';
     try {
       fullText = await this.runtime.generate(prompt, {
         onToken: (token) => {
           session.appendStreamingResponse(token);
+          chunker.appendToken(token);
         },
       });
+      chunker.flush();
     } catch (e: any) {
       session.setError(e.message || 'Inference error');
       return;
     }
 
-    // 4. Inspect if output contains a structured JSON tool call
+    // 6. Inspect if output contains a structured JSON tool call
     const toolCall = this.extractToolCall(fullText);
 
     if (toolCall) {
@@ -87,7 +114,7 @@ export class AIOrchestrator {
 
         audit.logEvent('TOOL_EXEC', `Executed tool ${toolCall.tool} successfully`);
 
-        // Natural spoken confirmation
+        // Spoken confirmation
         session.setStatus('SPEAKING');
         const confirmationMsg = `Action completed: ${toolCall.tool.replace('_', ' ')}.`;
         session.resetStreamingResponse();
