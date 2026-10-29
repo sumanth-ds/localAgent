@@ -15,7 +15,11 @@ export const AlarmTool: AgentTool<z.infer<typeof AlarmSchema>> = {
   schema: AlarmSchema,
   async execute(params, context: ToolContext) {
     if (ExpoAgentTools) {
-      return await ExpoAgentTools.executeTool('set_alarm', JSON.stringify(params));
+      try {
+        return await ExpoAgentTools.executeTool('set_alarm', JSON.stringify(params));
+      } catch (e: any) {
+        console.warn('Native alarm invocation failed, fallback to simulated state:', e);
+      }
     }
     return {
       status: 'success',

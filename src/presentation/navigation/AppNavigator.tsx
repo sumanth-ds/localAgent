@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { MemoryScreen } from '../screens/MemoryScreen';
@@ -73,20 +74,23 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     flexDirection: 'row',
+    height: 56,
     backgroundColor: DesignTokens.colors.surfaceDark,
     borderTopColor: DesignTokens.colors.borderDark,
     borderTopWidth: 1,
-    paddingVertical: 10,
+    alignItems: 'center',
     justifyContent: 'space-around',
   },
   tabItem: {
+    flex: 1,
     alignItems: 'center',
-    paddingHorizontal: 8,
+    justifyContent: 'center',
+    paddingVertical: 6,
   },
   tabLabel: {
-    fontSize: 12,
+    color: DesignTokens.colors.textSecondary,
+    fontSize: 10,
     fontWeight: '600',
-    color: DesignTokens.colors.textMuted,
   },
   tabActive: {
     color: DesignTokens.colors.accentPrimary,

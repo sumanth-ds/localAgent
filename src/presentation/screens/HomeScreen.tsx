@@ -15,7 +15,7 @@ const orchestrator = new AIOrchestrator();
 const audioPipeline = new AudioPipeline();
 
 export const HomeScreen: React.FC = () => {
-  const { status, streamingResponse, activeToolName, setStatus } = useVoiceSessionStore();
+  const { status, streamingResponse, activeToolName, error, setError, setStatus } = useVoiceSessionStore();
   const { rmsLevel } = useAudioVisualizerStore();
 
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
@@ -24,6 +24,7 @@ export const HomeScreen: React.FC = () => {
   const [undoMessage, setUndoMessage] = useState('');
 
   const handleSimulateCommand = async (cmd: string) => {
+    setError(null);
     // Check if high-risk command to show confirmation modal
     if (cmd.toLowerCase().includes('delete') || cmd.toLowerCase().includes('purge')) {
       setPendingToolCall({
@@ -50,6 +51,7 @@ export const HomeScreen: React.FC = () => {
   };
 
   const handleMicToggle = async () => {
+    setError(null);
     if (status === 'LISTENING') {
       audioPipeline.stopCapture();
       setStatus('IDLE');
@@ -78,12 +80,17 @@ export const HomeScreen: React.FC = () => {
         </View>
 
         <View style={styles.responseContainer}>
-          <Text style={styles.responseLabel}>
+          <Text style={[styles.responseLabel, status === 'ERROR' && { color: DesignTokens.colors.error }]}>
             {activeToolName ? `Executing ${activeToolName}...` : status}
           </Text>
           <Text style={styles.responseText}>
-            {streamingResponse || 'Say "Hey Agent" or tap a sample query below.'}
+            {status === 'ERROR' && error ? error : (streamingResponse || 'Say "Hey Agent" or tap a sample query below.')}
           </Text>
+          {status === 'ERROR' && (
+            <TouchableOpacity onPress={() => setError(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+              <Text style={{ color: DesignTokens.colors.accentPrimary, fontSize: 13, fontWeight: '600' }}>Tap to clear error</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={styles.quickCommands}>

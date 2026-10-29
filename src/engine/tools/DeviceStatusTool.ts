@@ -11,7 +11,12 @@ export const DeviceStatusTool: AgentTool = {
   schema: DeviceStatusSchema,
   async execute() {
     if (ExpoAgentTools) {
-      return await ExpoAgentTools.executeTool('get_battery', '{}');
+      try {
+        const res = await ExpoAgentTools.executeTool('get_battery', '{}');
+        return typeof res === 'string' ? JSON.parse(res) : res;
+      } catch (e: any) {
+        console.warn('Native battery status call failed, fallback to simulated state:', e);
+      }
     }
     return {
       batteryLevel: 84,

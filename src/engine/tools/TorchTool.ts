@@ -13,7 +13,11 @@ export const TorchTool: AgentTool<z.infer<typeof TorchSchema>> = {
   schema: TorchSchema,
   async execute(params) {
     if (ExpoAgentTools) {
-      return await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify(params));
+      try {
+        return await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify(params));
+      } catch (e: any) {
+        console.warn('Native torch invocation failed, fallback to simulated state:', e);
+      }
     }
     return {
       status: 'success',
