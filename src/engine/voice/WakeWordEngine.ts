@@ -3,10 +3,12 @@ import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-serv
 
 export class WakeWordEngine {
   private isListening = false;
+  private isPaused = false;
   private sensitivity = 0.65;
   private onWakeCallback: (() => void) | null = null;
   private permissionGranted = false;
   private subscriptions: { remove: () => void }[] = [];
+  private restartTimer: any = null;
 
   constructor(onWake: () => void) {
     this.onWakeCallback = onWake;
@@ -47,65 +49,68 @@ export class WakeWordEngine {
     }
   }
 
-  private checkSpeechForWakeWord(text?: string): void {
-    if (!text || !this.isListening) return;
+  private checkSpeechForWakeWord(text?: string): boolean {
+    if (!text || !this.isListening || this.isPaused) return false;
     const clean = text.toLowerCase().trim();
-    if (
-      clean.includes('hey agent') ||
-      clean.includes('hello agent') ||
-      clean.includes('ok agent') ||
-      clean.includes('hey assistant') ||
+
+    const wakeTriggers = [
+      'hey agent',
+      'hello agent',
+      'hi agent',
+      'ok agent',
+      'okay agent',
+      'hey assistant',
+      'wake up',
+    ];
+
+    const matched =
+      wakeTriggers.some((t) => clean.includes(t)) ||
       clean === 'agent' ||
-      clean.startsWith('agent ')
-    ) {
-      console.log('[WakeWordEngine] Wake word spotted in speech stream:', text);
+      clean.startsWith('agent ') ||
+      clean.endsWith(' agent');
+
+    if (matched) {
+      console.log('[WakeWordEngine] Keyword "Hey Agent" spotted in stream:', text);
+      this.pause();
       this.triggerWake();
+      return true;
     }
+    return false;
+  }
+
+  private scheduleSpottingRestart(delayMs = 350): void {
+    if (!this.isListening || this.isPaused) return;
+
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+
+    this.restartTimer = setTimeout(async () => {
+      this.restartTimer = null;
+      if (this.isListening && !this.isPaused && ExpoVoiceService) {
+        try {
+          await ExpoVoiceService.startSpeechRecognition();
+        } catch (e) {
+          // If already starting or recognizer busy, retry once shortly
+          if (this.isListening && !this.isPaused) {
+            this.scheduleSpottingRestart(600);
+          }
+        }
+      }
+    }, delayMs);
   }
 
   async startListening(): Promise<boolean> {
-    if (this.isListening) return true;
+    if (this.isListening && !this.isPaused) return true;
 
     const permitted = await this.checkAndRequestPermission();
+    if (!permitted) return false;
+
     this.isListening = true;
+    this.isPaused = false;
 
-    if (permitted && ExpoVoiceService) {
-      try {
-        if (typeof ExpoVoiceService.startWakeWordDetection === 'function') {
-          await ExpoVoiceService.startWakeWordDetection();
-        }
-
-        if (eventEmitter && typeof (eventEmitter as any).addListener === 'function') {
-          const emitter = eventEmitter as any;
-          this.subscriptions.push(
-            emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
-              this.checkSpeechForWakeWord(data?.text);
-            })
-          );
-          this.subscriptions.push(
-            emitter.addListener('onSpeechResults', (data: { text?: string }) => {
-              this.checkSpeechForWakeWord(data?.text);
-            })
-          );
-        }
-      } catch (e) {
-        console.warn('Wake-word event setup error:', e);
-      }
-    }
-
-    console.log(`[WakeWordEngine] Continuous keyword spotter armed locally (sensitivity: ${this.sensitivity}).`);
-    return true;
-  }
-
-  triggerWake(): void {
-    if (this.onWakeCallback) {
-      console.log('[WakeWordEngine] Keyword "Hey Agent" detected!');
-      this.onWakeCallback();
-    }
-  }
-
-  async stopListening(): Promise<void> {
-    this.isListening = false;
+    // Clean any prior subscriptions before registering
     this.subscriptions.forEach((sub) => {
       try {
         sub.remove();
@@ -113,15 +118,115 @@ export class WakeWordEngine {
     });
     this.subscriptions = [];
 
-    if (ExpoVoiceService && typeof ExpoVoiceService.stopWakeWordDetection === 'function' && this.permissionGranted) {
+    if (ExpoVoiceService) {
       try {
-        await ExpoVoiceService.stopWakeWordDetection();
+        if (typeof ExpoVoiceService.startWakeWordDetection === 'function') {
+          await ExpoVoiceService.startWakeWordDetection();
+        }
+
+        if (eventEmitter && typeof (eventEmitter as any).addListener === 'function') {
+          const emitter = eventEmitter as any;
+
+          this.subscriptions.push(
+            emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
+              this.checkSpeechForWakeWord(data?.text);
+            })
+          );
+
+          this.subscriptions.push(
+            emitter.addListener('onSpeechResults', (data: { text?: string }) => {
+              this.checkSpeechForWakeWord(data?.text);
+            })
+          );
+
+          // Handle recognition timeout / silence — seamless continuous loop
+          this.subscriptions.push(
+            emitter.addListener('onSpeechEndpoint', () => {
+              if (this.isListening && !this.isPaused) {
+                this.scheduleSpottingRestart(300);
+              }
+            })
+          );
+
+          this.subscriptions.push(
+            emitter.addListener('onSpeechError', (data: { soft?: boolean }) => {
+              if (this.isListening && !this.isPaused) {
+                // If soft timeout / no-match, silently restart listening
+                this.scheduleSpottingRestart(350);
+              }
+            })
+          );
+        }
+
+        // Begin active recognition for keyword spotting
+        await ExpoVoiceService.startSpeechRecognition();
+      } catch (e) {
+        console.warn('Wake-word spotting session start error:', e);
+      }
+    }
+
+    console.log(`[WakeWordEngine] Continuous keyword spotter armed locally (sensitivity: ${this.sensitivity}).`);
+    return true;
+  }
+
+  pause(): void {
+    this.isPaused = true;
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    if (ExpoVoiceService && typeof ExpoVoiceService.stopSpeechRecognition === 'function') {
+      try {
+        ExpoVoiceService.stopSpeechRecognition();
+      } catch (_) {}
+    }
+  }
+
+  resume(): void {
+    if (!this.isListening) return;
+    this.isPaused = false;
+    this.scheduleSpottingRestart(250);
+  }
+
+  triggerWake(): void {
+    if (this.onWakeCallback) {
+      this.onWakeCallback();
+    }
+  }
+
+  async stopListening(): Promise<void> {
+    this.isListening = false;
+    this.isPaused = true;
+
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+
+    this.subscriptions.forEach((sub) => {
+      try {
+        sub.remove();
+      } catch (_) {}
+    });
+    this.subscriptions = [];
+
+    if (ExpoVoiceService) {
+      try {
+        if (typeof ExpoVoiceService.stopSpeechRecognition === 'function') {
+          await ExpoVoiceService.stopSpeechRecognition();
+        }
+      } catch (_) {}
+
+      try {
+        if (typeof ExpoVoiceService.stopWakeWordDetection === 'function' && this.permissionGranted) {
+          await ExpoVoiceService.stopWakeWordDetection();
+        }
       } catch (_) {}
     }
   }
 
   isActive(): boolean {
-    return this.isListening;
+    return this.isListening && !this.isPaused;
   }
 
   hasPermission(): boolean {

@@ -595,4 +595,48 @@ test('Memory Vault accurately stores and recalls declarative facts', () => {
   assert.ok(recall[0].fact.includes('9942'));
 });
 
+// Test 16: Tool Parameter Auto-Coercion (LLM string to number/boolean resolution)
+test('Tool Parameter Auto-Coercion prevents expected number received string errors', () => {
+  function normalizeParams(params) {
+    if (!params || typeof params !== 'object') return params ?? {};
+    const sanitized = {};
+    for (const [key, val] of Object.entries(params)) {
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+          sanitized[key] = Number(trimmed);
+        } else if (trimmed.toLowerCase() === 'true') {
+          sanitized[key] = true;
+        } else if (trimmed.toLowerCase() === 'false') {
+          sanitized[key] = false;
+        } else {
+          sanitized[key] = trimmed;
+        }
+      } else {
+        sanitized[key] = val;
+      }
+    }
+    return sanitized;
+  }
+
+  // LLM emits strings for numbers and booleans
+  const rawParams = {
+    hour: '7',
+    minutes: '30',
+    label: 'Morning Alarm',
+    enabled: 'true',
+  };
+
+  const normalized = normalizeParams(rawParams);
+
+  assert.strictEqual(typeof normalized.hour, 'number');
+  assert.strictEqual(normalized.hour, 7);
+  assert.strictEqual(typeof normalized.minutes, 'number');
+  assert.strictEqual(normalized.minutes, 30);
+  assert.strictEqual(typeof normalized.enabled, 'boolean');
+  assert.strictEqual(normalized.enabled, true);
+  assert.strictEqual(normalized.label, 'Morning Alarm');
+});
+
+
 

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { AgentTool, ToolContext } from '../../types/tools';
 
 const DeleteEventSchema = z.object({
-  eventId: z.string(),
-  reason: z.string().optional(),
+  eventId: z.coerce.string(),
+  reason: z.coerce.string().optional(),
 });
 
 export const DeleteEventTool: AgentTool<z.infer<typeof DeleteEventSchema>> = {

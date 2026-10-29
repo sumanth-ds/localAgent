@@ -3,7 +3,13 @@ import type { AgentTool } from '../../types/tools';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 
 const TorchSchema = z.object({
-  enabled: z.boolean(),
+  enabled: z.preprocess((val) => {
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      return lower === 'true' || lower === 'on' || lower === '1';
+    }
+    return Boolean(val);
+  }, z.boolean()),
 });
 
 export const TorchTool: AgentTool<z.infer<typeof TorchSchema>> = {

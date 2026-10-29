@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppIcon } from '../components/AppIcon';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
@@ -21,7 +22,9 @@ export const HomeScreen: React.FC = () => {
   const streamingResponse = useVoiceSessionStore((s) => s.streamingResponse);
   const error = useVoiceSessionStore((s) => s.error);
 
-  const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
+  // Read wake word configuration directly from global settings store
+  const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
+
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
   const [pendingToolCall, setPendingToolCall] = useState<ToolCallPayload | null>(null);
   const [undoVisible, setUndoVisible] = useState(false);
@@ -34,6 +37,9 @@ export const HomeScreen: React.FC = () => {
   const startVoiceInput = useCallback(async () => {
     if (isListeningRef.current) return;
     isListeningRef.current = true;
+
+    // Pause wake-word listener while active user session runs
+    wakeWordRef.current?.pause();
 
     useVoiceSessionStore.getState().setError(null);
     const speechEngine = NativeSpeechEngine.getInstance();
@@ -56,8 +62,12 @@ export const HomeScreen: React.FC = () => {
           const reply = await orchestrator.processUtterance(finalText.trim());
           // Speak output using local on-device TTS
           await speechEngine.speak(reply);
-        } else {
-          useVoiceSessionStore.getState().setStatus('IDLE');
+        }
+
+        useVoiceSessionStore.getState().setStatus('IDLE');
+        // Re-arm wake-word listener if enabled in settings
+        if (wakeWordEnabled && wakeWordRef.current) {
+          wakeWordRef.current.resume();
         }
       },
       onError: (err) => {
@@ -74,6 +84,11 @@ export const HomeScreen: React.FC = () => {
         } else {
           useVoiceSessionStore.getState().setError(err);
         }
+
+        // Re-arm wake-word listener if enabled in settings
+        if (wakeWordEnabled && wakeWordRef.current) {
+          wakeWordRef.current.resume();
+        }
       },
     });
 
@@ -83,15 +98,23 @@ export const HomeScreen: React.FC = () => {
     if (!ok) {
       isListeningRef.current = false;
       useVoiceSessionStore.getState().setStatus('IDLE');
+      if (wakeWordEnabled && wakeWordRef.current) {
+        wakeWordRef.current.resume();
+      }
     }
-  }, []);
+  }, [wakeWordEnabled]);
 
   const stopVoiceInput = useCallback(async () => {
     isListeningRef.current = false;
     const speechEngine = NativeSpeechEngine.getInstance();
     await speechEngine.stopListening();
     useVoiceSessionStore.getState().setStatus('IDLE');
-  }, []);
+
+    // Re-arm wake-word listener if enabled in settings
+    if (wakeWordEnabled && wakeWordRef.current) {
+      wakeWordRef.current.resume();
+    }
+  }, [wakeWordEnabled]);
 
   const startVoiceInputRef = useRef(startVoiceInput);
   startVoiceInputRef.current = startVoiceInput;
@@ -102,6 +125,7 @@ export const HomeScreen: React.FC = () => {
     isListeningRef.current = false;
 
     const engine = new WakeWordEngine(() => {
+      // Snappy wake word spotted trigger
       useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
       useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening");
 
@@ -125,17 +149,6 @@ export const HomeScreen: React.FC = () => {
     };
   }, [wakeWordEnabled]);
 
-  const handleToggleWakeWord = useCallback(async (val: boolean) => {
-    setWakeWordEnabled(val);
-    if (wakeWordRef.current) {
-      if (val) {
-        await wakeWordRef.current.startListening();
-      } else {
-        await wakeWordRef.current.stopListening();
-      }
-    }
-  }, []);
-
   const handleMicToggle = useCallback(async () => {
     useVoiceSessionStore.getState().setError(null);
     if (status === 'LISTENING') {
@@ -145,7 +158,7 @@ export const HomeScreen: React.FC = () => {
     }
   }, [status, startVoiceInput, stopVoiceInput]);
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = useCallback(async () => {
     setConfirmModalVisible(false);
     setPendingToolCall(null);
     useVoiceSessionStore.getState().appendStreamingResponse('Action confirmed and executed.');
@@ -298,66 +311,6 @@ export const HomeScreen: React.FC = () => {
           )}
         </View>
 
-        {/* Wake Word Status Card */}
-        <View
-          style={[
-            styles.wakeCard,
-            {
-              backgroundColor: theme.card,
-              borderColor: theme.cardBorder,
-            },
-          ]}
-        >
-          <View style={styles.wakeLeft}>
-            <View
-              style={[
-                styles.wakeIconBg,
-                {
-                  backgroundColor: wakeWordEnabled
-                    ? theme.isDark ? 'rgba(16, 185, 129, 0.15)' : 'rgba(5, 150, 105, 0.12)'
-                    : theme.surfaceElevated,
-                },
-              ]}
-            >
-              <AppIcon
-                name={wakeWordEnabled ? 'mic' : 'mic-off'}
-                size={18}
-                color={wakeWordEnabled ? theme.accentSecondary : theme.textMuted}
-              />
-            </View>
-            <View style={styles.wakeTextCol}>
-              <View style={styles.wakeStatusRow}>
-                <View
-                  style={[
-                    styles.indicatorDot,
-                    {
-                      backgroundColor: wakeWordEnabled ? theme.accentSecondary : theme.textMuted,
-                    },
-                  ]}
-                />
-                <Text style={[styles.wakeTitle, { color: theme.textPrimary }]}>
-                  {wakeWordEnabled ? 'Wake word: ON' : 'Wake word: OFF'}
-                </Text>
-              </View>
-              <Text style={[styles.wakeSub, { color: theme.textSecondary }]}>
-                {wakeWordEnabled
-                  ? 'Listening for "Hey Agent"'
-                  : 'Voice activation paused'}
-              </Text>
-            </View>
-          </View>
-
-          <Switch
-            value={wakeWordEnabled}
-            onValueChange={handleToggleWakeWord}
-            trackColor={{
-              false: theme.surfaceElevated,
-              true: theme.accentPrimary,
-            }}
-            thumbColor="#FFFFFF"
-          />
-        </View>
-
         {/* Privacy Assurance Footnote */}
         <View style={styles.privacyFootnote}>
           <AppIcon name="shield" size={14} color={theme.accentSecondary} />
@@ -468,50 +421,6 @@ const styles = StyleSheet.create({
     ...Typography.body,
     textAlign: 'center',
     lineHeight: 22,
-  },
-  wakeCard: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: DesignTokens.spacing.lg,
-    borderRadius: DesignTokens.borderRadius.lg,
-    borderWidth: 1,
-    marginTop: DesignTokens.spacing.md,
-  },
-  wakeLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  wakeIconBg: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: DesignTokens.spacing.md,
-  },
-  wakeTextCol: {
-    flex: 1,
-  },
-  wakeStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  indicatorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 6,
-  },
-  wakeTitle: {
-    ...Typography.bodyMedium,
-    fontWeight: '600',
-  },
-  wakeSub: {
-    ...Typography.smallMeta,
-    marginTop: 2,
   },
   privacyFootnote: {
     flexDirection: 'row',

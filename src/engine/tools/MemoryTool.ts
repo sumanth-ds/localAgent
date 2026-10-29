@@ -3,7 +3,7 @@ import type { AgentTool } from '../../types/tools';
 import { useMemoryStore } from '../../state/useMemoryStore';
 
 const MemorySchema = z.object({
-  fact: z.string(),
+  fact: z.coerce.string(),
   category: z.enum(['user_preference', 'personal_fact', 'contact_note', 'work_task', 'general_context']).default('personal_fact'),
 });
 

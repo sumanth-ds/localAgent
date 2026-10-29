@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { AgentTool } from '../../types/tools';
 
 const NotesSchema = z.object({
-  title: z.string(),
-  content: z.string(),
+  title: z.coerce.string(),
+  content: z.coerce.string(),
 });
 
 export const NotesTool: AgentTool<z.infer<typeof NotesSchema>> = {

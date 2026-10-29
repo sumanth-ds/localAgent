@@ -3,8 +3,8 @@ import type { AgentTool, ToolContext } from '../../types/tools';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 
 const AlarmSchema = z.object({
-  hour: z.number().min(0).max(23),
-  minutes: z.number().min(0).max(59),
+  hour: z.coerce.number().min(0).max(23),
+  minutes: z.coerce.number().min(0).max(59),
   label: z.string().default('AI Voice Alarm'),
 });
 

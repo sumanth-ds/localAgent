@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { AgentTool } from '../../types/tools';
 
 const CalendarSchema = z.object({
-  title: z.string(),
-  time: z.string().optional(),
+  title: z.coerce.string(),
+  time: z.coerce.string().optional(),
 });
 
 export const CalendarTool: AgentTool<z.infer<typeof CalendarSchema>> = {
