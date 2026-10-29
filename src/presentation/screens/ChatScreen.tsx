@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,11 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
@@ -17,6 +18,11 @@ import { useTheme } from '../../constants/DesignTokens';
 import { Typography } from '../../constants/Typography';
 import { AppIcon } from '../components/AppIcon';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+// Height of the floating bottom nav pill (paddingTop 8 + pill 60 + system inset).
+// This reserves space so the composer never slides behind the nav bar.
+const BOTTOM_NAV_CLEARANCE = 80;
 
 interface Message {
   id: string;
@@ -30,9 +36,11 @@ const speechEngine = NativeSpeechEngine.getInstance();
 
 export const ChatScreen: React.FC = () => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+
   const [messages, setMessages] = useState<Message[]>([
     {
-      id: 'msg-1',
+      id: 'msg-init',
       role: 'assistant',
       content:
         'Hello! I am your private on-device assistant. All conversation and model reasoning stay strictly on your device.',
@@ -40,65 +48,57 @@ export const ChatScreen: React.FC = () => {
     },
   ]);
   const [inputText, setInputText] = useState('');
-  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
   const [sttState, setSttState] = useState<STTState>('IDLE');
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
-  const { status, streamingResponse, recentToolInvocations } = useVoiceSessionStore();
 
-  // Listen to keyboard visibility on Android to adjust composer positioning
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => setKeyboardVisible(true)
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => setKeyboardVisible(false)
-    );
+  // Read only the fields we need from the store — avoids subscribing to all
+  const status = useVoiceSessionStore((s) => s.status);
+  const streamingResponse = useVoiceSessionStore((s) => s.streamingResponse);
+  const recentToolInvocations = useVoiceSessionStore((s) => s.recentToolInvocations);
 
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
-  // Configure Speech-To-Text callbacks
+  // ─── STT Callbacks — stable refs, no re-registration on every render ───────
   useEffect(() => {
     speechEngine.setCallbacks({
-      onStateChange: (newState) => {
-        setSttState(newState);
-      },
-      onPartialResult: (partial) => {
-        setInputText(partial);
-      },
+      onStateChange: (newState) => setSttState(newState),
+      onPartialResult: (partial) => setInputText(partial),
       onFinalResult: (finalText) => {
         setInputText(finalText);
         setSttState('IDLE');
       },
       onError: (errMsg) => {
-        // Soft errors (no match, no speech) just reset state — don't show permanent error
-        if (errMsg.toLowerCase().includes('no speech') || errMsg.toLowerCase().includes('no match') || errMsg.toLowerCase().includes('no speech recognized')) {
+        const lower = errMsg.toLowerCase();
+        if (
+          lower.includes('no speech') ||
+          lower.includes('no match') ||
+          lower.includes('no speech recognized')
+        ) {
           setSttState('IDLE');
           return;
         }
         setSttState('ERROR');
-        console.warn('STT Error:', errMsg);
+        console.warn('[STT]', errMsg);
       },
     });
 
     return () => {
-      speechEngine.stopListening();
-      speechEngine.stopSpeaking();
+      speechEngine.stopListening().catch(() => {});
+      speechEngine.stopSpeaking().catch(() => {});
     };
+  }, []); // empty deps — callbacks use setState setters which are stable
+
+  // ─── Scroll to bottom when messages update ──────────────────────────────────
+  const scrollToBottom = useCallback(() => {
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
   }, []);
 
-  const handleSend = async () => {
-    if (!inputText.trim() || isGenerating) return;
-
+  // ─── Send handler ───────────────────────────────────────────────────────────
+  const handleSend = useCallback(async () => {
     const prompt = inputText.trim();
+    if (!prompt || isGenerating) return;
+
     const userMsg: Message = {
       id: `msg-${Date.now()}`,
       role: 'user',
@@ -109,10 +109,7 @@ export const ChatScreen: React.FC = () => {
     setMessages((prev) => [...prev, userMsg]);
     setInputText('');
     setIsGenerating(true);
-
-    setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+    scrollToBottom();
 
     try {
       const reply = await orchestrator.processUtterance(prompt);
@@ -124,263 +121,263 @@ export const ChatScreen: React.FC = () => {
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err: any) {
-      const errorMsg: Message = {
-        id: `msg-${Date.now() + 1}`,
-        role: 'assistant',
-        content: `Error: ${err.message || 'Failed to complete local inference.'}`,
-        timestamp: Date.now(),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now() + 1}`,
+          role: 'assistant',
+          content: `Error: ${err.message || 'Failed to complete local inference.'}`,
+          timestamp: Date.now(),
+        },
+      ]);
     } finally {
       setIsGenerating(false);
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
+      scrollToBottom();
     }
-  };
+  }, [inputText, isGenerating, scrollToBottom]);
 
-  const handleToggleMic = async () => {
+  // ─── Mic toggle ─────────────────────────────────────────────────────────────
+  const handleToggleMic = useCallback(async () => {
     if (sttState === 'LISTENING' || sttState === 'RECORDING') {
       await speechEngine.stopListening();
     } else {
       await speechEngine.startListening();
     }
-  };
+  }, [sttState]);
 
-  const handleToggleSpeak = async (msgId: string, text: string) => {
-    if (speakingMessageId === msgId) {
-      await speechEngine.stopSpeaking();
-      setSpeakingMessageId(null);
-    } else {
-      setSpeakingMessageId(msgId);
-      await speechEngine.speak(text);
-      setSpeakingMessageId(null);
-    }
-  };
+  // ─── TTS toggle ─────────────────────────────────────────────────────────────
+  const handleToggleSpeak = useCallback(
+    async (msgId: string, text: string) => {
+      if (speakingMessageId === msgId) {
+        await speechEngine.stopSpeaking();
+        setSpeakingMessageId(null);
+      } else {
+        setSpeakingMessageId(msgId);
+        await speechEngine.speak(text);
+        setSpeakingMessageId(null);
+      }
+    },
+    [speakingMessageId],
+  );
+
+  // ─── Message renderer (memoised) ────────────────────────────────────────────
+  const renderItem = useCallback(
+    ({ item }: { item: Message }) => {
+      const isUser = item.role === 'user';
+      return (
+        <View
+          style={[
+            styles.messageBubble,
+            isUser
+              ? [styles.userBubble, { backgroundColor: theme.accentPrimary }]
+              : [styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.cardBorder }],
+          ]}
+        >
+          <View style={styles.bubbleHeader}>
+            <Text style={[Typography.statusBadge, { color: isUser ? '#E0E7FF' : theme.accentPrimary }]}>
+              {isUser ? 'YOU' : 'AGENT'}
+            </Text>
+            {!isUser && (
+              <TouchableOpacity
+                onPress={() => handleToggleSpeak(item.id, item.content)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.speakerBtn}
+                accessibilityLabel="Read aloud"
+              >
+                <AppIcon
+                  name={speakingMessageId === item.id ? 'stop' : 'volume'}
+                  size={16}
+                  color={speakingMessageId === item.id ? theme.accentDanger : theme.textMuted}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={[Typography.body, { color: isUser ? '#FFFFFF' : theme.textPrimary }]}>
+            {item.content}
+          </Text>
+        </View>
+      );
+    },
+    [theme, speakingMessageId, handleToggleSpeak],
+  );
+
+  const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
+  const canSend = !!inputText.trim() && !isGenerating;
+
+  // ─── Layout ──────────────────────────────────────────────────────────────────
+  // Architecture:
+  //   SafeAreaView (top/sides only, set in AppNavigator)
+  //   └── View flex:1  [ChatScreen root]
+  //       └── KeyboardAvoidingView flex:1  behavior="height" (Android adjustResize does the rest)
+  //           ├── Header (fixed height)
+  //           ├── FlatList flex:1  (absorbs remaining space)
+  //           ├── Live bubble (conditional, zero height when absent)
+  //           ├── Tool tray  (conditional)
+  //           └── Composer  (always at bottom, no absolute positioning)
+  //
+  // The BOTTOM_NAV_CLEARANCE paddingBottom on KeyboardAvoidingView ensures the
+  // composer floats above the absolute-positioned floating nav pill.
+  // When the keyboard opens, adjustResize shrinks the window and
+  // KeyboardAvoidingView behavior="height" reduces its own height so the
+  // composer stays glued to the top of the keyboard — no manual listener needed.
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* Header Bar */}
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor: theme.surface,
-            borderBottomColor: theme.border,
-          },
-        ]}
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
+      <KeyboardAvoidingView
+        style={styles.kavFlex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        // keyboardVerticalOffset keeps the composer above any header chrome.
+        // 0 is correct here because the header is inside the KAV, not outside.
+        keyboardVerticalOffset={0}
       >
-        <View style={styles.headerLeft}>
-          <Text style={[Typography.pageTitle, { color: theme.textPrimary, fontSize: 20 }]}>
-            Private Chat
-          </Text>
-          <Text style={[Typography.caption, { color: theme.textMuted }]}>
-            100% on-device neural processing
-          </Text>
-        </View>
-        <View style={[styles.statusBadge, { backgroundColor: theme.activeTabBg }]}>
-          <Text style={[Typography.statusBadge, { color: theme.accentSecondary }]}>
-            {status === 'IDLE' ? '● READY (OFFLINE)' : `⚡ ${status}`}
-          </Text>
-        </View>
-      </View>
-
-      {/* Message List */}
-      <FlatList
-        ref={flatListRef}
-        data={messages}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.messageList}
-        renderItem={({ item }) => {
-          const isUser = item.role === 'user';
-          return (
-            <View
-              style={[
-                styles.messageBubble,
-                isUser
-                  ? [styles.userBubble, { backgroundColor: theme.accentPrimary }]
-                  : [
-                      styles.assistantBubble,
-                      {
-                        backgroundColor: theme.card,
-                        borderColor: theme.cardBorder,
-                      },
-                    ],
-              ]}
-            >
-              <View style={styles.bubbleHeader}>
-                <Text
-                  style={[
-                    Typography.statusBadge,
-                    { color: isUser ? '#E0E7FF' : theme.accentPrimary },
-                  ]}
-                >
-                  {isUser ? 'YOU' : 'AGENT'}
-                </Text>
-                {!isUser && (
-                  <TouchableOpacity
-                    onPress={() => handleToggleSpeak(item.id, item.content)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    style={styles.speakerBtn}
-                    accessibilityLabel="Read aloud"
-                  >
-                    <AppIcon
-                      name={speakingMessageId === item.id ? 'stop' : 'volume'}
-                      size={16}
-                      color={speakingMessageId === item.id ? theme.accentDanger : theme.textMuted}
-                    />
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              <Text
-                style={[
-                  Typography.body,
-                  { color: isUser ? '#FFFFFF' : theme.textPrimary },
-                ]}
-              >
-                {item.content}
-              </Text>
-            </View>
-          );
-        }}
-      />
-
-      {/* Live Streaming Bubble */}
-      {status !== 'IDLE' && streamingResponse && !streamingResponse.trim().startsWith('{') ? (
-        <View
-          style={[
-            styles.liveBubble,
-            {
-              backgroundColor: theme.surfaceElevated,
-              borderLeftColor: theme.accentPrimary,
-            },
-          ]}
-        >
-          <View style={styles.liveHeader}>
-            <ActivityIndicator size="small" color={theme.accentPrimary} />
-            <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
-              Generating locally ({status}):
+        {/* ── Header ─────────────────────────────────────────────────────────── */}
+        <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+          <View style={styles.headerLeft}>
+            <Text style={[Typography.pageTitle, { color: theme.textPrimary, fontSize: 20 }]}>
+              Private Chat
+            </Text>
+            <Text style={[Typography.caption, { color: theme.textMuted }]}>
+              100% on-device neural processing
             </Text>
           </View>
-          <Text style={[Typography.body, { color: theme.textPrimary, marginTop: 4 }]}>
-            {streamingResponse}
-          </Text>
+          <View style={[styles.statusBadge, { backgroundColor: theme.activeTabBg }]}>
+            <Text style={[Typography.statusBadge, { color: theme.accentSecondary }]}>
+              {status === 'IDLE' ? '● READY (OFFLINE)' : `⚡ ${status}`}
+            </Text>
+          </View>
         </View>
-      ) : null}
 
-      {/* Latest Native Tool Execution Drawer */}
-      {recentToolInvocations.length > 0 && (
-        <View style={styles.toolTray}>
-          <Text style={[Typography.sectionHeader, { color: theme.textSecondary, marginBottom: 4 }]}>
-            Latest Native Tool Execution:
-          </Text>
-          <ToolExecutionCard record={recentToolInvocations[0]} />
-        </View>
-      )}
+        {/* ── Message list — flex:1 fills remaining height ─────────────────── */}
+        <FlatList
+          ref={flatListRef}
+          data={messages}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.messageList}
+          // Keep last item visible when new messages arrive
+          onContentSizeChange={scrollToBottom}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        />
 
-      {/* Persistent, Always-Visible Chat Input Composer Card */}
-      <View
-        style={[
-          styles.composerContainer,
-          {
-            backgroundColor: theme.surface,
-            borderTopColor: theme.border,
-            // When keyboard is visible, dock tightly above it; when hidden, provide clearance above floating ModernBottomNav
-            marginBottom: isKeyboardVisible ? 6 : 76,
-          },
-        ]}
-      >
+        {/* ── Live streaming bubble ─────────────────────────────────────────── */}
+        {status !== 'IDLE' && streamingResponse && !streamingResponse.trim().startsWith('{') ? (
+          <View
+            style={[
+              styles.liveBubble,
+              { backgroundColor: theme.surfaceElevated, borderLeftColor: theme.accentPrimary },
+            ]}
+          >
+            <View style={styles.liveHeader}>
+              <ActivityIndicator size="small" color={theme.accentPrimary} />
+              <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
+                Generating locally ({status}):
+              </Text>
+            </View>
+            <Text style={[Typography.body, { color: theme.textPrimary, marginTop: 4 }]}>
+              {streamingResponse}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* ── Latest native tool execution drawer ──────────────────────────── */}
+        {recentToolInvocations.length > 0 && (
+          <View style={styles.toolTray}>
+            <Text style={[Typography.sectionHeader, { color: theme.textSecondary, marginBottom: 4 }]}>
+              Latest Native Tool Execution:
+            </Text>
+            <ToolExecutionCard record={recentToolInvocations[0]} />
+          </View>
+        )}
+
+        {/* ── Composer — always at the very bottom of the KAV ─────────────── */}
         <View
           style={[
-            styles.inputCard,
+            styles.composerContainer,
             {
-              backgroundColor: theme.inputBg,
-              borderColor: sttState === 'RECORDING' || sttState === 'LISTENING' ? theme.accentPrimary : theme.inputBorder,
+              backgroundColor: theme.surface,
+              borderTopColor: theme.border,
+              // Reserve space above the floating bottom nav pill.
+              // This is the ONLY place we apply this offset — no duplication.
+              paddingBottom: BOTTOM_NAV_CLEARANCE + Math.max(insets.bottom - 8, 0),
             },
           ]}
         >
-          {/* Microphone Dictation Button */}
-          <TouchableOpacity
+          <View
             style={[
-              styles.micBtn,
-              (sttState === 'LISTENING' || sttState === 'RECORDING') && {
-                backgroundColor: 'rgba(239, 68, 68, 0.2)',
-              },
-            ]}
-            onPress={handleToggleMic}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Speak to type"
-          >
-            <AppIcon
-              name="mic"
-              size={20}
-              color={
-                sttState === 'LISTENING' || sttState === 'RECORDING'
-                  ? theme.accentDanger
-                  : theme.textSecondary
-              }
-              strokeWidth={2.2}
-            />
-          </TouchableOpacity>
-
-          {/* Multiline TextInput */}
-          <TextInput
-            style={[
-              Typography.input,
-              styles.textInput,
-              { color: theme.textPrimary },
-            ]}
-            placeholder={
-              sttState === 'LISTENING' || sttState === 'RECORDING'
-                ? 'Listening to your voice...'
-                : 'Ask anything or issue a command...'
-            }
-            placeholderTextColor={theme.textMuted}
-            value={inputText}
-            onChangeText={setInputText}
-            multiline
-            maxLength={1000}
-            editable={!isGenerating}
-          />
-
-          {/* Send Button */}
-          <TouchableOpacity
-            style={[
-              styles.sendBtn,
+              styles.inputCard,
               {
-                backgroundColor:
-                  inputText.trim().length > 0 && !isGenerating
-                    ? theme.accentPrimary
-                    : theme.surfaceElevated,
+                backgroundColor: theme.inputBg,
+                borderColor: isMicActive ? theme.accentPrimary : theme.inputBorder,
               },
             ]}
-            onPress={handleSend}
-            disabled={!inputText.trim() || isGenerating}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
           >
-            {isGenerating ? (
-              <ActivityIndicator size="small" color="#FFF" />
-            ) : (
+            {/* Mic button */}
+            <TouchableOpacity
+              style={[styles.micBtn, isMicActive && styles.micBtnActive]}
+              onPress={handleToggleMic}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Speak to type"
+            >
               <AppIcon
-                name="send"
-                size={18}
-                color={inputText.trim().length > 0 ? '#FFFFFF' : theme.textMuted}
-                strokeWidth={2.4}
+                name="mic"
+                size={20}
+                color={isMicActive ? theme.accentDanger : theme.textSecondary}
+                strokeWidth={2.2}
               />
-            )}
-          </TouchableOpacity>
+            </TouchableOpacity>
+
+            {/* Text field */}
+            <TextInput
+              style={[Typography.input, styles.textInput, { color: theme.textPrimary }]}
+              placeholder={isMicActive ? 'Listening to your voice...' : 'Ask anything or issue a command...'}
+              placeholderTextColor={theme.textMuted}
+              value={inputText}
+              onChangeText={setInputText}
+              multiline
+              maxLength={1000}
+              editable={!isGenerating}
+              // Prevent keyboard from dismissing on submit
+              blurOnSubmit={false}
+              onSubmitEditing={handleSend}
+            />
+
+            {/* Send button */}
+            <TouchableOpacity
+              style={[styles.sendBtn, { backgroundColor: canSend ? theme.accentPrimary : theme.surfaceElevated }]}
+              onPress={handleSend}
+              disabled={!canSend}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+            >
+              {isGenerating ? (
+                <ActivityIndicator size="small" color="#FFF" />
+              ) : (
+                <AppIcon
+                  name="send"
+                  size={18}
+                  color={canSend ? '#FFFFFF' : theme.textMuted}
+                  strokeWidth={2.4}
+                />
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
+    flex: 1,
+  },
+  // KeyboardAvoidingView must be flex:1 so it fills the root and
+  // can shrink when the keyboard opens (behavior="height").
+  kavFlex: {
     flex: 1,
   },
   header: {
@@ -403,7 +400,8 @@ const styles = StyleSheet.create({
   },
   messageList: {
     padding: 16,
-    paddingBottom: 24,
+    paddingBottom: 8,
+    flexGrow: 1,
   },
   messageBubble: {
     borderRadius: 16,
@@ -432,10 +430,10 @@ const styles = StyleSheet.create({
   },
   liveBubble: {
     marginHorizontal: 16,
+    marginBottom: 6,
     padding: 12,
     borderRadius: 12,
     borderLeftWidth: 3,
-    marginBottom: 10,
   },
   liveHeader: {
     flexDirection: 'row',
@@ -444,12 +442,11 @@ const styles = StyleSheet.create({
   },
   toolTray: {
     marginHorizontal: 16,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   composerContainer: {
     paddingHorizontal: 12,
     paddingTop: 8,
-    paddingBottom: 8,
     borderTopWidth: 1,
   },
   inputCard: {
@@ -468,6 +465,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  micBtnActive: {
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
   },
   textInput: {
     flex: 1,
