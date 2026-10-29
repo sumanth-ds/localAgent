@@ -25,8 +25,6 @@ export const AppNavigator: React.FC = () => {
         return <ChatScreen />;
       case 'voice':
         return <HomeScreen />;
-      case 'history':
-        return <HistoryScreen onSelectConversation={() => setActiveTab('chat')} />;
       case 'settings':
         return <SettingsScreen />;
     }

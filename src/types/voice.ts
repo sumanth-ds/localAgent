@@ -1,5 +1,6 @@
 export type ConversationStatus =
   | 'IDLE'
+  | 'WAKE_DETECTED'
   | 'LISTENING'
   | 'TRANSCRIBING'
   | 'THINKING'

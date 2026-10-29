@@ -96,7 +96,12 @@ export const HomeScreen: React.FC = () => {
     isListeningRef.current = false;
 
     const engine = new WakeWordEngine(() => {
-      startVoiceInputRef.current();
+      useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
+      useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening");
+
+      setTimeout(() => {
+        startVoiceInputRef.current();
+      }, 500);
     });
     wakeWordRef.current = engine;
 
@@ -156,27 +161,39 @@ export const HomeScreen: React.FC = () => {
 
   const getStatusLabel = () => {
     switch (status) {
+      case 'WAKE_DETECTED':
+        return "Hey, I'm listening";
       case 'LISTENING':
+      case 'TRANSCRIBING':
         return 'Listening...';
       case 'THINKING':
-        return 'Processing...';
+      case 'EXECUTING_TOOL':
+        return 'Thinking...';
       case 'SPEAKING':
         return 'Speaking...';
+      case 'ERROR':
+        return 'Microphone unavailable';
       default:
-        return 'Ready';
+        return wakeWordEnabled ? 'Wake Agent Active' : 'Ready';
     }
   };
 
   const getHintLabel = () => {
     switch (status) {
+      case 'WAKE_DETECTED':
+        return 'Wake word detected';
       case 'LISTENING':
-        return 'Tap orb or button to finish speaking';
+        return 'Tap orb or mic to finish';
       case 'THINKING':
         return 'Local model reasoning...';
       case 'SPEAKING':
         return 'Tap orb to stop audio';
+      case 'ERROR':
+        return 'Tap orb to retry';
       default:
-        return 'Tap orb to start talking';
+        return wakeWordEnabled
+          ? 'Say "Hey Agent" or tap orb to talk'
+          : 'Tap orb to start talking';
     }
   };
 
@@ -201,8 +218,46 @@ export const HomeScreen: React.FC = () => {
             activeOpacity={0.88}
             accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : 'Start talking'}
           >
-            <VoiceOrb status={status} />
+            <VoiceOrb status={status} wakeWordEnabled={wakeWordEnabled} />
           </TouchableOpacity>
+
+          {/* Real-time Microphone Privacy Indicator */}
+          <View
+            style={[
+              styles.micPrivacyBadge,
+              {
+                backgroundColor:
+                  status === 'LISTENING'
+                    ? theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.10)'
+                    : theme.surfaceElevated,
+                borderColor:
+                  status === 'LISTENING' ? theme.accentDanger : theme.cardBorder,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.micDot,
+                {
+                  backgroundColor:
+                    status === 'LISTENING' ? theme.accentDanger : theme.accentSecondary,
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.micPrivacyText,
+                {
+                  color:
+                    status === 'LISTENING' ? theme.accentDanger : theme.textSecondary,
+                },
+              ]}
+            >
+              {status === 'LISTENING'
+                ? '● Microphone active (On-device)'
+                : 'Microphone inactive'}
+            </Text>
+          </View>
 
           <Text style={[styles.statusTitle, { color: theme.textPrimary }]}>
             {getStatusLabel()}
@@ -362,7 +417,27 @@ const styles = StyleSheet.create({
     marginVertical: DesignTokens.spacing.lg,
   },
   orbWrapper: {
-    marginVertical: DesignTokens.spacing.md,
+    marginVertical: DesignTokens.spacing.sm,
+  },
+  micPrivacyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: 4,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+    marginTop: DesignTokens.spacing.xs,
+    marginBottom: DesignTokens.spacing.xs,
+  },
+  micDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  micPrivacyText: {
+    ...Typography.smallMeta,
+    fontSize: 11,
   },
   statusTitle: {
     ...Typography.screenTitle,

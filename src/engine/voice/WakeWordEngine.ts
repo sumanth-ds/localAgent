@@ -1,5 +1,5 @@
-import { Platform, PermissionsAndroid, NativeEventEmitter } from 'react-native';
-import ExpoVoiceService from '../../../modules/expo-voice-service/src';
+import { Platform, PermissionsAndroid } from 'react-native';
+import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 
 export class WakeWordEngine {
   private isListening = false;
@@ -75,17 +75,19 @@ export class WakeWordEngine {
           await ExpoVoiceService.startWakeWordDetection();
         }
 
-        const emitter = new NativeEventEmitter(ExpoVoiceService as any);
-        this.subscriptions.push(
-          emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
-            this.checkSpeechForWakeWord(data?.text);
-          })
-        );
-        this.subscriptions.push(
-          emitter.addListener('onSpeechResults', (data: { text?: string }) => {
-            this.checkSpeechForWakeWord(data?.text);
-          })
-        );
+        if (eventEmitter && typeof (eventEmitter as any).addListener === 'function') {
+          const emitter = eventEmitter as any;
+          this.subscriptions.push(
+            emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
+              this.checkSpeechForWakeWord(data?.text);
+            })
+          );
+          this.subscriptions.push(
+            emitter.addListener('onSpeechResults', (data: { text?: string }) => {
+              this.checkSpeechForWakeWord(data?.text);
+            })
+          );
+        }
       } catch (e) {
         console.warn('Wake-word event setup error:', e);
       }
