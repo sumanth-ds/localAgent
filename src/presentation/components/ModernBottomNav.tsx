@@ -2,25 +2,33 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../constants/DesignTokens';
+import { Typography } from '../../constants/Typography';
+import { AppIcon, type IconName } from './AppIcon';
 
 export type MainTabType = 'voice' | 'chat' | 'settings';
 
 interface ModernBottomNavProps {
   activeTab: MainTabType;
   onTabChange: (tab: MainTabType) => void;
+  visible?: boolean;
 }
 
-export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({ activeTab, onTabChange }) => {
+export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
+  activeTab,
+  onTabChange,
+  visible = true,
+}) => {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
 
-  // Ensure floating pill avoids system navigation bar/gesture bar
+  if (!visible) return null;
+
   const bottomPadding = Math.max(insets.bottom, 10);
 
-  const tabs: { key: MainTabType; label: string; icon: string; badge?: string }[] = [
-    { key: 'voice', label: 'Voice', icon: '🎙️' },
-    { key: 'chat', label: 'Chat', icon: '💬' },
-    { key: 'settings', label: 'Settings', icon: '⚙️' },
+  const tabs: { key: MainTabType; label: string; icon: IconName }[] = [
+    { key: 'voice', label: 'Voice', icon: 'mic' },
+    { key: 'chat', label: 'Chat', icon: 'chat' },
+    { key: 'settings', label: 'Settings', icon: 'settings' },
   ];
 
   return (
@@ -37,6 +45,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({ activeTab, onT
       >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
+          const iconColor = isActive ? theme.activeTabText : theme.textMuted;
           return (
             <TouchableOpacity
               key={tab.key}
@@ -54,12 +63,11 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({ activeTab, onT
               accessibilityLabel={`${tab.label} tab`}
             >
               <View style={styles.tabContent}>
-                <Text style={[styles.icon, isActive && styles.iconActive]}>{tab.icon}</Text>
+                <AppIcon name={tab.icon} size={18} color={iconColor} strokeWidth={isActive ? 2.4 : 1.8} />
                 <Text
                   style={[
-                    styles.label,
-                    { color: isActive ? theme.activeTabText : theme.textMuted },
-                    isActive && styles.labelActive,
+                    isActive ? Typography.navLabelActive : Typography.navLabel,
+                    { color: iconColor },
                   ]}
                 >
                   {tab.label}
@@ -91,6 +99,7 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     pointerEvents: 'box-none',
+    zIndex: 999,
   },
   pillContainer: {
     flexDirection: 'row',
@@ -98,14 +107,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     width: '100%',
     maxWidth: 420,
-    height: 64,
-    borderRadius: 32,
+    height: 60,
+    borderRadius: 30,
     borderWidth: 1.5,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     ...Platform.select({
       android: {
-        elevation: 10,
+        elevation: 12,
       },
       ios: {
         shadowOffset: { width: 0, height: 6 },
@@ -125,27 +134,13 @@ const styles = StyleSheet.create({
   tabContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     paddingHorizontal: 12,
-  },
-  icon: {
-    fontSize: 18,
-  },
-  iconActive: {
-    transform: [{ scale: 1.1 }],
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.2,
-  },
-  labelActive: {
-    fontWeight: '800',
   },
   activeIndicator: {
     position: 'absolute',
-    bottom: 3,
-    width: 14,
+    bottom: 2,
+    width: 16,
     height: 3,
     borderRadius: 1.5,
   },

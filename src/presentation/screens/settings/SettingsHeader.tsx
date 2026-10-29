@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
+import { Typography } from '../../../constants/Typography';
+import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
   title: string;
@@ -33,26 +35,26 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Go back"
+        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       >
-        <Text style={[styles.backChevron, { color: theme.textPrimary }]}>‹</Text>
-        <Text style={[styles.backText, { color: theme.textPrimary }]}>Settings</Text>
+        <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
       </TouchableOpacity>
 
       <View style={styles.titleContainer}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: theme.textPrimary }]} numberOfLines={1}>
+          <Text style={[Typography.cardTitle, { color: theme.textPrimary }]} numberOfLines={1}>
             {title}
           </Text>
           {actionBadge && (
             <View style={[styles.badge, { backgroundColor: theme.activeTabBg }]}>
-              <Text style={[styles.badgeText, { color: theme.accentPrimary }]}>
+              <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
                 {actionBadge}
               </Text>
             </View>
           )}
         </View>
         {subtitle && (
-          <Text style={[styles.subtitle, { color: theme.textMuted }]} numberOfLines={1}>
+          <Text style={[Typography.caption, { color: theme.textMuted }]} numberOfLines={1}>
             {subtitle}
           </Text>
         )}
@@ -64,29 +66,20 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+    minHeight: 64,
   },
   backButton: {
-    flexDirection: 'row',
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 4,
-  },
-  backChevron: {
-    fontSize: 20,
-    fontWeight: '800',
-    lineHeight: 20,
-  },
-  backText: {
-    fontSize: 13,
-    fontWeight: '700',
+    justifyContent: 'center',
   },
   titleContainer: {
     flex: 1,
@@ -96,22 +89,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  title: {
-    fontSize: 17,
-    fontWeight: '800',
-  },
   badge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  subtitle: {
-    fontSize: 12,
-    marginTop: 2,
   },
 });

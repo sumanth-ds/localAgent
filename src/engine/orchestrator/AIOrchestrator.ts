@@ -11,14 +11,17 @@ import { DeleteEventTool } from '../tools/DeleteEventTool';
 import { MemoryTool } from '../tools/MemoryTool';
 import { MemoryEngine } from '../memory/MemoryEngine';
 import { SentenceChunker } from '../voice/SentenceChunker';
+import { LocalTTSEngine } from '../voice/LocalTTSEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
 import type { ToolCallPayload } from '../../types/tools';
 
 export class AIOrchestrator {
   private toolRegistry = new ToolRegistry();
   private runtime = RuntimeFactory.getRuntime();
+  private tts = new LocalTTSEngine();
 
   constructor() {
     this.toolRegistry.registerTool(AlarmTool);
@@ -158,6 +161,10 @@ export class AIOrchestrator {
         session.resetStreamingResponse();
         session.appendStreamingResponse(confirmationMsg);
 
+        if (useSettingsStore.getState().audioFeedbackEnabled) {
+          this.tts.speak(confirmationMsg);
+        }
+
         setTimeout(() => {
           session.setStatus('IDLE');
           session.setActiveTool(null);
@@ -172,6 +179,9 @@ export class AIOrchestrator {
       }
     } else {
       session.setStatus('SPEAKING');
+      if (useSettingsStore.getState().audioFeedbackEnabled) {
+        this.tts.speak(fullText);
+      }
       setTimeout(() => {
         session.setStatus('IDLE');
       }, 1000);

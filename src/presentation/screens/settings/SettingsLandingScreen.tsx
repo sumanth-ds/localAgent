@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
+import { Typography } from '../../../constants/Typography';
+import { AppIcon, type IconName } from '../../components/AppIcon';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 
@@ -21,7 +23,7 @@ interface SettingsLandingScreenProps {
 
 interface CategoryItem {
   key: SettingsCategoryKey;
-  icon: string;
+  icon: IconName;
   title: string;
   description: string;
   badge?: string;
@@ -38,7 +40,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   const categories: CategoryItem[] = [
     {
       key: 'model-health',
-      icon: '🩺',
+      icon: 'activity',
       title: 'Model Health & Status',
       description: 'Latency, RAM safeguards, health checks & diagnostics',
       badge: healthCheckPassed ? 'HEALTHY' : 'READY',
@@ -46,7 +48,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
     },
     {
       key: 'llm-model',
-      icon: '📦',
+      icon: 'cpu',
       title: 'LLM Model Engine',
       description: `${activeModelName.split(' ')[0]} GGUF • Quantized on-device weights`,
       badge: modelStatus.toUpperCase(),
@@ -54,26 +56,26 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
     },
     {
       key: 'general',
-      icon: '⚙️',
+      icon: 'sliders',
       title: 'General',
       description: 'Voice feedback, hands-free wake word & core behavior',
     },
     {
       key: 'performance',
-      icon: '⚡',
+      icon: 'zap',
       title: 'Performance',
       description: 'Hardware tier, ARM CPU core allocation & throttling',
     },
     {
       key: 'appearance',
-      icon: '🎨',
+      icon: 'palette',
       title: 'Appearance',
       description: 'OLED Dark mode, high-contrast light mode & previews',
       badge: theme.isDark ? 'DARK' : 'LIGHT',
     },
     {
       key: 'privacy-security',
-      icon: '🛡️',
+      icon: 'shield',
       title: 'Privacy & Security',
       description: 'Tool confirmation tiers, biometric gate & audit logs',
       badge: `${totalBytesEgress} B EGRESS`,
@@ -81,19 +83,19 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
     },
     {
       key: 'memory',
-      icon: '🧠',
+      icon: 'database',
       title: 'Memory Vault',
       description: 'Search, review and edit declarative offline facts',
     },
     {
       key: 'storage',
-      icon: '💾',
+      icon: 'hard-drive',
       title: 'Storage & Cache',
       description: 'Model GGUFs, SQLite database and temporary cache',
     },
     {
       key: 'about',
-      icon: 'ℹ️',
+      icon: 'info',
       title: 'About',
       description: 'System specifications, licenses and security manifest',
     },
@@ -105,8 +107,8 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
       contentContainerStyle={styles.content}
     >
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.textPrimary }]}>Settings</Text>
-        <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+        <Text style={[Typography.pageTitle, { color: theme.textPrimary }]}>Settings</Text>
+        <Text style={[Typography.secondary, { color: theme.textMuted, marginTop: 4 }]}>
           Manage local runtime, hardware resources & privacy
         </Text>
       </View>
@@ -128,12 +130,12 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
             accessibilityLabel={`${item.title}: ${item.description}`}
           >
             <View style={[styles.iconBox, { backgroundColor: theme.surfaceElevated }]}>
-              <Text style={styles.icon}>{item.icon}</Text>
+              <AppIcon name={item.icon} size={22} color={theme.accentPrimary} strokeWidth={2.2} />
             </View>
 
             <View style={styles.textContainer}>
               <View style={styles.titleRow}>
-                <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>{item.title}</Text>
+                <Text style={[Typography.cardTitle, { color: theme.textPrimary }]}>{item.title}</Text>
                 {item.badge && (
                   <View
                     style={[
@@ -147,7 +149,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                   >
                     <Text
                       style={[
-                        styles.badgeText,
+                        Typography.statusBadge,
                         { color: item.badgeColor || theme.accentPrimary },
                       ]}
                     >
@@ -156,7 +158,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                   </View>
                 )}
               </View>
-              <Text style={[styles.itemDesc, { color: theme.textSecondary }]} numberOfLines={2}>
+              <Text style={[Typography.secondary, { color: theme.textSecondary }]} numberOfLines={2}>
                 {item.description}
               </Text>
             </View>
@@ -166,7 +168,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         ))}
       </View>
 
-      <Text style={[styles.footerText, { color: theme.textMuted }]}>
+      <Text style={[Typography.caption, { color: theme.textMuted, textAlign: 'center', marginTop: 24 }]}>
         Local Private AI Voice Assistant • Offline-Default Architecture
       </Text>
     </ScrollView>
@@ -183,15 +185,6 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 18,
-    marginTop: 4,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 13,
     marginTop: 4,
   },
   cardList: {
@@ -212,9 +205,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 14,
   },
-  icon: {
-    fontSize: 22,
-  },
   textContainer: {
     flex: 1,
     marginRight: 8,
@@ -225,32 +215,14 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 3,
   },
-  itemTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
   badge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
   },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  itemDesc: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
   chevron: {
     fontSize: 22,
     fontWeight: '700',
     marginLeft: 4,
-  },
-  footerText: {
-    textAlign: 'center',
-    fontSize: 12,
-    marginTop: 24,
   },
 });

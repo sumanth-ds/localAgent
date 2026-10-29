@@ -52,7 +52,7 @@ export class WakeWordEngine {
     const permitted = await this.checkAndRequestPermission();
     this.isListening = true;
 
-    if (permitted && ExpoVoiceService) {
+    if (permitted && ExpoVoiceService && typeof ExpoVoiceService.startWakeWordDetection === 'function') {
       try {
         await ExpoVoiceService.startWakeWordDetection();
       } catch (e) {
@@ -73,7 +73,7 @@ export class WakeWordEngine {
 
   async stopListening(): Promise<void> {
     this.isListening = false;
-    if (ExpoVoiceService && this.permissionGranted) {
+    if (ExpoVoiceService && typeof ExpoVoiceService.stopWakeWordDetection === 'function' && this.permissionGranted) {
       try {
         await ExpoVoiceService.stopWakeWordDetection();
       } catch (_) {}

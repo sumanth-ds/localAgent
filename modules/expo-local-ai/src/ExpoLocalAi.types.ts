@@ -1,6 +1,7 @@
 export interface ModelStatus {
   isLoaded: boolean;
   modelId: string;
+  modelPath?: string;
   memoryFootprintMb: number;
 }
 
@@ -9,4 +10,5 @@ export interface ExpoLocalAiModuleContract {
   unloadModel(): Promise<void>;
   cancelGeneration(): void;
   getModelStatus(): ModelStatus;
+  infer(prompt: string, maxTokens: number, temperature: number): Promise<string>;
 }

@@ -1,0 +1,134 @@
+import React from 'react';
+import {
+  TouchableOpacity,
+  Text,
+  ActivityIndicator,
+  StyleSheet,
+  ViewStyle,
+  TextStyle,
+} from 'react-native';
+import { useTheme } from '../../constants/DesignTokens';
+import { Typography } from '../../constants/Typography';
+import { AppIcon, type IconName } from './AppIcon';
+
+interface AppButtonProps {
+  title: string;
+  onPress: () => void;
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  size?: 'small' | 'medium' | 'large';
+  icon?: IconName;
+  loading?: boolean;
+  disabled?: boolean;
+  style?: ViewStyle;
+  textStyle?: TextStyle;
+  accessibilityLabel?: string;
+}
+
+export const AppButton: React.FC<AppButtonProps> = ({
+  title,
+  onPress,
+  variant = 'primary',
+  size = 'medium',
+  icon,
+  loading = false,
+  disabled = false,
+  style,
+  textStyle,
+  accessibilityLabel,
+}) => {
+  const theme = useTheme();
+
+  const getBackgroundColor = () => {
+    if (disabled) return theme.isDark ? '#2D313E' : '#E2E8F0';
+    switch (variant) {
+      case 'primary':
+        return theme.accentPrimary;
+      case 'secondary':
+        return theme.surfaceElevated;
+      case 'danger':
+        return 'rgba(239, 68, 68, 0.14)';
+      case 'ghost':
+        return 'transparent';
+    }
+  };
+
+  const getBorderColor = () => {
+    if (disabled) return 'transparent';
+    switch (variant) {
+      case 'secondary':
+        return theme.border;
+      case 'danger':
+        return theme.accentDanger;
+      default:
+        return 'transparent';
+    }
+  };
+
+  const getTextColor = () => {
+    if (disabled) return theme.textMuted;
+    switch (variant) {
+      case 'primary':
+        return '#FFFFFF';
+      case 'secondary':
+        return theme.textPrimary;
+      case 'danger':
+        return theme.accentDanger;
+      case 'ghost':
+        return theme.accentPrimary;
+    }
+  };
+
+  const paddingVertical = size === 'small' ? 8 : size === 'large' ? 14 : 11;
+  const paddingHorizontal = size === 'small' ? 12 : size === 'large' ? 20 : 16;
+  const typographyStyle = size === 'small' ? Typography.buttonSmall : Typography.button;
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.button,
+        {
+          backgroundColor: getBackgroundColor(),
+          borderColor: getBorderColor(),
+          borderWidth: variant === 'secondary' || variant === 'danger' ? 1 : 0,
+          paddingVertical,
+          paddingHorizontal,
+        },
+        style,
+      ]}
+      onPress={onPress}
+      disabled={disabled || loading}
+      activeOpacity={0.75}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={getTextColor()} />
+      ) : (
+        <>
+          {icon && (
+            <AppIcon
+              name={icon}
+              size={size === 'small' ? 16 : 18}
+              color={getTextColor()}
+              strokeWidth={2.2}
+            />
+          )}
+          <Text style={[typographyStyle, { color: getTextColor() }, textStyle]}>
+            {title}
+          </Text>
+        </>
+      )}
+    </TouchableOpacity>
+  );
+};
+
+const styles = StyleSheet.create({
+  button: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    gap: 8,
+    minHeight: 44,
+  },
+});

@@ -8,6 +8,7 @@ interface VoiceSessionStore extends VoiceSessionState {
   setStatus: (status: ConversationStatus) => void;
   setPartialTranscript: (text: string) => void;
   appendStreamingResponse: (token: string) => void;
+  setStreamingResponse: (text: string) => void;
   resetStreamingResponse: () => void;
   setActiveTool: (name: string | null) => void;
   addToolInvocation: (inv: ToolInvocationRecord) => void;
@@ -29,6 +30,7 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set) => ({
   setPartialTranscript: (partialTranscript) => set({ partialTranscript }),
   appendStreamingResponse: (token) =>
     set((state) => ({ streamingResponse: state.streamingResponse + token })),
+  setStreamingResponse: (streamingResponse) => set({ streamingResponse }),
   resetStreamingResponse: () => set({ streamingResponse: '' }),
   setActiveTool: (activeToolName) => set({ activeToolName }),
   addToolInvocation: (inv) =>

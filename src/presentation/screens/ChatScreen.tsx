@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,17 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
 import { useTheme } from '../../constants/DesignTokens';
+import { Typography } from '../../constants/Typography';
+import { AppIcon } from '../components/AppIcon';
+import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 
 interface Message {
   id: string;
@@ -22,6 +26,7 @@ interface Message {
 }
 
 const orchestrator = new AIOrchestrator();
+const speechEngine = NativeSpeechEngine.getInstance();
 
 export const ChatScreen: React.FC = () => {
   const theme = useTheme();
@@ -30,15 +35,63 @@ export const ChatScreen: React.FC = () => {
       id: 'msg-1',
       role: 'assistant',
       content:
-        'Hello! I am your private on-device assistant. All conversation stays strictly on your device.',
+        'Hello! I am your private on-device assistant. All conversation and model reasoning stay strictly on your device.',
       timestamp: Date.now() - 60000,
     },
   ]);
   const [inputText, setInputText] = useState('');
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+  const [sttState, setSttState] = useState<STTState>('IDLE');
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  const flatListRef = useRef<FlatList>(null);
   const { status, streamingResponse, recentToolInvocations } = useVoiceSessionStore();
 
+  // Listen to keyboard visibility on Android to adjust composer positioning
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardVisible(false)
+    );
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // Configure Speech-To-Text callbacks
+  useEffect(() => {
+    speechEngine.setCallbacks({
+      onStateChange: (newState) => {
+        setSttState(newState);
+      },
+      onPartialResult: (partial) => {
+        setInputText(partial);
+      },
+      onFinalResult: (finalText) => {
+        setInputText(finalText);
+        setSttState('IDLE');
+      },
+      onError: (errMsg) => {
+        setSttState('ERROR');
+        console.warn('STT Error:', errMsg);
+      },
+    });
+
+    return () => {
+      speechEngine.stopListening();
+      speechEngine.stopSpeaking();
+    };
+  }, []);
+
   const handleSend = async () => {
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || isGenerating) return;
 
     const prompt = inputText.trim();
     const userMsg: Message = {
@@ -50,23 +103,59 @@ export const ChatScreen: React.FC = () => {
 
     setMessages((prev) => [...prev, userMsg]);
     setInputText('');
+    setIsGenerating(true);
 
-    const reply = await orchestrator.processUtterance(prompt);
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
 
-    const assistantMsg: Message = {
-      id: `msg-${Date.now() + 1}`,
-      role: 'assistant',
-      content: reply || 'Action completed offline.',
-      timestamp: Date.now(),
-    };
-    setMessages((prev) => [...prev, assistantMsg]);
+    try {
+      const reply = await orchestrator.processUtterance(prompt);
+      const assistantMsg: Message = {
+        id: `msg-${Date.now() + 1}`,
+        role: 'assistant',
+        content: reply || 'Action completed offline.',
+        timestamp: Date.now(),
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err: any) {
+      const errorMsg: Message = {
+        id: `msg-${Date.now() + 1}`,
+        role: 'assistant',
+        content: `Error: ${err.message || 'Failed to complete local inference.'}`,
+        timestamp: Date.now(),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setIsGenerating(false);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    }
+  };
+
+  const handleToggleMic = async () => {
+    if (sttState === 'LISTENING' || sttState === 'RECORDING') {
+      await speechEngine.stopListening();
+    } else {
+      await speechEngine.startListening();
+    }
+  };
+
+  const handleToggleSpeak = async (msgId: string, text: string) => {
+    if (speakingMessageId === msgId) {
+      await speechEngine.stopSpeaking();
+      setSpeakingMessageId(null);
+    } else {
+      setSpeakingMessageId(msgId);
+      await speechEngine.speak(text);
+      setSpeakingMessageId(null);
+    }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      {/* Header Bar */}
       <View
         style={[
           styles.header,
@@ -76,51 +165,83 @@ export const ChatScreen: React.FC = () => {
           },
         ]}
       >
-        <Text style={[styles.title, { color: theme.textPrimary }]}>Private Chat</Text>
-        <Text style={[styles.statusIndicator, { color: theme.accentSecondary }]}>
-          {status === 'IDLE' ? '🟢 Ready (Offline)' : `⚡ ${status}`}
-        </Text>
+        <View style={styles.headerLeft}>
+          <Text style={[Typography.pageTitle, { color: theme.textPrimary, fontSize: 20 }]}>
+            Private Chat
+          </Text>
+          <Text style={[Typography.caption, { color: theme.textMuted }]}>
+            100% on-device neural processing
+          </Text>
+        </View>
+        <View style={[styles.statusBadge, { backgroundColor: theme.activeTabBg }]}>
+          <Text style={[Typography.statusBadge, { color: theme.accentSecondary }]}>
+            {status === 'IDLE' ? '● READY (OFFLINE)' : `⚡ ${status}`}
+          </Text>
+        </View>
       </View>
 
+      {/* Message List */}
       <FlatList
+        ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.messageList}
-        renderItem={({ item }) => (
-          <View
-            style={[
-              styles.messageBubble,
-              item.role === 'user'
-                ? [styles.userBubble, { backgroundColor: theme.accentPrimary }]
-                : [
-                    styles.assistantBubble,
-                    {
-                      backgroundColor: theme.card,
-                      borderColor: theme.cardBorder,
-                    },
-                  ],
-            ]}
-          >
-            <Text
+        renderItem={({ item }) => {
+          const isUser = item.role === 'user';
+          return (
+            <View
               style={[
-                styles.roleLabel,
-                { color: item.role === 'user' ? '#E0E7FF' : theme.accentPrimary },
+                styles.messageBubble,
+                isUser
+                  ? [styles.userBubble, { backgroundColor: theme.accentPrimary }]
+                  : [
+                      styles.assistantBubble,
+                      {
+                        backgroundColor: theme.card,
+                        borderColor: theme.cardBorder,
+                      },
+                    ],
               ]}
             >
-              {item.role === 'user' ? 'You' : 'Agent'}
-            </Text>
-            <Text
-              style={[
-                styles.messageText,
-                { color: item.role === 'user' ? '#FFFFFF' : theme.textPrimary },
-              ]}
-            >
-              {item.content}
-            </Text>
-          </View>
-        )}
+              <View style={styles.bubbleHeader}>
+                <Text
+                  style={[
+                    Typography.statusBadge,
+                    { color: isUser ? '#E0E7FF' : theme.accentPrimary },
+                  ]}
+                >
+                  {isUser ? 'YOU' : 'AGENT'}
+                </Text>
+                {!isUser && (
+                  <TouchableOpacity
+                    onPress={() => handleToggleSpeak(item.id, item.content)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={styles.speakerBtn}
+                    accessibilityLabel="Read aloud"
+                  >
+                    <AppIcon
+                      name={speakingMessageId === item.id ? 'stop' : 'volume'}
+                      size={16}
+                      color={speakingMessageId === item.id ? theme.accentDanger : theme.textMuted}
+                    />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <Text
+                style={[
+                  Typography.body,
+                  { color: isUser ? '#FFFFFF' : theme.textPrimary },
+                ]}
+              >
+                {item.content}
+              </Text>
+            </View>
+          );
+        }}
       />
 
+      {/* Live Streaming Bubble */}
       {status !== 'IDLE' && streamingResponse && !streamingResponse.trim().startsWith('{') ? (
         <View
           style={[
@@ -131,57 +252,125 @@ export const ChatScreen: React.FC = () => {
             },
           ]}
         >
-          <Text style={[styles.liveLabel, { color: theme.accentPrimary }]}>
-            Agent Generating ({status}):
-          </Text>
-          <Text style={[styles.messageText, { color: theme.textPrimary }]}>
+          <View style={styles.liveHeader}>
+            <ActivityIndicator size="small" color={theme.accentPrimary} />
+            <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
+              Generating locally ({status}):
+            </Text>
+          </View>
+          <Text style={[Typography.body, { color: theme.textPrimary, marginTop: 4 }]}>
             {streamingResponse}
           </Text>
         </View>
       ) : null}
 
+      {/* Latest Native Tool Execution Drawer */}
       {recentToolInvocations.length > 0 && (
         <View style={styles.toolTray}>
-          <Text style={[styles.toolTrayTitle, { color: theme.textSecondary }]}>
+          <Text style={[Typography.sectionHeader, { color: theme.textSecondary, marginBottom: 4 }]}>
             Latest Native Tool Execution:
           </Text>
           <ToolExecutionCard record={recentToolInvocations[0]} />
         </View>
       )}
 
+      {/* Persistent, Always-Visible Chat Input Composer Card */}
       <View
         style={[
-          styles.inputContainer,
+          styles.composerContainer,
           {
             backgroundColor: theme.surface,
             borderTopColor: theme.border,
+            // When keyboard is visible, dock tightly above it; when hidden, provide clearance above floating ModernBottomNav
+            marginBottom: isKeyboardVisible ? 6 : 76,
           },
         ]}
       >
-        <TextInput
+        <View
           style={[
-            styles.textInput,
+            styles.inputCard,
             {
-              backgroundColor: theme.surfaceElevated,
-              color: theme.textPrimary,
-              borderColor: theme.border,
+              backgroundColor: theme.inputBg,
+              borderColor: sttState === 'RECORDING' || sttState === 'LISTENING' ? theme.accentPrimary : theme.inputBorder,
             },
           ]}
-          placeholder="Ask a question or issue a command..."
-          placeholderTextColor={theme.textMuted}
-          value={inputText}
-          onChangeText={setInputText}
-          onSubmitEditing={handleSend}
-        />
-        <TouchableOpacity
-          style={[styles.sendButton, { backgroundColor: theme.accentPrimary }]}
-          onPress={handleSend}
-          activeOpacity={0.7}
         >
-          <Text style={styles.sendButtonText}>Send</Text>
-        </TouchableOpacity>
+          {/* Microphone Dictation Button */}
+          <TouchableOpacity
+            style={[
+              styles.micBtn,
+              (sttState === 'LISTENING' || sttState === 'RECORDING') && {
+                backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              },
+            ]}
+            onPress={handleToggleMic}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Speak to type"
+          >
+            <AppIcon
+              name="mic"
+              size={20}
+              color={
+                sttState === 'LISTENING' || sttState === 'RECORDING'
+                  ? theme.accentDanger
+                  : theme.textSecondary
+              }
+              strokeWidth={2.2}
+            />
+          </TouchableOpacity>
+
+          {/* Multiline TextInput */}
+          <TextInput
+            style={[
+              Typography.input,
+              styles.textInput,
+              { color: theme.textPrimary },
+            ]}
+            placeholder={
+              sttState === 'LISTENING' || sttState === 'RECORDING'
+                ? 'Listening to your voice...'
+                : 'Ask anything or issue a command...'
+            }
+            placeholderTextColor={theme.textMuted}
+            value={inputText}
+            onChangeText={setInputText}
+            multiline
+            maxLength={1000}
+            editable={!isGenerating}
+          />
+
+          {/* Send Button */}
+          <TouchableOpacity
+            style={[
+              styles.sendBtn,
+              {
+                backgroundColor:
+                  inputText.trim().length > 0 && !isGenerating
+                    ? theme.accentPrimary
+                    : theme.surfaceElevated,
+              },
+            ]}
+            onPress={handleSend}
+            disabled={!inputText.trim() || isGenerating}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+          >
+            {isGenerating ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <AppIcon
+                name="send"
+                size={18}
+                color={inputText.trim().length > 0 ? '#FFFFFF' : theme.textMuted}
+                strokeWidth={2.4}
+              />
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 };
 
@@ -191,94 +380,101 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 14,
     paddingBottom: 12,
     borderBottomWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    minHeight: 64,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
+  headerLeft: {
+    flex: 1,
   },
-  statusIndicator: {
-    fontSize: 12,
-    fontWeight: '700',
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   messageList: {
     padding: 16,
     paddingBottom: 24,
   },
   messageBubble: {
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 10,
-    maxWidth: '85%',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    maxWidth: '86%',
   },
   userBubble: {
     alignSelf: 'flex-end',
+    borderBottomRightRadius: 4,
   },
   assistantBubble: {
     alignSelf: 'flex-start',
     borderWidth: 1,
+    borderBottomLeftRadius: 4,
   },
-  roleLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    marginBottom: 4,
-    letterSpacing: 0.5,
+  bubbleHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
   },
-  messageText: {
-    fontSize: 14,
-    lineHeight: 20,
+  speakerBtn: {
+    padding: 4,
+    marginLeft: 12,
   },
   liveBubble: {
     marginHorizontal: 16,
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     borderLeftWidth: 3,
-    marginBottom: 8,
+    marginBottom: 10,
   },
-  liveLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    marginBottom: 4,
+  liveHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   toolTray: {
     marginHorizontal: 16,
     marginBottom: 8,
   },
-  toolTrayTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    padding: 12,
-    marginBottom: 80, // Clearance above floating ModernBottomNav
+  composerContainer: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
     borderTopWidth: 1,
-    gap: 8,
+  },
+  inputCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 24,
+    borderWidth: 1.5,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    minHeight: 52,
+    gap: 6,
+  },
+  micBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   textInput: {
     flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    fontSize: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    maxHeight: 110,
   },
-  sendButton: {
-    paddingHorizontal: 18,
+  sendBtn: {
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    justifyContent: 'center',
     alignItems: 'center',
-  },
-  sendButtonText: {
-    color: '#FFF',
-    fontWeight: '700',
-    fontSize: 14,
+    justifyContent: 'center',
   },
 });

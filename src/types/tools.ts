@@ -12,7 +12,7 @@ export interface AgentTool<TParams = any, TResult = any> {
   name: string;
   description: string;
   securityTier: SecurityTier;
-  schema: z.ZodSchema<TParams>;
+  schema: z.ZodType<TParams, any, any>;
   execute(params: TParams, context: ToolContext): Promise<TResult>;
 }
 
