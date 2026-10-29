@@ -5,6 +5,8 @@ import { ConfirmationModal } from '../components/ConfirmationModal';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppIcon } from '../components/AppIcon';
+import { AgentActionCard } from '../components/AgentActionCard';
+import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
@@ -21,6 +23,10 @@ export const HomeScreen: React.FC = () => {
   const status = useVoiceSessionStore((s) => s.status);
   const streamingResponse = useVoiceSessionStore((s) => s.streamingResponse);
   const error = useVoiceSessionStore((s) => s.error);
+
+  const activeAction = useAgentActionStore((s) => s.activeAction);
+  const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
+  const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
   // Read wake word configuration directly from global settings store
   const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
@@ -309,6 +315,21 @@ export const HomeScreen: React.FC = () => {
               </Text>
             </View>
           )}
+
+          {/* Real-time Agent Action Card (YouTube, WhatsApp, Telegram, etc.) */}
+          {activeAction && (
+            <View style={styles.voiceActionCardWrap}>
+              <AgentActionCard
+                action={activeAction}
+                onConfirm={async () => {
+                  await executePendingAction();
+                }}
+                onCancel={() => {
+                  cancelPendingAction();
+                }}
+              />
+            </View>
+          )}
         </View>
 
         {/* Privacy Assurance Footnote */}
@@ -416,6 +437,11 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.lg,
     borderWidth: 1,
     marginTop: DesignTokens.spacing.sm,
+  },
+  voiceActionCardWrap: {
+    width: '100%',
+    maxWidth: 340,
+    marginTop: DesignTokens.spacing.md,
   },
   responseText: {
     ...Typography.body,

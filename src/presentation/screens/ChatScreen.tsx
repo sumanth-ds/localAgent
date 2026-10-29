@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   Modal,
+  Image,
 } from 'react-native';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
@@ -24,7 +25,9 @@ import { ToolExecutionCard } from '../components/ToolExecutionCard';
 import { ChatHistoryDrawer } from '../components/ChatHistoryDrawer';
 import { PrivacyBadge } from '../components/PrivacyBadge';
 import { SkillShortcutBar } from '../components/SkillShortcutBar';
+import { AgentActionCard } from '../components/AgentActionCard';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
+import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 
 const orchestrator = new AIOrchestrator();
@@ -59,6 +62,9 @@ export const ChatScreen: React.FC = () => {
 
   const status = useVoiceSessionStore((s) => s.status);
   const recentToolInvocations = useVoiceSessionStore((s) => s.recentToolInvocations);
+  const activeAction = useAgentActionStore((s) => s.activeAction);
+  const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
+  const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
   // ─── STT Callbacks ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -175,6 +181,11 @@ export const ChatScreen: React.FC = () => {
           </TouchableOpacity>
 
           <View style={styles.headerCenter}>
+            <Image
+              source={require('../../../assets/kvoice.png')}
+              style={styles.headerLogo}
+              resizeMode="contain"
+            />
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
             <PrivacyBadge label="On-device" />
           </View>
@@ -241,6 +252,21 @@ export const ChatScreen: React.FC = () => {
                 record={inv}
               />
             ))}
+          </View>
+        )}
+
+        {/* Real-time Agent Action Card (YouTube, WhatsApp, Telegram, etc.) */}
+        {activeAction && (
+          <View style={styles.actionCardTray}>
+            <AgentActionCard
+              action={activeAction}
+              onConfirm={async () => {
+                await executePendingAction();
+              }}
+              onCancel={() => {
+                cancelPendingAction();
+              }}
+            />
           </View>
         )}
 
@@ -413,6 +439,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  headerLogo: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+  },
   headerTitle: {
     ...Typography.screenTitle,
     fontSize: 20,
@@ -421,6 +452,10 @@ const styles = StyleSheet.create({
     paddingVertical: DesignTokens.spacing.md,
   },
   toolTray: {
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingBottom: DesignTokens.spacing.xs,
+  },
+  actionCardTray: {
     paddingHorizontal: DesignTokens.spacing.lg,
     paddingBottom: DesignTokens.spacing.xs,
   },

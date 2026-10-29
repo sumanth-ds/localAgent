@@ -13,6 +13,8 @@ import { MemoryEngine } from '../memory/MemoryEngine';
 import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
+import { IntentRouter } from '../agent/IntentRouter';
+import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
@@ -54,7 +56,62 @@ export class AIOrchestrator {
 
     audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${sanitized}"`);
 
-    // 1. High-confidence deterministic Skill & Intent Router across all 14 skills
+    // 1. App Control & Intent Recognition (YouTube, WhatsApp, Telegram, Google, Music, Maps, Phone)
+    const appIntent = IntentRouter.getInstance().parseIntent(sanitized);
+    if (appIntent) {
+      if (appIntent.clarificationQuestion) {
+        session.setStatus('SPEAKING');
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(appIntent.clarificationQuestion);
+        if (useSettingsStore.getState().audioFeedbackEnabled) {
+          this.tts.speak(appIntent.clarificationQuestion);
+        }
+        setTimeout(() => session.setStatus('IDLE'), 1500);
+        return appIntent.clarificationQuestion;
+      }
+
+      if (appIntent.actionPayload) {
+        const payload = appIntent.actionPayload;
+        useAgentActionStore.getState().setActiveAction(payload);
+        audit.logEvent('TOOL_EXEC', `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`);
+
+        if (payload.requiresConfirmation && !isConfirmedByUser) {
+          useAgentActionStore.getState().setPendingAction(payload);
+          const confirmMsg = payload.confirmationPrompt || `Please confirm: ${payload.title}.`;
+          session.setStatus('IDLE');
+          session.resetStreamingResponse();
+          session.appendStreamingResponse(confirmMsg);
+          if (useSettingsStore.getState().audioFeedbackEnabled) {
+            this.tts.speak(confirmMsg);
+          }
+          return confirmMsg;
+        }
+
+        // Low risk or confirmed action: execute immediately
+        session.setStatus('EXECUTING_TOOL');
+        useAgentActionStore.getState().updateActionState(payload.id, 'EXECUTING');
+
+        const result = await IntentRouter.getInstance().executeAction(payload);
+        const outcomeState = result.success ? 'SUCCESS' : 'FAILED';
+        useAgentActionStore.getState().updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
+
+        session.setStatus('SPEAKING');
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(result.message);
+        if (useSettingsStore.getState().audioFeedbackEnabled) {
+          this.tts.speak(result.message);
+        }
+
+        setTimeout(() => {
+          session.setStatus('IDLE');
+          session.setActiveTool(null);
+        }, 1500);
+
+        return result.message;
+      }
+    }
+
+    // 2. High-confidence deterministic Skill & Intent Router across all 14 skills
     const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
     if (intent) {
       session.setStatus('EXECUTING_TOOL');

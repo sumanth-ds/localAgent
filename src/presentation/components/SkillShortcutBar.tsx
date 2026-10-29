@@ -5,13 +5,17 @@ import { AppIcon, type IconName } from './AppIcon';
 import type { SkillId } from '../../types/skills';
 
 interface SkillShortcut {
-  id: SkillId;
+  id: string;
   label: string;
   icon: IconName;
   prompt: string;
 }
 
 const SHORTCUTS: SkillShortcut[] = [
+  { id: 'youtube', label: 'YouTube', icon: 'youtube', prompt: 'Play Coldplay on YouTube' },
+  { id: 'whatsapp', label: 'WhatsApp', icon: 'whatsapp', prompt: "Send Rahul a WhatsApp message saying I'll call you later" },
+  { id: 'telegram', label: 'Telegram', icon: 'telegram', prompt: 'Send Priya on Telegram that the meeting starts at 5' },
+  { id: 'google', label: 'Google', icon: 'search', prompt: 'Search Google for local AI companies' },
   { id: 'notes', label: 'Notes', icon: 'file-text', prompt: 'Save a note that ' },
   { id: 'tasks', label: 'Tasks', icon: 'check-square', prompt: 'Create a high-priority task to ' },
   { id: 'reminders', label: 'Reminders', icon: 'clock', prompt: 'Remind me to ' },

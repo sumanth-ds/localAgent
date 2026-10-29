@@ -46,6 +46,13 @@ import {
   Clipboard,
   BatteryCharging,
   Circle,
+  Youtube,
+  Music,
+  MessageCircle,
+  MapPin,
+  Phone,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -98,7 +105,16 @@ export type IconName =
   | 'battery-charging'
   | 'circle'
   | 'arrow-left'
-  | 'trash-2';
+  | 'trash-2'
+  | 'youtube'
+  | 'music'
+  | 'whatsapp'
+  | 'telegram'
+  | 'message-circle'
+  | 'map-pin'
+  | 'phone'
+  | 'navigation'
+  | 'external-link';
 
 interface AppIconProps {
   name: IconName;
@@ -212,6 +228,23 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <ArrowLeft size={size} color={color} strokeWidth={strokeWidth} />;
     case 'trash-2':
       return <Trash2 size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'youtube':
+      return <Youtube size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'music':
+      return <Music size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'whatsapp':
+    case 'message-circle':
+      return <MessageCircle size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'telegram':
+      return <Send size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'map-pin':
+      return <MapPin size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'phone':
+      return <Phone size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'navigation':
+      return <Navigation size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'external-link':
+      return <ExternalLink size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

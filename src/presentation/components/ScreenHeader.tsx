@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { PrivacyBadge } from './PrivacyBadge';
 
@@ -7,6 +7,7 @@ interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
   showPrivacyBadge?: boolean;
+  showLogo?: boolean;
   rightAction?: {
     icon: React.ReactNode;
     onPress: () => void;
@@ -18,6 +19,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   title,
   subtitle,
   showPrivacyBadge = true,
+  showLogo = true,
   rightAction,
 }) => {
   const theme = useTheme();
@@ -26,6 +28,13 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     <View style={[styles.header, { borderBottomColor: theme.border }]}>
       <View style={styles.titleColumn}>
         <View style={styles.titleRow}>
+          {showLogo && (
+            <Image
+              source={require('../../../assets/kvoice.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          )}
           <Text style={[styles.title, { color: theme.textPrimary }]}>{title}</Text>
           {showPrivacyBadge && (
             <View style={styles.badgeWrapper}>
@@ -69,6 +78,12 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  logo: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    marginRight: 8,
   },
   title: {
     ...Typography.screenTitle,

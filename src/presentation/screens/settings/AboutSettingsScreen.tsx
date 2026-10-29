@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image } from 'react-native';
 import { SettingsHeader } from './SettingsHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useTheme } from '../../../constants/DesignTokens';
@@ -23,11 +23,16 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* App Title & Mission */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.appName, { color: theme.textPrimary }]}>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder, alignItems: 'center' }]}>
+          <Image
+            source={require('../../../../assets/kvoice.png')}
+            style={styles.aboutLogo}
+            resizeMode="contain"
+          />
+          <Text style={[styles.appName, { color: theme.textPrimary, textAlign: 'center' }]}>
             Local Private AI Voice Assistant
           </Text>
-          <Text style={[styles.appMission, { color: theme.textSecondary }]}>
+          <Text style={[styles.appMission, { color: theme.textSecondary, textAlign: 'center' }]}>
             An uncompromising, offline-default, private assistant designed for zero data egress. No conversations, audio recordings, or memories ever leave your phone.
           </Text>
         </View>
@@ -103,6 +108,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
     marginBottom: 16,
+  },
+  aboutLogo: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    marginBottom: 12,
   },
   appName: {
     fontSize: 18,
