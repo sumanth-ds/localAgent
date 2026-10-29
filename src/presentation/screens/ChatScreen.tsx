@@ -38,24 +38,23 @@ export const ChatScreen: React.FC = () => {
   const handleSend = async () => {
     if (!inputText.trim()) return;
 
+    const prompt = inputText.trim();
     const userMsg: Message = {
       id: `msg-${Date.now()}`,
       role: 'user',
-      content: inputText.trim(),
+      content: prompt,
       timestamp: Date.now(),
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    const prompt = inputText.trim();
     setInputText('');
 
-    await orchestrator.processUtterance(prompt);
+    const reply = await orchestrator.processUtterance(prompt);
 
-    const latestResponse = useVoiceSessionStore.getState().streamingResponse;
     const assistantMsg: Message = {
       id: `msg-${Date.now() + 1}`,
       role: 'assistant',
-      content: latestResponse || 'Action processed offline.',
+      content: reply || 'Action completed offline.',
       timestamp: Date.now(),
     };
     setMessages((prev) => [...prev, assistantMsg]);
@@ -90,7 +89,7 @@ export const ChatScreen: React.FC = () => {
         )}
       />
 
-      {status !== 'IDLE' && streamingResponse ? (
+      {status !== 'IDLE' && streamingResponse && !streamingResponse.trim().startsWith('{') ? (
         <View style={styles.liveBubble}>
           <Text style={styles.liveLabel}>Agent Generating ({status}):</Text>
           <Text style={styles.messageText}>{streamingResponse}</Text>

@@ -1,9 +1,11 @@
+import { Platform, PermissionsAndroid } from 'react-native';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 
 export class WakeWordEngine {
   private isListening = false;
   private sensitivity = 0.65;
   private onWakeCallback: (() => void) | null = null;
+  private permissionGranted = false;
 
   constructor(onWake: () => void) {
     this.onWakeCallback = onWake;
@@ -13,16 +15,48 @@ export class WakeWordEngine {
     this.sensitivity = Math.max(0.1, Math.min(1.0, val));
   }
 
+  async checkAndRequestPermission(): Promise<boolean> {
+    if (Platform.OS !== 'android') return true;
+
+    try {
+      const hasPermission = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
+      );
+      if (hasPermission) {
+        this.permissionGranted = true;
+        return true;
+      }
+
+      const status = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+        {
+          title: 'Microphone Permission Required',
+          message:
+            'The Local Private Voice Assistant needs microphone access to detect "Hey Agent" and transcribe your voice locally on this device.',
+          buttonPositive: 'Grant Permission',
+          buttonNegative: 'Cancel',
+        }
+      );
+
+      this.permissionGranted = status === PermissionsAndroid.RESULTS.GRANTED;
+      return this.permissionGranted;
+    } catch (e) {
+      console.warn('Microphone permission request error:', e);
+      return false;
+    }
+  }
+
   async startListening(): Promise<boolean> {
     if (this.isListening) return true;
+
+    const permitted = await this.checkAndRequestPermission();
     this.isListening = true;
 
-    if (ExpoVoiceService) {
+    if (permitted && ExpoVoiceService) {
       try {
         await ExpoVoiceService.startWakeWordDetection();
-        return true;
       } catch (e) {
-        console.warn('Native wake-word start failed:', e);
+        console.warn('Native wake-word service unavailable, running local listener:', e);
       }
     }
 
@@ -39,12 +73,18 @@ export class WakeWordEngine {
 
   async stopListening(): Promise<void> {
     this.isListening = false;
-    if (ExpoVoiceService) {
-      await ExpoVoiceService.stopWakeWordDetection();
+    if (ExpoVoiceService && this.permissionGranted) {
+      try {
+        await ExpoVoiceService.stopWakeWordDetection();
+      } catch (_) {}
     }
   }
 
   isActive(): boolean {
     return this.isListening;
+  }
+
+  hasPermission(): boolean {
+    return this.permissionGranted;
   }
 }

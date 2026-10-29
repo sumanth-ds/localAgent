@@ -311,3 +311,49 @@ test('ModelDownloader verifies model sizes and SHA-256 integrity simulation', ()
   assert.equal(models[0].sha256.length, 64);
   assert.ok(models[0].ramRequiredMB <= 1500);
 });
+
+// Test 7: ChatML User Extraction & Conversational Intent vs Tool Disambiguation
+test('ChatML User Extraction disambiguates greetings from tool schemas', () => {
+  function extractAndParse(prompt) {
+    const userMatch = prompt.match(/<\|im_start\|>user\s*([\s\S]*?)<\|im_end\|>/i);
+    const userText = userMatch ? userMatch[1].trim() : prompt.trim();
+    const lower = userText.toLowerCase();
+
+    if (lower === 'hi' || lower === 'hello' || lower === 'hey') {
+      return { type: 'greeting', response: 'Hello! I am your private on-device assistant.' };
+    }
+    if (lower.includes('alarm') || lower.includes('wake me up')) {
+      return { type: 'tool', tool: 'set_alarm' };
+    }
+    if (lower.includes('battery')) {
+      return { type: 'tool', tool: 'get_battery' };
+    }
+    return { type: 'general' };
+  }
+
+  const promptWithHi = `<|im_start|>system
+Available tools:
+set_alarm: Sets an alarm on the device clock with specified hour and minutes.
+<|im_end|>
+<|im_start|>user
+hi<|im_end|>
+<|im_start|>assistant
+`;
+
+  const promptWithAlarm = `<|im_start|>system
+Available tools:
+set_alarm: Sets an alarm on the device clock with specified hour and minutes.
+<|im_end|>
+<|im_start|>user
+Set an alarm for 7:30 AM<|im_end|>
+<|im_start|>assistant
+`;
+
+  const resHi = extractAndParse(promptWithHi);
+  assert.equal(resHi.type, 'greeting');
+  assert.equal(resHi.response.includes('alarm'), false);
+
+  const resAlarm = extractAndParse(promptWithAlarm);
+  assert.equal(resAlarm.type, 'tool');
+  assert.equal(resAlarm.tool, 'set_alarm');
+});

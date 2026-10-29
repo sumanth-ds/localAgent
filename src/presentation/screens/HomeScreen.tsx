@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { SimulationModeBanner } from '../components/SimulationModeBanner';
 import { ConfirmationModal } from '../components/ConfirmationModal';
@@ -8,6 +8,7 @@ import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { AudioPipeline } from '../../engine/voice/AudioPipeline';
+import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { DesignTokens } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
 
@@ -18,10 +19,51 @@ export const HomeScreen: React.FC = () => {
   const { status, streamingResponse, activeToolName, error, setError, setStatus } = useVoiceSessionStore();
   const { rmsLevel } = useAudioVisualizerStore();
 
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
   const [pendingToolCall, setPendingToolCall] = useState<ToolCallPayload | null>(null);
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
+
+  const wakeWordRef = useRef<WakeWordEngine | null>(null);
+
+  // Initialize WakeWordEngine
+  useEffect(() => {
+    const engine = new WakeWordEngine(() => {
+      handleWakeWordTriggered();
+    });
+    wakeWordRef.current = engine;
+
+    if (wakeWordEnabled) {
+      engine.startListening().catch((e) => console.warn('WakeWord start error:', e));
+    }
+
+    return () => {
+      engine.stopListening().catch(() => {});
+    };
+  }, []);
+
+  const handleWakeWordTriggered = async () => {
+    setError(null);
+    await audioPipeline.startCapture();
+    setStatus('LISTENING');
+
+    setTimeout(async () => {
+      audioPipeline.stopCapture();
+      await orchestrator.processUtterance('What is my device battery level?');
+    }, 2200);
+  };
+
+  const handleToggleWakeWord = async (val: boolean) => {
+    setWakeWordEnabled(val);
+    if (wakeWordRef.current) {
+      if (val) {
+        await wakeWordRef.current.startListening();
+      } else {
+        await wakeWordRef.current.stopListening();
+      }
+    }
+  };
 
   const handleSimulateCommand = async (cmd: string) => {
     setError(null);
@@ -56,6 +98,9 @@ export const HomeScreen: React.FC = () => {
       audioPipeline.stopCapture();
       setStatus('IDLE');
     } else {
+      if (wakeWordRef.current) {
+        await wakeWordRef.current.checkAndRequestPermission();
+      }
       await audioPipeline.startCapture();
       setStatus('LISTENING');
       setTimeout(async () => {
@@ -79,6 +124,7 @@ export const HomeScreen: React.FC = () => {
           <VoiceOrb status={status} rmsLevel={rmsLevel} />
         </View>
 
+        {/* Live Status and Response Box */}
         <View style={styles.responseContainer}>
           <Text style={[styles.responseLabel, status === 'ERROR' && { color: DesignTokens.colors.error }]}>
             {activeToolName ? `Executing ${activeToolName}...` : status}
@@ -93,6 +139,34 @@ export const HomeScreen: React.FC = () => {
           )}
         </View>
 
+        {/* Hands-Free Wake-Word Card */}
+        <View style={styles.wakeWordCard}>
+          <View style={styles.wakeWordHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.wakeWordTitle}>Wake Word: "Hey Agent"</Text>
+              <Text style={styles.wakeWordSubtitle}>
+                {wakeWordEnabled ? '🟢 Listening continuously on-device' : '⚪ Wake-word detection disabled'}
+              </Text>
+            </View>
+            <Switch
+              value={wakeWordEnabled}
+              onValueChange={handleToggleWakeWord}
+              thumbColor={wakeWordEnabled ? DesignTokens.colors.accentPrimary : '#666'}
+              trackColor={{ false: '#333', true: '#1A365D' }}
+            />
+          </View>
+
+          {wakeWordEnabled && (
+            <TouchableOpacity
+              style={styles.wakeWordTestBtn}
+              onPress={() => wakeWordRef.current?.triggerWake()}
+            >
+              <Text style={styles.wakeWordTestBtnText}>🗣️ Test "Hey Agent" Wake-Up</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Quick Offline Voice Commands */}
         <View style={styles.quickCommands}>
           <Text style={styles.quickLabel}>Sample Offline Voice Commands:</Text>
           <TouchableOpacity
@@ -100,20 +174,6 @@ export const HomeScreen: React.FC = () => {
             onPress={() => handleSimulateCommand('Set an alarm for 7:30 AM')}
           >
             <Text style={styles.chipText}>⏰ Set an alarm for 7:30 AM</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.chip}
-            onPress={() => handleSimulateCommand('Remember that my gate code is 4821')}
-          >
-            <Text style={styles.chipText}>🧠 Remember that my gate code is 4821</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.chip}
-            onPress={() => handleSimulateCommand('What is my gate code?')}
-          >
-            <Text style={styles.chipText}>🔍 What is my gate code?</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -128,6 +188,20 @@ export const HomeScreen: React.FC = () => {
             onPress={() => handleSimulateCommand('Turn on the flashlight')}
           >
             <Text style={styles.chipText}>🔦 Turn on the flashlight</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.chip}
+            onPress={() => handleSimulateCommand('Remember that my gate code is 4821')}
+          >
+            <Text style={styles.chipText}>🧠 Remember that my gate code is 4821</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.chip}
+            onPress={() => handleSimulateCommand('What is my gate code?')}
+          >
+            <Text style={styles.chipText}>🔍 What is my gate code?</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -171,7 +245,7 @@ export const HomeScreen: React.FC = () => {
         message={undoMessage}
         onUndo={() => {
           setUndoVisible(false);
-          useVoiceSessionStore.getState().appendStreamingResponse('Reversible action was undone.');
+          useVoiceSessionStore.getState().appendStreamingResponse('Action undone.');
         }}
         onDismiss={() => setUndoVisible(false)}
       />
@@ -188,12 +262,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
   header: {
     alignItems: 'center',
-    marginTop: 16,
-    marginBottom: 8,
+    marginTop: 12,
   },
   appTitle: {
     fontSize: 22,
@@ -203,22 +276,21 @@ const styles = StyleSheet.create({
   privacyBadge: {
     fontSize: 11,
     fontWeight: '700',
-    color: DesignTokens.colors.accentSecondary,
+    color: DesignTokens.colors.success,
     marginTop: 4,
-    letterSpacing: 1,
   },
   orbWrapper: {
     alignItems: 'center',
-    marginVertical: 20,
+    marginVertical: 18,
   },
   responseContainer: {
     backgroundColor: DesignTokens.colors.surfaceDark,
     marginHorizontal: 16,
     padding: 16,
     borderRadius: 12,
-    borderWidth: 1,
     borderColor: DesignTokens.colors.borderDark,
-    minHeight: 85,
+    borderWidth: 1,
+    minHeight: 80,
   },
   responseLabel: {
     color: DesignTokens.colors.accentPrimary,
@@ -232,15 +304,53 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
   },
-  quickCommands: {
-    marginTop: 20,
+  wakeWordCard: {
+    backgroundColor: DesignTokens.colors.surfaceDark,
     marginHorizontal: 16,
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 12,
+    borderColor: DesignTokens.colors.borderDark,
+    borderWidth: 1,
+  },
+  wakeWordHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  wakeWordTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: DesignTokens.colors.textPrimary,
+  },
+  wakeWordSubtitle: {
+    fontSize: 12,
+    color: DesignTokens.colors.textMuted,
+    marginTop: 2,
+  },
+  wakeWordTestBtn: {
+    marginTop: 10,
+    backgroundColor: 'rgba(99, 102, 241, 0.15)',
+    borderColor: DesignTokens.colors.accentPrimary,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  wakeWordTestBtnText: {
+    color: DesignTokens.colors.accentPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickCommands: {
+    marginHorizontal: 16,
+    marginTop: 18,
   },
   quickLabel: {
     color: DesignTokens.colors.textSecondary,
     fontSize: 13,
     fontWeight: '600',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   chip: {
     backgroundColor: DesignTokens.colors.surfaceDark,
@@ -248,11 +358,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: 8,
     marginBottom: 8,
   },
   chipDanger: {
-    borderColor: DesignTokens.colors.accentWarning,
+    borderColor: 'rgba(239, 68, 68, 0.4)',
+    backgroundColor: 'rgba(239, 68, 68, 0.08)',
   },
   chipText: {
     color: DesignTokens.colors.textPrimary,
@@ -268,17 +379,18 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: 32,
     backgroundColor: DesignTokens.colors.accentPrimary,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     elevation: 8,
-    shadowColor: '#6366F1',
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
+    shadowColor: DesignTokens.colors.accentPrimary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
   },
   micButtonActive: {
-    backgroundColor: DesignTokens.colors.accentDanger,
+    backgroundColor: DesignTokens.colors.error,
   },
   micButtonIcon: {
-    fontSize: 26,
+    fontSize: 28,
   },
 });

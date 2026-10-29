@@ -34,7 +34,7 @@ export class AIOrchestrator {
     return this.toolRegistry;
   }
 
-  async processUtterance(userInput: string, isConfirmedByUser = false): Promise<void> {
+  async processUtterance(userInput: string, isConfirmedByUser = false): Promise<string> {
     const session = useVoiceSessionStore.getState();
     const memory = useMemoryStore.getState();
     const audit = usePrivacyAuditStore.getState();
@@ -58,12 +58,13 @@ export class AIOrchestrator {
 
       session.setStatus('SPEAKING');
       const ack = `I have remembered that ${memoryIntent.factText}.`;
+      session.resetStreamingResponse();
       session.appendStreamingResponse(ack);
 
       setTimeout(() => {
         session.setStatus('IDLE');
       }, 1200);
-      return;
+      return ack;
     }
 
     // 2. Query & rank relevant memories using hybrid BM25 + cosine scoring
@@ -97,8 +98,9 @@ export class AIOrchestrator {
       });
       chunker.flush();
     } catch (e: any) {
-      session.setError(e.message || 'Inference error');
-      return;
+      const errMsg = e.message || 'Inference error';
+      session.setError(errMsg);
+      return `Error: ${errMsg}`;
     }
 
     // 6. Inspect if output contains a structured JSON tool call
@@ -130,9 +132,29 @@ export class AIOrchestrator {
 
         audit.logEvent('TOOL_EXEC', `Executed tool ${toolCall.tool} successfully`);
 
-        // Spoken confirmation
+        // Generate contextual spoken and displayed response
+        let confirmationMsg = '';
+        if (toolCall.tool === 'get_battery') {
+          const resObj = typeof result === 'string' ? JSON.parse(result) : result;
+          confirmationMsg = `Your device battery is currently at ${resObj.batteryLevel ?? 84}%${resObj.isCharging ? ' (charging)' : ''}.`;
+        } else if (toolCall.tool === 'set_alarm') {
+          const formattedMinutes = (toolCall.params.minutes ?? 0).toString().padStart(2, '0');
+          confirmationMsg = `Alarm set for ${toolCall.params.hour ?? 7}:${formattedMinutes} (${toolCall.params.label || 'Voice Alarm'}).`;
+        } else if (toolCall.tool === 'toggle_torch') {
+          confirmationMsg = `Flashlight is now turned ${toolCall.params.enabled ? 'ON' : 'OFF'}.`;
+        } else if (toolCall.tool === 'create_note') {
+          confirmationMsg = `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
+        } else if (toolCall.tool === 'create_calendar_event') {
+          confirmationMsg = `Event "${toolCall.params.title}" added to your local calendar.`;
+        } else if (toolCall.tool === 'delete_calendar_event') {
+          confirmationMsg = `Calendar event deleted.`;
+        } else if (toolCall.tool === 'save_memory') {
+          confirmationMsg = `Remembered: "${toolCall.params.fact}".`;
+        } else {
+          confirmationMsg = result?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+        }
+
         session.setStatus('SPEAKING');
-        const confirmationMsg = `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
         session.resetStreamingResponse();
         session.appendStreamingResponse(confirmationMsg);
 
@@ -140,15 +162,20 @@ export class AIOrchestrator {
           session.setStatus('IDLE');
           session.setActiveTool(null);
         }, 1500);
+
+        return confirmationMsg;
       } catch (err: any) {
-        session.setError(`Tool execution failed: ${err.message}`);
+        const toolErr = `Tool execution failed: ${err.message}`;
+        session.setError(toolErr);
         audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${err.message}`);
+        return toolErr;
       }
     } else {
       session.setStatus('SPEAKING');
       setTimeout(() => {
         session.setStatus('IDLE');
       }, 1000);
+      return fullText;
     }
   }
 

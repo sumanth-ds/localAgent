@@ -1,12 +1,23 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { DesignTokens } from '../../constants/DesignTokens';
 import { isExpoGo } from '../../engine/ai/RuntimeFactory';
+import { MemoryScreen } from './MemoryScreen';
+import { ModelManagerScreen } from './ModelManagerScreen';
+import { PrivacyDashboardScreen } from './PrivacyDashboardScreen';
 
-export const SettingsScreen: React.FC = () => {
+export type SettingsSubTab = 'config' | 'memory' | 'models' | 'privacy';
+
+interface SettingsScreenProps {
+  initialSubTab?: SettingsSubTab;
+}
+
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialSubTab = 'config' }) => {
+  const [subTab, setSubTab] = useState<SettingsSubTab>(initialSubTab);
+
   const { hardwareTier, config, updateConfig, setOnboarded } = useSettingsStore();
   const { memories, clearAll: clearMemories } = useMemoryStore();
   const { clearLogs } = usePrivacyAuditStore();
@@ -26,9 +37,9 @@ export const SettingsScreen: React.FC = () => {
     clearLogs();
   };
 
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>System Settings</Text>
+  const renderConfigSection = () => (
+    <ScrollView style={styles.scrollArea} contentContainerStyle={styles.content}>
+      <Text style={styles.title}>System Configuration</Text>
       <Text style={styles.subtitle}>Hardware qualification & local runtime engine</Text>
 
       {/* Runtime Environment */}
@@ -96,12 +107,98 @@ export const SettingsScreen: React.FC = () => {
       <Text style={styles.footer}>Local Private AI Voice Assistant v1.0.0 • Offline-Default</Text>
     </ScrollView>
   );
+
+  return (
+    <View style={styles.container}>
+      {/* Top Navigation Segment Bar for Settings Hub */}
+      <View style={styles.segmentBar}>
+        <TouchableOpacity
+          style={[styles.segmentBtn, subTab === 'config' && styles.segmentBtnActive]}
+          onPress={() => setSubTab('config')}
+        >
+          <Text style={[styles.segmentText, subTab === 'config' && styles.segmentTextActive]}>
+            ⚙️ Config
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.segmentBtn, subTab === 'memory' && styles.segmentBtnActive]}
+          onPress={() => setSubTab('memory')}
+        >
+          <Text style={[styles.segmentText, subTab === 'memory' && styles.segmentTextActive]}>
+            🧠 Memory
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.segmentBtn, subTab === 'models' && styles.segmentBtnActive]}
+          onPress={() => setSubTab('models')}
+        >
+          <Text style={[styles.segmentText, subTab === 'models' && styles.segmentTextActive]}>
+            📦 Models
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.segmentBtn, subTab === 'privacy' && styles.segmentBtnActive]}
+          onPress={() => setSubTab('privacy')}
+        >
+          <Text style={[styles.segmentText, subTab === 'privacy' && styles.segmentTextActive]}>
+            🛡️ Privacy
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Sub-view Content */}
+      <View style={styles.subViewContainer}>
+        {subTab === 'config' && renderConfigSection()}
+        {subTab === 'memory' && <MemoryScreen />}
+        {subTab === 'models' && <ModelManagerScreen />}
+        {subTab === 'privacy' && <PrivacyDashboardScreen />}
+      </View>
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: DesignTokens.colors.backgroundDark,
+  },
+  segmentBar: {
+    flexDirection: 'row',
+    backgroundColor: DesignTokens.colors.surfaceDark,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: DesignTokens.colors.borderDark,
+    gap: 6,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  segmentBtnActive: {
+    backgroundColor: DesignTokens.colors.accentPrimary,
+  },
+  segmentText: {
+    color: DesignTokens.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  segmentTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  subViewContainer: {
+    flex: 1,
+  },
+  scrollArea: {
+    flex: 1,
   },
   content: {
     padding: 16,
@@ -113,88 +210,88 @@ const styles = StyleSheet.create({
     color: DesignTokens.colors.textPrimary,
   },
   subtitle: {
-    fontSize: 12,
-    color: DesignTokens.colors.textSecondary,
-    marginBottom: 20,
+    fontSize: 13,
+    color: DesignTokens.colors.textMuted,
+    marginBottom: 16,
   },
   section: {
     backgroundColor: DesignTokens.colors.surfaceDark,
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 14,
   },
   sectionHeader: {
-    color: DesignTokens.colors.accentPrimary,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
+    color: DesignTokens.colors.accentPrimary,
+    marginBottom: 12,
     textTransform: 'uppercase',
-    marginBottom: 10,
+    letterSpacing: 0.5,
   },
   row: {
-    color: DesignTokens.colors.textPrimary,
+    color: DesignTokens.colors.textSecondary,
     fontSize: 13,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 4,
   },
   rowLabel: {
     color: DesignTokens.colors.textPrimary,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
   },
   rowSubLabel: {
-    color: DesignTokens.colors.textSecondary,
-    fontSize: 11,
+    color: DesignTokens.colors.textMuted,
+    fontSize: 12,
     marginTop: 2,
   },
   divider: {
     height: 1,
     backgroundColor: DesignTokens.colors.borderDark,
-    marginVertical: 10,
-  },
-  description: {
-    color: DesignTokens.colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  actionButton: {
-    backgroundColor: DesignTokens.colors.accentPrimary,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  actionButtonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    marginVertical: 12,
   },
   dangerButton: {
     backgroundColor: 'rgba(239, 68, 68, 0.15)',
     borderColor: DesignTokens.colors.error,
     borderWidth: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
     borderRadius: 8,
+    paddingVertical: 10,
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 10,
   },
   dangerButtonText: {
     color: DesignTokens.colors.error,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  actionButton: {
+    backgroundColor: 'rgba(99, 102, 241, 0.15)',
+    borderColor: DesignTokens.colors.accentPrimary,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  actionButtonText: {
+    color: DesignTokens.colors.accentPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  description: {
+    color: DesignTokens.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
   },
   footer: {
     textAlign: 'center',
     color: DesignTokens.colors.textMuted,
     fontSize: 11,
-    marginTop: 10,
+    marginTop: 12,
   },
 });
