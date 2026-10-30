@@ -24,8 +24,6 @@ import { EmptyState } from '../components/EmptyState';
 import { VoiceStatusBanner } from '../components/VoiceStatusBanner';
 import { ToolExecutionCard } from '../components/ToolExecutionCard';
 import { ChatHistoryDrawer } from '../components/ChatHistoryDrawer';
-import { PrivacyBadge } from '../components/PrivacyBadge';
-import { SkillShortcutBar } from '../components/SkillShortcutBar';
 import { AgentActionCard } from '../components/AgentActionCard';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
@@ -45,7 +43,6 @@ export const ChatScreen: React.FC = () => {
   const theme = useTheme();
 
   const {
-    conversations,
     activeMessages,
     addMessage,
     updateStreamingMessage,
@@ -164,10 +161,26 @@ export const ChatScreen: React.FC = () => {
 
       try {
         // Only speak audio aloud when message originates from voice input
-        const reply = await orchestrator.processUtterance(prompt, false, fromVoice);
+        const reply = await orchestrator.processUtterance(
+          prompt,
+          false,
+          fromVoice,
+          (token) => updateStreamingMessage(token)
+        );
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
         const currentAction = useAgentActionStore.getState().activeAction;
+
+        if (reply.startsWith('Error:')) {
+          finalizeStreamingMessage(
+            'I couldn’t generate a reply. Check that your on-device model is ready, then try again.',
+            undefined,
+            undefined,
+            true,
+            prompt
+          );
+          return;
+        }
 
         finalizeStreamingMessage(
           reply || 'Action completed offline.',
@@ -175,13 +188,20 @@ export const ChatScreen: React.FC = () => {
           currentAction || undefined
         );
       } catch (err: any) {
-        finalizeStreamingMessage(`Error: ${err.message || 'Local inference failed.'}`);
+        console.warn('[ChatScreen] Message generation failed:', err);
+        finalizeStreamingMessage(
+          'I couldn’t generate a reply. Check that your on-device model is ready, then try again.',
+          undefined,
+          undefined,
+          true,
+          prompt
+        );
       } finally {
         setIsGenerating(false);
         scrollToBottom();
       }
     },
-    [inputText, isGenerating, addMessage, finalizeStreamingMessage, scrollToBottom],
+    [inputText, isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, scrollToBottom],
   );
 
   // ─── Mic toggle ──────────────────────────────────────────────────────────
@@ -206,36 +226,31 @@ export const ChatScreen: React.FC = () => {
         {/* Top Header with Embedded History Drawer Access */}
         <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
           <TouchableOpacity
-            style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+            style={styles.headerBtn}
             onPress={() => setHistoryDrawerVisible(true)}
             activeOpacity={0.7}
             accessibilityLabel="Open chat history"
           >
             <AppIcon name="history" size={19} color={theme.textPrimary} />
-            {conversations.length > 0 && (
-              <View style={[styles.historyCountBadge, { backgroundColor: theme.accentPrimary }]}>
-                <Text style={styles.historyCountText}>{conversations.length}</Text>
-              </View>
-            )}
           </TouchableOpacity>
 
-          <View style={styles.headerCenter}>
+          <View style={styles.headerCenter} accessibilityRole="header">
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
-            <PrivacyBadge label="On-device" />
+            <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>On-device assistant</Text>
           </View>
 
           <View style={styles.headerRightActions}>
             <TouchableOpacity
-              style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+              style={styles.headerBtn}
               onPress={() => setSkillsHubVisible(true)}
               activeOpacity={0.7}
-              accessibilityLabel="Open 14 Skills Hub"
+              accessibilityLabel="Browse skills"
             >
               <AppIcon name="apps" size={18} color={theme.accentPrimary} />
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.headerBtn, { backgroundColor: theme.surfaceElevated }]}
+              style={styles.headerBtn}
               onPress={() => createConversation()}
               activeOpacity={0.7}
               accessibilityLabel="Start new conversation"
@@ -261,6 +276,7 @@ export const ChatScreen: React.FC = () => {
           renderItem={({ item }) => (
             <ChatMessage
               message={item}
+              onRetry={item.isError && item.retryPrompt ? () => handleSend(item.retryPrompt!) : undefined}
               onConfirmAction={async () => {
                 await executePendingAction();
                 useConversationStore.getState().updateMessageActionState(item.id, 'SUCCESS');
@@ -291,21 +307,12 @@ export const ChatScreen: React.FC = () => {
 
 
 
-        {/* 14 Skills Shortcut Bar */}
-        <SkillShortcutBar
-          onSelectShortcut={(prompt) => {
-            setInputText(prompt);
-          }}
-          onOpenSkillsHub={() => setSkillsHubVisible(true)}
-        />
-
         {/* Composer Bar */}
         <View
           style={[
             styles.composerContainer,
             {
-              backgroundColor: theme.surface,
-              borderTopColor: theme.cardBorder,
+              backgroundColor: theme.background,
             },
           ]}
         >
@@ -328,7 +335,7 @@ export const ChatScreen: React.FC = () => {
               ]}
               value={inputText}
               onChangeText={setInputText}
-              placeholder={isMicActive ? 'Listening to your voice...' : 'Type a message...'}
+              placeholder={isMicActive ? 'Listening…' : 'Message your assistant'}
               placeholderTextColor={theme.textMuted}
               multiline
               maxLength={1000}
@@ -342,7 +349,7 @@ export const ChatScreen: React.FC = () => {
             <TouchableOpacity
               onPress={handleToggleMic}
               style={[
-                styles.micButton,
+                styles.composerAction,
                 isMicActive && {
                   backgroundColor: theme.accentSecondary,
                 },
@@ -362,7 +369,7 @@ export const ChatScreen: React.FC = () => {
               onPress={() => handleSend()}
               disabled={!canSend}
               style={[
-                styles.sendButton,
+                styles.composerAction,
                 {
                   backgroundColor: canSend ? theme.accentPrimary : theme.surfaceElevated,
                 },
@@ -419,61 +426,46 @@ const styles = StyleSheet.create({
   },
   kavFlex: {
     flex: 1,
-    paddingBottom: 84, // Clean clearance above floating ModernBottomNav
+    paddingBottom: 84,
   },
   headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.sm,
-    paddingBottom: DesignTokens.spacing.md,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.xs,
+    paddingBottom: DesignTokens.spacing.xs,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: DesignTokens.borderRadius.md,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  historyCountBadge: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  historyCountText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '700',
-  },
   headerCenter: {
-    flexDirection: 'row',
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
-  },
-  headerLogo: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
   },
   headerTitle: {
     ...Typography.screenTitle,
-    fontSize: 20,
+    fontSize: 17,
+  },
+  headerSubtitle: {
+    ...Typography.smallMeta,
+    fontSize: 11,
+    marginTop: -2,
   },
   listContent: {
-    paddingVertical: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.md,
+    paddingBottom: DesignTokens.spacing.lg,
   },
   toolTray: {
     paddingHorizontal: DesignTokens.spacing.lg,
@@ -484,19 +476,18 @@ const styles = StyleSheet.create({
     paddingBottom: DesignTokens.spacing.xs,
   },
   composerContainer: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingVertical: DesignTokens.spacing.sm + 2,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.sm,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: DesignTokens.borderRadius.full,
+    borderRadius: 28,
     borderWidth: 1,
-    paddingLeft: DesignTokens.spacing.lg,
-    paddingRight: DesignTokens.spacing.xs,
-    paddingVertical: 3,
-    minHeight: 48,
+    paddingLeft: DesignTokens.spacing.md,
+    paddingRight: 5,
+    paddingVertical: 5,
+    minHeight: 54,
   },
   input: {
     flex: 1,
@@ -506,19 +497,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginRight: DesignTokens.spacing.xs,
   },
-  micButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  composerAction: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 4,
-  },
-  sendButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginLeft: 4,
   },
 });

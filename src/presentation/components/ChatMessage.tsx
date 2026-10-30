@@ -1,30 +1,27 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ToastAndroid, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
+import { AppIcon } from './AppIcon';
 
 interface ChatMessageProps {
   message: ChatMessageItem;
+  onRetry?: () => void;
   onConfirmAction?: (action: AgentActionPayload) => Promise<void>;
   onCancelAction?: (action: AgentActionPayload) => void;
 }
 
 export const ChatMessage: React.FC<ChatMessageProps> = ({
   message,
+  onRetry,
   onConfirmAction,
   onCancelAction,
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
-
-  const handleCopy = () => {
-    if (Platform.OS === 'android') {
-      ToastAndroid.show('Message copied', ToastAndroid.SHORT);
-    }
-  };
 
   return (
     <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
@@ -53,9 +50,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
 
         {/* 3. Message Text Bubble */}
         {(message.text.trim().length > 0 || message.isStreaming) && (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onLongPress={handleCopy}
+          <View
             style={[
               styles.bubble,
               isUser
@@ -68,10 +63,6 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                   ]
                 : [
                     styles.assistantBubble,
-                    {
-                      backgroundColor: theme.card,
-                      borderColor: theme.cardBorder,
-                    },
                   ],
             ]}
           >
@@ -91,16 +82,12 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
               )}
             </Text>
 
-            <View style={styles.footerRow}>
-              <Text
-                style={[
-                  styles.timeText,
-                  { color: isUser ? (theme.isDark ? '#94A3B8' : '#6366F1') : theme.textMuted },
-                ]}
-              >
-                {message.timestamp}
-              </Text>
-            </View>
+          </View>
+        )}
+        {message.isError && onRetry && (
+          <TouchableOpacity onPress={onRetry} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
+            <AppIcon name="refresh" size={15} color={theme.textSecondary} />
+            <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -110,7 +97,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginVertical: DesignTokens.spacing.xs + 2,
+    marginVertical: DesignTokens.spacing.md,
     paddingHorizontal: DesignTokens.spacing.lg,
     flexDirection: 'row',
   },
@@ -121,12 +108,15 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   container: {
-    maxWidth: '92%',
+    maxWidth: '100%',
   },
   userContainer: {
     alignItems: 'flex-end',
+    maxWidth: '88%',
   },
   assistantContainer: {
+    flex: 1,
+    width: '100%',
     alignItems: 'flex-start',
   },
   inlineToolGroup: {
@@ -141,28 +131,23 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   bubble: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingVertical: DesignTokens.spacing.md,
-    borderRadius: DesignTokens.borderRadius.lg,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 20,
     borderWidth: 1,
   },
   userBubble: {
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 6,
   },
   assistantBubble: {
-    borderBottomLeftRadius: 4,
+    width: '100%',
+    paddingHorizontal: 0,
+    paddingVertical: 2,
   },
   messageText: {
     ...Typography.body,
     letterSpacing: 0.1,
   },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 4,
-  },
-  timeText: {
-    ...Typography.smallMeta,
-    fontSize: 11,
-  },
+  retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
+  retryText: { ...Typography.secondary, fontWeight: '500' },
 });

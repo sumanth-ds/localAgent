@@ -289,9 +289,16 @@ class ExpoAgentToolsModule : Module() {
                             }, 2000)
                         }
 
-                        "{\"status\": \"success\", \"message\": \"Calling $contactName on speakerphone...\", \"phone\": \"$cleanPhone\"}"
+                        JSONObject().apply {
+                            put("status", if (hasCallPerm) "CALL_INITIATED" else "CALL_UI_OPENED")
+                            put("message", if (hasCallPerm) "Call request started for $contactName." else "Phone dialer opened for $contactName.")
+                            put("phone", cleanPhone)
+                        }.toString()
                     } catch (e: Exception) {
-                        "{\"status\": \"error\", \"message\": \"Direct call failed: ${e.message}\"}"
+                        JSONObject().apply {
+                            put("status", "CALL_FAILED")
+                            put("message", "Direct call failed: ${e.message}")
+                        }.toString()
                     }
                 }
                 "send_sms_direct" -> {

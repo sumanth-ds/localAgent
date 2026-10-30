@@ -22,6 +22,27 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
   ): Promise<ValidationResult>;
   
   async execute(
+    action: string,
+    params: TParams,
+    context?: ToolContext
+  ): Promise<SkillActionResult<TResult>> {
+    const skillContext = context || {
+      sessionId: `skill-${Date.now()}`,
+      timestamp: Date.now(),
+      isConfirmedByUser: false,
+    };
+    const intent: AgentIntent = {
+      skill: this.id,
+      action,
+      params: params as Record<string, any>,
+      confidence: 1,
+      requiresConfirmation: false,
+    };
+    const { actionResult } = await this.executeIntent(intent, skillContext);
+    return actionResult;
+  }
+
+  async executeIntent(
     intent: AgentIntent,
     context: ToolContext
   ): Promise<{
@@ -44,6 +65,17 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
             executionType: 'failed',
             actualOutcome: 'failed',
           },
+        };
+      }
+
+      if (validation.needsConfirmation && !context.isConfirmedByUser) {
+        return {
+          actionResult: {
+            success: false,
+            message: validation.confirmationPrompt || 'Please confirm before I take this action. No change was made.',
+            error: 'CONFIRMATION_REQUIRED',
+          },
+          executionResult: { executionType: 'failed', actualOutcome: 'failed' },
         };
       }
       

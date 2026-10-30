@@ -135,6 +135,39 @@ android {
     }
 }
 
+// Copy LLM model files to Android assets
+task copyModelAssets(type: Copy) {
+    description = 'Copy LLM model files to Android assets'
+    
+    def modelSourceDir = file("${projectRoot}/models")
+    def assetsDir = file("${projectDir}/src/main/assets")
+    
+    // Create assets directory if it doesn't exist
+    assetsDir.mkdirs()
+    
+    // Copy all GGUF model files
+    from(modelSourceDir) {
+        include '**/*.gguf'
+        into 'models'
+    }
+    
+    // Also check scratch directory for models
+    def scratchDir = file("${projectRoot}/scratch")
+    from(scratchDir) {
+        include '**/*.gguf'
+        into 'models'
+    }
+    
+    into assetsDir
+}
+
+// Make sure model assets are copied before bundle
+tasks.whenTaskAdded { task ->
+    if (task.name == 'createBundleDebugJsAndAssets' || task.name == 'createBundleReleaseJsAndAssets') {
+        task.dependsOn copyModelAssets
+    }
+}
+
 // Apply static values from `gradle.properties` to the `android.packagingOptions`
 // Accepts values in comma delimited lists, example:
 // android.packagingOptions.pickFirsts=/LICENSE,**/picasa.ini

@@ -14,6 +14,9 @@ import { MemorySkill } from './MemorySkill';
 import { DeviceCommandsSkill } from './DeviceCommandsSkill';
 import { NotificationSkill } from './NotificationSkill';
 import { AgentOrchestratorSkill } from './AgentOrchestratorSkill';
+import { PhoneSkill } from './PhoneSkill';
+import { SMSSkill } from './SMSSkill';
+import { WhatsAppSkill } from './WhatsAppSkill';
 
 export class SkillRegistry {
   private static instance: SkillRegistry | null = null;

@@ -8,6 +8,8 @@ export interface ChatMessageItem {
   text: string;
   timestamp: string;
   isStreaming?: boolean;
+  isError?: boolean;
+  retryPrompt?: string;
   toolInvocations?: ToolInvocationRecord[];
   actionPayload?: AgentActionPayload;
 }
@@ -32,7 +34,9 @@ interface ConversationStore {
   finalizeStreamingMessage: (
     finalText?: string,
     toolInvocations?: ToolInvocationRecord[],
-    actionPayload?: AgentActionPayload
+    actionPayload?: AgentActionPayload,
+    isError?: boolean,
+    retryPrompt?: string
   ) => void;
   updateMessageActionState: (
     messageId: string,
@@ -162,7 +166,9 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
   finalizeStreamingMessage: (
     finalText?: string,
     toolInvocations?: ToolInvocationRecord[],
-    actionPayload?: AgentActionPayload
+    actionPayload?: AgentActionPayload,
+    isError?: boolean,
+    retryPrompt?: string
   ) => {
     const { activeConversationId, conversations, activeMessages } = get();
     if (activeMessages.length === 0) return;
@@ -175,6 +181,8 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         ...lastMsg,
         text: finalText !== undefined ? finalText : lastMsg.text,
         isStreaming: false,
+        isError: isError || false,
+        retryPrompt,
         toolInvocations: toolInvocations || lastMsg.toolInvocations,
         actionPayload: actionPayload || lastMsg.actionPayload,
       };

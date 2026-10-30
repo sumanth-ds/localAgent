@@ -59,7 +59,6 @@ export class ContactResolutionEngine {
       try {
         await PermissionsAndroid.requestMultiple([
           PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
-          PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
         ]);
       } catch (e) {
         console.warn('[ContactResolution] Permission request error:', e);
@@ -165,6 +164,13 @@ export class ContactResolutionEngine {
       return {
         success: false,
         error: result.error || 'No contact found',
+      };
+    }
+
+    if (result.ambiguous) {
+      return {
+        success: false,
+        error: result.clarificationQuestion || `More than one contact matches “${query}”.`,
       };
     }
 

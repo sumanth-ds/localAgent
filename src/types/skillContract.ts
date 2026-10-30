@@ -1,4 +1,5 @@
-import type { SkillId, SkillActionResult } from './skills';
+import type { SkillId, SkillActionResult as SkillActionResultType } from './skills';
+export type { SkillActionResult } from './skills';
 import type { SecurityTier, ToolContext } from './tools';
 import { z } from 'zod';
 
@@ -67,18 +68,18 @@ export interface SkillContract<TParams = any, TResult = any> {
   ): Promise<ValidationResult>;
   
   // Execution Layer
-  execute(
+  executeIntent(
     intent: AgentIntent,
     context: ToolContext
   ): Promise<{
-    actionResult: SkillActionResult<TResult>;
+    actionResult: SkillActionResultType<TResult>;
     executionResult: ExecutionResult;
   }>;
   
   // Verification Layer
   verify(
     executionResult: ExecutionResult,
-    actionResult: SkillActionResult<TResult>,
+    actionResult: SkillActionResultType<TResult>,
     context: ToolContext
   ): Promise<VerificationResult>;
   
@@ -87,7 +88,7 @@ export interface SkillContract<TParams = any, TResult = any> {
     error: any,
     intent: AgentIntent,
     context: ToolContext
-  ): Promise<SkillActionResult<TResult>>;
+  ): Promise<SkillActionResultType<TResult>>;
   
   // Health & Capability Reporting
   getHealth(): {

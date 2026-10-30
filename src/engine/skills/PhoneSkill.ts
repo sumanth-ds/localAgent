@@ -10,7 +10,7 @@ import type { ToolContext } from '../../types/tools';
 import { ContactResolutionEngine } from '../contacts/ContactResolutionEngine';
 import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { z } from 'zod';
 
 const PhoneSkillParamsSchema = z.object({
@@ -170,11 +170,13 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     // Request permissions
     if (Platform.OS === 'android') {
       try {
-        await PermissionsAndroid.requestMultiple([
-          PermissionsAndroid.PERMISSIONS.CALL_PHONE,
-          PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
-          PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
-        ]);
+        const requestedPermissions = params.contact && !params.phoneNumber
+          ? [PermissionsAndroid.PERMISSIONS.CALL_PHONE, PermissionsAndroid.PERMISSIONS.READ_CONTACTS]
+          : [PermissionsAndroid.PERMISSIONS.CALL_PHONE];
+        const permissionResults = await PermissionsAndroid.requestMultiple(requestedPermissions);
+        if (params.contact && !params.phoneNumber && permissionResults[PermissionsAndroid.PERMISSIONS.READ_CONTACTS] !== PermissionsAndroid.RESULTS.GRANTED) {
+          return { success: false, message: 'Contacts permission is needed to find that person. No call was started.', error: 'CONTACTS_PERMISSION_DENIED' };
+        }
       } catch (permErr) {
         console.warn('[PhoneSkill] Permission request error:', permErr);
       }
@@ -189,7 +191,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
       if (!resolution.success || !resolution.phoneNumber) {
         return {
           success: false,
-          message: `Could not find contact "${params.contact}"`,
+          message: resolution.error || `Could not find contact “${params.contact}”.`,
           error: 'CONTACT_NOT_FOUND',
         };
       }
@@ -217,7 +219,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     }
     
     const cleanPhone = validation.formatted || targetPhone;
-    const speaker = params.speaker !== false; // Default to true
+    const speaker = params.speaker === true;
     
     // Use native tool for direct call
     if (ExpoAgentTools) {
@@ -233,10 +235,10 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
         
         const parsedCall = typeof callRes === 'string' ? JSON.parse(callRes) : callRes;
         
-        if (parsedCall.status === 'success') {
+        if (parsedCall.status === 'CALL_INITIATED') {
           return {
             success: true,
-            message: parsedCall.message || `Calling ${targetName}...`,
+            message: parsedCall.message || `Call request started for ${targetName}.`,
             data: {
               phoneNumber: cleanPhone,
               contactName: targetName,
@@ -244,13 +246,20 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
               callInitiated: true,
             },
           };
-        } else {
+        } else if (parsedCall.status === 'CALL_UI_OPENED') {
           return {
-            success: false,
-            message: parsedCall.message || 'Call initiation failed',
-            error: 'CALL_FAILED',
-            data: parsedCall,
+            success: true,
+            message: `Phone dialer opened for ${targetName}. Review the number and place the call.`,
+            data: {
+              phoneNumber: cleanPhone,
+              contactName: targetName,
+              speakerEnabled: false,
+              callInitiated: false,
+              fallbackUsed: true,
+            },
           };
+        } else {
+          throw new Error(parsedCall.message || 'Call initiation failed');
         }
       } catch (callErr: any) {
         console.warn('[PhoneSkill] Direct call failed:', callErr);
@@ -258,12 +267,12 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
       }
     }
     
-    // Fallback to dialer
+    // Fallback to the phone UI. Opening the dialer does not place a call.
     try {
-      // This would use Linking.openURL('tel:...') in a real implementation
+      await Linking.openURL(`tel:${cleanPhone}`);
       return {
         success: true,
-        message: `Opening dialer for ${targetName} (${cleanPhone})...`,
+        message: `Phone dialer opened for ${targetName}. Review the number and place the call.`,
         data: {
           phoneNumber: cleanPhone,
           contactName: targetName,

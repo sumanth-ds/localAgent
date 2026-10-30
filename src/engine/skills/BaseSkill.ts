@@ -6,7 +6,7 @@ export abstract class BaseSkill<TParams = any, TResult = any> implements AgentSk
   abstract id: SkillId;
   abstract name: string;
   abstract description: string;
-  abstract category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization';
+  abstract category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization' | 'communication';
   abstract supportedActions: string[];
   abstract requiredPermissions: string[];
   abstract securityTier: SecurityTier;

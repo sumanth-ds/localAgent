@@ -365,9 +365,9 @@ export class IntentRouter {
           'Phone · Direct Call',
           target,
           { contact: target, phone: target },
-          'low',
-          false,
-          undefined
+          'high',
+          true,
+          `Call ${target}?`
         ),
       };
     }
@@ -525,7 +525,9 @@ export class IntentRouter {
   ): AgentActionPayload {
     const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
     let effectiveConfirmation = requiresConfirmation;
-    if (userPerm === 'FULL') {
+    if (riskLevel === 'high') {
+      effectiveConfirmation = true;
+    } else if (userPerm === 'FULL') {
       effectiveConfirmation = false;
     } else if (userPerm === 'CONFIRM') {
       effectiveConfirmation = true;

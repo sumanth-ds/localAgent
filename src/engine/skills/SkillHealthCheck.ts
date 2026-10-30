@@ -63,7 +63,11 @@ export class SkillHealthCheck {
       .filter(d => d.status === 'FAILED' || d.status === 'UNSUPPORTED')
       .map(d => `${d.skillName}: ${d.recommendedAction || 'Check configuration'}`);
     
-    const capabilityReport = this.capabilityRegistry.getCapabilitySummary();
+    const capabilityReport = this.capabilityRegistry.getCapabilitySummary().map((item) => ({
+      capability: item.displayName,
+      status: item.status,
+      message: item.message,
+    }));
 
     return {
       totalSkills: diagnostics.length,

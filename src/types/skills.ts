@@ -16,7 +16,10 @@ export type SkillId =
   | 'personal_memory'
   | 'device_commands'
   | 'notifications'
-  | 'agent_orchestrator';
+  | 'agent_orchestrator'
+  | 'phone'
+  | 'sms'
+  | 'whatsapp';
 
 export type SkillStatus = 'ready' | 'loading' | 'disabled' | 'error';
 
@@ -42,7 +45,7 @@ export interface AgentSkill<TParams = any, TResult = any> {
   id: SkillId;
   name: string;
   description: string;
-  category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization';
+  category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization' | 'communication';
   supportedActions: string[];
   requiredPermissions: string[];
   securityTier: SecurityTier;

@@ -54,7 +54,12 @@ export class AIOrchestrator {
     }
   }
 
-  async processUtterance(userInput: string, isConfirmedByUser = false, isVoiceInput = false): Promise<string> {
+  async processUtterance(
+    userInput: string,
+    isConfirmedByUser = false,
+    isVoiceInput = false,
+    onResponseToken?: (token: string) => void
+  ): Promise<string> {
     const session = useVoiceSessionStore.getState();
     const memory = useMemoryStore.getState();
     const audit = usePrivacyAuditStore.getState();
@@ -179,11 +184,27 @@ export class AIOrchestrator {
 
     // 5. Execute local AI inference
     let fullText = '';
+    let previewMode: 'pending' | 'text' | 'structured' = 'pending';
+    let previewBuffer = '';
     try {
       fullText = await this.runtime.generate(prompt, {
         onToken: (token) => {
           session.appendStreamingResponse(token);
           chunker.appendToken(token);
+          if (!onResponseToken || previewMode === 'structured') return;
+          if (previewMode === 'text') {
+            onResponseToken(token);
+            return;
+          }
+          previewBuffer += token;
+          const firstVisibleChar = previewBuffer.trimStart()[0];
+          if (firstVisibleChar === '{') {
+            previewMode = 'structured';
+          } else if (firstVisibleChar) {
+            previewMode = 'text';
+            onResponseToken(previewBuffer);
+            previewBuffer = '';
+          }
         },
       });
       chunker.flush();
