@@ -19,7 +19,7 @@ import type { ToolCallPayload } from '../../types/tools';
 
 const orchestrator = new AIOrchestrator();
 
-export const HomeScreen: React.FC = () => {
+export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void }> = ({ assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled }) => {
   const theme = useTheme();
 
   const status = useVoiceSessionStore((s) => s.status);
@@ -155,6 +155,27 @@ export const HomeScreen: React.FC = () => {
 
   const startVoiceInputRef = useRef(startVoiceInput);
   startVoiceInputRef.current = startVoiceInput;
+
+  useEffect(() => {
+    if (!assistantInvocationKey) return;
+    if (assistantTranscript.trim()) {
+      const utterance = assistantTranscript.trim();
+      useConversationStore.getState().addMessage({ sender: 'user', text: utterance });
+      useVoiceSessionStore.getState().setStatus('THINKING');
+      useVoiceSessionStore.getState().setStreamingResponse('Thinking locally…');
+      void orchestrator.processUtterance(utterance, false, true).then((reply) => {
+        useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+        if (reply.startsWith('Error:')) useVoiceSessionStore.getState().setError(reply);
+      });
+      onAssistantInvocationHandled?.();
+      return;
+    }
+    useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
+    useVoiceSessionStore.getState().setStreamingResponse('Wake detected. Getting ready to listen…');
+    const timer = setTimeout(() => startVoiceInputRef.current(false), 350);
+    onAssistantInvocationHandled?.();
+    return () => clearTimeout(timer);
+  }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled]);
 
   // ─── Initialize WakeWordEngine ─────────────────────────────────────────────
   useEffect(() => {

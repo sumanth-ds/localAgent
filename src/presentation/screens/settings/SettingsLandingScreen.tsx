@@ -2,9 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
-import { ScreenHeader } from '../../components/ScreenHeader';
-
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
+import { SettingsHeader } from './SettingsHeader';
 
 export type SettingsCategoryKey =
   | 'general' | 'llm-model' | 'model-health' | 'skills-hub' | 'performance'
@@ -60,7 +59,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({ on
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      <ScreenHeader title="Settings" showPrivacyBadge={false} />
+      <SettingsHeader title="Settings" subtitle="Manage your assistant, privacy, and preferences" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {GROUPS.map((group) => (
           <View key={group.title} style={styles.groupContainer}>

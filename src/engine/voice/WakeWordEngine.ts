@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 
-/** A single, explicitly armed wake phrase recognition session. It never rearms itself. */
+/** Foreground-only phrase gate. This is not a low-power keyword detector and never rearms itself. */
 export class WakeWordEngine {
   private active = false;
   private subscriptions: { remove: () => void }[] = [];
@@ -27,9 +27,10 @@ export class WakeWordEngine {
       emitter.addListener('onSpeechError', () => this.finish()),
     ];
     try {
-      await ExpoVoiceService.startWakeWordDetection();
-      // SpeechRecognizer needs an active microphone foreground service on Android.
-      await ExpoVoiceService.startVoiceCapture?.();
+      if (!ExpoVoiceService.isSTTAvailable()) {
+        this.finish();
+        return false;
+      }
       await ExpoVoiceService.startSpeechRecognition();
       return true;
     } catch {
@@ -43,8 +44,6 @@ export class WakeWordEngine {
     this.active = false;
     this.removeSubscriptions();
     ExpoVoiceService?.cancelSpeechRecognition?.().catch(() => {});
-    ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
-    ExpoVoiceService?.stopWakeWordDetection().catch(() => {});
     this.onWake();
     return true;
   }
@@ -54,8 +53,6 @@ export class WakeWordEngine {
     this.active = false;
     this.removeSubscriptions();
     ExpoVoiceService?.cancelSpeechRecognition?.().catch(() => {});
-    ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
-    ExpoVoiceService?.stopWakeWordDetection().catch(() => {});
     this.onEnded();
   }
 
@@ -71,8 +68,6 @@ export class WakeWordEngine {
     this.active = false;
     this.removeSubscriptions();
     try { await ExpoVoiceService?.cancelSpeechRecognition?.(); } catch {}
-    try { await ExpoVoiceService?.stopWakeWordDetection(); } catch {}
-    try { await ExpoVoiceService?.stopVoiceCapture?.(); } catch {}
     if (wasActive) this.onEnded();
   }
 }

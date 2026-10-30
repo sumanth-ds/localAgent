@@ -9,12 +9,32 @@ import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { ModernBottomNav, type MainTabType } from '../components/ModernBottomNav';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../constants/DesignTokens';
+import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 
 export const AppNavigator: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MainTabType>('chat');
+  const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
+  const [assistantTranscript, setAssistantTranscript] = useState('');
   const { isOnboarded } = useSettingsStore();
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
+  const clearAssistantInvocation = () => {
+    setAssistantTranscript('');
+    setAssistantInvocationKey(0);
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    try {
+      const result = ExpoVoiceService?.consumeAssistantInvocation?.();
+      if (mounted && result?.invoked) {
+        setActiveTab('voice');
+        setAssistantTranscript(result.transcript || '');
+        setAssistantInvocationKey((key) => key + 1);
+      }
+    } catch {}
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     const onBackPress = () => {
@@ -51,7 +71,7 @@ export const AppNavigator: React.FC = () => {
       case 'chat':
         return <ChatScreen />;
       case 'voice':
-        return <HomeScreen />;
+        return <HomeScreen assistantInvocationKey={assistantInvocationKey} assistantTranscript={assistantTranscript} onAssistantInvocationHandled={clearAssistantInvocation} />;
       case 'settings':
         return <SettingsScreen />;
     }

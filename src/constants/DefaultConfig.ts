@@ -3,7 +3,7 @@ export const DefaultConfig = {
   temperature: 0.2,
   topP: 0.95,
   wakeWordSensitivity: 0.65,
-  wakeWordEnabled: true,
+  wakeWordEnabled: false,
   tier2AutoApprove: true,
   tier3RequireBiometric: true,
   zeroEgressStrict: true,

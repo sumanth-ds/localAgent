@@ -13,6 +13,9 @@ export interface ExpoVoiceServiceModuleContract {
   stopSpeechRecognition(): Promise<boolean>;
   cancelSpeechRecognition?(): Promise<boolean>;
   isSTTAvailable(): boolean;
+  isDefaultVoiceAssistant(): boolean;
+  openVoiceAssistantSettings(): Promise<boolean>;
+  consumeAssistantInvocation(): { invoked: boolean; transcript: string };
   speak(text: string, rate: number, pitch: number): Promise<boolean>;
   stopSpeaking(): Promise<boolean>;
   isSpeaking(): boolean;

@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
-import { ScreenHeader } from '../../components/ScreenHeader';
+import { SettingsHeader } from '../settings/SettingsHeader';
+import { SettingsScrollView } from '../settings/SettingsScrollView';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
 import { useNotesStore } from '../../../state/useNotesStore';
 import { useTasksStore } from '../../../state/useTasksStore';
@@ -55,7 +56,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   }, [activeSubView, onBack]);
 
   const renderHubGrid = () => (
-    <ScrollView contentContainerStyle={styles.gridContent}>
+    <SettingsScrollView contentContainerStyle={styles.gridContent}>
       {/* Overview Stat Banner */}
       <View style={[styles.statBanner, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
         <View style={styles.statCol}>
@@ -121,7 +122,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
           );
         })}
       </View>
-    </ScrollView>
+    </SettingsScrollView>
   );
 
   const renderNotesView = () => (
@@ -257,15 +258,10 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <ScreenHeader
+      <SettingsHeader
         title="AI Skills Hub"
-        subtitle="14 On-Device Privacy Skills"
-        showPrivacyBadge={true}
-        rightAction={onBack ? {
-          icon: <AppIcon name="close" size={20} color={theme.textPrimary} />,
-          onPress: onBack,
-          label: 'Close',
-        } : undefined}
+        subtitle="Available assistant tools and actions"
+        onBack={onBack}
       />
       {activeSubView === 'hub' && renderHubGrid()}
       {activeSubView === 'notes' && renderNotesView()}

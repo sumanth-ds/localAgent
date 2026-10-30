@@ -8,6 +8,9 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.service.voice.VoiceInteractionService
+import android.provider.Settings
+import android.content.ComponentName
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
@@ -172,7 +175,36 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         Function("isSTTAvailable") {
             val context = appContext.reactContext ?: return@Function false
-            SpeechRecognizer.isRecognitionAvailable(context)
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        }
+
+        Function("isDefaultVoiceAssistant") {
+            val context = appContext.reactContext ?: return@Function false
+            VoiceInteractionService.isActiveService(
+                context,
+                ComponentName(context, LocalAssistantVoiceInteractionService::class.java)
+            )
+        }
+
+        AsyncFunction("openVoiceAssistantSettings") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            try {
+                context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (_: Exception) { false }
+        }
+
+        Function("consumeAssistantInvocation") {
+            val emptyResult = mapOf("invoked" to false, "transcript" to "")
+            val activity = appContext.currentActivity ?: return@Function emptyResult
+            val intent = activity.intent ?: return@Function emptyResult
+            val invoked = intent.getBooleanExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, false)
+            if (!invoked) return@Function emptyResult
+            val transcript = intent.getStringExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT).orEmpty()
+            intent.removeExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION)
+            intent.removeExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT)
+            mapOf("invoked" to true, "transcript" to transcript)
         }
 
         // ─── Real Native Android Text-To-Speech ──────────────────────────────────
@@ -222,7 +254,18 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         isRecognizerBusy = true
 
         try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+                !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                isRecognizerBusy = false
+                sendEvent("onSpeechError", mapOf(
+                    "code" to SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                    "message" to "On-device speech recognition is unavailable. Install an offline speech model in Android voice settings.",
+                    "soft" to false
+                ))
+                return
+            }
+
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
             speechRecognizer = recognizer
 
             val langTag: String = when {

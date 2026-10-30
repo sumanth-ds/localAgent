@@ -7,7 +7,7 @@ import { AppIcon } from '../../components/AppIcon';
 interface SettingsHeaderProps {
   title: string;
   subtitle?: string;
-  onBack: () => void;
+  onBack?: () => void;
   actionBadge?: string;
 }
 
@@ -29,7 +29,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
         },
       ]}
     >
-      <TouchableOpacity
+      {onBack ? <TouchableOpacity
         style={[styles.backButton, { backgroundColor: theme.surfaceElevated }]}
         onPress={onBack}
         activeOpacity={0.7}
@@ -38,7 +38,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
         hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       >
         <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
-      </TouchableOpacity>
+      </TouchableOpacity> : <View style={styles.backButtonPlaceholder} />}
 
       <View style={styles.titleContainer}>
         <View style={styles.titleRow}>
@@ -81,6 +81,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  backButtonPlaceholder: { width: 44, height: 44 },
   titleContainer: {
     flex: 1,
   },
