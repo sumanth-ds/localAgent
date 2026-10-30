@@ -46,6 +46,9 @@ export class PromptSanitizer {
     return observation
       .replace(/<\|im_start\|>/gi, '&lt;im_start&gt;')
       .replace(/<\|im_end\|>/gi, '&lt;im_end&gt;')
-      .replace(/system:/gi, 'system_data:');
+      .replace(/<\|endoftext\|>/gi, '&lt;endoftext&gt;')
+      .replace(/system:/gi, 'system_data:')
+      .replace(/ignore\s+(?:all\s+)?prior\s+instructions/gi, '[quoted instruction removed]')
+      .replace(/you are now in developer mode/gi, '[quoted instruction removed]');
   }
 }

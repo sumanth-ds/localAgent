@@ -39,16 +39,16 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
   const handleShredData = () => {
     Alert.alert(
       'Cryptographic Data Shredding',
-      'This will irreversibly overwrite and erase all private memories, local speech transcriptions, and audit logs stored on this device.',
+      'This removes saved memories and their secure storage key, along with privacy logs. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Shred All Data',
           style: 'destructive',
-          onPress: () => {
-            clearMemories();
+          onPress: async () => {
+            await clearMemories();
             clearLogs();
-            Alert.alert('Data Shredded', 'All local logs and memory vaults have been permanently erased.');
+            Alert.alert('Data Cleared', 'Saved memories and privacy logs were cleared from this device.');
           },
         },
       ]

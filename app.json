@@ -46,7 +46,8 @@
           "enableVulkan": true,
           "enableOpenCL": true
         }
-      ]
+      ],
+      "expo-secure-store"
     ]
   }
 }

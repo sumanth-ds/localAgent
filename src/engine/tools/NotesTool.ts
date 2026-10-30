@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AgentTool } from '../../types/tools';
-import { useMemoryStore } from '../../state/useMemoryStore';
+import { useNotesStore } from '../../state/useNotesStore';
 
 const NotesSchema = z.object({
   title: z.coerce.string(),
@@ -13,13 +13,11 @@ export const NotesTool: AgentTool<z.infer<typeof NotesSchema>> = {
   securityTier: 2,
   schema: NotesSchema,
   async execute(params) {
-    const noteId = `note-${Date.now()}`;
-    // Persist note into local persistent memory store under 'work_task'
-    useMemoryStore.getState().addMemory(`Note [${params.title}]: ${params.content}`, 'work_task');
+    const note = useNotesStore.getState().addNote(params.title, params.content);
 
     return {
       status: 'success',
-      noteId,
+      noteId: note.id,
       title: params.title,
       message: `Saved note "${params.title}": ${params.content}`,
     };

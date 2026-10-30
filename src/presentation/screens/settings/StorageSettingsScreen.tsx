@@ -82,7 +82,7 @@ export const StorageSettingsScreen: React.FC<StorageSettingsScreenProps> = ({ on
 
           <View style={styles.detailRow}>
             <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
-              Encrypted SQLite Memory Vault
+              Encrypted Local Memory Vault
             </Text>
             <Text style={[styles.detailValue, { color: theme.textPrimary }]}>
               {databaseKb} KB ({memories.length} facts)

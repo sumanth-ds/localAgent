@@ -2,27 +2,34 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, Modal, ScrollView } from 'react-native';
 import { usePrivacyAuditStore, type AuditEventType } from '../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
+import { useConversationStore } from '../../state/useConversationStore';
 import { DesignTokens } from '../../constants/DesignTokens';
 
 export const PrivacyDashboardScreen: React.FC = () => {
   const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
   const { clearAll } = useMemoryStore();
+  const clearAllConversations = useConversationStore((state) => state.clearAllConversations);
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [exportedContent, setExportedContent] = useState('');
 
   const handlePurgeAll = () => {
     Alert.alert(
       'Emergency Data Shredding',
-      'This will cryptographically erase all local conversations, memories, and audit logs. This cannot be undone.',
+      'This will clear conversation history, saved memories and privacy logs. The memory encryption key will also be removed. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Erase All Data',
           style: 'destructive',
-          onPress: () => {
-            clearAll();
+          onPress: async () => {
+            try {
+            await clearAll();
+            clearAllConversations();
             clearLogs();
-            Alert.alert('Data Shredded', 'All records have been permanently wiped from internal storage.');
+            Alert.alert('Data Cleared', 'Conversation history, memories and privacy logs were cleared from this device.');
+            } catch {
+              Alert.alert('Memory vault unavailable', 'Data was not fully cleared. Open Memory settings to review the vault status.');
+            }
           },
         },
       ]

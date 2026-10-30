@@ -4,6 +4,8 @@ import { useMemoryStore } from '../../state/useMemoryStore';
 import { useNotesStore } from '../../state/useNotesStore';
 import { useTasksStore } from '../../state/useTasksStore';
 import { useRemindersStore } from '../../state/useRemindersStore';
+import { CURRENT_PROJECT_ID } from '../memory/ContextManager';
+import { useConversationStore } from '../../state/useConversationStore';
 
 /**
  * High-Performance Local Cognitive Engine for On-Device Offline Execution.
@@ -54,7 +56,7 @@ export class MockSimulationRuntime implements IModelRuntime {
         lower.includes('list memories') ||
         lower.includes('all memories')
       ) {
-        const allMemories = useMemoryStore.getState().memories;
+        const allMemories = useMemoryStore.getState().memories.filter((memory) => memory.scope === 'global' && memory.isActive);
         if (allMemories.length > 0) {
           const list = allMemories.map((m, idx) => `${idx + 1}. **${m.factText}** (${new Date(m.createdAt).toLocaleDateString()})`).join('\n');
           fullResponse = `Here is everything stored in your private on-device memory vault:\n\n${list}\n\nAll memory stays strictly local on this device.`;
@@ -69,7 +71,9 @@ export class MockSimulationRuntime implements IModelRuntime {
         lower.includes('do you remember') ||
         lower.includes('tell me about my')
       ) {
-        const found = useMemoryStore.getState().searchMemories(userText);
+        const store = useMemoryStore.getState();
+        const conversationId = useConversationStore.getState().activeConversationId || undefined;
+        const found = store.getRelevantMemories(userText, { projectId: CURRENT_PROJECT_ID, conversationId }, 3);
         if (found.length > 0) {
           const facts = found.map((m) => `• ${m.factText}`).join('\n');
           fullResponse = `Retrieved from your private on-device memory vault:\n${facts}`;

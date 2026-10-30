@@ -1,0 +1,119 @@
+import * as FileSystem from 'expo-file-system/legacy';
+import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
+import type { MemoryRecord } from '../../types/memory';
+import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from './MemoryVaultCipher';
+
+const MEMORY_FILE = `${FileSystem.documentDirectory || ''}local-memory-v1.json`;
+const BACKUP_FILE = `${MEMORY_FILE}.bak`;
+const KEY_ID = 'local-memory-vault-key-v1';
+let writeQueue = Promise.resolve();
+let keyPromise: Promise<string> | null = null;
+
+/** Local app-private persistence. No network APIs are used by this repository. */
+export class LocalMemoryRepository {
+  static async load(): Promise<{ records: MemoryRecord[]; enabled: boolean; error?: string }> {
+    if (!FileSystem.documentDirectory) return { records: [], enabled: true, error: 'Secure local storage is unavailable on this device.' };
+    try {
+      let info = await FileSystem.getInfoAsync(MEMORY_FILE);
+      let sourceFile = MEMORY_FILE;
+      if (!info.exists) {
+        info = await FileSystem.getInfoAsync(BACKUP_FILE);
+        sourceFile = BACKUP_FILE;
+      }
+      if (!info.exists) return { records: [], enabled: true };
+      const encrypted = JSON.parse(await FileSystem.readAsStringAsync(sourceFile));
+      if (encrypted.version !== 1 || !encrypted.iv || !encrypted.ciphertext || !encrypted.mac) {
+        throw new Error('Memory vault format is invalid or unencrypted.');
+      }
+      const keyHex = await getKey(false);
+      if (!keyHex) throw new Error('The secure memory key is unavailable; encrypted records were left untouched.');
+      const plaintext = decryptVaultPayload(encrypted as EncryptedVaultPayload, keyHex);
+      const data = JSON.parse(plaintext);
+      const rows = Array.isArray(data) ? data : data.records;
+      if (sourceFile === BACKUP_FILE) {
+        await FileSystem.moveAsync({ from: BACKUP_FILE, to: MEMORY_FILE });
+      } else {
+        await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
+      }
+      return { records: Array.isArray(rows) ? rows.map(normalizeMemoryRecord).filter(Boolean) as MemoryRecord[] : [], enabled: data.memoryEnabled !== false };
+    } catch (error) {
+      console.warn('[Memory] Could not unlock/read local memory vault:', error);
+      return { records: [], enabled: true, error: error instanceof Error ? error.message : 'Could not unlock the encrypted memory vault.' };
+    }
+  }
+
+  static save(records: MemoryRecord[], memoryEnabled = true): Promise<void> {
+    if (!FileSystem.documentDirectory) return Promise.reject(new Error('Secure local storage is unavailable on this device.'));
+    const snapshot = JSON.stringify({ version: 1, memoryEnabled, records });
+    writeQueue = writeQueue.catch(() => {}).then(async () => {
+      const keyHex = await getKey(true);
+      if (!keyHex) throw new Error('Could not access the secure memory key.');
+      const ivBytes = await Crypto.getRandomBytesAsync(16);
+      const encryptedSnapshot = JSON.stringify(encryptVaultPayload(snapshot, keyHex, ivBytes));
+      const temporaryFile = `${MEMORY_FILE}.tmp`;
+      const backupFile = BACKUP_FILE;
+      await FileSystem.writeAsStringAsync(temporaryFile, encryptedSnapshot);
+      const existing = await FileSystem.getInfoAsync(MEMORY_FILE);
+      await FileSystem.deleteAsync(backupFile, { idempotent: true });
+      if (existing.exists) await FileSystem.moveAsync({ from: MEMORY_FILE, to: backupFile });
+      await FileSystem.moveAsync({ from: temporaryFile, to: MEMORY_FILE });
+      await FileSystem.deleteAsync(backupFile, { idempotent: true });
+    });
+    return writeQueue;
+  }
+
+  static async clear(): Promise<void> {
+    if (!FileSystem.documentDirectory) throw new Error('Secure local storage is unavailable on this device.');
+    await writeQueue.catch(() => {});
+    await SecureStore.deleteItemAsync(KEY_ID);
+    keyPromise = null;
+    await FileSystem.deleteAsync(MEMORY_FILE, { idempotent: true });
+    await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
+    await FileSystem.deleteAsync(`${MEMORY_FILE}.tmp`, { idempotent: true });
+  }
+}
+
+async function getKey(create: boolean): Promise<string | null> {
+  if (!keyPromise) {
+    keyPromise = (async () => {
+      const current = await SecureStore.getItemAsync(KEY_ID);
+      if (current) return current;
+      if (!create) return '';
+      const random = await Crypto.getRandomBytesAsync(64);
+      const generated = Array.from(random, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      await SecureStore.setItemAsync(KEY_ID, generated, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      return generated;
+    })();
+  }
+  try {
+    const value = await keyPromise;
+    return value || null;
+  } finally {
+    keyPromise = null;
+  }
+}
+
+
+function normalizeMemoryRecord(value: any): MemoryRecord | null {
+  if (!value || typeof value !== 'object' || typeof value.factText !== 'string') return null;
+  const now = Date.now();
+  const categories: Record<string, string> = {
+    user_preference: 'PREFERENCE', personal_fact: 'IMPORTANT_FACT', contact_note: 'CONTACT',
+    work_task: 'PROJECT', general_context: 'KNOWLEDGE',
+  };
+  return {
+    ...value,
+    id: typeof value.id === 'string' ? value.id : `mem-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    category: categories[value.category] || value.category || 'IMPORTANT_FACT',
+    scope: ['global', 'project', 'conversation'].includes(value.scope) ? value.scope : 'global',
+    confidence: Number.isFinite(value.confidence) ? value.confidence : 0.95,
+    importance: Number.isFinite(value.importance) ? value.importance : 0.6,
+    source: value.source || 'explicit_user',
+    lifetime: value.lifetime || 'long_term',
+    accessCount: Number.isFinite(value.accessCount) ? value.accessCount : 0,
+    createdAt: Number.isFinite(value.createdAt) ? value.createdAt : now,
+    updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : now,
+    isActive: value.isActive !== false,
+  } as MemoryRecord;
+}

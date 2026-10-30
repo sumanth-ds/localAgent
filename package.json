@@ -12,14 +12,17 @@
     "build:preview": "eas build --profile preview --platform android",
     "build:prod": "eas build --profile production --platform android",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "test": "node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs"
+    "test": "node --import tsx --test tests/memory.test.ts && node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs"
   },
   "dependencies": {
+    "crypto-js": "^4.2.0",
     "expo": "~58.0.21",
     "expo-constants": "~58.0.10",
+    "expo-crypto": "~58.0.7",
     "expo-dev-client": "~58.0.17",
     "expo-file-system": "~58.0.13",
     "expo-haptics": "~58.0.7",
+    "expo-secure-store": "~58.0.2",
     "expo-status-bar": "~58.0.4",
     "llama.rn": "^0.13.0-rc.8",
     "lucide-react-native": "^0.395.0",
@@ -34,9 +37,11 @@
   "devDependencies": {
     "@babel/core": "^7.20.0",
     "@expo/config-plugins": "~58.0.6",
+    "@types/crypto-js": "^4.2.2",
     "@types/react": "~19.0.0",
     "babel-preset-expo": "~58.0.10",
     "react-refresh": "^0.19.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.3.3"
   },
   "private": true

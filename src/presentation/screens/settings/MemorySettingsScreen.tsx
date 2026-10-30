@@ -11,13 +11,13 @@ interface MemorySettingsScreenProps {
 
 export const MemorySettingsScreen: React.FC<MemorySettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
-  const memoriesCount = useMemoryStore((s) => s.memories.length);
+  const memoriesCount = useMemoryStore((s) => s.memories.filter((memory) => memory.isActive).length);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="Memory Vault"
-        subtitle="Private encrypted declarative facts"
+        subtitle="Encrypted on device. Review and control saved memories."
         onBack={onBack}
         actionBadge={`${memoriesCount} FACTS`}
       />

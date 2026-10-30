@@ -60,14 +60,14 @@ export class MemorySkill extends BaseSkill<z.infer<typeof MemoryParamsSchema>> {
       }
       case 'delete': {
         if (!params.id) throw new Error('Memory ID is required to delete.');
-        store.deleteMemory(params.id);
+        await store.deleteMemory(params.id);
         return {
           success: true,
           message: 'Memory deleted from private vault.',
         };
       }
       case 'clear_all': {
-        store.clearAll();
+        await store.clearAll();
         return {
           success: true,
           message: 'All memories cleared from private device vault.',

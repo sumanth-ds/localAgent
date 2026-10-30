@@ -32,8 +32,8 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
         {
           text: 'Reset',
           style: 'destructive',
-          onPress: () => {
-            clearMemories();
+          onPress: async () => {
+            await clearMemories();
             clearLogs();
             Alert.alert('Reset Complete', 'Local memory and logs have been cleared.');
           },

@@ -9,6 +9,7 @@ import { AppIcon } from '../components/AppIcon';
 import { AgentActionCard } from '../components/AgentActionCard';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
@@ -94,12 +95,14 @@ export const HomeScreen: React.FC = () => {
         isListeningRef.current = false;
         if (finalText && finalText.trim()) {
           useVoiceSessionStore.getState().setStreamingResponse(finalText);
+          useConversationStore.getState().addMessage({ sender: 'user', text: finalText.trim() });
           if (allowFollowUpRef.current && useSettingsStore.getState().audioFeedbackEnabled) {
             NativeSpeechEngine.getInstance().onTtsComplete(() => {
               if (!isListeningRef.current) startVoiceInputRef.current(false);
             });
           }
-          await orchestrator.processUtterance(finalText.trim(), false, true);
+          const reply = await orchestrator.processUtterance(finalText.trim(), false, true);
+          if (reply && !reply.startsWith('Error:')) useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
         } else {
           useVoiceSessionStore.getState().setStatus('IDLE');
         }

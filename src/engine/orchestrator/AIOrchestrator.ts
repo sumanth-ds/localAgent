@@ -8,17 +8,18 @@ import { TorchTool } from '../tools/TorchTool';
 import { NotesTool } from '../tools/NotesTool';
 import { CalendarTool } from '../tools/CalendarTool';
 import { DeleteEventTool } from '../tools/DeleteEventTool';
-import { MemoryTool } from '../tools/MemoryTool';
 import { MemoryEngine } from '../memory/MemoryEngine';
+import { ContextManager, CURRENT_PROJECT_ID } from '../memory/ContextManager';
 import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
-import { useMemoryStore } from '../../state/useMemoryStore';
+import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { useConversationStore } from '../../state/useConversationStore';
 import type { ToolCallPayload } from '../../types/tools';
 
 export class AIOrchestrator {
@@ -33,7 +34,6 @@ export class AIOrchestrator {
     this.toolRegistry.registerTool(NotesTool);
     this.toolRegistry.registerTool(CalendarTool);
     this.toolRegistry.registerTool(DeleteEventTool);
-    this.toolRegistry.registerTool(MemoryTool);
   }
 
   getRegistry(): ToolRegistry {
@@ -60,7 +60,6 @@ export class AIOrchestrator {
     onResponseToken?: (token: string) => void
   ): Promise<string> {
     const session = useVoiceSessionStore.getState();
-    const memory = useMemoryStore.getState();
     const audit = usePrivacyAuditStore.getState();
 
     session.setStatus('THINKING');
@@ -69,10 +68,92 @@ export class AIOrchestrator {
     // 0. Neutralize adversarial prompt injection and ChatML delimiter escaping (DOC-SEC-005)
     const { sanitized, wasManipulated } = PromptSanitizer.sanitizeUserInput(userInput);
     if (wasManipulated) {
-      audit.logEvent('SECURITY_VIOLATION', `Prompt injection pattern detected and sanitized: "${userInput}"`);
+      audit.logEvent('SECURITY_VIOLATION', 'Prompt injection pattern detected and sanitized; content omitted from audit log.');
     }
 
-    audit.logEvent('MIC_ACCESS', `Transcribed utterance locally: "${sanitized}"`);
+    audit.logEvent('MIC_ACCESS', 'User input received for local processing; content omitted from audit log.');
+
+    // Memory writes, deletions, and listings require an explicit user command.
+    if (!useMemoryStore.getState().hydrated) await hydrateMemoryStore();
+    const memory = useMemoryStore.getState();
+    const memoryCommand = MemoryEngine.parseCommand(sanitized);
+    if (memoryCommand) {
+      const activeConversationId = useConversationStore.getState().activeConversationId || undefined;
+      let message: string;
+      if (memoryCommand.type === 'remember') {
+        if (memoryCommand.scope === 'conversation' && !activeConversationId) {
+          message = 'Open a chat before saving conversation memory.';
+          session.appendStreamingResponse(message);
+          this.speakIfVoice(message, isVoiceInput, session);
+          return message;
+        }
+        const recentUserMessage = useConversationStore.getState().activeMessages.slice().reverse().find((item) =>
+          item.sender === 'user' && item.text.trim() && item.text.trim() !== sanitized.trim());
+        const fact = memoryCommand.fact === 'this' ? recentUserMessage?.text : memoryCommand.fact;
+        const category = MemoryEngine.inferCategory(fact || '');
+        const saved = fact ? memory.addMemory(fact, category, {
+          scope: memoryCommand.scope,
+          kind: MemoryEngine.inferKind(fact),
+          projectId: memoryCommand.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
+          conversationId: memoryCommand.scope === 'conversation' ? activeConversationId : undefined,
+          confidence: 1,
+          importance: memoryCommand.scope === 'global' ? 0.95 : 0.85,
+          source: 'explicit_user',
+          lifetime: memoryCommand.scope === 'project' || memoryCommand.scope === 'conversation' ? 'long_term' : 'permanent',
+        }) : undefined;
+        message = saved ? `I’ll remember that ${saved.factText} in ${saved.scope} memory.` :
+          !fact ? 'I don’t see the item to save in this chat. What should I remember?' :
+          memory.storageError ? 'The encrypted memory vault is unavailable, so I did not save that.' :
+          !memory.hydrated ? 'The memory vault is still opening. Please try again in a moment.' : 'Memory is turned off, so I did not save that.';
+        audit.logEvent('TOOL_EXEC', `${memoryCommand.scope} memory saved by explicit user request`);
+      } else if (memoryCommand.type === 'do_not_remember') {
+        message = 'Understood. I won’t save that as a memory.';
+      } else if (memoryCommand.type === 'list') {
+        const records = memory.memories.filter((item) => item.isActive && item.scope === memoryCommand.scope &&
+          (item.scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
+          (item.scope !== 'conversation' || item.conversationId === activeConversationId));
+        message = records.length
+          ? `Here is what I remember about ${memoryCommand.scope === 'global' ? 'you' : `this ${memoryCommand.scope}`} :\n${records.map((item) => `• ${item.factText}`).join('\n')}`
+          : `I don’t have any ${memoryCommand.scope} memories saved.`;
+      } else if (memoryCommand.type === 'clear') {
+        try {
+          if (memoryCommand.scope === 'all') await memory.clearAll();
+          else {
+            const targetScope = memoryCommand.scope;
+            const targetId = targetScope === 'project' ? CURRENT_PROJECT_ID : activeConversationId;
+            const ids = memory.memories.filter((item) => item.scope === targetScope &&
+              (targetScope !== 'project' || item.projectId === targetId) &&
+              (targetScope !== 'conversation' || item.conversationId === targetId)).map((item) => item.id);
+            await memory.deleteMemories(ids);
+          }
+          message = memoryCommand.scope === 'all' ? 'All saved memories were deleted from this device.' : `Memories for this ${memoryCommand.scope} were deleted.`;
+          audit.logEvent('TOOL_EXEC', `Cleared ${memoryCommand.scope} memory by explicit user request`);
+        } catch {
+          message = 'I could not securely finish deleting the memory. The vault shows an error in Memory settings.';
+        }
+      } else {
+        const query = memoryCommand.query.toLowerCase();
+        const candidates = query ? memory.memories.filter((item) => item.isActive &&
+          (item.scope === 'global' || (item.scope === 'project' && item.projectId === CURRENT_PROJECT_ID) ||
+            (item.scope === 'conversation' && item.conversationId === activeConversationId)) &&
+          (item.factText.toLowerCase().includes(query) || query.includes(item.factText.toLowerCase()) ||
+            query.split(/\s+/).filter((term) => term.length > 2).some((term) => item.factText.toLowerCase().includes(term)))) : [];
+        if (candidates.length === 1) {
+          try {
+            await memory.deleteMemories([candidates[0].id]);
+            message = 'Forgot that memory.';
+          } catch {
+            message = 'I could not securely finish deleting that memory. The vault shows an error in Memory settings.';
+          }
+        } else if (candidates.length > 1) message = 'I found more than one matching memory. Please tell me which fact to forget.';
+        else message = query ? 'I couldn’t find a matching saved memory, so nothing was deleted.' : 'Which saved memory would you like me to forget?';
+        audit.logEvent('TOOL_EXEC', `Forget request matched ${candidates.length} saved records`);
+      }
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      if (!isVoiceInput) session.setStatus('IDLE');
+      return message;
+    }
 
     // 1. App Control & Intent Recognition (YouTube, WhatsApp, Telegram, Google, Music, Maps, Phone)
     const appIntent = IntentRouter.getInstance().parseIntent(sanitized);
@@ -144,26 +225,10 @@ export class AIOrchestrator {
       return finalMessage;
     }
 
-    // 2. Direct explicit memory intent fallback
-    const memoryIntent = MemoryEngine.extractMemoryIntent(sanitized);
-    if (memoryIntent.isMemoryIntent) {
-      memory.addMemory(memoryIntent.factText, 'personal_fact');
-      audit.logEvent('TOOL_EXEC', `Extracted & committed memory: "${memoryIntent.factText}"`);
-
-      session.setStatus('SPEAKING');
-      const ack = `I have remembered that ${memoryIntent.factText}.`;
-      session.resetStreamingResponse();
-      session.appendStreamingResponse(ack);
-
-      setTimeout(() => {
-        session.setStatus('IDLE');
-      }, 1200);
-      return ack;
-    }
-
-    // 2. Query & rank relevant memories using hybrid BM25 + cosine scoring
-    const candidateMemories = memory.memories;
-    const relevantMemories = MemoryEngine.rankMemories(sanitized, candidateMemories, 3);
+    // 2. Build compact in-chat context and retrieve only scoped, relevant saved memory.
+    const conversation = useConversationStore.getState();
+    const context = ContextManager.build(sanitized, conversation.activeMessages, conversation.activeConversationId);
+    const relevantMemories = context.memories;
     if (relevantMemories.length > 0) {
       audit.logEvent('MEMORY_READ', `Injected ${relevantMemories.length} ranked memories into context`);
     }
@@ -172,7 +237,8 @@ export class AIOrchestrator {
     const prompt = PromptBuilder.buildPrompt(
       sanitized,
       relevantMemories,
-      this.toolRegistry.getSchemasDescription()
+      this.toolRegistry.getSchemasDescription(),
+      context.recentMessages
     );
 
     // 4. Setup sentence chunker for TTS pipelining
