@@ -5,6 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useTheme } from '../../../constants/DesignTokens';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
@@ -29,126 +30,17 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
         title="Performance"
         subtitle="Hardware tier, thread allocation & throttling"
         onBack={onBack}
-        actionBadge={`TIER: ${hardwareTier}`}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Hardware Qualification Tier */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            HARDWARE QUALIFICATION TIER
-          </Text>
-          <Text style={[styles.cardExplainer, { color: theme.textSecondary }]}>
-            Determines context window limits, concurrency, and model quantization profiles.
-          </Text>
-
-          <View style={styles.tierRow}>
-            {(['LOW', 'MID', 'HIGH'] as const).map((tier) => {
-              const isSelected = hardwareTier === tier;
-              return (
-                <TouchableOpacity
-                  key={tier}
-                  style={[
-                    styles.tierBtn,
-                    {
-                      backgroundColor: isSelected ? theme.activeTabBg : theme.surfaceElevated,
-                      borderColor: isSelected ? theme.accentPrimary : theme.border,
-                    },
-                  ]}
-                  onPress={() => setHardwareTier(tier)}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.tierTitle,
-                      { color: isSelected ? theme.accentPrimary : theme.textPrimary },
-                    ]}
-                  >
-                    {tier}
-                  </Text>
-                  <Text style={[styles.tierSub, { color: theme.textMuted }]}>
-                    {tier === 'LOW' ? '< 3GB RAM' : tier === 'MID' ? '4-6GB RAM' : '8GB+ RAM'}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* CPU Core Allocation */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            INFERENCE THREADS ALLOCATION
-          </Text>
-          <Text style={[styles.cardExplainer, { color: theme.textSecondary }]}>
-            Number of ARM performance cores allocated to llama.cpp C++ inference engine.
-          </Text>
-
-          <View style={styles.threadSelector}>
-            {[1, 2, 4, 6, 8].map((count) => {
-              const isSelected = cpuThreads === count;
-              return (
-                <TouchableOpacity
-                  key={count}
-                  style={[
-                    styles.threadCircle,
-                    {
-                      backgroundColor: isSelected ? theme.accentPrimary : theme.surfaceElevated,
-                      borderColor: isSelected ? theme.accentPrimary : theme.border,
-                    },
-                  ]}
-                  onPress={() => setCpuThreads(count)}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.threadText,
-                      { color: isSelected ? '#FFF' : theme.textPrimary },
-                    ]}
-                  >
-                    {count}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <Text style={[styles.threadFootnote, { color: theme.textMuted }]}>
-            Allocated: {cpuThreads} ARM Cores • SIMD Vectorization: {profile.hardwareAcceleration}
-          </Text>
-        </View>
-
-        {/* Thermal & Battery Throttling */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            BATTERY & THERMAL GUARDS
-          </Text>
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
-                Battery-Aware Throttling
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                Drop to 2 inference threads and reduce context when battery is below 20%
-              </Text>
-            </View>
-            <Switch
-              value={batterySaverThrottling}
-              onValueChange={setBatterySaverThrottling}
-              thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: theme.activeTabBg }}
-            />
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.infoRow}>
-            <Text style={[styles.infoLabel, { color: theme.textSecondary }]}>OOM Crash Prevention</Text>
-            <Text style={[styles.infoValue, { color: theme.accentSecondary }]}>
-              Active (500 MB Buffer Guard)
-            </Text>
-          </View>
-        </View>
+        <SettingsSection title="Device performance">
+          <SettingsRow icon="cpu" title="Device class" description="Choose how much memory and processing power to use" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier}</Text></TouchableOpacity>)}</View>} />
+          <SettingsRow icon="zap" title="Inference threads" description={`${cpuThreads} threads · ${profile.hardwareAcceleration}`} right={<View style={styles.inlineChoices}>{[1, 2, 4, 6, 8].map((count) => <TouchableOpacity key={count} onPress={() => setCpuThreads(count)} accessibilityRole="button" accessibilityState={{ selected: cpuThreads === count }}><Text style={[styles.choiceText, { color: cpuThreads === count ? theme.accentPrimary : theme.textSecondary }]}>{count}</Text></TouchableOpacity>)}</View>} last />
+        </SettingsSection>
+        <SettingsSection title="Battery">
+          <SettingsRow icon="battery" title="Battery-aware performance" description="Reduce model load when battery is low" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} />
+          <SettingsRow icon="shield" title="Memory protection" description="Helps avoid crashes when the device is low on memory" value="On" last />
+        </SettingsSection>
       </ScrollView>
     </View>
   );
@@ -162,6 +54,8 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 100,
   },
+  inlineChoices: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  choiceText: { fontSize: 12, fontWeight: '700', paddingHorizontal: 2 },
   card: {
     borderRadius: 14,
     borderWidth: 1,

@@ -11,7 +11,7 @@ export const SettingsScrollView: React.FC<ScrollViewProps> = ({
   <ScrollView
     {...props}
     showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-    contentContainerStyle={contentContainerStyle ? [styles.content, contentContainerStyle] : undefined}
+    contentContainerStyle={[styles.content, contentContainerStyle]}
   />
 );
 
@@ -20,6 +20,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: DesignTokens.spacing.md,
     paddingTop: DesignTokens.spacing.md,
     paddingBottom: 100,
-    gap: DesignTokens.spacing.sm,
   },
 });

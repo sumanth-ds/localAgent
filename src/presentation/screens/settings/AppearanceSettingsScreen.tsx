@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Switch } from 'react-native';
+import { View, StyleSheet, Switch } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface AppearanceSettingsScreenProps {
   onBack: () => void;
@@ -19,95 +20,21 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
         title="Appearance"
         subtitle="Theme mode, contrast & visual layout"
         onBack={onBack}
-        actionBadge={isDarkMode ? 'DARK' : 'LIGHT'}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Theme Switch Card */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>THEME PREFERENCE</Text>
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Dark Mode</Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                {isDarkMode ? 'OLED Midnight Dark Theme' : 'Clean High-Contrast Light Theme'}
-              </Text>
-            </View>
-            <Switch
-              value={isDarkMode}
-              onValueChange={setDarkMode}
-              thumbColor={isDarkMode ? theme.accentPrimary : '#FFF'}
-              trackColor={{ false: '#CBD5E1', true: theme.activeTabBg }}
-            />
-          </View>
-        </View>
-
-        {/* Theme Cards Selection */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>SELECT PRESET THEME</Text>
-
-          <View style={styles.themePresets}>
-            {/* Dark Theme Option */}
-            <TouchableOpacity
-              style={[
-                styles.presetCard,
-                { backgroundColor: '#0D0E12', borderColor: isDarkMode ? theme.accentPrimary : '#2D313E' },
-                isDarkMode && styles.presetCardActive,
-              ]}
-              onPress={() => setDarkMode(true)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.presetEmoji}>🌙</Text>
-              <Text style={[styles.presetTitle, { color: '#FFF' }]}>Dark Theme</Text>
-              <Text style={[styles.presetSub, { color: '#94A3B8' }]}>OLED Black & Navy</Text>
-              {isDarkMode && <Text style={[styles.activePill, { color: '#6366F1' }]}>● Active</Text>}
-            </TouchableOpacity>
-
-            {/* Light Theme Option */}
-            <TouchableOpacity
-              style={[
-                styles.presetCard,
-                { backgroundColor: '#FFFFFF', borderColor: !isDarkMode ? theme.accentPrimary : '#E2E8F0' },
-                !isDarkMode && styles.presetCardActive,
-              ]}
-              onPress={() => setDarkMode(false)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.presetEmoji}>☀️</Text>
-              <Text style={[styles.presetTitle, { color: '#0F172A' }]}>Light Theme</Text>
-              <Text style={[styles.presetSub, { color: '#64748B' }]}>Crisp Slate & White</Text>
-              {!isDarkMode && <Text style={[styles.activePill, { color: '#4F46E5' }]}>● Active</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Live UI Preview */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>LIVE COMPONENT PREVIEW</Text>
-          <Text style={[styles.cardExplainer, { color: theme.textSecondary }]}>
-            Demonstrates current typography, elevation, and contrast across agent bubbles:
-          </Text>
-
-          {/* User Bubble Preview */}
-          <View style={[styles.previewBubbleUser, { backgroundColor: theme.accentPrimary }]}>
-            <Text style={styles.previewRoleUser}>YOU</Text>
-            <Text style={styles.previewTextUser}>What is the status of my local model?</Text>
-          </View>
-
-          {/* Assistant Bubble Preview */}
-          <View
-            style={[
-              styles.previewBubbleAssistant,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-            ]}
-          >
-            <Text style={[styles.previewRoleAssistant, { color: theme.accentPrimary }]}>AGENT</Text>
-            <Text style={[styles.previewTextAssistant, { color: theme.textPrimary }]}>
-              All models are initialized locally. Zero cloud egress is guaranteed.
-            </Text>
-          </View>
-        </View>
+        <SettingsSection title="Theme">
+          <SettingsRow
+            icon="palette"
+            title="Dark appearance"
+            description={isDarkMode ? 'Dark theme is on' : 'Light theme is on'}
+            right={<Switch value={isDarkMode} onValueChange={setDarkMode} thumbColor={isDarkMode ? theme.accentPrimary : '#FFF'} trackColor={{ false: '#CBD5E1', true: theme.activeTabBg }} />}
+          />
+        </SettingsSection>
+        <SettingsSection title="Choose appearance">
+          <SettingsRow icon="palette" title="Dark" description="A darker look that is easier on the eyes at night" value={isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(true)} />
+          <SettingsRow icon="palette" title="Light" description="A brighter look for well-lit places" value={!isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(false)} last />
+        </SettingsSection>
       </ScrollView>
     </View>
   );

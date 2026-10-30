@@ -59,7 +59,7 @@ export const MemoryScreen: React.FC = () => {
   ]);
 
   const renderItem = ({ item }: { item: MemoryRecord }) => (
-    <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder, opacity: item.isActive ? 1 : 0.65 }]}>
+    <View style={[styles.card, { backgroundColor: 'transparent', borderColor: theme.border, opacity: item.isActive ? 1 : 0.65 }]}>
       <View style={styles.cardHeader}>
         <Text style={[styles.categoryBadge, { color: theme.accentSecondary, backgroundColor: theme.surfaceElevated }]}>{item.kind || item.category.replace('_', ' ')}</Text>
         <Text style={[styles.scopeBadge, { color: theme.textMuted }]}>{item.source === 'explicit_user' ? 'YOU SAVED' : item.source.toUpperCase()}</Text>
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   addBtnText: { color: '#FFF', fontWeight: '700' },
   listHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   list: { paddingBottom: 30 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 9 },
+  card: { borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: 0, paddingHorizontal: 0, paddingVertical: 14, marginBottom: 0 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 },
   categoryBadge: { fontSize: 10, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5, fontWeight: '700', textTransform: 'uppercase' },
   scopeBadge: { fontSize: 9, fontWeight: '700' },

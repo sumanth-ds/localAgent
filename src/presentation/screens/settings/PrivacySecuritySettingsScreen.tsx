@@ -14,6 +14,7 @@ import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface PrivacySecuritySettingsScreenProps {
   onBack: () => void;
@@ -61,119 +62,22 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
         title="Privacy & Security"
         subtitle="Zero-egress verification, audit trails & security gates"
         onBack={onBack}
-        actionBadge="0 B EGRESS"
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Zero-Egress Meter */}
-        <View style={styles.meterCard}>
-          <Text style={styles.meterLabel}>HARDWARE-VERIFIED CLOUD EGRESS</Text>
-          <Text style={styles.meterValue}>{totalBytesEgress} Bytes</Text>
-          <Text style={styles.meterSub}>
-            Zero telemetry • Zero audio streaming • 100% on-device processing
-          </Text>
-        </View>
-
-        {/* Security Gates & Tool Tiers */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            TOOL EXECUTION SECURITY GATES
-          </Text>
-
-          <View style={styles.tierItem}>
-            <View style={styles.tierHeader}>
-              <Text style={[styles.tierTitle, { color: theme.accentSecondary }]}>
-                Tier 1: Safe Read-Only Tools
-              </Text>
-              <Text style={[styles.tierBadge, { color: theme.accentSecondary }]}>AUTO-RUN</Text>
-            </View>
-            <Text style={[styles.tierDesc, { color: theme.textSecondary }]}>
-              Battery level checks, device status, memory queries. No device state is altered.
-            </Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.tierItem}>
-            <View style={styles.tierHeader}>
-              <Text style={[styles.tierTitle, { color: theme.accentWarning }]}>
-                Tier 2: Reversible State Tools
-              </Text>
-              <Text style={[styles.tierBadge, { color: theme.accentWarning }]}>5s UNDO</Text>
-            </View>
-            <Text style={[styles.tierDesc, { color: theme.textSecondary }]}>
-              Clock alarms, flashlight toggles, note drafting. Gives a 5-second undo snackbar.
-            </Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.tierItem}>
-            <View style={styles.tierHeader}>
-              <Text style={[styles.tierTitle, { color: theme.accentDanger }]}>
-                Tier 3: Critical State Mutations
-              </Text>
-              <Text style={[styles.tierBadge, { color: theme.accentDanger }]}>MODAL GATE</Text>
-            </View>
-            <Text style={[styles.tierDesc, { color: theme.textSecondary }]}>
-              Event deletions, cryptographic memory purging. Requires explicit user tap confirmation.
-            </Text>
-          </View>
-        </View>
-
-        {/* Biometric Gate Option */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            BIOMETRIC AUTHENTICATION
-          </Text>
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
-                Biometric Gate for Tier 3
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                Require fingerprint / face unlock before executing critical tool mutations
-              </Text>
-            </View>
-            <Switch
-              value={config.tier3RequireBiometric}
-              onValueChange={(val) => updateConfig({ tier3RequireBiometric: val })}
-              thumbColor={config.tier3RequireBiometric ? theme.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: theme.activeTabBg }}
-            />
-          </View>
-        </View>
-
-        {/* Audit Log Controls & Data Shredding */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            AUDIT TRAIL & DATA SHREDDING
-          </Text>
-          <Text style={[styles.cardExplainer, { color: theme.textSecondary }]}>
-            Audit trail contains {auditEvents.length} locally recorded security and access events.
-          </Text>
-
-          <View style={styles.btnRow}>
-            <TouchableOpacity
-              style={[styles.auditBtn, { borderColor: theme.border, backgroundColor: theme.surfaceElevated }]}
-              onPress={handleExport}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.auditBtnText, { color: theme.accentPrimary }]}>
-                📋 Export Audit Log JSON
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.shredBtn, { backgroundColor: 'rgba(239, 68, 68, 0.12)' }]}
-              onPress={handleShredData}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.shredBtnText}>🚨 Shred All Data</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <SettingsSection title="Privacy">
+          <SettingsRow icon="shield" title="Data sent to the network" description="Recorded by the app’s privacy monitor" value={`${totalBytesEgress} bytes`} />
+          <SettingsRow icon="shield" title="Biometric confirmation" description="Ask for fingerprint or face unlock for sensitive actions" right={<Switch value={config.tier3RequireBiometric} onValueChange={(val) => updateConfig({ tier3RequireBiometric: val })} thumbColor={config.tier3RequireBiometric ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+        </SettingsSection>
+        <SettingsSection title="Action safety">
+          <SettingsRow icon="check-circle" title="Read-only actions" description="Battery and device status checks" value="Run directly" />
+          <SettingsRow icon="refresh" title="Reversible actions" description="Actions such as turning on the flashlight" value="Undo available" />
+          <SettingsRow icon="shield" title="Sensitive actions" description="Deleting data or making important changes" value="Confirmation required" last />
+        </SettingsSection>
+        <SettingsSection title="Privacy activity">
+          <SettingsRow icon="file-text" title="Audit log" description={`${auditEvents.length} events recorded on this device`} onPress={handleExport} />
+          <SettingsRow icon="trash" title="Erase saved data and logs" description="Remove saved memories and privacy activity" danger onPress={handleShredData} last />
+        </SettingsSection>
 
         {/* Export Modal */}
         <Modal visible={exportModalVisible} transparent animationType="slide">

@@ -11,6 +11,7 @@ import { useSettingsStore, type AppPermissionLevel } from '../../../state/useSet
 import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 import type { AppTarget } from '../../../types/agentControl';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface AppPermissionItem {
   id: AppTarget;
@@ -152,61 +153,23 @@ export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreen
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Info Legend Banner */}
-        <View style={[styles.legendCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
-          <Text style={[styles.legendTitle, { color: theme.textPrimary }]}>Autonomy Policy</Text>
-          <View style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
-            <Text style={[styles.legendText, { color: theme.textSecondary }]}>
-              <Text style={{ fontWeight: '700', color: '#10B981' }}>Full:</Text> Executes actions directly without confirmation.
-            </Text>
-          </View>
-          <View style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: '#F59E0B' }]} />
-            <Text style={[styles.legendText, { color: theme.textSecondary }]}>
-              <Text style={{ fontWeight: '700', color: '#F59E0B' }}>Ask:</Text> Prompts you with a confirmation card first.
-            </Text>
-          </View>
-          <View style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: '#EF4444' }]} />
-            <Text style={[styles.legendText, { color: theme.textSecondary }]}>
-              <Text style={{ fontWeight: '700', color: '#EF4444' }}>Block:</Text> Prevents any action from being taken.
-            </Text>
-          </View>
-        </View>
-
-        {/* Apps List */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: theme.textSecondary }]}>INTEGRATED APPLICATIONS</Text>
-
-          {APPS.map((item) => {
-            const currentLevel = appPermissions[item.id] ?? 'FULL';
-            return (
-              <View
-                key={item.id}
-                style={[
-                  styles.appCard,
-                  { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-                ]}
-              >
-                <View style={styles.appHeaderRow}>
-                  <View style={[styles.iconWrap, { backgroundColor: item.iconBg }]}>
-                    <AppIcon name={item.icon} size={18} color="#FFFFFF" />
-                  </View>
-                  <View style={styles.appInfo}>
-                    <Text style={[styles.appTitle, { color: theme.textPrimary }]}>{item.title}</Text>
-                    <Text style={[styles.appDescription, { color: theme.textSecondary }]} numberOfLines={1}>
-                      {item.description}
-                    </Text>
-                  </View>
-                </View>
-
-                {renderSegment(item.id, currentLevel)}
-              </View>
-            );
-          })}
-        </View>
-
-        <View style={{ height: 40 }} />
+        <SettingsSection title="Permission levels">
+          <SettingsRow title="Full access" description="Runs the action without asking first." value="Full" />
+          <SettingsRow title="Ask every time" description="Shows a confirmation before the action." value="Ask" />
+          <SettingsRow title="Blocked" description="Prevents the assistant from using the app." value="Block" last />
+        </SettingsSection>
+        <SettingsSection title="Apps and actions">
+          {APPS.map((item, index) => (
+            <SettingsRow
+              key={item.id}
+              icon={item.icon}
+              title={item.title}
+              description={item.description}
+              footer={renderSegment(item.id, appPermissions[item.id] ?? 'FULL')}
+              last={index === APPS.length - 1}
+            />
+          ))}
+        </SettingsSection>
       </ScrollView>
     </View>
   );

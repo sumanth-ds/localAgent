@@ -7,6 +7,7 @@ import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface GeneralSettingsScreenProps {
   onBack: () => void;
@@ -67,127 +68,20 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Core System Policy */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>CORE POLICIES</Text>
+        <SettingsSection title="Assistant">
+          <SettingsRow icon="shield" title="Keep processing on this device" description="Use the app’s local model and tools" right={<Switch value={config.zeroEgressStrict} onValueChange={(val) => updateConfig({ zeroEgressStrict: val })} thumbColor={config.zeroEgressStrict ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} />
+          <SettingsRow icon="volume" title="Spoken replies" description="Read assistant responses aloud" right={<Switch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+        </SettingsSection>
 
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Zero-Egress Firewall</Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                Hardware guarantee: blocks all outbound socket and HTTP connections
-              </Text>
-            </View>
-            <Switch
-              value={config.zeroEgressStrict}
-              onValueChange={(val) => updateConfig({ zeroEgressStrict: val })}
-              thumbColor={config.zeroEgressStrict ? theme.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: theme.activeTabBg }}
-            />
-          </View>
+        <SettingsSection title="Voice wake-up">
+          <SettingsRow icon="mic" title="In-app phrase listening" description="One session while the Voice page is open. It stops after a match or timeout." right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>This is not a low-power detector and does not listen in the background or while locked.</Text>} />
+          {Platform.OS === 'android' ? <SettingsRow icon="mic" title="Android system assistant" description={isDefaultAssistant ? 'Selected. Use Android’s supported assistant gesture or wake method.' : 'Set this app as the default assistant for Android-managed invocation.'} right={<TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button"><Text style={[styles.actionText, { color: theme.accentPrimary }]}>{isDefaultAssistant ? 'Manage' : 'Set up'}</Text></TouchableOpacity>} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>A custom “Hey Agent” phrase needs a wake-word model or device support.</Text>} last /> : null}
+        </SettingsSection>
 
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Spoken TTS Audio Feedback</Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                Synthesize assistant responses through on-device text-to-speech
-              </Text>
-            </View>
-            <Switch
-              value={audioFeedbackEnabled}
-              onValueChange={setAudioFeedback}
-              thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: theme.activeTabBg }}
-            />
-          </View>
-        </View>
-
-        {/* Voice Trigger Settings */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>VOICE WAKE-UP</Text>
-
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Wake-Word Detection</Text>
-              <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                In-app phrase listening is a single, user-enabled session while the Voice screen is open. It stops after one match or timeout.
-              </Text>
-            </View>
-            <Switch
-              value={config.wakeWordEnabled}
-              onValueChange={(val) => updateConfig({ wakeWordEnabled: val })}
-              thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'}
-              trackColor={{ false: '#333', true: theme.activeTabBg }}
-            />
-          </View>
-
-          <Text style={[styles.rowSubtitle, { color: theme.textMuted, marginTop: -8, marginBottom: 14 }]}>
-            This is not a low-power hotword detector and does not listen in the background or while locked. The microphone is released after each attempt.
-          </Text>
-
-          {Platform.OS === 'android' && (
-            <View style={[styles.assistantCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Android system assistant</Text>
-                <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                  {isDefaultAssistant
-                    ? 'Selected as your system assistant. Use Android’s supported assistant gesture or wake method.'
-                    : 'Choose this app as the default assistant to enable Android-managed assistant invocation.'}
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.assistantButton, { backgroundColor: theme.accentPrimary }]}
-                onPress={chooseSystemAssistant}
-                accessibilityRole="button"
-              >
-                <Text style={styles.assistantButtonText}>{isDefaultAssistant ? 'Manage' : 'Set up'}</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          <Text style={[styles.rowSubtitle, { color: theme.textMuted, marginTop: 10 }]}>
-            Android may support assistant use from the lock screen after you select a default assistant. A custom “Hey Agent” phrase requires a wake-word model or device/OEM support; this app does not claim that capability yet.
-          </Text>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.infoRow}>
-            <Text style={[styles.infoLabel, { color: theme.textSecondary }]}>Sensitivity</Text>
-            <Text style={[styles.infoValue, { color: theme.textPrimary }]}>
-              {Math.round(config.wakeWordSensitivity * 100)}% (Balanced)
-            </Text>
-          </View>
-        </View>
-
-        {/* App Maintenance */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>APP SETUP & RESET</Text>
-
-          <TouchableOpacity
-            style={[styles.actionBtn, { borderColor: theme.border, backgroundColor: theme.surfaceElevated }]}
-            onPress={() => setOnboarded(false)}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.actionBtnText, { color: theme.accentPrimary }]}>
-              🚀 Re-launch Onboarding & Hardware Setup
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.dangerBtn, { backgroundColor: 'rgba(239, 68, 68, 0.12)' }]}
-            onPress={handleResetData}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.dangerBtnText}>
-              🗑️ Erase Local Memory & Logs
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <Text style={[styles.footerText, { color: theme.textMuted }]}>
-          Local Private AI Voice Assistant • Offline-Default Architecture
-        </Text>
+        <SettingsSection title="App setup">
+          <SettingsRow icon="refresh" title="Run setup again" description="Review the device setup choices" onPress={() => setOnboarded(false)} />
+          <SettingsRow icon="trash" title="Erase local memory and logs" description="Delete saved memories and privacy activity" danger onPress={handleResetData} last />
+        </SettingsSection>
       </ScrollView>
     </View>
   );
@@ -259,6 +153,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   assistantButtonText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
+  actionText: { fontSize: 13, fontWeight: '700' },
   actionBtn: {
     borderWidth: 1,
     borderRadius: 10,

@@ -4,6 +4,7 @@ import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useTheme } from '../../../constants/DesignTokens';
+import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface AboutSettingsScreenProps {
   onBack: () => void;
@@ -19,74 +20,23 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
         title="About"
         subtitle="App specifications, architecture & license"
         onBack={onBack}
-        actionBadge="v1.0.0"
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* App Title & Mission */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder, alignItems: 'center' }]}>
-          
-          <Text style={[styles.appName, { color: theme.textPrimary, textAlign: 'center' }]}>
-            Local Private AI Voice Assistant
-          </Text>
-          <Text style={[styles.appMission, { color: theme.textSecondary, textAlign: 'center' }]}>
-            An uncompromising, offline-default, private assistant designed for zero data egress. No conversations, audio recordings, or memories ever leave your phone.
-          </Text>
-        </View>
-
-        {/* Technical Architecture */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            ENGINEERING SPECIFICATIONS
-          </Text>
-
-          <View style={styles.specRow}>
-            <Text style={[styles.specKey, { color: theme.textSecondary }]}>Application Version</Text>
-            <Text style={[styles.specVal, { color: theme.textPrimary }]}>1.0.0 (Release Build)</Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.specRow}>
-            <Text style={[styles.specKey, { color: theme.textSecondary }]}>Framework</Text>
-            <Text style={[styles.specVal, { color: theme.textPrimary }]}>
-              Expo SDK 58.0.21 / React Native 0.88.1
-            </Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.specRow}>
-            <Text style={[styles.specKey, { color: theme.textSecondary }]}>Inference Runtime</Text>
-            <Text style={[styles.specVal, { color: theme.textPrimary }]}>{runtimeName}</Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.specRow}>
-            <Text style={[styles.specKey, { color: theme.textSecondary }]}>Native ABI</Text>
-            <Text style={[styles.specVal, { color: theme.textPrimary }]}>{profile.cpuArchitecture}</Text>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-          <View style={styles.specRow}>
-            <Text style={[styles.specKey, { color: theme.textSecondary }]}>OS Platform</Text>
-            <Text style={[styles.specVal, { color: theme.textPrimary }]}>{profile.osVersion}</Text>
-          </View>
-        </View>
-
-        {/* Security & Open Source */}
-        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>
-            SECURITY CERTIFICATIONS
-          </Text>
-          <Text style={[styles.securityText, { color: theme.textSecondary }]}>
-            • DOC-SEC-005: ChatML Prompt Injection Sanitization Passed{'\n'}
-            • DOC-DAT-007: Cryptographic Zero Cloud Egress Verified{'\n'}
-            • MIT Open Source License
-          </Text>
-        </View>
+        <SettingsSection title="About this app">
+          <SettingsRow icon="info" title="Local Private AI Voice Assistant" description="A private assistant that processes prompts with an on-device model." last />
+        </SettingsSection>
+        <SettingsSection title="App details">
+          <SettingsRow title="Version" value="1.0.0" />
+          <SettingsRow title="Framework" value="Expo SDK 58" />
+          <SettingsRow title="AI runtime" value={runtimeName} />
+          <SettingsRow title="Device architecture" value={profile.cpuArchitecture} />
+          <SettingsRow title="Operating system" value={profile.osVersion} last />
+        </SettingsSection>
+        <SettingsSection title="Privacy and license">
+          <SettingsRow icon="shield" title="Local processing" description="Chat and memory are designed to stay on this device." />
+          <SettingsRow icon="info" title="Open-source license" value="MIT" last />
+        </SettingsSection>
       </ScrollView>
     </View>
   );

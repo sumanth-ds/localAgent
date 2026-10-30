@@ -14,6 +14,7 @@ import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTok
 import { AppIcon, type IconName } from '../../components/AppIcon';
 import { SettingsHeader } from '../settings/SettingsHeader';
 import { SettingsScrollView } from '../settings/SettingsScrollView';
+import { SettingsRow, SettingsSection } from '../settings/SettingsList';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
 import { useNotesStore } from '../../../state/useNotesStore';
 import { useTasksStore } from '../../../state/useTasksStore';
@@ -56,72 +57,22 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   }, [activeSubView, onBack]);
 
   const renderHubGrid = () => (
-    <SettingsScrollView contentContainerStyle={styles.gridContent}>
-      {/* Overview Stat Banner */}
-      <View style={[styles.statBanner, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-        <View style={styles.statCol}>
-          <Text style={[styles.statNum, { color: theme.accentPrimary }]}>14</Text>
-          <Text style={[styles.statLabel, { color: theme.textMuted }]}>Local Skills</Text>
-        </View>
-        <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
-        <View style={styles.statCol}>
-          <Text style={[styles.statNum, { color: theme.accentSecondary }]}>{notes.length}</Text>
-          <Text style={[styles.statLabel, { color: theme.textMuted }]}>Notes</Text>
-        </View>
-        <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
-        <View style={styles.statCol}>
-          <Text style={[styles.statNum, { color: '#8B5CF6' }]}>
-            {tasks.filter((t) => !t.isCompleted).length}
-          </Text>
-          <Text style={[styles.statLabel, { color: theme.textMuted }]}>Pending Tasks</Text>
-        </View>
-      </View>
-
-      {/* 14 Modular Skills Cards */}
-      <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>INTEGRATED AI SKILLS</Text>
-
-      <View style={styles.cardGrid}>
-        {allSkills.map((skill) => {
+    <SettingsScrollView>
+      <SettingsSection title="Assistant skills">
+        {allSkills.map((skill, index) => {
           let badgeText = '';
           if (skill.id === 'notes') badgeText = `${notes.length} saved`;
           if (skill.id === 'tasks') badgeText = `${tasks.filter((t) => !t.isCompleted).length} pending`;
           if (skill.id === 'reminders') badgeText = `${reminders.length} scheduled`;
           if (skill.id === 'personal_memory') badgeText = `${memories.length} facts`;
 
-          return (
-            <TouchableOpacity
-              key={skill.id}
-              style={[styles.skillCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
-              onPress={() => {
-                if (skill.id === 'notes') setActiveSubView('notes');
-                else if (skill.id === 'tasks') setActiveSubView('tasks');
-                else if (skill.id === 'reminders') setActiveSubView('reminders');
-                else if (skill.id === 'personal_memory') setActiveSubView('memories');
-                else if (onExecutePrompt) {
-                  onExecutePrompt(`Help me use the ${skill.name} skill.`);
-                }
-              }}
-              activeOpacity={0.75}
-            >
-              <View style={styles.skillCardHeader}>
-                <View style={[styles.skillIconBox, { backgroundColor: theme.surfaceElevated }]}>
-                  <AppIcon name={getSkillIcon(skill.id)} size={18} color={theme.accentPrimary} />
-                </View>
-                {badgeText ? (
-                  <View style={[styles.badge, { backgroundColor: theme.surfaceElevated }]}>
-                    <Text style={[styles.badgeText, { color: theme.accentSecondary }]}>{badgeText}</Text>
-                  </View>
-                ) : null}
-              </View>
-
-              <Text style={[styles.skillName, { color: theme.textPrimary }]}>{skill.name}</Text>
-              <Text style={[styles.skillDesc, { color: theme.textMuted }]} numberOfLines={2}>
-                {skill.description}
-              </Text>
-            </TouchableOpacity>
-          );
+          return <SettingsRow key={skill.id} icon={getSkillIcon(skill.id)} title={skill.name} description={skill.description} value={badgeText || undefined} onPress={() => {
+            if (skill.id === 'notes') setActiveSubView('notes');
+            else if (skill.id === 'tasks') setActiveSubView('tasks');
+            else if (onExecutePrompt) onExecutePrompt(`Help me use the ${skill.name} skill.`);
+          }} last={index === allSkills.length - 1} />;
         })}
-      </View>
+      </SettingsSection>
     </SettingsScrollView>
   );
 

@@ -195,11 +195,18 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       setTimeout(() => {
         startVoiceInputRef.current(true);
       }, 350);
-    }, () => setWakeWordArmed(false));
+    }, () => setWakeWordArmed(false), (message) => {
+      setWakeWordArmed(false);
+      useVoiceSessionStore.getState().setError(message);
+      useVoiceSessionStore.getState().setStreamingResponse(message);
+    });
     wakeWordRef.current = engine;
 
     if (wakeWordEnabled) {
-      engine.startListening().then(setWakeWordArmed).catch((e) => console.warn('WakeWord start error:', e));
+      engine.startListening().then(setWakeWordArmed).catch((e) => {
+        setWakeWordArmed(false);
+        useVoiceSessionStore.getState().setError(e?.message || 'Could not arm the wake phrase.');
+      });
     } else {
       setWakeWordArmed(false);
     }
