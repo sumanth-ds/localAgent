@@ -17,6 +17,7 @@ export class NativeSpeechEngine {
   private callbacks: STTCallbacks = {};
   private activeSubscriptions: { remove: () => void }[] = [];
   private isSpeaking = false;
+  private ttsCompletionListeners = new Set<() => void>();
 
   private constructor() {
     this.setupEventListeners();
@@ -78,6 +79,7 @@ export class NativeSpeechEngine {
           if (data?.text && this.callbacks.onFinalResult) {
             this.callbacks.onFinalResult(data.text);
           }
+          ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
         })
       );
 
@@ -85,6 +87,7 @@ export class NativeSpeechEngine {
         emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean }) => {
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           const err = data?.message || 'No speech recognized';
+          ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
 
           // Soft events (no speech, timeout, language pack fallback) return cleanly to IDLE with no error flash
           if (
@@ -114,12 +117,14 @@ export class NativeSpeechEngine {
       this.activeSubscriptions.push(
         emitter.addListener('onTtsDone', () => {
           this.isSpeaking = false;
+        this.notifyTtsComplete();
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onTtsError', () => {
           this.isSpeaking = false;
+        this.notifyTtsComplete();
         })
       );
     } catch (e) {
@@ -142,6 +147,17 @@ export class NativeSpeechEngine {
     this.callbacks = callbacks;
   }
 
+  onTtsComplete(listener: () => void): () => void {
+    this.ttsCompletionListeners.add(listener);
+    return () => this.ttsCompletionListeners.delete(listener);
+  }
+
+  private notifyTtsComplete() {
+    const listeners = [...this.ttsCompletionListeners];
+    this.ttsCompletionListeners.clear();
+    listeners.forEach((listener) => listener());
+  }
+
   async checkAndRequestMicrophonePermission(): Promise<boolean> {
     if (Platform.OS !== 'android') return true;
     try {
@@ -155,7 +171,7 @@ export class NativeSpeechEngine {
         {
           title: 'Microphone Permission Needed',
           message:
-            'The private voice assistant requires microphone access to transcribe speech locally without sending data to the cloud.',
+            'Voice input needs microphone access. Android uses the speech recognition service selected on this device; its data handling depends on that service.',
           buttonPositive: 'Allow Microphone',
           buttonNegative: 'Deny',
         }
@@ -187,10 +203,12 @@ export class NativeSpeechEngine {
 
     this.setState('STARTING');
     try {
+      await ExpoVoiceService.startVoiceCapture?.();
       await ExpoVoiceService.startSpeechRecognition(language);
       return true;
     } catch (e: any) {
       this.setState('ERROR');
+      ExpoVoiceService.stopVoiceCapture?.().catch(() => {});
       if (this.callbacks.onError) {
         this.callbacks.onError(e.message || 'Failed to start speech recognition.');
       }
@@ -213,6 +231,7 @@ export class NativeSpeechEngine {
       } else if (typeof ExpoVoiceService.stopSpeechRecognition === 'function') {
         await ExpoVoiceService.stopSpeechRecognition();
       }
+      await ExpoVoiceService.stopVoiceCapture?.();
       return true;
     } catch (_: any) {
       return false;

@@ -19,8 +19,8 @@ class VoiceForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Local AI Voice Agent Active")
-            .setContentText("Private on-device listener enabled (0 B egress)")
+            .setContentTitle("Voice session active")
+            .setContentText("Microphone access is in use. Open the app to stop.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -39,7 +39,7 @@ class VoiceForegroundService : Service() {
                 "Voice Agent Background Service",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps local wake-word listener active offline"
+                description = "Shows when the voice session uses the microphone"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)

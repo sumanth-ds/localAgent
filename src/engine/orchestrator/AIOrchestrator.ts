@@ -40,14 +40,13 @@ export class AIOrchestrator {
     return this.toolRegistry;
   }
 
-  private speakIfVoice(message: string, isVoiceInput: boolean, session: any, timeoutMs = 1500) {
+  private speakIfVoice(message: string, isVoiceInput: boolean, session: any, _timeoutMs = 1500) {
     if (isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled) {
       session.setStatus('SPEAKING');
-      this.tts.speak(message);
-      setTimeout(() => {
-        session.setStatus('IDLE');
+      this.tts.speak(message, () => {
+        if (useVoiceSessionStore.getState().status === 'SPEAKING') session.setStatus('IDLE');
         session.setActiveTool(null);
-      }, timeoutMs);
+      });
     } else {
       session.setStatus('IDLE');
       session.setActiveTool(null);

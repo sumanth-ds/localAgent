@@ -39,6 +39,14 @@ export const HomeScreen: React.FC = () => {
 
   const wakeWordRef = useRef<WakeWordEngine | null>(null);
   const isListeningRef = useRef(false);
+  const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const allowFollowUpRef = useRef(false);
+  const [wakeWordArmed, setWakeWordArmed] = useState(false);
+
+  const clearCaptureTimer = () => {
+    if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
+    captureTimerRef.current = null;
+  };
 
   // Handle Android hardware back press on Voice Screen
   useEffect(() => {
@@ -58,12 +66,14 @@ export const HomeScreen: React.FC = () => {
 
 
   // ─── Voice Input Handlers ──────────────────────────────────────────────────
-  const startVoiceInput = useCallback(async () => {
+  const startVoiceInput = useCallback(async (allowFollowUp = true) => {
     if (isListeningRef.current) return;
     isListeningRef.current = true;
+    allowFollowUpRef.current = allowFollowUp;
+    clearCaptureTimer();
 
-    // Pause wake-word listener while active user session runs
-    wakeWordRef.current?.pause();
+    // Stop the one-shot wake session before opening the user capture session.
+    await wakeWordRef.current?.stopListening();
 
     useVoiceSessionStore.getState().setError(null);
     const speechEngine = NativeSpeechEngine.getInstance();
@@ -80,19 +90,22 @@ export const HomeScreen: React.FC = () => {
         useVoiceSessionStore.getState().setStreamingResponse(partialText);
       },
       onFinalResult: async (finalText) => {
+        clearCaptureTimer();
         isListeningRef.current = false;
         if (finalText && finalText.trim()) {
           useVoiceSessionStore.getState().setStreamingResponse(finalText);
+          if (allowFollowUpRef.current && useSettingsStore.getState().audioFeedbackEnabled) {
+            NativeSpeechEngine.getInstance().onTtsComplete(() => {
+              if (!isListeningRef.current) startVoiceInputRef.current(false);
+            });
+          }
           await orchestrator.processUtterance(finalText.trim(), false, true);
-        }
-
-        useVoiceSessionStore.getState().setStatus('IDLE');
-        // Re-arm wake-word listener if enabled in settings
-        if (wakeWordEnabled && wakeWordRef.current) {
-          wakeWordRef.current.resume();
+        } else {
+          useVoiceSessionStore.getState().setStatus('IDLE');
         }
       },
       onError: (err) => {
+        clearCaptureTimer();
         isListeningRef.current = false;
         const lower = err.toLowerCase();
         if (
@@ -107,10 +120,6 @@ export const HomeScreen: React.FC = () => {
           useVoiceSessionStore.getState().setError(err);
         }
 
-        // Re-arm wake-word listener if enabled in settings
-        if (wakeWordEnabled && wakeWordRef.current) {
-          wakeWordRef.current.resume();
-        }
       },
     });
 
@@ -118,25 +127,28 @@ export const HomeScreen: React.FC = () => {
     useVoiceSessionStore.getState().setStreamingResponse('Listening...');
     const ok = await speechEngine.startListening();
     if (!ok) {
+      clearCaptureTimer();
       isListeningRef.current = false;
       useVoiceSessionStore.getState().setStatus('IDLE');
-      if (wakeWordEnabled && wakeWordRef.current) {
-        wakeWordRef.current.resume();
-      }
+      return;
     }
-  }, [wakeWordEnabled]);
+    captureTimerRef.current = setTimeout(() => {
+      if (!isListeningRef.current) return;
+      isListeningRef.current = false;
+      NativeSpeechEngine.getInstance().stopListening().catch(() => {});
+      useVoiceSessionStore.getState().setStatus('IDLE');
+      useVoiceSessionStore.getState().setStreamingResponse('No speech heard. Tap the orb to try again.');
+    }, 7000);
+  }, []);
 
   const stopVoiceInput = useCallback(async () => {
+    clearCaptureTimer();
     isListeningRef.current = false;
     const speechEngine = NativeSpeechEngine.getInstance();
     await speechEngine.stopListening();
     useVoiceSessionStore.getState().setStatus('IDLE');
 
-    // Re-arm wake-word listener if enabled in settings
-    if (wakeWordEnabled && wakeWordRef.current) {
-      wakeWordRef.current.resume();
-    }
-  }, [wakeWordEnabled]);
+  }, []);
 
   const startVoiceInputRef = useRef(startVoiceInput);
   startVoiceInputRef.current = startVoiceInput;
@@ -147,6 +159,7 @@ export const HomeScreen: React.FC = () => {
     isListeningRef.current = false;
 
     const engine = new WakeWordEngine(() => {
+      setWakeWordArmed(false);
       // Play acoustic earcon chime when wake-up command is heard
       if (ExpoAgentTools) {
         ExpoAgentTools.executeTool('play_wake_chime', '{}').catch(() => {});
@@ -156,17 +169,21 @@ export const HomeScreen: React.FC = () => {
       useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening...");
 
       setTimeout(() => {
-        startVoiceInputRef.current();
+        startVoiceInputRef.current(true);
       }, 350);
-    });
+    }, () => setWakeWordArmed(false));
     wakeWordRef.current = engine;
 
     if (wakeWordEnabled) {
-      engine.startListening().catch((e) => console.warn('WakeWord start error:', e));
+      engine.startListening().then(setWakeWordArmed).catch((e) => console.warn('WakeWord start error:', e));
+    } else {
+      setWakeWordArmed(false);
     }
 
     return () => {
       isListeningRef.current = false;
+      clearCaptureTimer();
+      setWakeWordArmed(false);
       engine.stopListening().catch(() => {});
       if (NativeSpeechEngine.getInstance().getState() !== 'IDLE') {
         NativeSpeechEngine.getInstance().stopListening().catch(() => {});
@@ -180,7 +197,7 @@ export const HomeScreen: React.FC = () => {
     if (status === 'LISTENING') {
       await stopVoiceInput();
     } else {
-      await startVoiceInput();
+      await startVoiceInput(true);
     }
   }, [status, startVoiceInput, stopVoiceInput]);
 
@@ -219,7 +236,7 @@ export const HomeScreen: React.FC = () => {
       case 'ERROR':
         return 'Microphone unavailable';
       default:
-        return wakeWordEnabled ? 'Wake Agent Active' : 'Ready';
+        return wakeWordArmed ? 'Wake phrase armed' : 'Ready';
     }
   };
 
@@ -236,8 +253,10 @@ export const HomeScreen: React.FC = () => {
       case 'ERROR':
         return 'Tap orb to retry';
       default:
-        return wakeWordEnabled
-          ? 'Say "Hey Agent" or tap orb to talk'
+        return wakeWordArmed
+          ? 'Say “Hey Agent” or tap the orb to talk'
+          : wakeWordEnabled
+          ? 'Wake phrase is off. Tap below to arm once, or tap the orb to talk.'
           : 'Tap orb to start talking';
     }
   };
@@ -272,11 +291,11 @@ export const HomeScreen: React.FC = () => {
               styles.micPrivacyBadge,
               {
                 backgroundColor:
-                  status === 'LISTENING'
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' || wakeWordArmed
                     ? theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.10)'
                     : theme.surfaceElevated,
                 borderColor:
-                  status === 'LISTENING' ? theme.accentDanger : theme.cardBorder,
+                  status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.cardBorder,
               },
             ]}
           >
@@ -285,7 +304,7 @@ export const HomeScreen: React.FC = () => {
                 styles.micDot,
                 {
                   backgroundColor:
-                    status === 'LISTENING' ? theme.accentDanger : theme.accentSecondary,
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.textMuted,
                 },
               ]}
             />
@@ -294,13 +313,13 @@ export const HomeScreen: React.FC = () => {
                 styles.micPrivacyText,
                 {
                   color:
-                    status === 'LISTENING' ? theme.accentDanger : theme.textSecondary,
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.textSecondary,
                 },
               ]}
             >
-              {status === 'LISTENING'
-                ? '● Microphone active (On-device)'
-                : 'Microphone inactive'}
+              {status === 'LISTENING' || status === 'WAKE_DETECTED'
+                ? '● Microphone active (Android speech service)'
+                : wakeWordArmed ? 'Wake phrase listening (one session)' : 'Microphone inactive'}
             </Text>
           </View>
 
@@ -311,6 +330,16 @@ export const HomeScreen: React.FC = () => {
           <Text style={[styles.hintSubtitle, { color: theme.textSecondary }]}>
             {getHintLabel()}
           </Text>
+
+          {wakeWordEnabled && !wakeWordArmed && status === 'IDLE' && (
+            <TouchableOpacity
+              style={[styles.rearmButton, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]}
+              onPress={async () => setWakeWordArmed(await (wakeWordRef.current?.startListening() ?? Promise.resolve(false)))}
+              accessibilityLabel="Arm wake phrase for one listening session"
+            >
+              <Text style={[styles.rearmButtonText, { color: theme.accentPrimary }]}>Arm wake phrase</Text>
+            </TouchableOpacity>
+          )}
 
           {/* Transcript / Spoken Response Area */}
           {(streamingResponse || error) && (
@@ -356,7 +385,7 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.privacyFootnote}>
           <AppIcon name="shield" size={14} color={theme.accentSecondary} />
           <Text style={[styles.privacyFootnoteText, { color: theme.textMuted }]}>
-            Private by design • 100% on-device • 0 KB network egress
+            Speech recognition is provided by your Android speech service
           </Text>
         </View>
       </ScrollView>
@@ -491,5 +520,16 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
+  },
+  rearmButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  rearmButtonText: {
+    ...Typography.secondary,
+    fontWeight: '600',
   },
 });

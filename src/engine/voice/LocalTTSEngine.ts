@@ -13,10 +13,17 @@ export class LocalTTSEngine {
   }
 
   async speak(text: string, onDone?: () => void): Promise<void> {
-    await this.speechEngine.speak(text, this.speechRate, 1.0);
-    if (onDone) {
-      setTimeout(onDone, 1200);
-    }
+    let unsubscribe: (() => void) | undefined;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      unsubscribe?.();
+      onDone?.();
+    };
+    if (onDone) unsubscribe = this.speechEngine.onTtsComplete(finish);
+    const started = await this.speechEngine.speak(text, this.speechRate, 1.0);
+    if (!started) finish();
   }
 
   async stop(): Promise<void> {

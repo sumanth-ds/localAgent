@@ -96,7 +96,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
             <View style={{ flex: 1 }}>
               <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Wake-Word Detection</Text>
               <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                Listen continuously on-device for "Hey Agent"
+                Arms one wake phrase session at a time. It stops after a match or timeout; locked and background wake-up is not guaranteed.
               </Text>
             </View>
             <Switch
@@ -106,6 +106,10 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
               trackColor={{ false: '#333', true: theme.activeTabBg }}
             />
           </View>
+
+          <Text style={[styles.rowSubtitle, { color: theme.textMuted, marginTop: -8, marginBottom: 14 }]}>
+            Re-arm from the Voice screen after each session. Android speech recognition may stop when the app is backgrounded or the screen locks.
+          </Text>
 
           <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
