@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Modal,
   BackHandler,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
@@ -28,6 +29,8 @@ import { AgentActionCard } from '../components/AgentActionCard';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 
 const orchestrator = new AIOrchestrator();
 const speechEngine = NativeSpeechEngine.getInstance();
@@ -100,8 +103,8 @@ export const ChatScreen: React.FC = () => {
       onFinalResult: (finalText) => {
         setSttState('IDLE');
         if (finalText && finalText.trim()) {
-          setInputText('');
-          handleSend(finalText.trim(), true);
+          // Keep the transcript editable so recognition mistakes are not sent as commands.
+          setInputText(finalText.trim());
         }
       },
       onError: (errMsg) => {
@@ -212,6 +215,27 @@ export const ChatScreen: React.FC = () => {
       await speechEngine.startListening();
     }
   }, [sttState]);
+
+  const handleChooseDocument = useCallback(async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['text/plain', 'text/markdown', 'text/csv', 'application/json'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const file = picked.assets[0];
+      const content = await FileSystem.readAsStringAsync(file.uri);
+      if (!content.trim()) {
+        Alert.alert('Empty document', 'This file does not contain readable text.');
+        return;
+      }
+      const excerpt = content.slice(0, 12000);
+      handleSend(`Summarize this text:\n${excerpt}`);
+    } catch (error: any) {
+      Alert.alert('Could not open document', error?.message || 'Choose a text document and try again.');
+    }
+  }, [handleSend]);
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
   const canSend = !!inputText.trim() && !isGenerating;
@@ -325,6 +349,16 @@ export const ChatScreen: React.FC = () => {
               },
             ]}
           >
+            <TouchableOpacity
+              onPress={handleChooseDocument}
+              disabled={isGenerating}
+              style={styles.composerAction}
+              activeOpacity={0.7}
+              accessibilityLabel="Choose a text document to summarize"
+            >
+              <AppIcon name="file-text" size={19} color={theme.textSecondary} />
+            </TouchableOpacity>
+
             <TextInput
               style={[
                 styles.input,
@@ -335,7 +369,7 @@ export const ChatScreen: React.FC = () => {
               ]}
               value={inputText}
               onChangeText={setInputText}
-              placeholder={isMicActive ? 'Listening…' : 'Message your assistant'}
+              placeholder={isMicActive ? 'Listening…' : 'Message or correct transcript'}
               placeholderTextColor={theme.textMuted}
               multiline
               maxLength={1000}

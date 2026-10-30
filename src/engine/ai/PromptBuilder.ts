@@ -16,7 +16,7 @@ export class PromptBuilder {
       .join('\n');
 
     return `<|im_start|>system
-You are a private offline Android AI assistant. Today is 2026-10-29.
+You are a private offline AI assistant. Today is ${new Date().toISOString().slice(0, 10)}.
 Your responses must be direct, factual, and brief.
 When the user asks you to perform an action, use the exact JSON format:
 {"tool": "tool_name", "params": {"key": "value"}}

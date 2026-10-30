@@ -41,11 +41,14 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
         if (Platform.Version <= 32) {
           const hasPerm = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE);
           if (!hasPerm) {
-            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE, {
+            const grant = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE, {
               title: 'Storage Access Required',
               message: 'Allow your private assistant to find files and documents on your phone.',
               buttonPositive: 'Allow',
             });
+            if (grant !== PermissionsAndroid.RESULTS.GRANTED) {
+              return { success: false, message: 'File access was not granted. Allow storage access in Android settings, or choose the document directly when that option is available.', error: 'PERMISSION_DENIED' };
+            }
           }
         }
       } catch (permErr: any) {
@@ -87,8 +90,9 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
     }
 
     return {
-      success: true,
-      message: `No files found matching "${query}". Check that files are saved in Downloads or Documents.`,
+      success: false,
+      message: 'File search is unavailable in this build or Android did not provide file access. On newer Android versions, use the system document picker to grant access to a specific file.',
+      error: 'FILE_SEARCH_UNAVAILABLE',
       data: [],
     };
   }

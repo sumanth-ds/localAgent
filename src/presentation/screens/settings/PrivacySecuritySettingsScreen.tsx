@@ -3,12 +3,12 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   Switch,
   TouchableOpacity,
   Alert,
   Modal,
 } from 'react-native';
+import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';

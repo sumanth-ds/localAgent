@@ -356,12 +356,28 @@ export class AIOrchestrator {
   }
 
   private extractToolCall(text: string): ToolCallPayload | null {
-    try {
-      const match = text.match(/\{[^{}]*"tool"\s*:\s*"[a-z_]+"\s*,\s*"params"\s*:\s*\{[^{}]*\}\s*\}/i);
-      if (match) {
-        return JSON.parse(match[0]);
+    const start = text.indexOf('{');
+    if (start < 0) return null;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < text.length; index++) {
+      const char = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === '\\') escaped = true;
+        else if (char === '"') inString = false;
+        continue;
       }
-    } catch (_) {}
+      if (char === '"') inString = true;
+      else if (char === '{') depth++;
+      else if (char === '}' && --depth === 0) {
+        try {
+          const candidate = JSON.parse(text.slice(start, index + 1));
+          if (candidate && typeof candidate.tool === 'string' && candidate.params && typeof candidate.params === 'object') return candidate;
+        } catch { return null; }
+      }
+    }
     return null;
   }
 }

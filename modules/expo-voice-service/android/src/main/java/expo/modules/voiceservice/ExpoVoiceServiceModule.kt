@@ -214,15 +214,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     /**
      * Creates and starts a SpeechRecognizer session.
      *
-     * Strategy:
-     *  1. Always use the default (cloud-capable) SpeechRecognizer — never force on-device
-     *     because the en-GB / en-IN offline pack is rarely pre-installed.
-     *  2. Use the device's current display locale so the recognizer engine accepts the request.
-     *  3. Do NOT set PREFER_OFFLINE — let the engine decide.
-     *  4. On ERROR_CLIENT (busy), retry once after 400 ms.
-     *  5. On ERROR_NO_MATCH / ERROR_SPEECH_TIMEOUT, emit a soft no-match event (not a hard error).
+     * Use the requested/device locale, prefer offline recognition, and permit one bounded
+     * retry for a transient Android client-busy error. Never keep restarting recognition.
      */
-    private fun startRecognitionSession(context: Context, requestedLanguage: String?) {
+    private fun startRecognitionSession(context: Context, requestedLanguage: String?, clientRetryAttempt: Int = 0) {
         if (isRecognizerBusy) return
         isRecognizerBusy = true
 
@@ -245,12 +240,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
-
-            var clientRetried = false
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -278,10 +271,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     isRecognizerBusy = false
 
                     // ERROR_CLIENT (5): recognizer is briefly busy — retry once after a delay
-                    if (error == SpeechRecognizer.ERROR_CLIENT && !clientRetried) {
-                        clientRetried = true
+                    if (error == SpeechRecognizer.ERROR_CLIENT && clientRetryAttempt < 1) {
                         destroyRecognizerThen(delayMs = 400L) {
-                            startRecognitionSession(context, requestedLanguage)
+                            startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1)
                         }
                         return
                     }
@@ -308,7 +300,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     isListening = false
                     isRecognizerBusy = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val recognized = matches?.firstOrNull() ?: ""
+                    val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                    val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
+                        ?.takeIf { it < (matches?.size ?: 0) }
+                    val recognized = bestIndex?.let { matches?.getOrNull(it) } ?: matches?.firstOrNull() ?: ""
                     sendEvent("onSpeechResults", mapOf(
                         "text" to recognized,
                         "matches" to (matches ?: emptyList<String>())

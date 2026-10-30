@@ -1,8 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 import { ScreenHeader } from '../../components/ScreenHeader';
+
+import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 
 export type SettingsCategoryKey =
   | 'general' | 'llm-model' | 'model-health' | 'skills-hub' | 'performance'

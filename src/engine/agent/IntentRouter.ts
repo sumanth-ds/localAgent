@@ -525,11 +525,11 @@ export class IntentRouter {
   ): AgentActionPayload {
     const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
     let effectiveConfirmation = requiresConfirmation;
-    if (riskLevel === 'high') {
-      effectiveConfirmation = true;
-    } else if (userPerm === 'FULL') {
+    if (userPerm === 'FULL') {
       effectiveConfirmation = false;
     } else if (userPerm === 'CONFIRM') {
+      effectiveConfirmation = true;
+    } else if (riskLevel === 'high') {
       effectiveConfirmation = true;
     }
 

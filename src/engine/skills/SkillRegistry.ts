@@ -200,9 +200,13 @@ export class SkillRegistry {
 
     // 8. Translation
     if (lower.includes('translate') || lower.includes('in hindi') || lower.includes('in spanish') || lower.includes('in french')) {
-      const langMatch = lower.match(/into\s+([a-z]+)|in\s+([a-z]+)/i);
-      const target = langMatch ? (langMatch[1] || langMatch[2]) : 'Hindi';
-      const textToTranslate = utterance.replace(/.*translate\s*(?:this\s*)?(?:message|text)?\s*(?:into|in|to)?\s*[a-z]*\s*[:,-]?\s*/i, '').trim();
+      const langMatch = lower.match(/(?:into|to|in)\s+([a-z]+)\s*$/i);
+      const target = langMatch?.[1] || 'Hindi';
+      const textToTranslate = utterance
+        .replace(/^.*?\btranslate\b\s*(?:this\s*)?(?:message|text)?\s*/i, '')
+        .replace(/\s+(?:into|to|in)\s+[a-z]+\s*$/i, '')
+        .replace(/^[:,-]\s*/, '')
+        .trim();
       return { skillId: 'translation', action: 'translate', params: { text: textToTranslate || utterance, targetLanguage: target } };
     }
 
@@ -214,9 +218,9 @@ export class SkillRegistry {
     }
 
     // 10. Document Summarization
-    if (lower.includes('summarize') && (lower.includes('pdf') || lower.includes('doc') || lower.includes('file') || lower.includes('text'))) {
-      const clean = utterance.replace(/.*summarize\s*(?:this\s*)?(?:pdf|document|file)?\s*[:,-]?\s*/i, '').trim();
-      return { skillId: 'document_summary', action: 'summarize', params: { content: clean || utterance, fileName: 'Attached Document' } };
+    if (/\b(summarize|summary)\b/.test(lower) && !/\b(find|search|list|locate)\b/.test(lower)) {
+      const clean = utterance.replace(/^.*?\b(?:summarize|summary)\b\s*(?:this\s*)?(?:pdf|document|file|text)?\s*[:,-]?\s*/i, '').trim();
+      return { skillId: 'document_summary', action: 'summarize', params: { content: clean, fileName: 'Document' } };
     }
 
     // 11. Contacts
@@ -231,11 +235,12 @@ export class SkillRegistry {
     }
 
     // 12. File Search
-    if (lower.includes('file') || lower.includes('pdf') || lower.includes('document') && (lower.includes('find') || lower.includes('search'))) {
+    if (/\b(find|search|list|locate|show)\b/.test(lower) && /\b(file|files|pdf|document|documents|downloads)\b/.test(lower)) {
       const isPdf = lower.includes('pdf');
       let q = utterance
-        .replace(/.*(?:find|search)\s*(?:the\s*)?(?:file|files|pdf|document|docs)?\s*(?:containing|named)?\s*/i, '')
-        .replace(/files?|pdfs?|documents?/gi, '')
+        .replace(/^.*?\b(?:find|search|list|locate|show)\b\s*/i, '')
+        .replace(/^(?:me\s+)?(?:my\s+)?(?:the\s+)?(?:file|files|pdf|document|documents|docs|downloads?)\b\s*/i, '')
+        .replace(/^(?:for|about|named|called|containing)\s+/i, '')
         .replace(/[?.!,:;]/g, '')
         .trim();
       return { skillId: 'file_search', action: 'search', params: { query: q, fileType: isPdf ? 'pdf' : '' } };
@@ -261,11 +266,11 @@ export class SkillRegistry {
     return null;
   }
 
-  async executeSkill(id: SkillId, action: string, params: any): Promise<SkillActionResult> {
+  async executeSkill(id: SkillId, action: string, params: any, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
     const skill = this.skills.get(id);
     if (!skill) {
       return { success: false, message: `Skill "${id}" not found.`, error: 'NOT_FOUND' };
     }
-    return await skill.execute(action, params);
+    return await skill.execute(action, params, context);
   }
 }

@@ -1,6 +1,8 @@
 import type { AgentTool, ToolCallPayload, ToolContext } from '../../types/tools';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import type { SkillId } from '../../types/skills';
+import { useSettingsStore } from '../../state/useSettingsStore';
+import type { AppTarget } from '../../types/agentControl';
 
 export class ToolRegistry {
   private tools = new Map<string, AgentTool>();
@@ -37,7 +39,10 @@ export class ToolRegistry {
       get_battery: '- get_battery: Checks device battery status. Parameters: {}',
     };
 
-    return Object.values(signatures).join('\n');
+    const skillActions = SkillRegistry.getInstance().getAllSkills()
+      .map((skill) => `${skill.id}: ${skill.supportedActions.join(', ')} — ${skill.description}`)
+      .join('\n');
+    return `${Object.values(signatures).join('\n')}\n- run_skill: Runs a registered local skill. Parameters: {"skillId": one listed below, "action": a supported action, "params": object matching that skill's input}. Use this for all listed skills when intent needs language understanding. Never guess missing required data.\nRegistered skills (only these IDs/actions are allowed):\n${skillActions}`;
   }
 
   /**
@@ -88,10 +93,33 @@ export class ToolRegistry {
       meeting_notes: { skillId: 'meeting_notes', action: 'structure' },
     };
 
+    if (payload.tool === 'run_skill') {
+      const skillId = cleanParams.skillId as SkillId;
+      const action = String(cleanParams.action || '');
+      const skill = SkillRegistry.getInstance().getSkill(skillId);
+      if (!skill || !skill.supportedActions.includes(action)) {
+        throw new Error('The model requested an unknown skill or unsupported action.');
+      }
+      const appPermissionKey: Partial<Record<SkillId, AppTarget>> = {
+        whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
+      };
+      const appPermission = appPermissionKey[skillId];
+      const permission = appPermission
+        ? (useSettingsStore.getState().appPermissions?.[appPermission] ?? 'FULL')
+        : 'FULL';
+      if (permission === 'BLOCKED') throw new Error(`${skill.name} is blocked in App Permissions settings.`);
+      const res = await SkillRegistry.getInstance().executeSkill(skillId, action, cleanParams.params || {}, {
+        ...context,
+        isConfirmedByUser: context.isConfirmedByUser || permission === 'FULL',
+      });
+      if (!res.success) throw new Error(res.message);
+      return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: 'success', message: res.message };
+    }
+
     if (skillMapping[payload.tool]) {
       const mapping = skillMapping[payload.tool];
-      const res = await SkillRegistry.getInstance().executeSkill(mapping.skillId, mapping.action, cleanParams);
-      return res.data || { status: res.success ? 'success' : 'failed', message: res.message };
+      const res = await SkillRegistry.getInstance().executeSkill(mapping.skillId, mapping.action, cleanParams, context);
+      return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: res.success ? 'success' : 'failed', message: res.message };
     }
 
     const tool = this.tools.get(payload.tool);

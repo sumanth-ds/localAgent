@@ -19,7 +19,6 @@ export class WhatsAppHandler extends BaseAppHandler {
         if (Platform.OS === 'android') {
           await PermissionsAndroid.requestMultiple([
             PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
-            PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
           ]);
         }
 

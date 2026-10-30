@@ -28,7 +28,7 @@ export class RuntimeFactory {
   static getRuntime(): IModelRuntime {
     if (!this.instance) {
       if (isExpoGo) {
-        console.log('[RuntimeFactory] Detected Expo Go client. Using MockSimulationRuntime.');
+        console.log('[RuntimeFactory] Expo Go has no llama.cpp runtime; inference will report unavailable.');
         this.instance = new MockSimulationRuntime();
       } else {
         console.log('[RuntimeFactory] Detected Expo Development Build. Using NativeLlamaRuntime.');

@@ -3,9 +3,9 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
 } from 'react-native';
+import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore, type AppPermissionLevel } from '../../../state/useSettingsStore';
 import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';

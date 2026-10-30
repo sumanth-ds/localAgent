@@ -4,7 +4,6 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { initLlama, type LlamaContext } from 'llama.rn';
-import { MockSimulationRuntime } from './MockSimulationRuntime';
 
 const DEFAULT_MODEL = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
 
@@ -13,7 +12,6 @@ export class NativeLlamaRuntime implements IModelRuntime {
   private initializing: Promise<boolean> | null = null;
   private context: LlamaContext | null = null;
   private activeModelPath = '';
-  private fallbackRuntime: MockSimulationRuntime | null = null;
   private modelChecked = false;
   private modelAvailable = false;
 
@@ -77,14 +75,11 @@ export class NativeLlamaRuntime implements IModelRuntime {
           }
         }
         
-        // If all else fails, use simulation fallback
-        console.warn('[NativeLlamaRuntime] Using cognitive engine fallback due to model unavailability');
-        this.fallbackRuntime = new MockSimulationRuntime();
-        await this.fallbackRuntime.initialize();
-        this.ready = true;
+        // Never report a model as ready or return invented answers when loading fails.
+        this.ready = false;
         this.context = null;
         this.modelAvailable = false;
-        return true;
+        return false;
       } finally {
         this.initializing = null;
       }
@@ -168,17 +163,12 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
-    if (!this.ready || (!this.context && !this.fallbackRuntime)) {
+    if (!this.ready || !this.context) {
       console.log('[NativeLlamaRuntime] Runtime not ready, auto-initializing...');
-      await this.initialize();
-    }
-
-    if (!this.context) {
-      console.log('[NativeLlamaRuntime] Running cognitive engine fallback.');
-      if (!this.fallbackRuntime) {
-        this.fallbackRuntime = new MockSimulationRuntime();
+      const initialized = await this.initialize();
+      if (!initialized || !this.context) {
+        throw new Error('Local AI model could not be loaded. Install the app development build and download a supported model in Settings → AI model.');
       }
-      return await this.fallbackRuntime.generate(prompt, options);
     }
 
     try {
@@ -210,14 +200,14 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   isReady(): boolean {
-    return this.ready;
+    return this.ready && this.context !== null;
   }
 
   getRuntimeName(): string {
     if (this.modelAvailable && this.context) {
       return 'On-Device llama.cpp ARM64 NEON';
     }
-    return 'Local Cognitive Engine (Simulation)';
+    return 'Local model unavailable';
   }
 
   async unload(): Promise<void> {

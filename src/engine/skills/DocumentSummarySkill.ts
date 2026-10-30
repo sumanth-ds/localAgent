@@ -27,13 +27,13 @@ export class DocumentSummarySkill extends BaseSkill<z.infer<typeof DocumentSumma
     if (!text) {
       return {
         success: false,
-        message: 'No text or document content provided for summarization.',
-        suggestedFollowUp: 'Please provide or select a document to summarize.',
+        message: 'I need the document text to summarize it. Paste the text here or attach/select the document first.',
+        suggestedFollowUp: 'Paste the document text or attach the file, then ask me to summarize it.',
       };
     }
 
     // Process chunking if document is large (token budgeting)
-    const truncatedText = text.slice(0, 1500);
+    const truncatedText = text.slice(0, 5000);
     const runtime = RuntimeFactory.getRuntime();
 
     const summaryPrompt = `<|im_start|>system
@@ -56,13 +56,10 @@ ${truncatedText}
         data: { fileName, summary: summary.trim() },
       };
     } catch (e: any) {
-      // Deterministic key points extraction fallback if LLM is unavailable
-      const sentences = truncatedText.split(/[.!?]+/).map((s) => s.trim()).filter((s) => s.length > 20);
-      const points = sentences.slice(0, maxPoints).map((s, idx) => `${idx + 1}. ${s}`).join('\n');
       return {
-        success: true,
-        message: `**Summary for ${fileName}:**\n${points}`,
-        data: { fileName, points: sentences.slice(0, maxPoints) },
+        success: false,
+        message: `I couldn't summarize ${fileName} because the local model is unavailable. ${e?.message || ''}`.trim(),
+        error: 'MODEL_UNAVAILABLE',
       };
     }
   }
