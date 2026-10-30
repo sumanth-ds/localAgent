@@ -1,0 +1,102 @@
+import type { SkillId, SkillActionResult } from './skills';
+import type { SecurityTier, ToolContext } from './tools';
+import { z } from 'zod';
+
+export interface AgentIntent {
+  skill: SkillId;
+  action: string;
+  params: Record<string, any>;
+  confidence: number;
+  requiresConfirmation: boolean;
+  entities?: {
+    contact?: string;
+    phoneNumber?: string;
+    message?: string;
+    date?: string;
+    time?: string;
+    filePath?: string;
+    fileName?: string;
+    settingName?: string;
+    enabled?: boolean;
+    expression?: string;
+  };
+}
+
+export interface ValidationResult {
+  isValid: boolean;
+  missingFields?: string[];
+  error?: string;
+  suggestedFix?: string;
+  needsConfirmation?: boolean;
+  confirmationPrompt?: string;
+}
+
+export interface VerificationResult {
+  verified: boolean;
+  verificationType: 'direct' | 'indirect' | 'unverifiable';
+  evidence?: any;
+  message: string;
+}
+
+export interface ExecutionResult {
+  executionType: 'direct' | 'app_open' | 'partial' | 'failed';
+  actualOutcome: 'complete' | 'partial' | 'prepared' | 'failed';
+  fallbackUsed?: boolean;
+  nativeCapabilityUsed?: boolean;
+  appOpened?: string;
+}
+
+export interface SkillContract<TParams = any, TResult = any> {
+  id: SkillId;
+  name: string;
+  description: string;
+  category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization' | 'communication';
+  supportedActions: string[];
+  requiredPermissions: string[];
+  securityTier: SecurityTier;
+  schema?: z.ZodType<TParams, any, any>;
+  
+  // Intent Understanding
+  canHandle(intent: AgentIntent): boolean;
+  parseIntent(rawIntent: string): Partial<AgentIntent> | null;
+  
+  // Validation Layer
+  validate(
+    intent: AgentIntent,
+    context: ToolContext
+  ): Promise<ValidationResult>;
+  
+  // Execution Layer
+  execute(
+    intent: AgentIntent,
+    context: ToolContext
+  ): Promise<{
+    actionResult: SkillActionResult<TResult>;
+    executionResult: ExecutionResult;
+  }>;
+  
+  // Verification Layer
+  verify(
+    executionResult: ExecutionResult,
+    actionResult: SkillActionResult<TResult>,
+    context: ToolContext
+  ): Promise<VerificationResult>;
+  
+  // Error Recovery
+  handleError(
+    error: any,
+    intent: AgentIntent,
+    context: ToolContext
+  ): Promise<SkillActionResult<TResult>>;
+  
+  // Health & Capability Reporting
+  getHealth(): {
+    status: 'ready' | 'loading' | 'disabled' | 'error';
+    isAvailable: boolean;
+    capabilities: string[];
+    limitations: string[];
+    supportsDirectExecution: boolean;
+    requiresAppInstallation: boolean;
+    verificationSupported: boolean;
+  };
+}

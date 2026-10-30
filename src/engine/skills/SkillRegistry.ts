@@ -47,6 +47,10 @@ export class SkillRegistry {
       new DeviceCommandsSkill(),
       new NotificationSkill(),
       new AgentOrchestratorSkill(),
+      // New refactored skills
+      new PhoneSkill(),
+      new SMSSkill(),
+      new WhatsAppSkill(),
     ];
 
     for (const skill of list) {
@@ -67,9 +71,31 @@ export class SkillRegistry {
   }
 
   /**
-   * Deterministically routes user utterance to the best skill matching intent.
+   * Enhanced intent classification using new skill contracts.
    */
   classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+    // First, try using new skill contracts with parseIntent
+    for (const skill of this.getAllSkills()) {
+      if (typeof (skill as any).parseIntent === 'function') {
+        const intent = (skill as any).parseIntent(utterance);
+        if (intent) {
+          return {
+            skillId: intent.skill,
+            action: intent.action,
+            params: intent.params || {},
+          };
+        }
+      }
+    }
+
+    // Fallback to original deterministic classification
+    return this.classifyIntentLegacy(utterance);
+  }
+
+  /**
+   * Legacy deterministic intent classification for backward compatibility.
+   */
+  private classifyIntentLegacy(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
     const lower = utterance.toLowerCase().trim();
 
     // 1. Math / Calculation

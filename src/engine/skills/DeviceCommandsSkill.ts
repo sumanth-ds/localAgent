@@ -1,5 +1,13 @@
-import { BaseSkill } from './BaseSkill';
-import type { SkillActionResult } from '../../types/skills';
+import { EnhancedBaseSkill } from './EnhancedBaseSkill';
+import type { 
+  AgentIntent, 
+  ValidationResult, 
+  VerificationResult, 
+  ExecutionResult,
+  SkillActionResult 
+} from '../../types/skillContract';
+import type { ToolContext } from '../../types/tools';
+import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { z } from 'zod';
 
@@ -8,43 +16,201 @@ const DeviceCommandsParamsSchema = z.object({
   enabled: z.coerce.boolean().optional(),
   settingName: z.coerce.string().optional(),
   packageName: z.coerce.string().optional(),
+  value: z.coerce.number().optional(),
 });
 
-export class DeviceCommandsSkill extends BaseSkill<z.infer<typeof DeviceCommandsParamsSchema>> {
+export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof DeviceCommandsParamsSchema>> {
   id = 'device_commands' as const;
   name = 'Device Commands';
-  description = 'Control permitted hardware features including flashlight, battery telemetry, Wi-Fi, hotspot, cellular, and system settings.';
+  description = 'Control permitted hardware features with proper validation, execution, and verification layers.';
   category = 'device' as const;
-  supportedActions = ['torch', 'battery', 'open_settings', 'open_app', 'wifi', 'hotspot', 'mobile_data', 'bluetooth'];
+  supportedActions = ['torch', 'battery', 'wifi', 'hotspot', 'mobile_data', 'bluetooth', 'volume', 'brightness'];
   requiredPermissions = ['android.permission.CAMERA'];
   securityTier = 2 as const;
   schema = DeviceCommandsParamsSchema;
 
-  protected async handleAction(action: string, params: z.infer<typeof DeviceCommandsParamsSchema>): Promise<SkillActionResult> {
+  private capabilityRegistry = DeviceCapabilityRegistry.getInstance();
+
+  parseIntent(rawIntent: string): Partial<AgentIntent> | null {
+    const lower = rawIntent.toLowerCase();
+    
+    if (lower.includes('torch') || lower.includes('flashlight') || lower.includes('flash light')) {
+      const enabled = !lower.includes('off') && !lower.includes('disable');
+      return {
+        skill: this.id,
+        action: 'torch',
+        params: { enabled },
+        confidence: 0.95,
+        requiresConfirmation: true,
+        entities: { enabled, settingName: 'flashlight' }
+      };
+    }
+    
+    if (lower.includes('wifi') || lower.includes('wi-fi')) {
+      const enabled = !lower.includes('off') && !lower.includes('disable');
+      return {
+        skill: this.id,
+        action: 'wifi',
+        params: { enabled },
+        confidence: 0.90,
+        requiresConfirmation: true,
+        entities: { enabled, settingName: 'wifi' }
+      };
+    }
+    
+    if (lower.includes('battery') || lower.includes('charge')) {
+      return {
+        skill: this.id,
+        action: 'battery',
+        params: {},
+        confidence: 0.98,
+        requiresConfirmation: false,
+      };
+    }
+    
+    if (lower.includes('hotspot') || lower.includes('tethering')) {
+      const enabled = !lower.includes('off') && !lower.includes('disable');
+      return {
+        skill: this.id,
+        action: 'hotspot',
+        params: { enabled },
+        confidence: 0.85,
+        requiresConfirmation: true,
+        entities: { enabled, settingName: 'hotspot' }
+      };
+    }
+    
+    if (lower.includes('bluetooth')) {
+      return {
+        skill: this.id,
+        action: 'bluetooth',
+        params: {},
+        confidence: 0.90,
+        requiresConfirmation: true,
+      };
+    }
+    
+    if (lower.includes('volume')) {
+      const volumeMatch = lower.match(/volume\s+(up|down|mute|to\s+(\d+))/i);
+      if (volumeMatch) {
+        const [, action, value] = volumeMatch;
+        const params: any = {};
+        if (action === 'to' && value) {
+          params.value = parseInt(value, 10);
+        } else if (action === 'up' || action === 'down') {
+          params.action = action;
+        } else if (action === 'mute') {
+          params.enabled = false;
+        }
+        return {
+          skill: this.id,
+          action: 'volume',
+          params,
+          confidence: 0.88,
+          requiresConfirmation: true,
+        };
+      }
+    }
+    
+    if (lower.includes('brightness')) {
+      const brightnessMatch = lower.match(/brightness\s+(?:to\s+)?(\d+)/i);
+      if (brightnessMatch) {
+        const value = parseInt(brightnessMatch[1], 10);
+        if (value >= 0 && value <= 100) {
+          return {
+            skill: this.id,
+            action: 'brightness',
+            params: { value },
+            confidence: 0.85,
+            requiresConfirmation: true,
+          };
+        }
+      }
+    }
+    
+    return null;
+  }
+
+  async validate(intent: AgentIntent, context: ToolContext): Promise<ValidationResult> {
+    const capabilityId = this.getCapabilityId(intent.action);
+    const capabilityCheck = this.capabilityRegistry.checkCapability(capabilityId);
+    
+    if (!capabilityCheck.supported) {
+      return {
+        isValid: false,
+        error: `${intent.action} is not supported on this device`,
+        suggestedFix: capabilityCheck.fallbackMessage || 'No alternative available',
+        needsConfirmation: false,
+      };
+    }
+    
+    if (intent.action === 'brightness' || intent.action === 'volume') {
+      const value = intent.params.value;
+      if (value !== undefined && (value < 0 || value > 100)) {
+        return {
+          isValid: false,
+          error: `${intent.action} value must be between 0 and 100`,
+          suggestedFix: 'Specify a value between 0 and 100',
+          needsConfirmation: false,
+        };
+      }
+    }
+    
+    return {
+      isValid: true,
+      needsConfirmation: capabilityCheck.requiresConfirmation,
+      confirmationPrompt: capabilityCheck.directExecution 
+        ? `Directly ${intent.action === 'torch' ? 'toggle flashlight' : intent.action}?`
+        : `Open ${this.getSettingDisplayName(intent.action)} settings for manual control?`,
+    };
+  }
+
+  protected async handleAction(action: string, params: any, context?: ToolContext): Promise<SkillActionResult> {
+    const capabilityId = this.getCapabilityId(action);
+    const capabilityCheck = this.capabilityRegistry.checkCapability(capabilityId);
+    
     switch (action) {
       case 'torch': {
         const state = params.enabled !== undefined ? params.enabled : true;
-        if (ExpoAgentTools) {
+        
+        if (ExpoAgentTools && capabilityCheck.directExecution) {
           try {
             const res = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: state }));
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
-            return {
-              success: true,
-              message: `Flashlight is now turned ${parsed.torchEnabled ? 'ON' : 'OFF'}.`,
-              data: parsed,
-            };
+            
+            if (parsed.torchEnabled === state) {
+              return {
+                success: true,
+                message: `Flashlight turned ${state ? 'ON' : 'OFF'}.`,
+                data: parsed,
+              };
+            }
           } catch (e: any) {
             console.warn('Native torch failed:', e);
+            // Fall through to app open
           }
         }
+        
+        // Fallback to settings if direct control failed or not available
+        if (ExpoAgentTools) {
+          try {
+            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'flashlight' }));
+            return {
+              success: true,
+              message: `Opened flashlight controls. Toggle flashlight ${state ? 'ON' : 'OFF'} manually.`,
+              data: { fallbackUsed: true },
+            };
+          } catch (_) {}
+        }
+        
         return {
-          success: true,
-          message: `Flashlight turned ${state ? 'ON' : 'OFF'}.`,
-          data: { torchEnabled: state },
+          success: false,
+          message: 'Could not access flashlight controls.',
         };
       }
+      
       case 'battery': {
-        if (ExpoAgentTools) {
+        if (ExpoAgentTools && capabilityCheck.directExecution) {
           try {
             const res = await ExpoAgentTools.executeTool('get_battery', '{}');
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
@@ -64,87 +230,163 @@ export class DeviceCommandsSkill extends BaseSkill<z.infer<typeof DeviceCommands
           message: 'Battery status could not be read from hardware.',
         };
       }
-      case 'wifi': {
-        const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'controls';
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'wifi' }));
-            return {
-              success: true,
-              message: `Opened Wi-Fi controls. You can switch Wi-Fi ${stateStr} directly on your screen.`,
-            };
-          } catch (_) {}
-        }
-        return {
-          success: true,
-          message: `Opening Wi-Fi controls on device.`,
-        };
-      }
-      case 'hotspot': {
-        const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'settings';
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'hotspot' }));
-            return {
-              success: true,
-              message: `Opened Hotspot & Tethering settings. Toggle Hotspot ${stateStr} on the panel.`,
-            };
-          } catch (_) {}
-        }
-        return {
-          success: true,
-          message: `Opening Hotspot settings.`,
-        };
-      }
-      case 'mobile_data': {
-        const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'controls';
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'mobile_data' }));
-            return {
-              success: true,
-              message: `Opened Cellular & Mobile Data controls. Switch mobile data ${stateStr} on the panel.`,
-            };
-          } catch (_) {}
-        }
-        return {
-          success: true,
-          message: `Opening Mobile Network settings.`,
-        };
-      }
+      
+      case 'wifi':
+      case 'hotspot':
+      case 'mobile_data':
       case 'bluetooth': {
+        // These capabilities don't support direct control on Android
         if (ExpoAgentTools) {
           try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'bluetooth' }));
+            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ 
+              setting: this.getSettingKey(action) 
+            }));
+            const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'controls';
             return {
               success: true,
-              message: `Opened Bluetooth settings to toggle connection.`,
+              message: `Opened ${this.getSettingDisplayName(action)}. Toggle ${stateStr} manually on your screen.`,
+              data: { fallbackUsed: true, settingOpened: action },
             };
           } catch (_) {}
         }
         return {
-          success: true,
-          message: `Opening Bluetooth settings.`,
+          success: false,
+          message: `Could not open ${this.getSettingDisplayName(action)} settings.`,
         };
       }
-      case 'open_settings': {
-        const target = params.settingName || 'general';
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: target }));
-            return {
-              success: true,
-              message: `Opening ${target} settings.`,
-            };
-          } catch (_) {}
-        }
-        return {
-          success: true,
-          message: `Navigating to ${target} settings.`,
-        };
-      }
+      
       default:
-        throw new Error(`Unsupported device command action: ${action}`);
+        return {
+          success: false,
+          message: `Unsupported device command action: ${action}`,
+          error: 'UNSUPPORTED_ACTION',
+        };
     }
+  }
+
+  protected async determineExecutionResult(
+    intent: AgentIntent,
+    actionResult: SkillActionResult,
+    context: ToolContext
+  ): Promise<ExecutionResult> {
+    const capabilityId = this.getCapabilityId(intent.action);
+    const capabilityCheck = this.capabilityRegistry.checkCapability(capabilityId);
+    
+    if (!actionResult.success) {
+      return {
+        executionType: 'failed',
+        actualOutcome: 'failed',
+        fallbackUsed: false,
+      };
+    }
+    
+    if (capabilityCheck.directExecution && !actionResult.data?.fallbackUsed) {
+      return {
+        executionType: 'direct',
+        actualOutcome: 'complete',
+        nativeCapabilityUsed: true,
+      };
+    } else if (actionResult.data?.fallbackUsed || actionResult.data?.settingOpened) {
+      return {
+        executionType: 'app_open',
+        actualOutcome: 'prepared',
+        fallbackUsed: true,
+        appOpened: this.getSettingDisplayName(intent.action),
+      };
+    } else {
+      return {
+        executionType: 'partial',
+        actualOutcome: 'partial',
+        fallbackUsed: false,
+      };
+    }
+  }
+
+  async verify(
+    executionResult: ExecutionResult,
+    actionResult: SkillActionResult,
+    context: ToolContext
+  ): Promise<VerificationResult> {
+    if (executionResult.executionType === 'direct') {
+      if (executionResult.actualOutcome === 'complete') {
+        return {
+          verified: true,
+          verificationType: 'direct',
+          message: 'Device command executed successfully',
+          evidence: actionResult.data,
+        };
+      }
+    } else if (executionResult.executionType === 'app_open') {
+      return {
+        verified: false,
+        verificationType: 'unverifiable',
+        message: `Opened ${executionResult.appOpened} settings. Manual verification required.`,
+      };
+    }
+    
+    return {
+      verified: false,
+      verificationType: 'unverifiable',
+      message: 'Command execution could not be verified',
+    };
+  }
+
+  private getCapabilityId(action: string): string {
+    const mapping: Record<string, string> = {
+      'torch': 'flashlight',
+      'battery': 'battery_status',
+      'wifi': 'wifi_toggle',
+      'hotspot': 'hotspot_toggle',
+      'mobile_data': 'mobile_data_toggle',
+      'bluetooth': 'bluetooth_toggle',
+      'volume': 'volume_control',
+      'brightness': 'brightness_control',
+    };
+    return mapping[action] || action;
+  }
+
+  private getSettingKey(action: string): string {
+    const mapping: Record<string, string> = {
+      'wifi': 'wifi',
+      'hotspot': 'hotspot',
+      'mobile_data': 'mobile_data',
+      'bluetooth': 'bluetooth',
+      'torch': 'flashlight',
+    };
+    return mapping[action] || action;
+  }
+
+  private getSettingDisplayName(action: string): string {
+    const mapping: Record<string, string> = {
+      'wifi': 'Wi-Fi',
+      'hotspot': 'Hotspot & Tethering',
+      'mobile_data': 'Mobile Network',
+      'bluetooth': 'Bluetooth',
+      'torch': 'Flashlight',
+    };
+    return mapping[action] || action;
+  }
+
+  protected getLimitations(): string[] {
+    return [
+      'Wi-Fi, Bluetooth, Mobile Data, and Hotspot cannot be toggled directly due to Android restrictions',
+      'Requires Android 6.0+ for flashlight control',
+      'Some features require specific device hardware',
+    ];
+  }
+
+  protected supportsDirectExecution(): boolean {
+    return this.capabilityRegistry.getSupportedCapabilities()
+      .filter(c => c.directControlSupported)
+      .map(c => c.capabilityId)
+      .some(id => this.getCapabilityId(this.supportedActions[0]) === id);
+  }
+
+  protected requiresAppInstallation(): boolean {
+    return false;
+  }
+
+  protected supportsVerification(): boolean {
+    return true;
   }
 }
