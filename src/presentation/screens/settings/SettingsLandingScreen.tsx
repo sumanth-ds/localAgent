@@ -14,6 +14,7 @@ export type SettingsCategoryKey =
   | 'performance'
   | 'appearance'
   | 'privacy-security'
+  | 'app-permissions'
   | 'storage'
   | 'about'
   | 'memory';
@@ -94,6 +95,14 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           description: 'Zero cloud egress verification, audit logs & tiers',
           badge: `${totalBytesEgress} B EGRESS`,
           badgeColor: theme.accentSecondary,
+        },
+        {
+          key: 'app-permissions',
+          icon: 'shield',
+          title: 'App Permissions & Autonomy',
+          description: 'Full permission, confirmation prompts, or block per app',
+          badge: 'CONTROLS',
+          badgeColor: theme.accentPrimary,
         },
         {
           key: 'memory',

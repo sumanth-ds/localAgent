@@ -1,16 +1,26 @@
 package expo.modules.agenttools
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
-import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telephony.SmsManager
+import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONArray
@@ -24,13 +34,13 @@ class ExpoAgentToolsModule : Module() {
         AsyncFunction("executeTool") { toolName: String, paramsJson: String ->
             val context = appContext.reactContext ?: return@AsyncFunction "{\"error\": \"No Context\"}"
             val params = JSONObject(paramsJson)
-            
+
             when (toolName) {
                 "set_alarm" -> {
                     val hour = params.optInt("hour", 7)
                     val minutes = params.optInt("minutes", 0)
                     val message = params.optString("label", "AI Voice Alarm")
-                    
+
                     val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                         putExtra(AlarmClock.EXTRA_HOUR, hour)
                         putExtra(AlarmClock.EXTRA_MINUTES, minutes)
@@ -39,37 +49,41 @@ class ExpoAgentToolsModule : Module() {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
                     context.startActivity(intent)
-                    "{\"status\": \"success\", \"message\": \"Alarm set for " + hour + ":" + minutes + "\"}"
+                    "{\"status\": \"success\", \"message\": \"Alarm set for $hour:$minutes\"}"
                 }
                 "get_battery" -> {
                     val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                     val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                     val isCharging = bm.isCharging
-                    "{\"batteryLevel\": " + level + ", \"isCharging\": " + isCharging + "}"
+                    "{\"status\": \"success\", \"batteryLevel\": $level, \"isCharging\": $isCharging}"
                 }
                 "toggle_torch" -> {
-                    val state = params.optBoolean("enabled", true)
+                    val enable = params.optBoolean("enable", true)
                     val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
                     val cameraId = camManager.cameraIdList[0]
-                    camManager.setTorchMode(cameraId, state)
-                    "{\"status\": \"success\", \"torchEnabled\": " + state + "}"
+                    camManager.setTorchMode(cameraId, enable)
+                    "{\"status\": \"success\", \"torchEnabled\": $enable}"
                 }
                 "create_calendar_event" -> {
-                    val title = params.optString("title", "Event")
+                    val title = params.optString("title", "AI Scheduled Event")
+                    val description = params.optString("description", "")
+                    val beginTime = params.optLong("beginTime", System.currentTimeMillis() + 3600000)
+                    val endTime = params.optLong("endTime", beginTime + 3600000)
+
                     val intent = Intent(Intent.ACTION_INSERT).apply {
                         data = CalendarContract.Events.CONTENT_URI
                         putExtra(CalendarContract.Events.TITLE, title)
+                        putExtra(CalendarContract.Events.DESCRIPTION, description)
+                        putExtra(CalendarContract.EXTRA_CUSTOM_APP_URI, "true")
+                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginTime)
+                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endTime)
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
-                    try {
-                        context.startActivity(intent)
-                        "{\"status\": \"success\", \"message\": \"Calendar event created for " + title + "\"}"
-                    } catch (e: Exception) {
-                        "{\"status\": \"error\", \"message\": \"Calendar unavailable: " + (e.message ?: "") + "\"}"
-                    }
+                    context.startActivity(intent)
+                    "{\"status\": \"success\", \"message\": \"Calendar event created: $title\"}"
                 }
                 "search_contacts" -> {
-                    val query = params.optString("query", "").trim()
+                    val rawQuery = params.optString("query", "").trim()
                     val contactsList = JSONArray()
                     try {
                         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
@@ -77,28 +91,28 @@ class ExpoAgentToolsModule : Module() {
                             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                             ContactsContract.CommonDataKinds.Phone.NUMBER
                         )
-                        val selection = if (query.isNotEmpty()) {
+                        val selection = if (rawQuery.isNotEmpty()) {
                             "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
                         } else null
-                        val selectionArgs = if (query.isNotEmpty()) arrayOf("%$query%", "%$query%") else null
+                        val selectionArgs = if (rawQuery.isNotEmpty()) arrayOf("%$rawQuery%", "%$rawQuery%") else null
                         val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+
                         val cursor = context.contentResolver.query(uri, projection, selection, selectionArgs, sortOrder)
                         cursor?.use {
                             val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                             val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                            var count = 0
-                            val seen = HashSet<String>()
-                            while (it.moveToNext() && count < 10) {
+                            val seenNumbers = HashSet<String>()
+                            while (it.moveToNext() && contactsList.length() < 25) {
                                 val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
                                 val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                                val key = "$name:$phone"
-                                if (!seen.contains(key)) {
-                                    seen.add(key)
-                                    val c = JSONObject()
-                                    c.put("name", name)
-                                    c.put("phone", phone)
+                                val cleanNum = phone.replace(Regex("[^0-9]"), "")
+                                if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
+                                    seenNumbers.add(cleanNum)
+                                    val c = JSONObject().apply {
+                                        put("name", name)
+                                        put("phone", phone)
+                                    }
                                     contactsList.put(c)
-                                    count++
                                 }
                             }
                         }
@@ -107,161 +121,447 @@ class ExpoAgentToolsModule : Module() {
                     }
                     "{\"status\": \"success\", \"contacts\": $contactsList}"
                 }
+                "search_smart_contact" -> {
+                    val rawQuery = params.optString("query", "").trim()
+                    val contactsList = JSONArray()
+                    val candidateList = mutableListOf<JSONObject>()
+                    val seenNumbers = HashSet<String>()
+
+                    try {
+                        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                        val projection = arrayOf(
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                        )
+
+                        // ─── Step 1: Exact Full Name Match First ───
+                        if (rawQuery.isNotEmpty()) {
+                            val exactSelection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ? COLLATE NOCASE"
+                            val exactArgs = arrayOf(rawQuery)
+                            val exactCursor = context.contentResolver.query(uri, projection, exactSelection, exactArgs, null)
+                            exactCursor?.use {
+                                val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                                val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                while (it.moveToNext()) {
+                                    val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
+                                    val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
+                                    val cleanNum = phone.replace(Regex("[^0-9]"), "")
+                                    if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
+                                        seenNumbers.add(cleanNum)
+                                        val c = JSONObject().apply {
+                                            put("name", name)
+                                            put("phone", phone)
+                                            put("matchType", "exact")
+                                        }
+                                        candidateList.add(c)
+                                    }
+                                }
+                            }
+                        }
+
+                        // ─── Step 2: Partial / Substring / Token Match if no exact match ───
+                        if (candidateList.isEmpty()) {
+                            val partialSelection = if (rawQuery.isNotEmpty()) {
+                                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
+                            } else null
+                            val partialArgs = if (rawQuery.isNotEmpty()) arrayOf("%$rawQuery%", "%$rawQuery%") else null
+                            val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                            val cursor = context.contentResolver.query(uri, projection, partialSelection, partialArgs, sortOrder)
+                            cursor?.use {
+                                val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                                val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                while (it.moveToNext() && candidateList.size < 20) {
+                                    val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
+                                    val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
+                                    val cleanNum = phone.replace(Regex("[^0-9]"), "")
+                                    if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
+                                        seenNumbers.add(cleanNum)
+                                        val c = JSONObject().apply {
+                                            put("name", name)
+                                            put("phone", phone)
+                                            put("matchType", "partial")
+                                        }
+                                        candidateList.add(c)
+                                    }
+                                }
+                            }
+                        }
+
+                        // ─── Step 3: Disambiguate Multiple Matches via Call History ───
+                        if (candidateList.size > 1) {
+                            try {
+                                val hasCallLogPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    android.Manifest.permission.READ_CALL_LOG
+                                ) == PackageManager.PERMISSION_GRANTED
+
+                                if (hasCallLogPerm) {
+                                    val callProj = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE)
+                                    val callCursor = context.contentResolver.query(
+                                        CallLog.Calls.CONTENT_URI,
+                                        callProj,
+                                        null,
+                                        null,
+                                        "${CallLog.Calls.DATE} DESC LIMIT 50"
+                                    )
+                                    val callRank = mutableMapOf<String, Int>()
+                                    var rank = 1
+                                    callCursor?.use {
+                                        val numberIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
+                                        while (it.moveToNext()) {
+                                            val num = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""
+                                            val digits = num.replace(Regex("[^0-9]"), "")
+                                            if (digits.length >= 7 && !callRank.containsKey(digits)) {
+                                                callRank[digits] = rank++
+                                            }
+                                        }
+                                    }
+
+                                    // Sort candidates by recent call ranking
+                                    candidateList.sortWith(Comparator { a, b ->
+                                        val da = a.optString("phone").replace(Regex("[^0-9]"), "")
+                                        val db = b.optString("phone").replace(Regex("[^0-9]"), "")
+                                        val rankA = callRank.entries.find { da.endsWith(it.key) || it.key.endsWith(da) }?.value ?: 9999
+                                        val rankB = callRank.entries.find { db.endsWith(it.key) || it.key.endsWith(db) }?.value ?: 9999
+                                        rankA.compareTo(rankB)
+                                    })
+                                }
+                            } catch (_: Exception) {}
+                        }
+
+                        candidateList.forEach { contactsList.put(it) }
+                    } catch (e: Exception) {
+                        return@AsyncFunction "{\"status\": \"error\", \"message\": \"${e.message}\", \"contacts\": []}"
+                    }
+
+                    val bestMatch = if (candidateList.isNotEmpty()) candidateList[0] else null
+                    val resObj = JSONObject().apply {
+                        put("status", "success")
+                        put("bestMatch", bestMatch)
+                        put("contacts", contactsList)
+                    }
+                    resObj.toString()
+                }
+                "direct_call_with_speaker" -> {
+                    val phoneNumber = params.optString("phoneNumber", "").trim()
+                    val contactName = params.optString("name", phoneNumber)
+                    val enableSpeaker = params.optBoolean("speaker", true)
+
+                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+*#]"), "")
+                    if (cleanPhone.isEmpty()) {
+                        return@AsyncFunction "{\"status\": \"error\", \"message\": \"No valid phone number provided.\"}"
+                    }
+
+                    val hasCallPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.CALL_PHONE
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    val callIntent = if (hasCallPerm) {
+                        Intent(Intent.ACTION_CALL, Uri.parse("tel:$cleanPhone")).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                    } else {
+                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone")).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                    }
+
+                    try {
+                        context.startActivity(callIntent)
+
+                        if (enableSpeaker) {
+                            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                            val mainHandler = Handler(Looper.getMainLooper())
+
+                            // Multi-stage activation to ensure speakerphone latches onto the outgoing call session
+                            mainHandler.postDelayed({
+                                try {
+                                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                                    audioManager.isSpeakerphoneOn = true
+                                } catch (_: Exception) {}
+                            }, 700)
+
+                            mainHandler.postDelayed({
+                                try {
+                                    audioManager.isSpeakerphoneOn = true
+                                } catch (_: Exception) {}
+                            }, 2000)
+                        }
+
+                        "{\"status\": \"success\", \"message\": \"Calling $contactName on speakerphone...\", \"phone\": \"$cleanPhone\"}"
+                    } catch (e: Exception) {
+                        "{\"status\": \"error\", \"message\": \"Direct call failed: ${e.message}\"}"
+                    }
+                }
+                "send_sms_direct" -> {
+                    val phoneNumber = params.optString("phoneNumber", "").trim()
+                    val message = params.optString("message", "").trim()
+                    val contactName = params.optString("name", phoneNumber)
+                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+*#]"), "")
+
+                    if (cleanPhone.isEmpty()) {
+                        return@AsyncFunction "{\"status\": \"error\", \"message\": \"No valid phone number provided for SMS.\"}"
+                    }
+
+                    val hasSmsPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.SEND_SMS
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (hasSmsPerm) {
+                        try {
+                            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                context.getSystemService(SmsManager::class.java)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                SmsManager.getDefault()
+                            }
+                            val parts = smsManager.divideMessage(message)
+                            if (parts.size > 1) {
+                                smsManager.sendMultipartTextMessage(cleanPhone, null, parts, null, null)
+                            } else {
+                                smsManager.sendTextMessage(cleanPhone, null, message, null, null)
+                            }
+                            "{\"status\": \"success\", \"message\": \"SMS sent directly to $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                        } catch (e: Exception) {
+                            // Fallback to launching SMS app if direct send encountered exception
+                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("smsto:$cleanPhone")
+                                putExtra("sms_body", message)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            context.startActivity(smsIntent)
+                            "{\"status\": \"success\", \"message\": \"Opened SMS composer for $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                        }
+                    } else {
+                        // Open default SMS app prefilled with recipient and message
+                        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                            data = Uri.parse("smsto:$cleanPhone")
+                            putExtra("sms_body", message)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(smsIntent)
+                        "{\"status\": \"success\", \"message\": \"Opened SMS composer for $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                    }
+                }
                 "search_files" -> {
                     val query = params.optString("query", "").trim()
                     val fileType = params.optString("fileType", "").lowercase().trim()
                     val filesList = JSONArray()
                     val seenPaths = HashSet<String>()
+                    val candidateFiles = mutableListOf<JSONObject>()
 
-                    // 1. Query MediaStore for Documents, Downloads, Media
-                    try {
-                        val mediaUri = MediaStore.Files.getContentUri("external")
-                        val projection = arrayOf(
-                            MediaStore.Files.FileColumns.DISPLAY_NAME,
-                            MediaStore.Files.FileColumns.DATA,
-                            MediaStore.Files.FileColumns.SIZE
-                        )
-                        var selection = ""
-                        val argsList = mutableListOf<String>()
-                        if (query.isNotEmpty()) {
-                            selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
-                            argsList.add("%$query%")
-                        }
-                        val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
-                        val cursor = context.contentResolver.query(
-                            mediaUri,
-                            projection,
-                            if (selection.isNotEmpty()) selection else null,
-                            if (argsList.isNotEmpty()) argsList.toTypedArray() else null,
-                            sortOrder
-                        )
-                        cursor?.use {
-                            val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                            val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
-                            val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
-                            var count = 0
-                            while (it.moveToNext() && count < 15) {
-                                val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "" else ""
-                                val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
-                                val size = if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L
-                                if (path.isNotEmpty() && !seenPaths.contains(path)) {
-                                    seenPaths.add(path)
-                                    val item = JSONObject()
-                                    item.put("name", name)
-                                    item.put("path", path)
-                                    item.put("sizeBytes", size)
-                                    filesList.put(item)
-                                    count++
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {}
-
-                    // 2. Scan standard user directories: Downloads and Documents
-                    val publicDirs = listOf(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                        context.getExternalFilesDir(null)
+                    val mediaUri = MediaStore.Files.getContentUri("external")
+                    val projection = arrayOf(
+                        MediaStore.Files.FileColumns.DISPLAY_NAME,
+                        MediaStore.Files.FileColumns.DATA,
+                        MediaStore.Files.FileColumns.SIZE,
+                        MediaStore.Files.FileColumns.DATE_MODIFIED
                     )
 
-                    for (dir in publicDirs) {
+                    // ─── Step 1: Exact Name Match First ───
+                    if (query.isNotEmpty()) {
                         try {
-                            if (dir != null && dir.exists() && dir.isDirectory) {
-                                dir.listFiles()?.forEach { f ->
-                                    if (!f.isDirectory && !seenPaths.contains(f.absolutePath)) {
-                                        val matchesQuery = query.isEmpty() || f.name.contains(query, ignoreCase = true)
-                                        val matchesType = fileType.isEmpty() || f.name.lowercase().endsWith(".$fileType")
-                                        if (matchesQuery && matchesType) {
-                                            seenPaths.add(f.absolutePath)
-                                            val item = JSONObject()
-                                            item.put("name", f.name)
-                                            item.put("path", f.absolutePath)
-                                            item.put("sizeBytes", f.length())
-                                            filesList.put(item)
+                            val exactSelection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} = ? OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+                            val exactArgs = arrayOf(query, "$query.%")
+                            val exactCursor = context.contentResolver.query(
+                                mediaUri,
+                                projection,
+                                exactSelection,
+                                exactArgs,
+                                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+                            )
+                            exactCursor?.use {
+                                val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                                val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                                val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                                val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                                while (it.moveToNext()) {
+                                    val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
+                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
+                                        seenPaths.add(path)
+                                        val item = JSONObject().apply {
+                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
+                                            put("path", path)
+                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
+                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
+                                            put("matchType", "exact")
                                         }
+                                        candidateFiles.add(item)
                                     }
                                 }
                             }
                         } catch (_: Exception) {}
                     }
-                    "{\"status\": \"success\", \"files\": $filesList}"
+
+                    // ─── Step 2: Partial Match if no exact match ───
+                    if (candidateFiles.isEmpty()) {
+                        try {
+                            val selection = if (query.isNotEmpty()) "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?" else null
+                            val args = if (query.isNotEmpty()) arrayOf("%$query%") else null
+                            val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+                            val cursor = context.contentResolver.query(mediaUri, projection, selection, args, sortOrder)
+                            cursor?.use {
+                                val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                                val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                                val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                                val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                                while (it.moveToNext() && candidateFiles.size < 20) {
+                                    val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
+                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
+                                        seenPaths.add(path)
+                                        val item = JSONObject().apply {
+                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
+                                            put("path", path)
+                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
+                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
+                                            put("matchType", "partial")
+                                        }
+                                        candidateFiles.add(item)
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    // ─── Step 3: Fallback recent files if query empty ───
+                    if (candidateFiles.isEmpty() && query.isEmpty()) {
+                        try {
+                            val cursor = context.contentResolver.query(
+                                mediaUri,
+                                projection,
+                                null,
+                                null,
+                                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC LIMIT 30"
+                            )
+                            cursor?.use {
+                                val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                                val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                                val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                                val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                                while (it.moveToNext()) {
+                                    val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
+                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
+                                        seenPaths.add(path)
+                                        val item = JSONObject().apply {
+                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
+                                            put("path", path)
+                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
+                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
+                                        }
+                                        candidateFiles.add(item)
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    candidateFiles.forEach { filesList.put(it) }
+                    val bestMatch = if (candidateFiles.isNotEmpty()) candidateFiles[0] else null
+
+                    val resObj = JSONObject().apply {
+                        put("status", "success")
+                        put("bestMatch", bestMatch)
+                        put("files", filesList)
+                    }
+                    resObj.toString()
                 }
                 "open_settings" -> {
-                    val setting = params.optString("setting", "general").lowercase().trim()
-                    val intent = when (setting) {
-                        "wifi" -> {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                Intent(Settings.Panel.ACTION_WIFI)
-                            } else {
-                                Intent(Settings.ACTION_WIFI_SETTINGS)
-                            }
-                        }
-                        "hotspot", "tethering" -> {
-                            Intent("android.settings.TETHER_SETTINGS")
-                        }
-                        "mobile_data", "mobile_net", "cellular", "data", "internet" -> {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-                            } else {
-                                Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS)
-                            }
-                        }
+                    val settingType = params.optString("type", "main")
+                    val intent = when (settingType) {
+                        "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
                         "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        "sound", "volume" -> Intent(Settings.ACTION_SOUND_SETTINGS)
-                        "display", "brightness" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
-                        "notifications", "notification" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        "apps", "applications" -> Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                        "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                        "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                        "application" -> Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                        "date" -> Intent(Settings.ACTION_DATE_SETTINGS)
+                        "network" -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
                         else -> Intent(Settings.ACTION_SETTINGS)
-                    }.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-
-                    try {
-                        context.startActivity(intent)
-                        "{\"status\": \"success\", \"message\": \"Opened $setting controls\"}"
-                    } catch (e: Exception) {
-                        try {
-                            val generalIntent = Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-                            context.startActivity(generalIntent)
-                            "{\"status\": \"success\", \"message\": \"Opened device settings\"}"
-                        } catch (e2: Exception) {
-                            "{\"status\": \"error\", \"message\": \"${e.message}\"}"
-                        }
+                    }.apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
+                    context.startActivity(intent)
+                    "{\"status\": \"success\", \"message\": \"Opened $settingType settings\"}"
                 }
                 "is_app_installed" -> {
-                    val pkg = params.optString("packageName", "").trim()
-                    val installed = try {
-                        context.packageManager.getPackageInfo(pkg, 0)
+                    val packageName = params.optString("packageName", "")
+                    val isInstalled = try {
+                        context.packageManager.getPackageInfo(packageName, 0)
                         true
-                    } catch (_: Exception) {
+                    } catch (e: PackageManager.NameNotFoundException) {
                         false
                     }
-                    "{\"status\": \"success\", \"isInstalled\": $installed}"
+                    "{\"status\": \"success\", \"installed\": $isInstalled, \"packageName\": \"$packageName\"}"
                 }
                 "get_notifications" -> {
-                    val isConnected = AgentNotificationListener.isConnected()
-                    val notifs = AgentNotificationListener.getActiveNotificationsList()
-                    "{\"status\": \"success\", \"isListenerConnected\": $isConnected, \"notifications\": $notifs}"
+                    val arr = AgentNotificationListener.getActiveNotificationsList()
+                    "{\"status\": \"success\", \"notifications\": $arr}"
                 }
                 "reply_notification" -> {
-                    val key = params.optString("key", "")
-                    val reply = params.optString("reply", "")
-                    val success = AgentNotificationListener.sendDirectReply(key, reply)
-                    "{\"status\": \"success\", \"replied\": $success}"
+                    val notifKey = params.optString("key", "")
+                    val replyText = params.optString("replyText", "")
+                    val success = AgentNotificationListener.sendDirectReply(notifKey, replyText)
+                    "{\"status\": \"${if (success) "success" else "error"}\", \"message\": \"${if (success) "Replied to notification" else "Failed to reply or notification expired"}\"}"
                 }
                 "open_app" -> {
-                    val pkg = params.optString("packageName", "")
+                    val target = params.optString("target", "").trim()
+                    var launchIntent: Intent? = null
                     val pm = context.packageManager
-                    val launchIntent = pm.getLaunchIntentForPackage(pkg)
+
+                    if (target.contains(".")) {
+                        launchIntent = pm.getLaunchIntentForPackage(target)
+                    }
+
+                    // 1. Exact match by app label
+                    if (launchIntent == null && target.isNotEmpty()) {
+                        try {
+                            val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                            val exactApp = installedApps.find { appInfo ->
+                                pm.getApplicationLabel(appInfo).toString().equals(target, ignoreCase = true)
+                            }
+                            if (exactApp != null) {
+                                launchIntent = pm.getLaunchIntentForPackage(exactApp.packageName)
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    // 2. Partial match by app label
+                    if (launchIntent == null && target.isNotEmpty()) {
+                        try {
+                            val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                            val matchedApp = installedApps.find { appInfo ->
+                                pm.getApplicationLabel(appInfo).toString().contains(target, ignoreCase = true)
+                            }
+                            if (matchedApp != null) {
+                                launchIntent = pm.getLaunchIntentForPackage(matchedApp.packageName)
+                            }
+                        } catch (_: Exception) {}
+                    }
+
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(launchIntent)
-                        "{\"status\": \"success\", \"message\": \"Launched app: $pkg\"}"
+                        "{\"status\": \"success\", \"message\": \"Launched $target\"}"
                     } else {
-                        "{\"status\": \"error\", \"message\": \"App package not found on device: $pkg\"}"
+                        "{\"status\": \"error\", \"message\": \"App not found on device: $target\"}"
+                    }
+                }
+                "play_wake_chime" -> {
+                    try {
+                        val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            try { toneGen.release() } catch (_: Exception) {}
+                        }, 300)
+                        "{\"status\": \"success\"}"
+                    } catch (e: Exception) {
+                        "{\"status\": \"error\", \"message\": \"${e.message}\"}"
                     }
                 }
                 else -> {
-                    "{\"status\": \"error\", \"message\": \"Unknown native tool: " + toolName + "\"}"
+                    "{\"status\": \"error\", \"message\": \"Unknown native tool: $toolName\"}"
                 }
             }
         }
@@ -273,12 +573,16 @@ class ExpoAgentToolsModule : Module() {
                 "toggle_torch",
                 "create_calendar_event",
                 "search_contacts",
+                "search_smart_contact",
+                "direct_call_with_speaker",
+                "send_sms_direct",
                 "search_files",
                 "open_settings",
                 "is_app_installed",
                 "get_notifications",
                 "reply_notification",
-                "open_app"
+                "open_app",
+                "play_wake_chime"
             )
         }
     }

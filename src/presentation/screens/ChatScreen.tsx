@@ -101,8 +101,11 @@ export const ChatScreen: React.FC = () => {
       onStateChange: (newState) => setSttState(newState),
       onPartialResult: (partial) => setInputText(partial),
       onFinalResult: (finalText) => {
-        setInputText(finalText);
         setSttState('IDLE');
+        if (finalText && finalText.trim()) {
+          setInputText('');
+          handleSend(finalText.trim(), true);
+        }
       },
       onError: (errMsg) => {
         const lower = errMsg.toLowerCase();
@@ -132,7 +135,7 @@ export const ChatScreen: React.FC = () => {
 
   // ─── Send handler with streaming local inference ─────────────────────────
   const handleSend = useCallback(
-    async (textOverride?: string) => {
+    async (textOverride?: string, fromVoice = false) => {
       const prompt = (textOverride || inputText).trim();
       if (!prompt || isGenerating) return;
 
@@ -160,7 +163,8 @@ export const ChatScreen: React.FC = () => {
       useAgentActionStore.getState().setActiveAction(null);
 
       try {
-        const reply = await orchestrator.processUtterance(prompt);
+        // Only speak audio aloud when message originates from voice input
+        const reply = await orchestrator.processUtterance(prompt, false, fromVoice);
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
         const currentAction = useAgentActionStore.getState().activeAction;

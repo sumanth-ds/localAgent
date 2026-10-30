@@ -40,7 +40,21 @@ export class AIOrchestrator {
     return this.toolRegistry;
   }
 
-  async processUtterance(userInput: string, isConfirmedByUser = false): Promise<string> {
+  private speakIfVoice(message: string, isVoiceInput: boolean, session: any, timeoutMs = 1500) {
+    if (isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled) {
+      session.setStatus('SPEAKING');
+      this.tts.speak(message);
+      setTimeout(() => {
+        session.setStatus('IDLE');
+        session.setActiveTool(null);
+      }, timeoutMs);
+    } else {
+      session.setStatus('IDLE');
+      session.setActiveTool(null);
+    }
+  }
+
+  async processUtterance(userInput: string, isConfirmedByUser = false, isVoiceInput = false): Promise<string> {
     const session = useVoiceSessionStore.getState();
     const memory = useMemoryStore.getState();
     const audit = usePrivacyAuditStore.getState();
@@ -60,13 +74,9 @@ export class AIOrchestrator {
     const appIntent = IntentRouter.getInstance().parseIntent(sanitized);
     if (appIntent) {
       if (appIntent.clarificationQuestion) {
-        session.setStatus('SPEAKING');
         session.resetStreamingResponse();
         session.appendStreamingResponse(appIntent.clarificationQuestion);
-        if (useSettingsStore.getState().audioFeedbackEnabled) {
-          this.tts.speak(appIntent.clarificationQuestion);
-        }
-        setTimeout(() => session.setStatus('IDLE'), 1500);
+        this.speakIfVoice(appIntent.clarificationQuestion, isVoiceInput, session);
         return appIntent.clarificationQuestion;
       }
 
@@ -95,18 +105,9 @@ export class AIOrchestrator {
         const outcomeState = result.success ? 'SUCCESS' : 'FAILED';
         useAgentActionStore.getState().updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
 
-        session.setStatus('SPEAKING');
         session.resetStreamingResponse();
         session.appendStreamingResponse(result.message);
-        if (useSettingsStore.getState().audioFeedbackEnabled) {
-          this.tts.speak(result.message);
-        }
-
-        setTimeout(() => {
-          session.setStatus('IDLE');
-          session.setActiveTool(null);
-        }, 1500);
-
+        this.speakIfVoice(result.message, isVoiceInput, session);
         return result.message;
       }
     }
@@ -133,19 +134,9 @@ export class AIOrchestrator {
         finalMessage += `\n\n⏰ ${remRes.message}`;
       }
 
-      session.setStatus('SPEAKING');
       session.resetStreamingResponse();
       session.appendStreamingResponse(finalMessage);
-
-      if (useSettingsStore.getState().audioFeedbackEnabled) {
-        this.tts.speak(finalMessage);
-      }
-
-      setTimeout(() => {
-        session.setStatus('IDLE');
-        session.setActiveTool(null);
-      }, 1500);
-
+      this.speakIfVoice(finalMessage, isVoiceInput, session);
       return finalMessage;
     }
 
@@ -262,19 +253,9 @@ export class AIOrchestrator {
           confirmationMsg = result?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
         }
 
-        session.setStatus('SPEAKING');
         session.resetStreamingResponse();
         session.appendStreamingResponse(confirmationMsg);
-
-        if (useSettingsStore.getState().audioFeedbackEnabled) {
-          this.tts.speak(confirmationMsg);
-        }
-
-        setTimeout(() => {
-          session.setStatus('IDLE');
-          session.setActiveTool(null);
-        }, 1500);
-
+        this.speakIfVoice(confirmationMsg, isVoiceInput, session);
         return confirmationMsg;
       } catch (err: any) {
         const toolErr = `Tool execution failed: ${err.message}`;
@@ -283,13 +264,7 @@ export class AIOrchestrator {
         return toolErr;
       }
     } else {
-      session.setStatus('SPEAKING');
-      if (useSettingsStore.getState().audioFeedbackEnabled) {
-        this.tts.speak(fullText);
-      }
-      setTimeout(() => {
-        session.setStatus('IDLE');
-      }, 1000);
+      this.speakIfVoice(fullText, isVoiceInput, session, 1000);
       return fullText;
     }
   }

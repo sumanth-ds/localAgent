@@ -1,3 +1,4 @@
+import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
@@ -82,9 +83,7 @@ export const HomeScreen: React.FC = () => {
         isListeningRef.current = false;
         if (finalText && finalText.trim()) {
           useVoiceSessionStore.getState().setStreamingResponse(finalText);
-          const reply = await orchestrator.processUtterance(finalText.trim());
-          // Speak output using local on-device TTS
-          await speechEngine.speak(reply);
+          await orchestrator.processUtterance(finalText.trim(), false, true);
         }
 
         useVoiceSessionStore.getState().setStatus('IDLE');
@@ -148,13 +147,17 @@ export const HomeScreen: React.FC = () => {
     isListeningRef.current = false;
 
     const engine = new WakeWordEngine(() => {
-      // Snappy wake word spotted trigger
+      // Play acoustic earcon chime when wake-up command is heard
+      if (ExpoAgentTools) {
+        ExpoAgentTools.executeTool('play_wake_chime', '{}').catch(() => {});
+      }
+
       useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
-      useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening");
+      useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening...");
 
       setTimeout(() => {
         startVoiceInputRef.current();
-      }, 500);
+      }, 350);
     });
     wakeWordRef.current = engine;
 

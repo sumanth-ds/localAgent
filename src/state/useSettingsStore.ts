@@ -1,5 +1,21 @@
 import { create } from 'zustand';
 import { DefaultConfig } from '../constants/DefaultConfig';
+import type { AppTarget } from '../types/agentControl';
+
+export type AppPermissionLevel = 'FULL' | 'CONFIRM' | 'BLOCKED';
+
+export interface AppPermissionsConfig {
+  whatsapp: AppPermissionLevel;
+  phone: AppPermissionLevel;
+  sms: AppPermissionLevel;
+  telegram: AppPermissionLevel;
+  youtube: AppPermissionLevel;
+  google: AppPermissionLevel;
+  maps: AppPermissionLevel;
+  system: AppPermissionLevel;
+  music: AppPermissionLevel;
+  browser: AppPermissionLevel;
+}
 
 interface SettingsStore {
   config: typeof DefaultConfig;
@@ -10,6 +26,7 @@ interface SettingsStore {
   cpuThreads: number;
   contextLength: number;
   batterySaverThrottling: boolean;
+  appPermissions: AppPermissionsConfig;
 
   updateConfig: (patch: Partial<typeof DefaultConfig>) => void;
   setOnboarded: (isOnboarded: boolean) => void;
@@ -19,6 +36,7 @@ interface SettingsStore {
   setCpuThreads: (threads: number) => void;
   setContextLength: (len: number) => void;
   setBatterySaverThrottling: (enabled: boolean) => void;
+  setAppPermission: (app: AppTarget, level: AppPermissionLevel) => void;
 }
 
 export const useSettingsStore = create<SettingsStore>((set) => ({
@@ -30,6 +48,18 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   cpuThreads: 4,
   contextLength: 2048,
   batterySaverThrottling: true,
+  appPermissions: {
+    whatsapp: 'FULL',
+    phone: 'FULL',
+    sms: 'FULL',
+    telegram: 'CONFIRM',
+    youtube: 'FULL',
+    google: 'FULL',
+    maps: 'FULL',
+    system: 'FULL',
+    music: 'FULL',
+    browser: 'FULL',
+  },
 
   updateConfig: (patch) =>
     set((state) => ({ config: { ...state.config, ...patch } })),
@@ -40,4 +70,11 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   setCpuThreads: (cpuThreads) => set({ cpuThreads }),
   setContextLength: (contextLength) => set({ contextLength }),
   setBatterySaverThrottling: (batterySaverThrottling) => set({ batterySaverThrottling }),
+  setAppPermission: (app, level) =>
+    set((state) => ({
+      appPermissions: {
+        ...state.appPermissions,
+        [app]: level,
+      },
+    })),
 }));

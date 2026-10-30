@@ -57,14 +57,21 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
       try {
         const res = await ExpoAgentTools.executeTool('search_files', JSON.stringify({ query, fileType }));
         const parsed = typeof res === 'string' ? JSON.parse(res) : res;
+
         if (parsed.files && parsed.files.length > 0) {
+          let bestMatchHeader = '';
+          if (parsed.bestMatch && parsed.files.length > 1) {
+            bestMatchHeader = `🎯 **Top Match:** ${parsed.bestMatch.name} (${formatFileSize(parsed.bestMatch.sizeBytes)})\n  \`${parsed.bestMatch.path}\`\n\n`;
+          }
+
           const fileItems = parsed.files.slice(0, 10);
           const listText = fileItems
             .map((f: any) => `• 📄 **${f.name}** (${formatFileSize(f.sizeBytes)})\n  \`${f.path}\``)
             .join('\n');
+
           return {
             success: true,
-            message: `Found **${parsed.files.length}** file(s) matching "${query || fileType}":\n\n${listText}`,
+            message: `${bestMatchHeader}Found **${parsed.files.length}** file(s) matching "${query || fileType}":\n\n${listText}`,
             data: parsed.files,
           };
         } else {

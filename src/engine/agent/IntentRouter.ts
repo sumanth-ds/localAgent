@@ -1,3 +1,4 @@
+import { useSettingsStore } from '../../state/useSettingsStore';
 import type {
   AppTarget,
   AgentActionPayload,
@@ -188,6 +189,33 @@ export class IntentRouter {
         };
       }
 
+      // Check WhatsApp call
+      if (
+        lower.startsWith('call ') ||
+        lower.includes('call on whatsapp') ||
+        lower.includes('whatsapp call') ||
+        lower.includes('make a call') ||
+        lower.includes('voice call')
+      ) {
+        const contact = cleaned
+          .replace(/^(?:make a\s+)?(?:whatsapp\s+)?(?:voice\s+)?call\s+(?:to\s+)?/i, '')
+          .replace(/\s+(?:on|via|in)\s+whatsapp$/i, '')
+          .trim();
+
+        return {
+          actionPayload: this.createPayload(
+            'whatsapp',
+            'call',
+            'WhatsApp · Voice Call',
+            contact ? `Call: ${contact}` : undefined,
+            { contact, phone: contact },
+            'medium',
+            true,
+            `Start WhatsApp call with ${contact || 'contact'}?`
+          ),
+        };
+      }
+
       // "send Rahul a WhatsApp message saying I'll call you later"
       // "message Rahul on WhatsApp: I'll be late"
       const match1 = cleaned.match(/(?:send|message)\s+([a-zA-Z0-9_\s]+?)\s+(?:a\s+)?whatsapp\s+message\s+(?:saying|that|:)?\s*(.*)/i);
@@ -264,6 +292,59 @@ export class IntentRouter {
           'medium',
           true,
           `Send Telegram message to ${contact || 'contact'}?`
+        ),
+      };
+    }
+
+    // ─── 5b. SMS / Messages ────────────────────────────────────────────────
+    if (
+      lower.includes('sms') ||
+      lower.startsWith('text ') ||
+      lower.startsWith('send text ') ||
+      lower.startsWith('send a text ') ||
+      lower.includes('text message')
+    ) {
+      if (lower === 'open sms' || lower === 'open messages') {
+        return {
+          actionPayload: this.createPayload('sms', 'open', 'Messages · Open', undefined, {}, 'low'),
+        };
+      }
+
+      // "send sms to Rahul saying I'll be late"
+      // "send an sms to Rahul: I'll be late"
+      // "sms Rahul saying I'll be late"
+      // "text Rahul I will call you later"
+      // "send message to Rahul on sms"
+      let contact = '';
+      let message = '';
+
+      const match1 = cleaned.match(/(?:send\s+(?:an?\s+)?sms\s+to|sms|send\s+(?:a\s+)?text\s+(?:message\s+)?to|text)\s+([a-zA-Z0-9_\s+]+?)\s+(?:saying|that|message|with)?\s*[:,-]?\s*(.*)/i);
+      const match2 = cleaned.match(/(?:message|send message to)\s+([a-zA-Z0-9_\s+]+?)\s+(?:on|via)\s+sms\s*[:,-]?\s*(.*)/i);
+
+      if (match1) {
+        contact = match1[1].trim();
+        message = match1[2].trim();
+      } else if (match2) {
+        contact = match2[1].trim();
+        message = match2[2].trim();
+      } else {
+        contact = cleaned.replace(/.*(?:sms|text)\s*(?:to\s*)?/i, '').trim();
+      }
+
+      if (!message) {
+        message = "Hello! I'll call you later.";
+      }
+
+      return {
+        actionPayload: this.createPayload(
+          'sms',
+          'send_message',
+          'Messages · Send SMS',
+          contact ? `To: ${contact}` : undefined,
+          { contact, phone: contact, message },
+          'low',
+          false,
+          undefined
         ),
       };
     }
@@ -396,6 +477,14 @@ export class IntentRouter {
    * Executes an authorized action payload through its registered handler.
    */
   public async executeAction(payload: AgentActionPayload): Promise<HandlerResult> {
+    const userPerm = useSettingsStore.getState().appPermissions?.[payload.app] ?? 'FULL';
+    if (userPerm === 'BLOCKED') {
+      return {
+        success: false,
+        message: `Action blocked: ${payload.app.toUpperCase()} is blocked in App Permissions settings.`,
+      };
+    }
+
     const handler = this.handlers.get(payload.app);
     if (!handler) {
       return {
@@ -434,6 +523,14 @@ export class IntentRouter {
     requiresConfirmation = false,
     confirmationPrompt?: string
   ): AgentActionPayload {
+    const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
+    let effectiveConfirmation = requiresConfirmation;
+    if (userPerm === 'FULL') {
+      effectiveConfirmation = false;
+    } else if (userPerm === 'CONFIRM') {
+      effectiveConfirmation = true;
+    }
+
     return {
       id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       app,
@@ -442,8 +539,8 @@ export class IntentRouter {
       subtitle,
       details,
       riskLevel,
-      state: requiresConfirmation ? 'CONFIRMATION_REQUIRED' : 'INTENT_DETECTED',
-      requiresConfirmation,
+      state: effectiveConfirmation ? 'CONFIRMATION_REQUIRED' : 'INTENT_DETECTED',
+      requiresConfirmation: effectiveConfirmation,
       confirmationPrompt,
       createdAt: Date.now(),
     };
