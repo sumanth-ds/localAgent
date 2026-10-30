@@ -13,7 +13,7 @@ const SCOPES: { id: MemoryScope; label: string }[] = [
 
 export const MemoryScreen: React.FC = () => {
   const theme = useTheme();
-  const { memories, memoryEnabled, hydrated, storageError, lastRetrievalDiagnostics, lastRetrievalQuery, setMemoryEnabled, deleteMemory, deleteMemories, disableMemory, enableMemory, addMemory, updateMemory } = useMemoryStore();
+  const { memories, memoryEnabled, hydrated, storageError, setMemoryEnabled, deleteMemory, deleteMemories, disableMemory, enableMemory, addMemory, updateMemory } = useMemoryStore();
   const conversationId = useConversationStore((state) => state.activeConversationId);
   const [scope, setScope] = useState<MemoryScope>('global');
   const [search, setSearch] = useState('');
@@ -24,8 +24,6 @@ export const MemoryScreen: React.FC = () => {
   const scoped = useMemo(() => memories.filter((item) => item.scope === scope &&
     (scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
     `${item.factText} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase())), [memories, scope, conversationId, search]);
-  const recentlyUsed = useMemo(() => memories.filter((item) => item.isActive && item.lastUsedAt)
-    .sort((left, right) => (right.lastUsedAt || 0) - (left.lastUsedAt || 0)).slice(0, 3), [memories]);
 
   const addFact = () => {
     if (!newFact.trim()) return;
@@ -73,9 +71,7 @@ export const MemoryScreen: React.FC = () => {
           </View>
         </View>
       ) : <Text style={[styles.factText, { color: theme.textPrimary }]}>{item.factText}</Text>}
-      <Text style={[styles.meta, { color: theme.textMuted }]}>
-        {item.scope}{item.conversationId ? ` · chat ${item.conversationId}` : ''} · {item.lifetime.replace('_', ' ')}{item.expiresAt && item.expiresAt <= Date.now() ? ' · expired' : ''} · confidence {Math.round(item.confidence * 100)}% · importance {Math.round(item.importance * 100)}%{item.lastUsedAt ? ` · used ${item.accessCount} times` : ''}
-      </Text>
+      <Text style={[styles.meta, { color: theme.textMuted }]}>{item.scope === 'global' ? 'Available across chats' : item.scope === 'project' ? 'Available in this project' : 'Saved for this chat'}</Text>
       <View style={styles.inlineActions}>
         <TextAction title="Edit" color={theme.accentPrimary} onPress={() => { setEditingId(item.id); setEditText(item.factText); }} />
         <TextAction title="Change expiry" color={theme.textSecondary} onPress={() => {
@@ -86,7 +82,6 @@ export const MemoryScreen: React.FC = () => {
         <TextAction title={item.isActive ? 'Disable' : 'Enable'} color={theme.textSecondary} onPress={() => item.isActive ? disableMemory(item.id) : enableMemory(item.id)} />
         <TextAction title="Delete" color={theme.accentDanger} onPress={() => deleteMemory(item.id)} />
       </View>
-      {!!item.previousValue && <Text style={[styles.meta, { color: theme.textMuted }]}>Updated from: {item.previousValue}</Text>}
     </View>
   );
 
@@ -115,11 +110,6 @@ export const MemoryScreen: React.FC = () => {
       <Text style={[styles.securityNote, { color: theme.textMuted }]}>Encrypted on this device. The encryption key is stored in system secure storage; memory is never uploaded.</Text>
       {!hydrated && <Text style={[styles.securityNote, { color: theme.textSecondary }]}>Opening encrypted memory vault…</Text>}
       {!!storageError && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accentDanger }]}>Memory vault unavailable: {storageError} You can clear it to start a new vault.</Text>}
-      {!!recentlyUsed.length && <View style={[styles.recentBox, { backgroundColor: theme.surfaceElevated }]}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>Recently used</Text>
-        {recentlyUsed.map((item) => <Text key={item.id} style={[styles.meta, { color: theme.textMuted }]}>{item.scope} · {item.factText}</Text>)}
-      </View>}
-
       <TextInput style={[styles.searchBar, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder="Search this memory section" placeholderTextColor={theme.textMuted} value={search} onChangeText={setSearch} />
       <View style={styles.addSection}>
         <TextInput style={[styles.input, styles.newFactInput, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder={`Add ${scope} memory…`} placeholderTextColor={theme.textMuted} value={newFact} onChangeText={setNewFact} multiline />
@@ -130,15 +120,6 @@ export const MemoryScreen: React.FC = () => {
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{scoped.length} {scope} memories</Text>
         {!!scoped.length && <TextAction title="Clear section" color={theme.accentDanger} onPress={clearScope} />}
       </View>
-      {!!lastRetrievalQuery && <View style={[styles.diagnostics, { backgroundColor: theme.surfaceElevated }]}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>Last retrieval</Text>
-        <Text style={[styles.meta, { color: theme.textMuted }]}>Query: {lastRetrievalQuery}</Text>
-        {lastRetrievalDiagnostics.slice(0, 3).map((entry) => {
-          const record = memories.find((item) => item.id === entry.memoryId);
-          return record ? <Text key={entry.memoryId} style={[styles.meta, { color: theme.textMuted }]}>{entry.scope} · {entry.source} · {Math.round(entry.confidence * 100)}% confidence · {Math.round(entry.importance * 100)}% importance · {entry.reason}: {record.factText}</Text> : null;
-        })}
-        {!lastRetrievalDiagnostics.length && <Text style={[styles.meta, { color: theme.textMuted }]}>No relevant saved memories were retrieved.</Text>}
-      </View>}
       <FlatList data={scoped} keyExtractor={(item) => item.id} renderItem={renderItem} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" ListEmptyComponent={<Text style={[styles.empty, { color: theme.textMuted }]}>Nothing saved here yet. Tell the assistant “Remember that…” or add a memory above.</Text>} />
     </KeyboardAvoidingView>
   );

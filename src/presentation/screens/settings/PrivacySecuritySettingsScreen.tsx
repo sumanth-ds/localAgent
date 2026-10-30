@@ -39,12 +39,12 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
 
   const handleShredData = () => {
     Alert.alert(
-      'Cryptographic Data Shredding',
-      'This removes saved memories and their secure storage key, along with privacy logs. This cannot be undone.',
+      'Erase saved data?',
+      'This permanently removes saved memories and privacy activity from this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Shred All Data',
+          text: 'Erase data',
           style: 'destructive',
           onPress: async () => {
             await clearMemories();
@@ -60,19 +60,14 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="Privacy & Security"
-        subtitle="Zero-egress verification, audit trails & security gates"
+        subtitle="Control sensitive data and actions"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Privacy">
-          <SettingsRow icon="shield" title="Data sent to the network" description="Recorded by the app’s privacy monitor" value={`${totalBytesEgress} bytes`} />
-          <SettingsRow icon="shield" title="Biometric confirmation" description="Ask for fingerprint or face unlock for sensitive actions" right={<Switch value={config.tier3RequireBiometric} onValueChange={(val) => updateConfig({ tier3RequireBiometric: val })} thumbColor={config.tier3RequireBiometric ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
-        </SettingsSection>
-        <SettingsSection title="Action safety">
-          <SettingsRow icon="check-circle" title="Read-only actions" description="Battery and device status checks" value="Run directly" />
-          <SettingsRow icon="refresh" title="Reversible actions" description="Actions such as turning on the flashlight" value="Undo available" />
-          <SettingsRow icon="shield" title="Sensitive actions" description="Deleting data or making important changes" value="Confirmation required" last />
+          <SettingsRow icon="shield" title="Network activity" description="Recorded by the privacy monitor" value={`${totalBytesEgress} bytes`} />
+          <SettingsRow icon="shield" title="Biometric confirmation" description="Require device unlock for sensitive actions" right={<Switch value={config.tier3RequireBiometric} onValueChange={(val) => updateConfig({ tier3RequireBiometric: val })} thumbColor={config.tier3RequireBiometric ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
         <SettingsSection title="Privacy activity">
           <SettingsRow icon="file-text" title="Audit log" description={`${auditEvents.length} events recorded on this device`} onPress={handleExport} />
@@ -84,7 +79,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
           <View style={styles.modalOverlay}>
             <View style={[styles.modalBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Audit Trail Export (DOC-DAT-007)
+                Privacy activity
               </Text>
               <ScrollView style={styles.modalScroll}>
                 <Text style={styles.modalCode}>{exportedJson}</Text>

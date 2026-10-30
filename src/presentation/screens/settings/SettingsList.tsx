@@ -6,8 +6,8 @@ import { AppIcon, type IconName } from '../../components/AppIcon';
 export const SettingsSection: React.FC<{ title: string; children: ReactNode; style?: ViewStyle }> = ({ title, children, style }) => {
   const theme = useTheme();
   return (
-    <View style={[styles.section, style]}>
-      <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{title}</Text>
+    <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.cardBorder }, style]}>
+      <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>{title}</Text>
       <View>{children}</View>
     </View>
   );
@@ -33,7 +33,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   const content = (
     <>
       <View style={styles.mainRow}>
-        {icon ? <View style={styles.iconBox}><AppIcon name={icon} size={19} color={danger ? theme.accentDanger : theme.textSecondary} strokeWidth={1.8} /></View> : null}
+        {icon ? <View style={[styles.iconBox, { backgroundColor: theme.surfaceElevated }]}><AppIcon name={icon} size={18} color={danger ? theme.accentDanger : theme.accentPrimary} strokeWidth={1.8} /></View> : null}
         <View style={styles.textColumn}>
           <Text style={[styles.title, { color: danger ? theme.accentDanger : theme.textPrimary }]}>{title}</Text>
           {description ? <Text style={[styles.description, { color: theme.textSecondary }]}>{description}</Text> : null}
@@ -55,16 +55,16 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
 };
 
 const styles = StyleSheet.create({
-  section: { marginBottom: 20 },
-  sectionTitle: { fontSize: 13, fontWeight: '700', marginBottom: 4, paddingHorizontal: 4 },
-  mainRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingVertical: 11, gap: 10 },
-  iconBox: { width: 30, alignItems: 'flex-start', justifyContent: 'center' },
+  section: { marginBottom: 18, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingTop: 13, overflow: 'hidden' },
+  sectionTitle: { fontSize: 11, fontWeight: '700', marginBottom: 4, paddingHorizontal: 2, letterSpacing: 0.8, textTransform: 'uppercase' },
+  mainRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', paddingVertical: 11, gap: 12 },
+  iconBox: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   textColumn: { flex: 1, minWidth: 0 },
-  title: { fontSize: 15, fontWeight: '500' },
-  description: { fontSize: 12, lineHeight: 17, marginTop: 2 },
+  title: { fontSize: 15, fontWeight: '600', letterSpacing: -0.1 },
+  description: { fontSize: 12, lineHeight: 17, marginTop: 3 },
   value: { fontSize: 13, fontWeight: '500', maxWidth: '36%', textAlign: 'right' },
   chevron: { fontSize: 22, marginLeft: 2 },
   footer: { paddingBottom: 12, paddingTop: 2 },
-  footerWithIcon: { marginLeft: 40 },
+  footerWithIcon: { marginLeft: 48 },
   divider: { height: StyleSheet.hairlineWidth },
 });

@@ -24,16 +24,8 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Theme">
-          <SettingsRow
-            icon="palette"
-            title="Dark appearance"
-            description={isDarkMode ? 'Dark theme is on' : 'Light theme is on'}
-            right={<Switch value={isDarkMode} onValueChange={setDarkMode} thumbColor={isDarkMode ? theme.accentPrimary : '#FFF'} trackColor={{ false: '#CBD5E1', true: theme.activeTabBg }} />}
-          />
-        </SettingsSection>
-        <SettingsSection title="Choose appearance">
-          <SettingsRow icon="palette" title="Dark" description="A darker look that is easier on the eyes at night" value={isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(true)} />
-          <SettingsRow icon="palette" title="Light" description="A brighter look for well-lit places" value={!isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(false)} last />
+          <SettingsRow icon="palette" title="Dark" description="Comfortable in low light" value={isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(true)} />
+          <SettingsRow icon="palette" title="Light" description="Clear in bright spaces" value={!isDarkMode ? 'Selected' : undefined} onPress={() => setDarkMode(false)} last />
         </SettingsSection>
       </ScrollView>
     </View>

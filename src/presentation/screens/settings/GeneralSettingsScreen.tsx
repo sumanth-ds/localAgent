@@ -3,8 +3,6 @@ import { View, Text, StyleSheet, Switch, TouchableOpacity, Alert, AppState, Plat
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
-import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
 import { SettingsRow, SettingsSection } from './SettingsList';
@@ -20,11 +18,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
     updateConfig,
     audioFeedbackEnabled,
     setAudioFeedback,
-    setOnboarded,
   } = useSettingsStore();
-
-  const { clearAll: clearMemories } = useMemoryStore();
-  const { clearLogs } = usePrivacyAuditStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
 
   React.useEffect(() => {
@@ -39,48 +33,23 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
     if (!opened) Alert.alert('Assistant settings unavailable', 'This Android version does not expose voice assistant selection.');
   };
 
-  const handleResetData = () => {
-    Alert.alert(
-      'Reset Local Data',
-      'This will erase local conversation memory and privacy logs on this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset',
-          style: 'destructive',
-          onPress: async () => {
-            await clearMemories();
-            clearLogs();
-            Alert.alert('Reset Complete', 'Local memory and logs have been cleared.');
-          },
-        },
-      ]
-    );
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="General"
-        subtitle="App behavior, voice feedback & system policies"
+        subtitle="Voice and app behavior"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Core System Policy */}
         <SettingsSection title="Assistant">
-          <SettingsRow icon="shield" title="Keep processing on this device" description="Use the app’s local model and tools" right={<Switch value={config.zeroEgressStrict} onValueChange={(val) => updateConfig({ zeroEgressStrict: val })} thumbColor={config.zeroEgressStrict ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} />
-          <SettingsRow icon="volume" title="Spoken replies" description="Read assistant responses aloud" right={<Switch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+          <SettingsRow icon="volume" title="Read replies aloud" description="Speak the assistant’s responses" right={<Switch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
 
         <SettingsSection title="Voice wake-up">
-          <SettingsRow icon="mic" title="In-app phrase listening" description="One session while the Voice page is open. It stops after a match or timeout." right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>This is not a low-power detector and does not listen in the background or while locked.</Text>} />
-          {Platform.OS === 'android' ? <SettingsRow icon="mic" title="Android system assistant" description={isDefaultAssistant ? 'Selected. Use Android’s supported assistant gesture or wake method.' : 'Set this app as the default assistant for Android-managed invocation.'} right={<TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button"><Text style={[styles.actionText, { color: theme.accentPrimary }]}>{isDefaultAssistant ? 'Manage' : 'Set up'}</Text></TouchableOpacity>} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>A custom “Hey Agent” phrase needs a wake-word model or device support.</Text>} last /> : null}
-        </SettingsSection>
-
-        <SettingsSection title="App setup">
-          <SettingsRow icon="refresh" title="Run setup again" description="Review the device setup choices" onPress={() => setOnboarded(false)} />
-          <SettingsRow icon="trash" title="Erase local memory and logs" description="Delete saved memories and privacy activity" danger onPress={handleResetData} last />
+          <SettingsRow icon="mic" title="Wake phrase in the app" description="Listen while the Voice page is open" right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Stops after one interaction. Background wake-up depends on Android assistant support.</Text>} />
+          {Platform.OS === 'android' ? <SettingsRow icon="mic" title="Android assistant" description={isDefaultAssistant ? 'This app is selected as your assistant' : 'Set this app as your system assistant'} right={<TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button"><Text style={[styles.actionText, { color: theme.accentPrimary }]}>{isDefaultAssistant ? 'Manage' : 'Set up'}</Text></TouchableOpacity>} last /> : null}
         </SettingsSection>
       </ScrollView>
     </View>

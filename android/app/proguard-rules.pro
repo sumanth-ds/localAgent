@@ -11,4 +11,8 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
+# PDFBox references this optional JPEG2000 decoder; PDFs using that filter will
+# return a readable extraction error when the decoder is unavailable.
+-dontwarn com.gemalto.jp2.JP2Decoder
+
 # Add any project specific keep options here:

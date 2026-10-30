@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Modal,
   BackHandler,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
@@ -19,7 +18,6 @@ import { useConversationStore } from '../../state/useConversationStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from '../components/AppIcon';
-import { ScreenHeader } from '../components/ScreenHeader';
 import { ChatMessage } from '../components/ChatMessage';
 import { EmptyState } from '../components/EmptyState';
 import { VoiceStatusBanner } from '../components/VoiceStatusBanner';
@@ -30,7 +28,7 @@ import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system/legacy';
+import { extractDocumentText, SUPPORTED_DOCUMENT_FORMATS } from '../../engine/documents/DocumentTextExtractor';
 
 const orchestrator = new AIOrchestrator();
 const speechEngine = NativeSpeechEngine.getInstance();
@@ -59,6 +57,7 @@ export const ChatScreen: React.FC = () => {
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<{ name: string; content: string } | null>(null);
+  const [isReadingDocument, setIsReadingDocument] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -146,7 +145,7 @@ export const ChatScreen: React.FC = () => {
       // 1. Add user message
       addMessage({
         sender: 'user',
-        text: prompt,
+        text: selectedDocument ? `${typedPrompt || 'Summarize this document'}\n\n📄 ${selectedDocument.name}` : prompt,
       });
 
       if (!textOverride) {
@@ -222,6 +221,7 @@ export const ChatScreen: React.FC = () => {
   }, [sttState]);
 
   const handleChooseDocument = useCallback(async () => {
+    if (isReadingDocument || isGenerating) return;
     try {
       const picked = await DocumentPicker.getDocumentAsync({
         type: '*/*',
@@ -230,21 +230,18 @@ export const ChatScreen: React.FC = () => {
       });
       if (picked.canceled || !picked.assets?.[0]) return;
       const file = picked.assets[0];
-      if (!/\.(txt|md|markdown|csv|json)$/i.test(file.name)) {
-        Alert.alert('Unsupported document', 'For now, choose a text, Markdown, CSV, or JSON file. PDF and Word extraction is not enabled yet.');
-        return;
-      }
-      const content = await FileSystem.readAsStringAsync(file.uri);
-      if (!content.trim()) {
-        Alert.alert('Empty document', 'This file does not contain readable text.');
-        return;
-      }
-      const excerpt = content.slice(0, 12000);
-      setSelectedDocument({ name: file.name, content: excerpt });
+      setIsReadingDocument(true);
+      const content = await extractDocumentText(file.uri, file.name, file.size);
+      setSelectedDocument({ name: file.name, content });
     } catch (error: any) {
-      Alert.alert('Could not open document', error?.message || 'Choose a text document and try again.');
+      const message = error?.message || 'Try another file or a text based format.';
+      setSelectedDocument(null);
+      // Keep feedback in the chat UI so users can recover without a blocking alert.
+      addMessage({ sender: 'assistant', text: `I couldn’t read that document. ${message}` });
+    } finally {
+      setIsReadingDocument(false);
     }
-  }, [handleSend]);
+  }, [isReadingDocument, isGenerating, addMessage]);
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
   const canSend = (!!inputText.trim() || !!selectedDocument) && !isGenerating;
@@ -257,7 +254,7 @@ export const ChatScreen: React.FC = () => {
         keyboardVerticalOffset={0}
       >
         {/* Top Header with Embedded History Drawer Access */}
-        <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
+          <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
           <TouchableOpacity
             style={styles.headerBtn}
             onPress={() => setHistoryDrawerVisible(true)}
@@ -267,9 +264,9 @@ export const ChatScreen: React.FC = () => {
             <AppIcon name="history" size={19} color={theme.textPrimary} />
           </TouchableOpacity>
 
-          <View style={styles.headerCenter} accessibilityRole="header">
+            <View style={styles.headerCenter} accessibilityRole="header">
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
-            <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>On-device assistant</Text>
+            <View style={styles.statusLine}><View style={[styles.statusDot, { backgroundColor: theme.accentSecondary }]} /><Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>On-device assistant</Text></View>
           </View>
 
           <View style={styles.headerRightActions}>
@@ -351,10 +348,10 @@ export const ChatScreen: React.FC = () => {
         >
           {selectedDocument && (
             <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
-              <AppIcon name="file-text" size={18} color={theme.accentPrimary} />
+              <View style={[styles.fileBadge, { backgroundColor: theme.activeTabBg }]}><AppIcon name="file-text" size={18} color={theme.accentPrimary} /></View>
               <View style={styles.documentChipText}>
                 <Text style={[styles.documentName, { color: theme.textPrimary }]} numberOfLines={1}>{selectedDocument.name}</Text>
-                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Ready to summarize</Text>
+                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Attached · ready to analyze</Text>
               </View>
               <TouchableOpacity onPress={() => setSelectedDocument(null)} accessibilityLabel="Remove selected document">
                 <AppIcon name="close" size={18} color={theme.textSecondary} />
@@ -375,9 +372,10 @@ export const ChatScreen: React.FC = () => {
               disabled={isGenerating}
               style={styles.composerAction}
               activeOpacity={0.7}
-              accessibilityLabel="Choose a text document to summarize"
+              accessibilityLabel="Attach a document"
+              accessibilityHint={`Supported formats: ${SUPPORTED_DOCUMENT_FORMATS}`}
             >
-              <AppIcon name="file-text" size={19} color={theme.textSecondary} />
+              {isReadingDocument ? <ActivityIndicator size="small" color={theme.accentPrimary} /> : <AppIcon name="paperclip" size={19} color={theme.textSecondary} />}
             </TouchableOpacity>
 
             <TextInput
@@ -390,7 +388,7 @@ export const ChatScreen: React.FC = () => {
               ]}
               value={inputText}
               onChangeText={setInputText}
-              placeholder={isMicActive ? 'Listening…' : 'Message or correct transcript'}
+              placeholder={isMicActive ? 'Listening…' : 'Ask anything'}
               placeholderTextColor={theme.textMuted}
               multiline
               maxLength={1000}
@@ -443,6 +441,7 @@ export const ChatScreen: React.FC = () => {
               )}
             </TouchableOpacity>
           </View>
+          <Text style={[styles.composerHint, { color: theme.textMuted }]}>{selectedDocument ? 'Ask a question about your file' : 'Attach a PDF, Office or text file · processed on this device'}</Text>
         </View>
       </KeyboardAvoidingView>
 
@@ -488,8 +487,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: DesignTokens.spacing.xs,
-    paddingBottom: DesignTokens.spacing.xs,
+    paddingTop: 8,
+    paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerBtn: {
@@ -518,6 +517,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: -2,
   },
+  statusLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
   listContent: {
     paddingTop: DesignTokens.spacing.md,
     paddingBottom: DesignTokens.spacing.lg,
@@ -532,30 +533,32 @@ const styles = StyleSheet.create({
   },
   composerContainer: {
     paddingHorizontal: DesignTokens.spacing.md,
-    paddingVertical: DesignTokens.spacing.sm,
+    paddingTop: DesignTokens.spacing.sm,
+    paddingBottom: DesignTokens.spacing.xs,
   },
   documentChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
+    borderRadius: 18,
+    paddingHorizontal: 10,
     paddingVertical: 9,
     marginBottom: 8,
   },
+  fileBadge: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   documentChipText: { flex: 1 },
   documentName: { fontSize: 13, fontWeight: '600' },
   documentSub: { fontSize: 11, marginTop: 2 },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 28,
+    borderRadius: 22,
     borderWidth: 1,
     paddingLeft: DesignTokens.spacing.md,
     paddingRight: 5,
     paddingVertical: 5,
-    minHeight: 54,
+    minHeight: 58,
   },
   input: {
     flex: 1,
@@ -573,4 +576,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: 4,
   },
+  composerHint: { fontSize: 10, lineHeight: 14, paddingHorizontal: 8, paddingTop: 5 },
 });

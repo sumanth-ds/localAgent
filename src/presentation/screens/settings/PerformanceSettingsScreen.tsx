@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, TouchableOpacity, Switch } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
@@ -16,30 +15,25 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
   const {
     hardwareTier,
     setHardwareTier,
-    cpuThreads,
-    setCpuThreads,
     batterySaverThrottling,
     setBatterySaverThrottling,
   } = useSettingsStore();
 
-  const { profile } = useLLMHealthStore();
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="Performance"
-        subtitle="Hardware tier, thread allocation & throttling"
+        subtitle="Balance reply speed and battery use"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Device performance">
-          <SettingsRow icon="cpu" title="Device class" description="Choose how much memory and processing power to use" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier}</Text></TouchableOpacity>)}</View>} />
-          <SettingsRow icon="zap" title="Inference threads" description={`${cpuThreads} threads · ${profile.hardwareAcceleration}`} right={<View style={styles.inlineChoices}>{[1, 2, 4, 6, 8].map((count) => <TouchableOpacity key={count} onPress={() => setCpuThreads(count)} accessibilityRole="button" accessibilityState={{ selected: cpuThreads === count }}><Text style={[styles.choiceText, { color: cpuThreads === count ? theme.accentPrimary : theme.textSecondary }]}>{count}</Text></TouchableOpacity>)}</View>} last />
+          <SettingsRow icon="cpu" title="Performance" description="Higher uses more power for faster replies" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier === 'MID' ? 'Balanced' : tier === 'LOW' ? 'Saver' : 'Fast'}</Text></TouchableOpacity>)}</View>} last />
         </SettingsSection>
         <SettingsSection title="Battery">
-          <SettingsRow icon="battery" title="Battery-aware performance" description="Reduce model load when battery is low" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} />
-          <SettingsRow icon="shield" title="Memory protection" description="Helps avoid crashes when the device is low on memory" value="On" last />
+          <SettingsRow icon="battery" title="Battery saver" description="Reduce model activity when the battery is low" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
       </ScrollView>
     </View>

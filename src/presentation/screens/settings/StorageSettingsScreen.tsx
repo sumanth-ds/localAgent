@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import React from 'react';
+import { View, StyleSheet } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
@@ -16,37 +16,21 @@ export const StorageSettingsScreen: React.FC<StorageSettingsScreenProps> = ({ on
   const { profile, modelStorageBytes } = useLLMHealthStore();
   const { memories } = useMemoryStore();
 
-  const [cacheCleaned, setCacheCleaned] = useState(false);
-
   const modelMb = Math.round(modelStorageBytes / (1024 * 1024));
-  const databaseKb = Math.round(memories.length * 1.5 + 4);
-  const audioCacheKb = cacheCleaned ? 0 : 128;
-
-  const handleCleanCache = () => {
-    setCacheCleaned(true);
-    Alert.alert('Cache Cleared', 'Temporary audio buffers and runtime cache cleared successfully.');
-  };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="Storage"
-        subtitle="Disk partition usage, database & cache"
+        subtitle="Space used by your assistant"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Device storage">
-          <SettingsRow icon="hard-drive" title="Space used" description="Approximate total internal storage in use" value={`${Math.round((profile.storageTotalMb - profile.storageAvailableMb) / 1024)} GB`} />
-          <SettingsRow icon="hard-drive" title="Space available" description="Free internal storage" value={`${Math.round(profile.storageAvailableMb / 1024)} GB`} last />
-        </SettingsSection>
-        <SettingsSection title="App data">
-          <SettingsRow icon="cpu" title="AI model" description="Downloaded local model weights" value={`${modelMb} MB`} />
-          <SettingsRow icon="database" title="Saved memory" description="Encrypted facts saved on this device" value={`${databaseKb} KB · ${memories.length}`} />
-          <SettingsRow icon="mic" title="Temporary audio data" description="Voice processing buffers" value={`${audioCacheKb} KB`} last />
-        </SettingsSection>
-        <SettingsSection title="Maintenance">
-          <SettingsRow icon="trash" title="Clear temporary cache" description="Remove temporary audio and inference cache" value={cacheCleaned ? 'Cleared' : undefined} onPress={handleCleanCache} last />
+          <SettingsRow icon="cpu" title="AI model" description="Downloaded model" value={`${modelMb} MB`} />
+          <SettingsRow icon="database" title="Saved memories" description="Items stored on this device" value={`${memories.length}`} />
+          <SettingsRow icon="hard-drive" title="Free device space" value={`${Math.round(profile.storageAvailableMb / 1024)} GB`} last />
         </SettingsSection>
       </ScrollView>
     </View>

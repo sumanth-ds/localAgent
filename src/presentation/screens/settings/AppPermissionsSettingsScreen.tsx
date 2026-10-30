@@ -147,17 +147,11 @@ export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreen
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="App Permissions"
-        subtitle="Manage autonomy & execution confirmation per app"
+        subtitle="Choose what the assistant may do"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Info Legend Banner */}
-        <SettingsSection title="Permission levels">
-          <SettingsRow title="Full access" description="Runs the action without asking first." value="Full" />
-          <SettingsRow title="Ask every time" description="Shows a confirmation before the action." value="Ask" />
-          <SettingsRow title="Blocked" description="Prevents the assistant from using the app." value="Block" last />
-        </SettingsSection>
         <SettingsSection title="Apps and actions">
           {APPS.map((item, index) => (
             <SettingsRow

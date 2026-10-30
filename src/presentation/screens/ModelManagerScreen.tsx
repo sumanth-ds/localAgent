@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useModelStore } from '../../state/useModelStore';
 import { ModelDownloader, type DownloadProgress } from '../../engine/ai/ModelDownloader';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme, Typography } from '../../constants/DesignTokens';
 import type { ModelInfo } from '../../constants/ModelCatalog';
+import { ScreenHeader } from '../components/ScreenHeader';
 
 const downloader = new ModelDownloader();
 
 export const ModelManagerScreen: React.FC = () => {
+  const theme = useTheme();
   const { models, activeModelId, setActiveModel } = useModelStore();
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadProgress>>({});
 
@@ -30,43 +32,43 @@ export const ModelManagerScreen: React.FC = () => {
     const isDownloading = progress?.status === 'downloading' || progress?.status === 'verifying';
 
     return (
-      <View style={[styles.card, isActive && styles.cardActive]}>
+      <View style={[styles.card, { backgroundColor: theme.card, borderColor: isActive ? theme.accentPrimary : theme.cardBorder }]}>
         <View style={styles.cardHeader}>
-          <Text style={styles.modelName}>{item.name}</Text>
-          <Text style={[styles.badge, isActive ? styles.badgeActive : styles.badgeInactive]}>
+          <Text style={[styles.modelName, { color: theme.textPrimary }]}>{item.name}</Text>
+          <Text style={[styles.badge, { backgroundColor: isActive ? theme.activeTabBg : theme.surfaceElevated, color: isActive ? theme.accentPrimary : theme.textMuted }]}>
             {isActive ? 'ACTIVE' : 'READY'}
           </Text>
         </View>
-        <Text style={styles.description}>{item.description}</Text>
+        <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
 
         <View style={styles.metaRow}>
-          <Text style={styles.meta}>Params: {item.parameterCount}</Text>
-          <Text style={styles.meta}>Size: {item.formattedSize}</Text>
-          <Text style={styles.meta}>RAM: {item.minRamRequirementMb} MB</Text>
+          <Text style={[styles.meta, { color: theme.textMuted }]}>Params: {item.parameterCount}</Text>
+          <Text style={[styles.meta, { color: theme.textMuted }]}>Size: {item.formattedSize}</Text>
+          <Text style={[styles.meta, { color: theme.textMuted }]}>RAM: {item.minRamRequirementMb} MB</Text>
         </View>
 
         {isDownloading && (
           <View style={styles.progressContainer}>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>
+              <Text style={[styles.progressLabel, { color: theme.accentPrimary }]}>
                 {progress.status === 'verifying' ? 'Verifying SHA-256 Checksum...' : `Downloading (${progress.percentage}%)`}
               </Text>
-              <ActivityIndicator size="small" color={DesignTokens.colors.accentPrimary} />
+              <ActivityIndicator size="small" color={theme.accentPrimary} />
             </View>
-            <View style={styles.progressBar}>
-              <View style={[styles.progressFill, { width: `${progress.percentage}%` }]} />
+            <View style={[styles.progressBar, { backgroundColor: theme.surfaceElevated }]}>
+              <View style={[styles.progressFill, { width: `${progress.percentage}%`, backgroundColor: theme.accentPrimary }]} />
             </View>
           </View>
         )}
 
         {!isActive && !isDownloading && (
           <View style={styles.btnRow}>
-            <TouchableOpacity style={styles.switchBtn} onPress={() => setActiveModel(item.id)}>
+            <TouchableOpacity style={[styles.switchBtn, { backgroundColor: theme.accentPrimary }]} onPress={() => setActiveModel(item.id)}>
               <Text style={styles.switchBtnText}>Set as Active</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.downloadBtn} onPress={() => handleDownload(item.id)}>
-              <Text style={styles.downloadBtnText}>Verify / Re-download</Text>
+            <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]} onPress={() => handleDownload(item.id)}>
+              <Text style={[styles.downloadBtnText, { color: theme.textSecondary }]}>Verify / Re-download</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -75,9 +77,8 @@ export const ModelManagerScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Model Manager</Text>
-      <Text style={styles.subtitle}>On-device quantized GGUF weights. Run with C++ llama.cpp.</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <ScreenHeader title="AI models" subtitle="Choose a model running on this device" showPrivacyBadge />
 
       <FlatList
         data={models}
@@ -92,28 +93,22 @@ export const ModelManagerScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DesignTokens.colors.backgroundDark,
-    padding: 16,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: DesignTokens.colors.textPrimary,
+    ...Typography.screenTitle,
   },
   subtitle: {
-    fontSize: 12,
-    color: DesignTokens.colors.textSecondary,
-    marginBottom: 16,
+    ...Typography.secondary,
   },
   list: {
-    paddingBottom: 24,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingTop: DesignTokens.spacing.md,
+    paddingBottom: 110,
   },
   card: {
-    backgroundColor: DesignTokens.colors.surfaceDark,
-    borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 14,
+    borderRadius: 18,
+    padding: 17,
     marginBottom: 12,
   },
   cardActive: {
@@ -135,14 +130,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 8,
   },
   badgeActive: {
-    backgroundColor: DesignTokens.colors.accentPrimary,
     color: '#FFF',
   },
   badgeInactive: {
-    backgroundColor: DesignTokens.colors.surfaceElevated,
     color: DesignTokens.colors.textMuted,
   },
   description: {
@@ -195,7 +188,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: DesignTokens.colors.accentPrimary,
     paddingVertical: 8,
-    borderRadius: 6,
+    borderRadius: 12,
     alignItems: 'center',
   },
   switchBtnText: {
@@ -209,7 +202,7 @@ const styles = StyleSheet.create({
     borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
     paddingVertical: 8,
-    borderRadius: 6,
+    borderRadius: 12,
     alignItems: 'center',
   },
   downloadBtnText: {

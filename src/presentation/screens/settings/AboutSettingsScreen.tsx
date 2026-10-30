@@ -12,30 +12,23 @@ interface AboutSettingsScreenProps {
 
 export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
-  const { profile, runtimeName } = useLLMHealthStore();
+  const { runtimeName } = useLLMHealthStore();
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="About"
-        subtitle="App specifications, architecture & license"
+        subtitle="App information"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="About this app">
-          <SettingsRow icon="info" title="Local Private AI Voice Assistant" description="A private assistant that processes prompts with an on-device model." last />
+          <SettingsRow icon="info" title="Private AI Assistant" description="Your conversations are processed with a model on this device." last />
         </SettingsSection>
         <SettingsSection title="App details">
           <SettingsRow title="Version" value="1.0.0" />
-          <SettingsRow title="Framework" value="Expo SDK 58" />
-          <SettingsRow title="AI runtime" value={runtimeName} />
-          <SettingsRow title="Device architecture" value={profile.cpuArchitecture} />
-          <SettingsRow title="Operating system" value={profile.osVersion} last />
-        </SettingsSection>
-        <SettingsSection title="Privacy and license">
-          <SettingsRow icon="shield" title="Local processing" description="Chat and memory are designed to stay on this device." />
-          <SettingsRow icon="info" title="Open-source license" value="MIT" last />
+          <SettingsRow title="AI model" value={runtimeName} last />
         </SettingsSection>
       </ScrollView>
     </View>
