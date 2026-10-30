@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -16,36 +16,74 @@ import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
+import { ModelDownloader, PRIMARY_MODEL_ID, type DownloadProgress } from '../../../engine/ai/ModelDownloader';
 
 interface LLMModelSettingsScreenProps {
   onBack: () => void;
 }
 
 const orchestrator = new AIOrchestrator();
+const modelDownloader = new ModelDownloader();
 
 export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
   const { models, activeModelId, setActiveModel, isModelLoaded, setModelLoaded } = useModelStore();
-  const { modelStatus, loadModel, unloadModel, runtimeName } = useLLMHealthStore();
+  const { loadModel, unloadModel, runtimeName } = useLLMHealthStore();
   const { config, updateConfig, contextLength, setContextLength } = useSettingsStore();
 
   const [testPrompt, setTestPrompt] = useState('What tools can you run offline?');
   const [testResponse, setTestResponse] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [modelInstalled, setModelInstalled] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const activeModel = models.find((m) => m.id === activeModelId) || models[0];
 
+  useEffect(() => {
+    if (activeModelId !== PRIMARY_MODEL_ID) setActiveModel(PRIMARY_MODEL_ID);
+  }, [activeModelId, setActiveModel]);
+
+  useEffect(() => {
+    let mounted = true;
+    modelDownloader.isModelInstalled().then((installed) => {
+      if (!mounted) return;
+      setModelInstalled(installed);
+      useLLMHealthStore.setState({
+        modelAvailability: installed ? 'Installed' : 'Not Installed',
+        modelStatus: installed ? 'Unavailable' : 'Unavailable',
+        modelStorageBytes: installed ? 491400032 : 0,
+      });
+      if (!installed) setModelLoaded(false);
+    });
+    return () => { mounted = false; };
+  }, [setModelLoaded]);
+
   const handleToggleLoad = async () => {
     setActionLoading(true);
-    if (isModelLoaded) {
-      await unloadModel();
-      setModelLoaded(false);
-    } else {
-      const ok = await loadModel(activeModel.name);
-      setModelLoaded(ok);
+    setDownloadError(null);
+    try {
+      if (isModelLoaded) {
+        await unloadModel();
+        setModelLoaded(false);
+      } else {
+        if (!modelInstalled) {
+          modelDownloader.setProgressCallback(setDownloadProgress);
+          const downloaded = await modelDownloader.downloadModel(PRIMARY_MODEL_ID);
+          if (!downloaded) throw new Error('The model download did not complete.');
+          setModelInstalled(true);
+          useLLMHealthStore.setState({ modelAvailability: 'Installed', modelStorageBytes: 491400032 });
+        }
+        const ok = await loadModel(activeModel.name);
+        setModelLoaded(ok);
+        if (!ok) setDownloadError(useLLMHealthStore.getState().lastError || 'Model could not be loaded.');
+      }
+    } catch (error: any) {
+      setDownloadError(error?.message || 'Model download failed.');
+    } finally {
+      setActionLoading(false);
     }
-    setActionLoading(false);
   };
 
   const handleRunTestInference = async () => {
@@ -105,7 +143,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                   { color: isModelLoaded ? theme.accentSecondary : theme.accentDanger },
                 ]}
               >
-                {isModelLoaded ? '● READY' : '○ UNLOADED'}
+        {isModelLoaded ? '● READY' : modelInstalled ? '○ NOT LOADED' : '○ NOT DOWNLOADED'}
               </Text>
             </View>
           </View>
@@ -142,7 +180,22 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             </View>
           </View>
 
-          {/* Load / Unload Buttons */}
+        <Text style={[styles.cardExplainer, { color: theme.textSecondary }]}>The first download is about 491 MB and needs an internet connection. After that, prompts run locally. The download is saved in this app’s private storage.</Text>
+
+        {downloadProgress?.status === 'downloading' || downloadProgress?.status === 'verifying' ? (
+          <View style={[styles.responseBox, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+            <Text style={[styles.optionSub, { color: theme.textSecondary }]}>
+              {downloadProgress.status === 'verifying' ? 'Checking model file…' : `Downloading model… ${downloadProgress.percentage}%`}
+            </Text>
+            <View style={[styles.downloadTrack, { backgroundColor: theme.border }]}>
+              <View style={[styles.downloadFill, { width: `${downloadProgress.percentage}%`, backgroundColor: theme.accentPrimary }]} />
+            </View>
+          </View>
+        ) : null}
+
+        {downloadError ? <Text style={[styles.cardExplainer, { color: theme.accentDanger }]}>{downloadError}</Text> : null}
+
+        {/* Download / Load / Unload */}
           <View style={styles.buttonRow}>
             <TouchableOpacity
               style={[
@@ -167,17 +220,17 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     { color: isModelLoaded ? theme.accentDanger : '#FFF' },
                   ]}
                 >
-                  {isModelLoaded ? 'Unload from RAM' : 'Load into RAM'}
+                  {isModelLoaded ? 'Unload model' : modelInstalled ? 'Load model' : 'Download and load model · 491 MB'}
                 </Text>
               )}
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Switch Installed Model */}
+        {/* Active model */}
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>INSTALLED LOCAL MODELS</Text>
-          {models.map((m) => {
+          <Text style={[styles.cardHeader, { color: theme.accentPrimary }]}>AVAILABLE LOCAL MODEL</Text>
+          {models.filter((model) => model.id === PRIMARY_MODEL_ID).map((m) => {
             const isSelected = m.id === activeModelId;
             return (
               <TouchableOpacity
@@ -189,11 +242,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     borderColor: isSelected ? theme.accentPrimary : theme.border,
                   },
                 ]}
-                onPress={() => {
-                  setActiveModel(m.id);
-                  loadModel(m.name);
-                  setModelLoaded(true);
-                }}
+                onPress={() => setActiveModel(m.id)}
                 activeOpacity={0.7}
               >
                 <View style={{ flex: 1 }}>
@@ -405,6 +454,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginBottom: 12,
+  },
+  downloadTrack: {
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginTop: 8,
+  },
+  downloadFill: {
+    height: '100%',
+    borderRadius: 4,
   },
   modelOption: {
     flexDirection: 'row',

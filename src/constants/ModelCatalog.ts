@@ -16,11 +16,11 @@ export const AvailableModels: ModelInfo[] = [
     name: 'Qwen 2.5 0.5B Instruct',
     parameterCount: '490M',
     quantization: 'Q4_K_M',
-    fileSizeBytes: 411041792,
-    formattedSize: '392 MB',
-    minRamRequirementMb: 3500,
+    fileSizeBytes: 491400032,
+    formattedSize: '491 MB',
+    minRamRequirementMb: 2000,
     isDefault: true,
-    description: 'High-speed, multilingual, reliable tool caller. Recommended for all devices.',
+    description: 'Small multilingual local model. Download once; prompts are then processed on this device.',
   },
   {
     id: 'smollm2-360m-instruct-q4_k_m',
@@ -31,7 +31,7 @@ export const AvailableModels: ModelInfo[] = [
     formattedSize: '280 MB',
     minRamRequirementMb: 2800,
     isDefault: false,
-    description: 'Ultra-lightweight model designed for low-tier hardware and minimum battery impact.',
+    description: 'Not available in the current in-app model library.',
   },
   {
     id: 'llama-3.2-1b-instruct-q4_k_m',
@@ -42,6 +42,6 @@ export const AvailableModels: ModelInfo[] = [
     formattedSize: '850 MB',
     minRamRequirementMb: 5500,
     isDefault: false,
-    description: 'Rich conversational reasoning and deep knowledge synthesis. Requires 6GB+ RAM.',
+    description: 'Not available in the current in-app model library.',
   },
 ];

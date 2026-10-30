@@ -1,4 +1,5 @@
-import { Platform, PermissionsAndroid } from 'react-native';
+import { Platform } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
@@ -24,7 +25,7 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
   description = 'Locate local user-accessible documents, PDFs, downloads, and files across on-device storage.';
   category = 'utility' as const;
   supportedActions = ['search', 'list'];
-  requiredPermissions = ['android.permission.READ_EXTERNAL_STORAGE'];
+  requiredPermissions = [];
   securityTier = 1 as const;
   schema = FileSearchParamsSchema;
 
@@ -34,26 +35,6 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
 
     if (query.toLowerCase() === 'files' || query.toLowerCase() === 'file' || query.toLowerCase() === 'all' || query.toLowerCase() === 'documents') {
       query = '';
-    }
-
-    if (Platform.OS === 'android') {
-      try {
-        if (Platform.Version <= 32) {
-          const hasPerm = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE);
-          if (!hasPerm) {
-            const grant = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE, {
-              title: 'Storage Access Required',
-              message: 'Allow your private assistant to find files and documents on your phone.',
-              buttonPositive: 'Allow',
-            });
-            if (grant !== PermissionsAndroid.RESULTS.GRANTED) {
-              return { success: false, message: 'File access was not granted. Allow storage access in Android settings, or choose the document directly when that option is available.', error: 'PERMISSION_DENIED' };
-            }
-          }
-        }
-      } catch (permErr: any) {
-        console.warn('File search permission check exception:', permErr);
-      }
     }
 
     if (ExpoAgentTools) {
@@ -77,21 +58,43 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
             message: `${bestMatchHeader}Found **${parsed.files.length}** file(s) matching "${query || fileType}":\n\n${listText}`,
             data: parsed.files,
           };
-        } else {
-          return {
-            success: true,
-            message: `No files found matching "${query || fileType}" in Downloads, Documents, or public storage.`,
-            data: [],
-          };
         }
       } catch (e: any) {
         console.warn('Native file search error:', e);
       }
     }
 
+    // Android's scoped-storage rules block broad document scans. Ask the user
+    // to grant access to one folder through the system picker and search there.
+    if (Platform.OS === 'android') {
+      try {
+        const access = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!access.granted) return { success: false, message: 'Folder access was cancelled. Choose a folder to search local files.' };
+        const uris = await FileSystem.StorageAccessFramework.readDirectoryAsync(access.directoryUri);
+        const files = await Promise.all(uris.map(async (uri) => {
+          const info = await FileSystem.getInfoAsync(uri);
+          const encodedName = uri.split('/').pop() || '';
+          const name = decodeURIComponent(encodedName.replace(/\?.*$/, '')).replace(/^[^:]*:/, '') || 'Document';
+          return { uri, name, sizeBytes: info.exists ? info.size || 0 : 0, isDirectory: info.exists && info.isDirectory === true };
+        }));
+        const matches = files.filter((file) => !file.isDirectory &&
+          (!query || file.name.toLowerCase().includes(query.toLowerCase())) &&
+          (!fileType || file.name.toLowerCase().endsWith(`.${fileType}`)));
+        return {
+          success: matches.length > 0,
+          message: matches.length
+            ? `Found ${matches.length} matching file(s) in the selected folder:\n${matches.slice(0, 10).map((file) => `• ${file.name} (${formatFileSize(file.sizeBytes)})`).join('\n')}`
+            : `No files matched "${query || fileType || 'your search'}" in the selected folder.`,
+          data: matches.slice(0, 10),
+        };
+      } catch (error: any) {
+        return { success: false, message: `Could not search that folder: ${error?.message || 'access unavailable'}`, error: 'FILE_SEARCH_FAILED' };
+      }
+    }
+
     return {
       success: false,
-      message: 'File search is unavailable in this build or Android did not provide file access. On newer Android versions, use the system document picker to grant access to a specific file.',
+      message: 'File search is unavailable on this platform. Use the document button in chat to select a supported text file.',
       error: 'FILE_SEARCH_UNAVAILABLE',
       data: [],
     };

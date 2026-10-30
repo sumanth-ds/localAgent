@@ -12,7 +12,7 @@ interface ModelStore {
 export const useModelStore = create<ModelStore>((set) => ({
   models: AvailableModels,
   activeModelId: 'qwen2.5-0.5b-instruct-q4_k_m',
-  isModelLoaded: true,
+  isModelLoaded: false,
 
   setActiveModel: (activeModelId) => set({ activeModelId }),
   setModelLoaded: (isModelLoaded) => set({ isModelLoaded }),

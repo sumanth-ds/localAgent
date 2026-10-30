@@ -200,11 +200,29 @@ export class AIOrchestrator {
     // 2. High-confidence deterministic Skill & Intent Router across all 14 skills
     const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
     if (intent) {
+      const permissionKey: Partial<Record<typeof intent.skillId, keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']>> = {
+        whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
+      };
+      const permissionName = permissionKey[intent.skillId];
+      const appPermission = permissionName
+        ? useSettingsStore.getState().appPermissions[permissionName]
+        : 'FULL';
+      if (appPermission === 'BLOCKED') {
+        const message = `${intent.skillId.replace(/_/g, ' ')} actions are blocked in App Permissions settings.`;
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(message);
+        this.speakIfVoice(message, isVoiceInput, session);
+        return message;
+      }
       session.setStatus('EXECUTING_TOOL');
       session.setActiveTool(intent.skillId);
       audit.logEvent('TOOL_EXEC', `Routed intent to skill [${intent.skillId}] action "${intent.action}"`);
 
-      const res = await SkillRegistry.getInstance().executeSkill(intent.skillId, intent.action, intent.params);
+      const res = await SkillRegistry.getInstance().executeSkill(intent.skillId, intent.action, intent.params, {
+        sessionId: `skill-${Date.now()}`,
+        timestamp: Date.now(),
+        isConfirmedByUser: isConfirmedByUser || appPermission === 'FULL',
+      });
       let finalMessage = res.message;
 
       // Handle multi-step chained workflow (e.g., "...and remind me tomorrow at 8 AM")

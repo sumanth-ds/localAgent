@@ -58,6 +58,7 @@ export const ChatScreen: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
+  const [selectedDocument, setSelectedDocument] = useState<{ name: string; content: string } | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -136,7 +137,10 @@ export const ChatScreen: React.FC = () => {
   // ─── Send handler with streaming local inference ─────────────────────────
   const handleSend = useCallback(
     async (textOverride?: string, fromVoice = false) => {
-      const prompt = (textOverride || inputText).trim();
+      const typedPrompt = (textOverride || inputText).trim();
+      const prompt = selectedDocument
+        ? `${typedPrompt || 'Summarize this document'}\n\nDocument (${selectedDocument.name}):\n${selectedDocument.content}`
+        : typedPrompt;
       if (!prompt || isGenerating) return;
 
       // 1. Add user message
@@ -147,6 +151,7 @@ export const ChatScreen: React.FC = () => {
 
       if (!textOverride) {
         setInputText('');
+        setSelectedDocument(null);
       }
       setIsGenerating(true);
       scrollToBottom();
@@ -204,7 +209,7 @@ export const ChatScreen: React.FC = () => {
         scrollToBottom();
       }
     },
-    [inputText, isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, scrollToBottom],
+    [inputText, selectedDocument, isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, scrollToBottom],
   );
 
   // ─── Mic toggle ──────────────────────────────────────────────────────────
@@ -219,26 +224,30 @@ export const ChatScreen: React.FC = () => {
   const handleChooseDocument = useCallback(async () => {
     try {
       const picked = await DocumentPicker.getDocumentAsync({
-        type: ['text/plain', 'text/markdown', 'text/csv', 'application/json'],
+        type: '*/*',
         copyToCacheDirectory: true,
         multiple: false,
       });
       if (picked.canceled || !picked.assets?.[0]) return;
       const file = picked.assets[0];
+      if (!/\.(txt|md|markdown|csv|json)$/i.test(file.name)) {
+        Alert.alert('Unsupported document', 'For now, choose a text, Markdown, CSV, or JSON file. PDF and Word extraction is not enabled yet.');
+        return;
+      }
       const content = await FileSystem.readAsStringAsync(file.uri);
       if (!content.trim()) {
         Alert.alert('Empty document', 'This file does not contain readable text.');
         return;
       }
       const excerpt = content.slice(0, 12000);
-      handleSend(`Summarize this text:\n${excerpt}`);
+      setSelectedDocument({ name: file.name, content: excerpt });
     } catch (error: any) {
       Alert.alert('Could not open document', error?.message || 'Choose a text document and try again.');
     }
   }, [handleSend]);
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
-  const canSend = !!inputText.trim() && !isGenerating;
+  const canSend = (!!inputText.trim() || !!selectedDocument) && !isGenerating;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -340,6 +349,18 @@ export const ChatScreen: React.FC = () => {
             },
           ]}
         >
+          {selectedDocument && (
+            <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+              <AppIcon name="file-text" size={18} color={theme.accentPrimary} />
+              <View style={styles.documentChipText}>
+                <Text style={[styles.documentName, { color: theme.textPrimary }]} numberOfLines={1}>{selectedDocument.name}</Text>
+                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Ready to summarize</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedDocument(null)} accessibilityLabel="Remove selected document">
+                <AppIcon name="close" size={18} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          )}
           <View
             style={[
               styles.inputWrapper,
@@ -513,6 +534,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm,
   },
+  documentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 8,
+  },
+  documentChipText: { flex: 1 },
+  documentName: { fontSize: 13, fontWeight: '600' },
+  documentSub: { fontSize: 11, marginTop: 2 },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -154,10 +154,11 @@ export class SkillRegistry {
     }
 
     // 4. Reminders
-    if (lower.startsWith('remind me') || lower.includes('set a reminder') || lower.includes('create a reminder')) {
-      const match = utterance.match(/remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow|on)\s+(.*))?$/i);
-      const title = match ? match[1].trim() : utterance;
-      const dueTime = match && match[2] ? match[2].trim() : 'at 8 AM tomorrow';
+    if (/^(?:please\s+)?(?:remind me|set (?:a )?reminder|create (?:a )?reminder)\b/i.test(lower)) {
+      const content = utterance.replace(/^(?:please\s+)?(?:remind me(?:\s+to)?|set (?:a )?reminder(?:\s+to)?|create (?:a )?reminder(?:\s+to)?)\s*/i, '').trim();
+      const when = content.match(/\b(?:in\s+\d+\s+(?:minutes?|mins?|hours?|hrs?|days?)|tomorrow(?:\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?|today(?:\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|on\s+\w+(?:\s+\d{1,2})?)\b/i);
+      const dueTime = when?.[0] || 'in 1 hour';
+      const title = when ? content.slice(0, when.index).replace(/[,:;\s]+$/, '').trim() : content.replace(/^(?:to\s+)?/, '').trim();
       return { skillId: 'reminders', action: 'create', params: { title, dueTime } };
     }
 

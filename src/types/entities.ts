@@ -29,6 +29,7 @@ export interface ReminderItem {
   isTriggered: boolean;
   isSnoozed: boolean;
   createdAt: number;
+  notificationId?: string;
 }
 
 export interface MeetingNoteItem {

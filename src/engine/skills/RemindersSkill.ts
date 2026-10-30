@@ -1,7 +1,7 @@
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import { useRemindersStore } from '../../state/useRemindersStore';
-import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
+import { cancelReminderNotification, parseReminderTimestamp, scheduleReminderNotification } from './ReminderScheduler';
 import { z } from 'zod';
 
 const RemindersParamsSchema = z.object({
@@ -27,27 +27,23 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
 
     switch (action) {
       case 'create': {
-        const title = params.title || 'Reminder';
+        const title = params.title?.trim();
+        if (!title) return { success: false, message: 'What should I remind you about?', error: 'MISSING_TITLE' };
         const dueTime = params.dueTime || 'in 1 hour';
-        const reminder = store.addReminder(title, dueTime, params.timestamp);
-
-        // Attempt native alarm/reminder scheduling if time is present
-        if (ExpoAgentTools && params.dueTime) {
-          try {
-            const timeMatch = params.dueTime.match(/(\d{1,2}):?(\d{2})?\s*(am|pm)?/i);
-            if (timeMatch) {
-              let hour = parseInt(timeMatch[1], 10);
-              const mins = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
-              if (timeMatch[3]?.toLowerCase() === 'pm' && hour < 12) hour += 12;
-              if (timeMatch[3]?.toLowerCase() === 'am' && hour === 12) hour = 0;
-              await ExpoAgentTools.executeTool('set_alarm', JSON.stringify({ hour, minutes: mins, label: title }));
-            }
-          } catch (_) {}
+        const timestamp = params.timestamp || parseReminderTimestamp(dueTime);
+        if (timestamp <= Date.now()) return { success: false, message: 'That reminder time has passed. Please choose a future time.' };
+        const reminder = store.addReminder(title, dueTime, timestamp);
+        try {
+          const notificationId = await scheduleReminderNotification(title, timestamp, reminder.id);
+          store.setNotificationId(reminder.id, notificationId);
+        } catch (error: any) {
+          store.cancelReminder(reminder.id);
+          return { success: false, message: error?.message || 'Could not schedule this reminder.', error: 'SCHEDULE_FAILED' };
         }
 
         return {
           success: true,
-          message: `Scheduled reminder: "${title}" for ${dueTime}.`,
+          message: `Reminder set for ${new Date(timestamp).toLocaleString()}: ${title}.`,
           data: reminder,
         };
       }
@@ -66,6 +62,16 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
           else return { success: false, message: 'No reminders to snooze.' };
         }
         const ok = store.snoozeReminder(params.id, params.minutes || 10);
+        const updated = store.reminders.find((item) => item.id === params.id);
+        if (ok && updated) {
+          try {
+            await cancelReminderNotification(updated.notificationId);
+            const notificationId = await scheduleReminderNotification(updated.title, updated.timestamp, updated.id);
+            store.setNotificationId(updated.id, notificationId);
+          } catch (error: any) {
+            return { success: false, message: error?.message || 'Could not reschedule reminder.' };
+          }
+        }
         return {
           success: ok,
           message: ok ? `Reminder snoozed for ${params.minutes || 10} minutes.` : 'Reminder not found.',
@@ -77,6 +83,8 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
           if (first) params.id = first.id;
           else return { success: false, message: 'No reminders to cancel.' };
         }
+        const reminder = store.reminders.find((item) => item.id === params.id);
+        if (reminder) await cancelReminderNotification(reminder.notificationId).catch(() => {});
         const ok = store.cancelReminder(params.id);
         return {
           success: ok,

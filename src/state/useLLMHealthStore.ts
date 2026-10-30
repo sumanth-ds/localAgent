@@ -3,6 +3,7 @@ import { DeviceCapabilityService, type DeviceHardwareProfile } from '../engine/a
 import { AIOrchestrator } from '../engine/orchestrator/AIOrchestrator';
 import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
 import { usePrivacyAuditStore } from './usePrivacyAuditStore';
+import { ModelDownloader } from '../engine/ai/ModelDownloader';
 
 export type ModelAvailability = 'Installed' | 'Not Installed';
 export type ModelStatus = 'Ready' | 'Loading' | 'Unavailable' | 'Error';
@@ -45,13 +46,13 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
 
   return {
     profile: initialProfile,
-    modelAvailability: 'Installed',
-    modelStatus: 'Ready',
+    modelAvailability: 'Not Installed',
+    modelStatus: 'Unavailable',
     inferenceStatus: 'Idle',
-    runtimeInitialized: true,
+    runtimeInitialized: false,
     runtimeName: runtime.getRuntimeName(),
     activeModelName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
-    modelStorageBytes: 411041792, // 392 MB
+    modelStorageBytes: 0,
     lastInferenceTimestamp: null,
     lastInferenceLatencyMs: null,
     lastError: null,
@@ -124,23 +125,39 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     loadModel: async (modelName = 'Qwen 2.5 0.5B Instruct (Q4_K_M)') => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
       try {
-        const ok = await runtime.initialize();
+        const downloader = new ModelDownloader();
+        const installed = await downloader.isModelInstalled();
+        if (!installed) {
+          set({
+            modelAvailability: 'Not Installed',
+            modelStatus: 'Unavailable',
+            inferenceStatus: 'Idle',
+            runtimeInitialized: false,
+            lastError: 'The local model has not been downloaded yet.',
+            recoverySuggestion: 'Open Settings → AI model and tap Download model.',
+          });
+          return false;
+        }
+        const modelPath = ModelDownloader.getModelPath();
+        const ok = await runtime.initialize(modelPath);
         if (ok) {
           set({
             modelStatus: 'Ready',
             inferenceStatus: 'Idle',
             modelAvailability: 'Installed',
             activeModelName: modelName,
+            modelStorageBytes: 491400032,
             runtimeInitialized: true,
             lastError: null,
           });
           return true;
         } else {
           set({
+            modelAvailability: 'Installed',
             modelStatus: 'Error',
             inferenceStatus: 'Failed',
             lastError: 'Local AI model could not be initialized from storage.',
-            recoverySuggestion: 'Ensure model file exists at /data/user/0/com.localagent/files/models/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+            recoverySuggestion: 'Check free memory, then reload the model from AI model settings.',
             runtimeInitialized: false,
           });
           return false;

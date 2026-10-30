@@ -57,10 +57,43 @@ class ExpoAgentToolsModule : Module() {
                     val isCharging = bm.isCharging
                     "{\"status\": \"success\", \"batteryLevel\": $level, \"isCharging\": $isCharging}"
                 }
+                "set_volume" -> {
+                    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val action = params.optString("action", "set")
+                    val requested = if (params.has("value")) {
+                        (params.optInt("value", 50) * maximum / 100.0).toInt()
+                    } else when (action) {
+                        "up" -> current + 1
+                        "down" -> current - 1
+                        "mute" -> 0
+                        else -> current
+                    }
+                    val volume = requested.coerceIn(0, maximum)
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                    val percent = if (maximum == 0) 0 else volume * 100 / maximum
+                    "{\"status\":\"success\",\"volumePercent\":$percent}"
+                }
+                "set_brightness" -> {
+                    val value = params.optInt("value", 50).coerceIn(0, 100)
+                    if (!Settings.System.canWrite(context)) {
+                        val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(intent)
+                        "{\"status\":\"permission_required\",\"message\":\"Allow modify system settings, then retry brightness.\"}"
+                    } else {
+                        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value * 255 / 100)
+                        "{\"status\":\"success\",\"brightnessPercent\":$value}"
+                    }
+                }
                 "toggle_torch" -> {
-                    val enable = params.optBoolean("enable", true)
+                    val enable = params.optBoolean("enabled", params.optBoolean("enable", true))
                     val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                    val cameraId = camManager.cameraIdList[0]
+                    val cameraId = camManager.cameraIdList.firstOrNull()
+                        ?: return@AsyncFunction "{\"status\":\"error\",\"message\":\"No camera flash is available on this device.\"}"
                     camManager.setTorchMode(cameraId, enable)
                     "{\"status\": \"success\", \"torchEnabled\": $enable}"
                 }
@@ -475,9 +508,11 @@ class ExpoAgentToolsModule : Module() {
                     resObj.toString()
                 }
                 "open_settings" -> {
-                    val settingType = params.optString("type", "main")
+                    val settingType = params.optString("type", params.optString("setting", "main"))
                     val intent = when (settingType) {
                         "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                        "hotspot" -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
+                        "mobile_data" -> Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
                         "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                         "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                         "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
@@ -576,6 +611,8 @@ class ExpoAgentToolsModule : Module() {
         Function("getAvailableTools") {
             listOf(
                 "set_alarm",
+                "set_volume",
+                "set_brightness",
                 "get_battery",
                 "toggle_torch",
                 "create_calendar_event",

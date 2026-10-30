@@ -4,6 +4,7 @@ import type { ReminderItem } from '../types/entities';
 interface RemindersStore {
   reminders: ReminderItem[];
   addReminder: (title: string, dueTime: string, timestamp?: number) => ReminderItem;
+  setNotificationId: (id: string, notificationId: string) => void;
   snoozeReminder: (id: string, minutes?: number) => boolean;
   cancelReminder: (id: string) => boolean;
   markTriggered: (id: string) => void;
@@ -27,6 +28,10 @@ export const useRemindersStore = create<RemindersStore>((set, get) => ({
     set((state) => ({ reminders: [newReminder, ...state.reminders] }));
     return newReminder;
   },
+
+  setNotificationId: (id, notificationId) => set((state) => ({
+    reminders: state.reminders.map((reminder) => reminder.id === id ? { ...reminder, notificationId } : reminder),
+  })),
 
   snoozeReminder: (id, minutes = 10) => {
     let found = false;

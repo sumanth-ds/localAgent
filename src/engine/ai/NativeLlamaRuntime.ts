@@ -1,18 +1,13 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { initLlama, type LlamaContext } from 'llama.rn';
-
-const DEFAULT_MODEL = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+import { ModelDownloader } from './ModelDownloader';
 
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
   private initializing: Promise<boolean> | null = null;
   private context: LlamaContext | null = null;
-  private activeModelPath = '';
-  private modelChecked = false;
   private modelAvailable = false;
 
   async initialize(modelPath?: string): Promise<boolean> {
@@ -21,12 +16,6 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
     if (this.initializing) {
       return this.initializing;
-    }
-
-    // First check if bundled model exists
-    if (!this.modelChecked) {
-      await this.checkModelAvailability();
-      this.modelChecked = true;
     }
 
     const targetPath = modelPath || await this.resolveModelPath();
@@ -43,37 +32,11 @@ export class NativeLlamaRuntime implements IModelRuntime {
         });
         
         this.ready = true;
-        this.activeModelPath = targetPath;
         this.modelAvailable = true;
         console.log('[NativeLlamaRuntime] Model initialized successfully!');
         return true;
       } catch (e: any) {
         console.warn('[NativeLlamaRuntime] Model init failed:', e.message);
-        
-        // Try fallback to files directory
-        if (!targetPath.includes('assets/')) {
-          try {
-            const filesDir = `${FileSystem.documentDirectory}models/`;
-            const fallbackPath = `${filesDir}${DEFAULT_MODEL}`;
-            
-            console.log('[NativeLlamaRuntime] Trying fallback path:', fallbackPath);
-            
-            this.context = await initLlama({
-              model: fallbackPath,
-              n_ctx: 2048,
-              n_threads: 4,
-              use_mlock: false,
-            });
-            
-            this.ready = true;
-            this.activeModelPath = fallbackPath;
-            this.modelAvailable = true;
-            console.log('[NativeLlamaRuntime] Model initialized from fallback path!');
-            return true;
-          } catch (fallbackError: any) {
-            console.warn('[NativeLlamaRuntime] Fallback also failed:', fallbackError.message);
-          }
-        }
         
         // Never report a model as ready or return invented answers when loading fails.
         this.ready = false;
@@ -89,73 +52,15 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   private async resolveModelPath(): Promise<string> {
-    // Priority 1: Check bundled assets
-    if (Platform.OS === 'android') {
-      const bundledPath = `assets/models/${DEFAULT_MODEL}`;
-      
-      // Try to verify bundled asset exists by checking file info
-      try {
-        const fileInfo = await FileSystem.getInfoAsync(`${FileSystem.bundleDirectory}${DEFAULT_MODEL}`);
-        if (fileInfo.exists) {
-          console.log('[NativeLlamaRuntime] Using bundled model from assets');
-          return bundledPath;
-        }
-      } catch (e) {
-        // Bundle directory check failed, continue to other options
-      }
-    }
-
-    // Priority 2: Check app's files directory
-    const filesDir = `${FileSystem.documentDirectory}models/`;
+    const modelPath = ModelDownloader.getModelPath();
     try {
-      const modelDirInfo = await FileSystem.getInfoAsync(filesDir);
-      if (modelDirInfo.exists) {
-        const modelPath = `${filesDir}${DEFAULT_MODEL}`;
-        const modelInfo = await FileSystem.getInfoAsync(modelPath);
-        if (modelInfo.exists) {
-          console.log('[NativeLlamaRuntime] Using model from files directory');
-          return modelPath;
-        }
-      }
-    } catch (e) {
-      console.log('[NativeLlamaRuntime] Files directory check:', e);
-    }
-
-    // Priority 3: Check legacy path (for existing installations)
-    const legacyPath = `/data/user/0/com.localagent/files/models/${DEFAULT_MODEL}`;
-    try {
-      const legacyInfo = await FileSystem.getInfoAsync(legacyPath);
-      if (legacyInfo.exists) {
-        console.log('[NativeLlamaRuntime] Using model from legacy path');
-        return legacyPath;
-      }
-    } catch (e) {
-      // Legacy path not accessible
-    }
-
-    // Default to bundled path (will fail gracefully if not bundled)
-    return `assets/models/${DEFAULT_MODEL}`;
-  }
-
-  private async checkModelAvailability(): Promise<void> {
-    try {
-      const modelPath = await this.resolveModelPath();
-      const isBundled = modelPath.startsWith('assets/');
-      
-      if (isBundled) {
-        // Check if model was bundled in the APK
-        // This is a best-effort check
-        console.log('[NativeLlamaRuntime] Model check: bundled');
-      } else {
-        // Check file system
-        const fileInfo = await FileSystem.getInfoAsync(modelPath);
-        this.modelAvailable = fileInfo.exists;
-        console.log('[NativeLlamaRuntime] Model available:', this.modelAvailable);
-      }
-    } catch (e) {
-      console.log('[NativeLlamaRuntime] Model availability check failed');
+      const info = await FileSystem.getInfoAsync(modelPath);
+      this.modelAvailable = info.exists && (info.size || 0) > 450_000_000;
+    } catch {
       this.modelAvailable = false;
     }
+    if (!this.modelAvailable) throw new Error('The Qwen model is not installed. Open Settings → AI model and download it first.');
+    return modelPath;
   }
 
   isModelAvailable(): boolean {
@@ -167,7 +72,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
       console.log('[NativeLlamaRuntime] Runtime not ready, auto-initializing...');
       const initialized = await this.initialize();
       if (!initialized || !this.context) {
-        throw new Error('Local AI model could not be loaded. Install the app development build and download a supported model in Settings → AI model.');
+        throw new Error('Local AI model could not be loaded. Download the model in Settings → AI model, then try again.');
       }
     }
 

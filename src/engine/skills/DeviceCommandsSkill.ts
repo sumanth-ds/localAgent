@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 const DeviceCommandsParamsSchema = z.object({
   command: z.coerce.string().optional(),
+  action: z.coerce.string().optional(),
   enabled: z.coerce.boolean().optional(),
   settingName: z.coerce.string().optional(),
   packageName: z.coerce.string().optional(),
@@ -229,6 +230,32 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
           success: false,
           message: 'Battery status could not be read from hardware.',
         };
+      }
+
+      case 'volume': {
+        if (!ExpoAgentTools) return { success: false, message: 'Device volume controls are unavailable in this build.' };
+        try {
+          const result = await ExpoAgentTools.executeTool('set_volume', JSON.stringify({ action: params.action || 'set', value: params.value }));
+          const parsed = typeof result === 'string' ? JSON.parse(result) : result;
+          return parsed.status === 'success'
+            ? { success: true, message: `Media volume set to ${parsed.volumePercent}%.`, data: parsed }
+            : { success: false, message: parsed.message || 'Could not change device volume.' };
+        } catch (error: any) {
+          return { success: false, message: `Could not change volume: ${error.message}` };
+        }
+      }
+
+      case 'brightness': {
+        if (!ExpoAgentTools) return { success: false, message: 'Device brightness controls are unavailable in this build.' };
+        try {
+          const result = await ExpoAgentTools.executeTool('set_brightness', JSON.stringify({ value: params.value ?? 50 }));
+          const parsed = typeof result === 'string' ? JSON.parse(result) : result;
+          return parsed.status === 'success'
+            ? { success: true, message: `Screen brightness set to ${parsed.brightnessPercent}%.`, data: parsed }
+            : { success: false, message: parsed.message || 'Allow modify system settings and retry brightness.' };
+        } catch (error: any) {
+          return { success: false, message: `Could not change brightness: ${error.message}` };
+        }
       }
       
       case 'wifi':
