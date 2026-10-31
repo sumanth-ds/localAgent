@@ -156,6 +156,24 @@ export class AIOrchestrator {
       return message;
     }
 
+    // Name recall is a direct profile-memory lookup so the local model cannot
+    // replace a saved answer with a generic or invented name.
+    if (/^(?:what(?:'s|’s| is) my name(?: again)?|who am i|do you (?:know|remember) my name)\??$/i.test(sanitized.trim())) {
+      const savedName = memory.memories
+        .filter((item) => item.isActive && item.scope === 'global' && item.category === 'PROFILE')
+        .map((item) => MemoryEngine.extractPersonalName(item.factText))
+        .find((name): name is string => !!name);
+      const message = savedName
+        ? `Your name is ${savedName}.`
+        : memory.memoryEnabled
+          ? 'I don’t have your name saved yet. Tell me “My name is …” and I can remember it.'
+          : 'Saved memory is off, so I don’t have your name to recall.';
+      if (savedName) audit.logEvent('MEMORY_READ', 'Retrieved saved profile name for a direct recall question');
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      return message;
+    }
+
     // Automatically retain only clear durable statements. The encrypted vault
     // and its existing memory-enabled switch remain the user control boundary.
     const autoMemory = MemoryEngine.extractAutoMemoryCandidate(sanitized);
@@ -172,6 +190,23 @@ export class AIOrchestrator {
         lifetime: 'long_term',
       });
       if (saved) audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was saved from the conversation`);
+    }
+
+    const statedName = MemoryEngine.extractPersonalName(sanitized);
+    if (statedName) {
+      const savedName = memory.memories.find((item) => item.isActive && item.scope === 'global' &&
+        item.category === 'PROFILE' && MemoryEngine.extractPersonalName(item.factText) === statedName);
+      const message = savedName
+        ? `Got it. I’ll remember your name is ${statedName}.`
+        : memory.storageError
+          ? 'I heard your name, but the encrypted memory vault is unavailable, so I could not save it.'
+          : !memory.memoryEnabled
+            ? 'I heard your name, but saved memory is off. Turn it on in Settings to have me remember it.'
+            : 'I heard your name, but could not save it. Please check Saved memory in Settings.';
+      if (savedName) audit.logEvent('TOOL_EXEC', 'Saved user name to global profile memory');
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      return message;
     }
 
     // 1. App Control & Intent Recognition (YouTube, WhatsApp, Telegram, Google, Music, Maps, Phone)
@@ -278,24 +313,32 @@ export class AIOrchestrator {
       context.recentMessages
     );
 
-    // 4. Setup sentence chunker for TTS pipelining
+    // 4. Start local speech as soon as a complete response sentence is ready.
+    const streamSpeech = isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled;
+    if (streamSpeech) {
+      await this.tts.beginStreamingSpeech(() => {
+        if (useVoiceSessionStore.getState().status === 'SPEAKING') session.setStatus('IDLE');
+        session.setActiveTool(null);
+      });
+    }
+    let previewMode: 'pending' | 'text' | 'structured' = 'pending';
+    let previewBuffer = '';
     const chunker = new SentenceChunker((sentence) => {
-      // Streamed directly to local TTS engine
-      console.log(`[TTS Pipeline] Synthesizing sentence chunk: "${sentence}"`);
+      if (!streamSpeech) return;
+      session.setStatus('SPEAKING');
+      this.tts.enqueueStreamingSpeech(sentence);
     });
 
     // 5. Execute local AI inference
     let fullText = '';
-    let previewMode: 'pending' | 'text' | 'structured' = 'pending';
-    let previewBuffer = '';
     try {
       fullText = await this.runtime.generate(prompt, {
         onToken: (token) => {
           session.appendStreamingResponse(token);
-          chunker.appendToken(token);
-          if (!onResponseToken || previewMode === 'structured') return;
+          if (previewMode === 'structured') return;
           if (previewMode === 'text') {
-            onResponseToken(token);
+            onResponseToken?.(token);
+            chunker.appendToken(token);
             return;
           }
           previewBuffer += token;
@@ -304,13 +347,15 @@ export class AIOrchestrator {
             previewMode = 'structured';
           } else if (firstVisibleChar) {
             previewMode = 'text';
-            onResponseToken(previewBuffer);
+            onResponseToken?.(previewBuffer);
+            chunker.appendToken(previewBuffer);
             previewBuffer = '';
           }
         },
       });
       chunker.flush();
     } catch (e: any) {
+      if (streamSpeech) this.tts.finishStreamingSpeech();
       const errMsg = e.message || 'Inference error';
       session.setError(errMsg);
       return `Error: ${errMsg}`;
@@ -320,6 +365,7 @@ export class AIOrchestrator {
     const toolCall = this.extractToolCall(fullText);
 
     if (toolCall) {
+      if (streamSpeech) this.tts.cancelStreamingSpeech();
       const noteCreateAlias = ['note', 'notes', 'save_note', 'add_note', 'create_note'].includes(toolCall.tool.trim().toLowerCase());
       const runNotesCreate = toolCall.tool === 'run_skill' && toolCall.params?.skillId === 'notes' && toolCall.params?.action === 'create';
       if ((noteCreateAlias || runNotesCreate) && !DialogueIntentClassifier.isExplicitNoteCreateRequest(sanitized)) {
@@ -415,7 +461,8 @@ export class AIOrchestrator {
         return toolErr;
       }
     } else {
-      this.speakIfVoice(fullText, isVoiceInput, session, 1000);
+      if (streamSpeech) this.tts.finishStreamingSpeech();
+      else this.speakIfVoice(fullText, isVoiceInput, session, 1000);
       return fullText;
     }
   }

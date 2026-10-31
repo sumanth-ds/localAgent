@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, BackHandler, ToastAndroid, Platform } from 'react-native';
+import { View, StyleSheet, BackHandler, ToastAndroid, Platform, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
@@ -24,16 +24,21 @@ export const AppNavigator: React.FC = () => {
   };
 
   useEffect(() => {
-    let mounted = true;
-    try {
-      const result = ExpoVoiceService?.consumeAssistantInvocation?.();
-      if (mounted && result?.invoked) {
-        setActiveTab('voice');
-        setAssistantTranscript(result.transcript || '');
-        setAssistantInvocationKey((key) => key + 1);
-      }
-    } catch {}
-    return () => { mounted = false; };
+    const consumeInvocation = () => {
+      try {
+        const result = ExpoVoiceService?.consumeAssistantInvocation?.();
+        if (result?.invoked) {
+          setActiveTab('voice');
+          setAssistantTranscript(result.transcript || '');
+          setAssistantInvocationKey((key) => key + 1);
+        }
+      } catch {}
+    };
+    consumeInvocation();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') consumeInvocation();
+    });
+    return () => subscription.remove();
   }, []);
 
   useEffect(() => {

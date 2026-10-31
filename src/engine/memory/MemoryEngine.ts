@@ -78,7 +78,7 @@ export class MemoryEngine {
     const value = text.trim().replace(/[.!?]+$/, '');
     if (!value || value.length > 240 || /\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record)\b/i.test(value)) return null;
     const candidates: Array<{ pattern: RegExp; scope: 'global' | 'project' | 'conversation'; category: import('../../types/memory').MemoryCategory; kind: import('../../types/memory').MemoryKind; importance: number }> = [
-      { pattern: /^(?:my name is|i am called)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.85 },
+      { pattern: /^(?:my name (?:is|'s)|i am called|call me)\s+[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,4}$/iu, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.9 },
       { pattern: /^(?:i am|i'm|i work as)\s+(?:a |an )?(?:software|product|project|data|design|marketing|sales|student|teacher|doctor|engineer|developer|manager|founder|writer|researcher|analyst|consultant|parent|freelancer)\b.{0,100}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
       { pattern: /^(?:i live in|i'm based in|i am based in|i speak|my preferred language is)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.78 },
       { pattern: /^(?:i prefer|i like|my preference is|my preferred .{2,32} is)\s+(?!to\b).{2,160}$/i, scope: 'global', category: 'PREFERENCE', kind: 'preference', importance: 0.82 },
@@ -90,6 +90,11 @@ export class MemoryEngine {
     const match = candidates.find((candidate) => candidate.pattern.test(value));
     if (!match) return null;
     return { factText: value, category: match.category, kind: match.kind, scope: match.scope, confidence: 0.82, importance: match.importance };
+  }
+
+  static extractPersonalName(factText: string): string | null {
+    const match = factText.trim().match(/^(?:my name (?:is|'s)|i am called|call me)\s+([\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,4})[.!]?$/iu);
+    return match?.[1]?.trim() || null;
   }
 
   static parseCommand(text: string): MemoryCommand | null {

@@ -190,9 +190,24 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         AsyncFunction("openVoiceAssistantSettings") {
             val context = appContext.reactContext ?: return@AsyncFunction false
             try {
-                context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                true
-            } catch (_: Exception) { false }
+                // Some OEM role-request activities close without showing a chooser.
+                // Default apps settings exposes the Digital assistant app selector
+                // and works on devices where the role request UI is unavailable.
+                val settingsIntents = listOf(
+                    Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+                    Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+                )
+                for (intent in settingsIntents) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (intent.resolveActivity(context.packageManager) != null) {
+                        context.startActivity(intent)
+                        return@AsyncFunction true
+                    }
+                }
+                false
+            } catch (_: Exception) {
+                false
+            }
         }
 
         Function("consumeAssistantInvocation") {

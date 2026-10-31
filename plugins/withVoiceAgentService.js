@@ -66,7 +66,7 @@ module.exports = function withVoiceAgentService(config) {
     const path = require('path');
     const resourceDirectory = path.join(config.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'xml');
     fs.mkdirSync(resourceDirectory, { recursive: true });
-    fs.writeFileSync(path.join(resourceDirectory, 'voice_interaction_service.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"\n    android:sessionService="com.localagent/expo.modules.voiceservice.LocalAssistantSessionService"\n    android:recognitionService="com.localagent/expo.modules.voiceservice.LocalAssistantRecognitionService"\n    android:supportsAssist="false"\n    android:supportsLaunchVoiceAssistFromKeyguard="true" />\n`);
+    fs.writeFileSync(path.join(resourceDirectory, 'voice_interaction_service.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"\n    android:sessionService="com.localagent/expo.modules.voiceservice.LocalAssistantSessionService"\n    android:recognitionService="com.localagent/expo.modules.voiceservice.LocalAssistantRecognitionService"\n    android:supportsAssist="true"\n    android:supportsLaunchVoiceAssistFromKeyguard="true" />\n`);
     return config;
   }]);
 };

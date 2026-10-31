@@ -18,6 +18,8 @@ export class NativeSpeechEngine {
   private activeSubscriptions: { remove: () => void }[] = [];
   private isSpeaking = false;
   private ttsCompletionListeners = new Set<() => void>();
+  private ttsProgressListeners = new Set<() => void>();
+  private isQueuedSpeechActive = false;
 
   private constructor() {
     this.setupEventListeners();
@@ -117,14 +119,16 @@ export class NativeSpeechEngine {
       this.activeSubscriptions.push(
         emitter.addListener('onTtsDone', () => {
           this.isSpeaking = false;
-        this.notifyTtsComplete();
+        this.notifyTtsProgress();
+        if (!this.isQueuedSpeechActive) this.notifyTtsComplete();
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onTtsError', () => {
           this.isSpeaking = false;
-        this.notifyTtsComplete();
+        this.notifyTtsProgress();
+        if (!this.isQueuedSpeechActive) this.notifyTtsComplete();
         })
       );
     } catch (e) {
@@ -150,6 +154,31 @@ export class NativeSpeechEngine {
   onTtsComplete(listener: () => void): () => void {
     this.ttsCompletionListeners.add(listener);
     return () => this.ttsCompletionListeners.delete(listener);
+  }
+
+  onTtsProgress(listener: () => void): () => void {
+    this.ttsProgressListeners.add(listener);
+    return () => this.ttsProgressListeners.delete(listener);
+  }
+
+  beginQueuedSpeech(): void {
+    this.isQueuedSpeechActive = true;
+  }
+
+  finishQueuedSpeech(): void {
+    if (!this.isQueuedSpeechActive) return;
+    this.isQueuedSpeechActive = false;
+    this.notifyTtsComplete();
+  }
+
+  cancelQueuedSpeech(): void {
+    this.isQueuedSpeechActive = false;
+  }
+
+  private notifyTtsProgress() {
+    const listeners = [...this.ttsProgressListeners];
+    this.ttsProgressListeners.clear();
+    listeners.forEach((listener) => listener());
   }
 
   private notifyTtsComplete() {
