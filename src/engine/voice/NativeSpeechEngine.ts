@@ -9,6 +9,8 @@ export interface STTCallbacks {
   onPartialResult?: (partialText: string) => void;
   onFinalResult?: (finalText: string) => void;
   onError?: (error: string) => void;
+  onSpeechStarted?: () => void;
+  onSpeechEnded?: () => void;
   onAssistantSpeaking?: () => void;
   onAssistantSpeechEnded?: () => void;
 }
@@ -54,6 +56,16 @@ export class NativeSpeechEngine {
         emitter.addListener('onSpeechStart', () => {
           if (this.state === 'STARTING' || this.state === 'LISTENING') {
             this.setState('RECORDING');
+            this.callbacks.onSpeechStarted?.();
+          }
+        })
+      );
+
+      this.activeSubscriptions.push(
+        emitter.addListener('onSpeechEndpoint', () => {
+          if (this.state !== 'IDLE') {
+            this.setState('PROCESSING');
+            this.callbacks.onSpeechEnded?.();
           }
         })
       );

@@ -35,6 +35,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   const [pendingToolCall, setPendingToolCall] = useState<ToolCallPayload | null>(null);
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
+  const [bargeListening, setBargeListening] = useState(false);
 
   const isListeningRef = useRef(false);
   const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -101,18 +102,39 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     speechEngine.setCallbacks({
       onStateChange: (st) => {
         if (st === 'RECORDING' || st === 'LISTENING') {
-          if (bargeMode && (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking())) return;
+          if (bargeMode && (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking())) {
+            setBargeListening(true);
+            return;
+          }
+          setBargeListening(false);
           useVoiceSessionStore.getState().setStatus('LISTENING');
         } else if (st === 'PROCESSING') {
           useVoiceSessionStore.getState().setStatus('THINKING');
         }
       },
+      onSpeechStarted: () => {
+        // Show a distinct interruption response as soon as Android's VAD
+        // detects speech. Text recognition then confirms and cuts TTS.
+        if (bargeMode && speechEngine.isCurrentlySpeaking()) {
+          useVoiceSessionStore.getState().setStatus('INTERRUPTED');
+        }
+      },
+      onSpeechEnded: () => {
+        if (!assistantSpeakingRef.current) {
+          useVoiceSessionStore.getState().setStatus('TRANSCRIBING');
+        }
+      },
       onPartialResult: (partialText) => {
         if (speechEngine.isCurrentlySpeaking() && bargeMode) {
           const assistantText = useVoiceSessionStore.getState().streamingResponse;
-          if (speechEngine.isLikelyTtsEcho(partialText, assistantText)) return;
+          if (speechEngine.isLikelyTtsEcho(partialText, assistantText)) {
+            useVoiceSessionStore.getState().setStatus('SPEAKING');
+            return;
+          }
           bargeMode = false;
+          setBargeListening(false);
           assistantSpeakingRef.current = false;
+          useVoiceSessionStore.getState().setStatus('INTERRUPTED');
           suppressSpeechEndRef.current = true;
           void orchestrator.interruptForBargeIn().finally(() => {
             setTimeout(() => { suppressSpeechEndRef.current = false; }, 250);
@@ -124,6 +146,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       onFinalResult: async (finalText) => {
         clearCaptureTimer();
         isListeningRef.current = false;
+        setBargeListening(false);
         const ttsStillSpeaking = speechEngine.isCurrentlySpeaking();
         if (ttsStillSpeaking && bargeMode && speechEngine.isLikelyTtsEcho(
           finalText,
@@ -155,6 +178,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       onError: (err) => {
         clearCaptureTimer();
         isListeningRef.current = false;
+        setBargeListening(false);
         const lower = err.toLowerCase();
         if (
           lower.includes('no speech') ||
@@ -189,6 +213,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     if (!ok) {
       clearCaptureTimer();
       isListeningRef.current = false;
+      setBargeListening(false);
       useVoiceSessionStore.getState().setStatus('IDLE');
       return;
     }
@@ -215,12 +240,17 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   };
   assistantSpeechEndedRef.current = () => {
     assistantSpeakingRef.current = false;
+    setBargeListening(false);
     if (suppressSpeechEndRef.current) {
       suppressSpeechEndRef.current = false;
       return;
     }
     bargeCaptureAttemptedRef.current = false;
-    if (isListeningRef.current) finishFollowUpWindow();
+    if (isListeningRef.current) {
+      useVoiceSessionStore.getState().setStatus('LISTENING');
+      useVoiceSessionStore.getState().setStreamingResponse('Listening for your next question…');
+      finishFollowUpWindow();
+    }
     else void startVoiceInputRef.current(false);
   };
 
@@ -316,13 +346,16 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       case 'WAKE_DETECTED':
         return "Hey, I'm listening";
       case 'LISTENING':
-      case 'TRANSCRIBING':
         return 'Listening...';
+      case 'TRANSCRIBING':
+        return 'Understanding...';
       case 'THINKING':
       case 'EXECUTING_TOOL':
         return 'Thinking...';
       case 'SPEAKING':
         return 'Speaking...';
+      case 'INTERRUPTED':
+        return 'I’m listening';
       case 'ERROR':
         return error?.toLowerCase().includes('wake phrase') || error?.toLowerCase().includes('wake session')
           ? 'Wake phrase not detected'
@@ -338,10 +371,14 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
         return 'Wake word detected';
       case 'LISTENING':
         return 'Tap orb or mic to finish';
+      case 'TRANSCRIBING':
+        return 'Getting your words ready…';
       case 'THINKING':
         return 'Local model reasoning...';
       case 'SPEAKING':
-        return isListeningRef.current ? 'Speak to interrupt · tap to stop listening' : 'Speak anytime to interrupt';
+        return bargeListening ? 'I’m speaking and listening. Say something to interrupt.' : 'Speak anytime to interrupt';
+      case 'INTERRUPTED':
+        return 'Go ahead. I’ve paused my reply.';
       case 'ERROR':
         return wakeWordEnabled
           ? 'Tap Arm wake phrase to resume'

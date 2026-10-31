@@ -25,6 +25,8 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
         return 'processing';
       case 'SPEAKING':
         return 'speaking';
+      case 'INTERRUPTED':
+        return 'interrupted';
       case 'ERROR':
         return 'error';
       default:

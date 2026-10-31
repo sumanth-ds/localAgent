@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 
-/** Runs one explicit local wake-phrase session. A detection ends the session; it never rearms itself. */
+/** Runs the configured local wake detector; voice turns re-arm it after returning to idle. */
 export class WakeWordEngine {
   private active = false;
   private subscriptions: { remove: () => void }[] = [];

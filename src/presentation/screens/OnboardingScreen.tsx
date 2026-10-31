@@ -48,7 +48,7 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 2 OF 5</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Voice access</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>
-              Microphone access is used only when you start voice input or enable the in-app wake phrase. Android may require additional setup for background assistant use.
+              Hey Agent wake is enabled after microphone permission so you can call the assistant without touching your phone. Android shows its microphone indicator and wake notification; you can turn wake off in Settings. Background availability depends on selecting this app as your Android assistant and the phone’s battery rules.
             </Text>
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
               <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Microphone permission</Text>

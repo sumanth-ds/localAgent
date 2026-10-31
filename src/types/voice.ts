@@ -6,6 +6,7 @@ export type ConversationStatus =
   | 'THINKING'
   | 'EXECUTING_TOOL'
   | 'SPEAKING'
+  | 'INTERRUPTED'
   | 'ERROR';
 
 export interface VoiceSessionState {

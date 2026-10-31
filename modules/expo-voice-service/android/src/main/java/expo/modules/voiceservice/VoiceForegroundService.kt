@@ -12,6 +12,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -25,7 +27,7 @@ import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Explicitly user-armed, on-device wake phrase detector. One detection ends this session. */
+/** On-device wake detector; each phrase hands off to voice interaction then returns to idle hotwording. */
 class VoiceForegroundService : Service() {
     companion object {
         const val CHANNEL_ID = "voice_agent_persistent_channel"
@@ -48,6 +50,8 @@ class VoiceForegroundService : Service() {
     private val running = AtomicBoolean(false)
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var detectorThread: Thread? = null
+    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
+    @Volatile private var automaticGainControl: AutomaticGainControl? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -140,8 +144,10 @@ class VoiceForegroundService : Service() {
                         modelType = "zipformer2",
                     ),
                     keywordsFile = "$modelDir/keywords.txt",
-                    keywordsScore = 1.5f,
-                    keywordsThreshold = 0.25f,
+                    // Tune for normal room distance on phone microphones. The
+                    // per-keyword threshold in keywords.txt is the active gate.
+                    keywordsScore = 3.0f,
+                    keywordsThreshold = 0.12f,
                 ),
             )
             stream = spotter.createStream()
@@ -151,7 +157,7 @@ class VoiceForegroundService : Service() {
             )
             check(minBuffer > 0) { "This device could not initialize microphone audio" }
             val recorder = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -159,6 +165,16 @@ class VoiceForegroundService : Service() {
             )
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be opened" }
             audioRecord = recorder
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) { noiseSuppressor = null }
+            try {
+                if (AutomaticGainControl.isAvailable()) {
+                    automaticGainControl = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) { automaticGainControl = null }
             recorder.startRecording()
             sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
 
@@ -201,6 +217,10 @@ class VoiceForegroundService : Service() {
             try { audioRecord?.stop() } catch (_: Exception) {}
             try { audioRecord?.release() } catch (_: Exception) {}
             audioRecord = null
+            try { noiseSuppressor?.release() } catch (_: Exception) {}
+            noiseSuppressor = null
+            try { automaticGainControl?.release() } catch (_: Exception) {}
+            automaticGainControl = null
             try { stream?.release() } catch (_: Exception) {}
             try { spotter?.release() } catch (_: Exception) {}
             releaseWakeLock()

@@ -9,6 +9,7 @@ export type VoiceVisualizerState =
   | 'listening'
   | 'processing'
   | 'speaking'
+  | 'interrupted'
   | 'error';
 
 interface VoiceVisualizerProps {
@@ -100,6 +101,16 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({
       });
     }
   }, [state, breathAnim, rippleScale, rippleOpacity]);
+
+  useEffect(() => {
+    if (state !== 'interrupted') return;
+    rippleScale.setValue(1);
+    rippleOpacity.setValue(0.8);
+    Animated.parallel([
+      Animated.timing(rippleScale, { toValue: 1.45, duration: 220, useNativeDriver: true }),
+      Animated.timing(rippleOpacity, { toValue: 0, duration: 320, useNativeDriver: true }),
+    ]).start();
+  }, [state, rippleScale, rippleOpacity]);
 
   // ─── 3. Listening State: Audio Reactive Spring & Waveform ──────────────────
   useEffect(() => {
@@ -204,6 +215,12 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({
           core: theme.accentPrimary, // Indigo
           glow: 'rgba(99, 102, 241, 0.45)',
           outer: 'rgba(99, 102, 241, 0.22)',
+        };
+      case 'interrupted':
+        return {
+          core: theme.accentSecondary,
+          glow: 'rgba(16, 185, 129, 0.42)',
+          outer: 'rgba(16, 185, 129, 0.2)',
         };
       case 'error':
         return {
