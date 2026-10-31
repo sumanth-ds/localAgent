@@ -90,7 +90,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
                 style={[styles.closeModalBtn, { backgroundColor: theme.accentPrimary }]}
                 onPress={() => setExportModalVisible(false)}
               >
-                <Text style={styles.closeModalText}>Close</Text>
+                <Text style={[styles.closeModalText, { color: theme.primaryActionText }]}>Close</Text>
               </TouchableOpacity>
             </View>
           </View>

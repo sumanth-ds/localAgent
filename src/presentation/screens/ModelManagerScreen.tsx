@@ -64,7 +64,7 @@ export const ModelManagerScreen: React.FC = () => {
         {!isActive && !isDownloading && (
           <View style={styles.btnRow}>
             <TouchableOpacity style={[styles.switchBtn, { backgroundColor: theme.accentPrimary }]} onPress={() => setActiveModel(item.id)}>
-              <Text style={styles.switchBtnText}>Set as Active</Text>
+              <Text style={[styles.switchBtnText, { color: theme.primaryActionText }]}>Set as Active</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]} onPress={() => handleDownload(item.id)}>

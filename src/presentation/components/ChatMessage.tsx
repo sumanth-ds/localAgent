@@ -68,8 +68,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                 ? [
                     styles.userBubble,
                     {
-                      backgroundColor: theme.isDark ? '#20263E' : '#EEF2FF',
-                      borderColor: theme.isDark ? '#313A5C' : '#C7D2FE',
+                      backgroundColor: theme.isDark ? '#20232B' : '#EEF2FF',
+                      borderColor: theme.isDark ? '#343943' : '#C7D2FE',
                     },
                   ]
                 : [styles.assistantBubble, message.isError && { backgroundColor: theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2', borderColor: theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA' }],

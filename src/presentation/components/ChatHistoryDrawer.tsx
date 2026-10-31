@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   FlatList,
   TextInput,
-  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
@@ -39,6 +38,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   } = useConversationStore();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [pendingConfirmation, setPendingConfirmation] = useState<
+    { type: 'delete'; id: string; title: string } | { type: 'clear' } | null
+  >(null);
 
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
@@ -61,33 +63,11 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   };
 
   const handleConfirmDelete = (id: string, title: string) => {
-    Alert.alert(
-      'Delete Conversation',
-      `Delete "${title}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => deleteConversation(id),
-        },
-      ]
-    );
+    setPendingConfirmation({ type: 'delete', id, title });
   };
 
   const handleConfirmClearAll = () => {
-    Alert.alert(
-      'Clear All Conversations',
-      'Remove all saved conversations from this device?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: () => clearAllConversations(),
-        },
-      ]
-    );
+    setPendingConfirmation({ type: 'clear' });
   };
 
   const renderItem = ({ item }: { item: Conversation }) => {
@@ -151,7 +131,10 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       visible={visible}
       animationType="fade"
       transparent={true}
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        if (pendingConfirmation) setPendingConfirmation(null);
+        else onClose();
+      }}
     >
       <View style={styles.overlay}>
         <TouchableOpacity
@@ -187,7 +170,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="New chat"
               >
-                <AppIcon name="plus" size={20} color="#FFFFFF" />
+                <AppIcon name="plus" size={20} color={theme.primaryActionText} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -295,6 +278,62 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           )}
         </View>
       </View>
+      {pendingConfirmation && (
+        <View style={styles.confirmationOverlay}>
+          <TouchableOpacity
+            style={styles.confirmationBackdrop}
+            activeOpacity={1}
+            onPress={() => setPendingConfirmation(null)}
+            accessibilityLabel="Cancel confirmation"
+          />
+          <View
+            style={[
+              styles.confirmationDialog,
+              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
+            ]}
+            accessibilityRole="alert"
+          >
+            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentDanger + '20' }]}>
+              <AppIcon name="trash" size={20} color={theme.accentDanger} />
+            </View>
+            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+              {pendingConfirmation.type === 'delete' ? 'Delete this conversation?' : 'Clear all conversations?'}
+            </Text>
+            <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
+              {pendingConfirmation.type === 'delete'
+                ? `“${pendingConfirmation.title}” and its messages will be permanently removed from this device.`
+                : 'All saved conversations and their messages will be permanently removed from this device.'}
+            </Text>
+            <View style={styles.confirmationActions}>
+              <TouchableOpacity
+                style={[styles.confirmationButton, styles.cancelConfirmationButton, { borderColor: theme.border }]}
+                onPress={() => setPendingConfirmation(null)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.confirmationButton, { backgroundColor: theme.accentDanger }]}
+                onPress={() => {
+                  if (pendingConfirmation.type === 'delete') {
+                    deleteConversation(pendingConfirmation.id);
+                  } else {
+                    clearAllConversations();
+                  }
+                  setPendingConfirmation(null);
+                }}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+              >
+                <Text style={styles.deleteConfirmationText}>
+                  {pendingConfirmation.type === 'delete' ? 'Delete chat' : 'Clear all'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
     </Modal>
   );
 };
@@ -459,5 +498,76 @@ const styles = StyleSheet.create({
   clearAllText: {
     ...Typography.smallMeta,
     fontWeight: '600',
+  },
+  confirmationOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: DesignTokens.spacing.xl,
+    zIndex: 2,
+  },
+  confirmationBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.68)',
+  },
+  confirmationDialog: {
+    width: '100%',
+    maxWidth: 380,
+    padding: DesignTokens.spacing.xl,
+    borderRadius: DesignTokens.borderRadius.xl,
+    borderWidth: 1,
+    elevation: 12,
+  },
+  confirmationIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: DesignTokens.spacing.md,
+  },
+  confirmationTitle: {
+    ...Typography.sectionTitle,
+    fontSize: 18,
+    marginBottom: DesignTokens.spacing.xs,
+  },
+  confirmationDescription: {
+    ...Typography.secondary,
+    lineHeight: 21,
+    marginBottom: DesignTokens.spacing.xl,
+  },
+  confirmationActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: DesignTokens.spacing.sm,
+  },
+  confirmationButton: {
+    minWidth: 104,
+    minHeight: 44,
+    paddingHorizontal: DesignTokens.spacing.md,
+    borderRadius: DesignTokens.borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelConfirmationButton: {
+    borderWidth: 1,
+    backgroundColor: 'transparent',
+  },
+  cancelConfirmationText: {
+    ...Typography.bodyMedium,
+    fontSize: 14,
+  },
+  deleteConfirmationText: {
+    ...Typography.bodyMedium,
+    color: '#FFFFFF',
+    fontSize: 14,
   },
 });

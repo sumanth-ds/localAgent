@@ -9,7 +9,7 @@ export const SimulationModeBanner: React.FC = () => {
 
   return (
     <View style={[styles.banner, { backgroundColor: theme.activeTabBg, borderColor: theme.cardBorder }]}>
-      <Text style={[styles.badge, { backgroundColor: theme.accentPrimary, color: '#FFFFFF' }]}>SIMULATION</Text>
+      <Text style={[styles.badge, { backgroundColor: theme.accentPrimary, color: theme.primaryActionText }]}>SIMULATION</Text>
       <Text style={[styles.text, { color: theme.textSecondary }]}>
         On-device inference requires the installed Android app build.
       </Text>

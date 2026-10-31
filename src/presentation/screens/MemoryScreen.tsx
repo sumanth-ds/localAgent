@@ -113,7 +113,7 @@ export const MemoryScreen: React.FC = () => {
       <TextInput style={[styles.searchBar, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder="Search this memory section" placeholderTextColor={theme.textMuted} value={search} onChangeText={setSearch} />
       <View style={styles.addSection}>
         <TextInput style={[styles.input, styles.newFactInput, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder={`Add ${scope} memory…`} placeholderTextColor={theme.textMuted} value={newFact} onChangeText={setNewFact} multiline />
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: theme.accentPrimary }]} onPress={addFact}><Text style={styles.addBtnText}>Save</Text></TouchableOpacity>
+        <TouchableOpacity style={[styles.addBtn, { backgroundColor: theme.accentPrimary }]} onPress={addFact}><Text style={[styles.addBtnText, { color: theme.primaryActionText }]}>Save</Text></TouchableOpacity>
       </View>
 
       <View style={styles.listHeader}>

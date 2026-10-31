@@ -48,7 +48,7 @@ export const PrivacyDashboardScreen: React.FC = () => {
       case 'SECURITY_VIOLATION':
         return DesignTokens.colors.error;
       case 'MIC_ACCESS':
-        return DesignTokens.colors.accentPrimary;
+        return theme.accentPrimary;
       case 'TOOL_EXEC':
         return DesignTokens.colors.warning;
       case 'MEMORY_READ':
@@ -105,10 +105,10 @@ export const PrivacyDashboardScreen: React.FC = () => {
               <Text style={[styles.modalJson, { color: theme.textSecondary }]}>{exportedContent}</Text>
             </ScrollView>
             <TouchableOpacity
-              style={styles.closeBtn}
+              style={[styles.closeBtn, { backgroundColor: theme.accentPrimary }]}
               onPress={() => setExportModalVisible(false)}
             >
-              <Text style={styles.closeBtnText}>Close</Text>
+              <Text style={[styles.closeBtnText, { color: theme.primaryActionText }]}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>

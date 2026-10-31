@@ -56,8 +56,8 @@ export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShor
             activeOpacity={0.8}
             accessibilityLabel="Open 14 Skills Hub"
           >
-            <AppIcon name="apps" size={13} color="#FFFFFF" />
-            <Text style={styles.hubPillText}>14 Skills Hub</Text>
+            <AppIcon name="apps" size={13} color={theme.primaryActionText} />
+            <Text style={[styles.hubPillText, { color: theme.primaryActionText }]}>14 Skills Hub</Text>
           </TouchableOpacity>
         )}
 
@@ -102,7 +102,6 @@ const styles = StyleSheet.create({
   },
   hubPillText: {
     ...Typography.smallMeta,
-    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 11,
   },

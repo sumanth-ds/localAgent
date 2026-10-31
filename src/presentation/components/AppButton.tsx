@@ -68,7 +68,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
     if (disabled) return theme.textMuted;
     switch (variant) {
       case 'primary':
-        return '#FFFFFF';
+        return theme.primaryActionText;
       case 'secondary':
         return theme.textPrimary;
       case 'danger':

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 
 interface UndoSnackbarProps {
   visible: boolean;
@@ -15,6 +15,7 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   onUndo,
   onDismiss,
 }) => {
+  const theme = useTheme();
   const slideAnim = useRef(new Animated.Value(80)).current;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -44,12 +45,12 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   if (!visible) return null;
 
   return (
-    <Animated.View style={[styles.container, { transform: [{ translateY: slideAnim }] }]}>
-      <Text style={styles.message} numberOfLines={1}>
+    <Animated.View style={[styles.container, { backgroundColor: theme.surfaceElevated, borderColor: theme.accentPrimary, transform: [{ translateY: slideAnim }] }]}>
+      <Text style={[styles.message, { color: theme.textPrimary }]} numberOfLines={1}>
         {message}
       </Text>
-      <TouchableOpacity style={styles.undoBtn} onPress={onUndo}>
-        <Text style={styles.undoText}>UNDO</Text>
+      <TouchableOpacity style={[styles.undoBtn, { backgroundColor: theme.accentPrimary }]} onPress={onUndo}>
+        <Text style={[styles.undoText, { color: theme.primaryActionText }]}>UNDO</Text>
       </TouchableOpacity>
     </Animated.View>
   );
@@ -76,20 +77,17 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
   message: {
-    color: DesignTokens.colors.textPrimary,
     fontSize: 13,
     fontWeight: '500',
     flex: 1,
     marginRight: 8,
   },
   undoBtn: {
-    backgroundColor: DesignTokens.colors.accentPrimary,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 6,
   },
   undoText: {
-    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 12,
   },

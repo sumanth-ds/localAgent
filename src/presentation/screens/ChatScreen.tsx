@@ -47,8 +47,9 @@ const PROMPT_SUGGESTIONS = [
 
 export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
+  keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
-}> = ({ keyboardVisible = false, onKeyboardVisibilityChange }) => {
+}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange }) => {
   const theme = useTheme();
   const { width: viewportWidth } = useWindowDimensions();
   const expandedComposerHeight = Math.min(196, Math.max(120, Math.round(viewportWidth * 0.28)));
@@ -83,6 +84,8 @@ export const ChatScreen: React.FC<{
       .slice(0, 5);
 
   const flatListRef = useRef<FlatList>(null);
+  const rootHeightBeforeKeyboardRef = useRef(0);
+  const [windowResizesForKeyboard, setWindowResizesForKeyboard] = useState(false);
 
 
 
@@ -339,16 +342,29 @@ export const ChatScreen: React.FC<{
         accessibilityLabel="Send message"
       >
         {isGenerating ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={theme.primaryActionText} />
         ) : (
-          <AppIcon name="send" size={18} color={canSend ? '#FFFFFF' : theme.textMuted} />
+          <AppIcon name="send" size={18} color={canSend ? theme.primaryActionText : theme.textMuted} />
         )}
       </TouchableOpacity>
     </View>
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      style={[styles.root, { backgroundColor: theme.background }]}
+      onLayout={(event) => {
+        const height = event.nativeEvent.layout.height;
+        if (!keyboardVisible) {
+          rootHeightBeforeKeyboardRef.current = height;
+          setWindowResizesForKeyboard(false);
+          return;
+        }
+        if (rootHeightBeforeKeyboardRef.current > 0) {
+          setWindowResizesForKeyboard(rootHeightBeforeKeyboardRef.current - height > 80);
+        }
+      }}
+    >
       <KeyboardAvoidingView
         style={[styles.kavFlex, { paddingBottom: keyboardVisible ? 0 : 84 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -384,7 +400,9 @@ export const ChatScreen: React.FC<{
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
-            keyboardVisible && { paddingBottom: expandedComposerHeight + DesignTokens.spacing.xl },
+            keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
+              paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl,
+            },
           ]}
           ListEmptyComponent={
             <EmptyState
@@ -406,9 +424,9 @@ export const ChatScreen: React.FC<{
         <View
           style={[
             styles.composerContainer,
-            keyboardVisible && Platform.OS === 'android' && [
+            keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && [
               styles.composerContainerKeyboard,
-              { bottom: DesignTokens.spacing.sm },
+              { bottom: keyboardHeight },
             ],
             {
               backgroundColor: theme.background,

@@ -39,7 +39,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           onPress={onAction}
           activeOpacity={0.8}
         >
-          <Text style={styles.actionText}>{actionLabel}</Text>
+          <Text style={[styles.actionText, { color: theme.primaryActionText }]}>{actionLabel}</Text>
         </TouchableOpacity>
       )}
 
@@ -108,7 +108,6 @@ const styles = StyleSheet.create({
   },
   actionText: {
     ...Typography.bodyMedium,
-    color: '#FFFFFF',
   },
   suggestionsContainer: {
     width: '100%',

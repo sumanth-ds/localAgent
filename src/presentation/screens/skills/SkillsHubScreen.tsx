@@ -112,7 +112,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
             }
           }}
         >
-          <Text style={styles.actionBtnText}>Save Note</Text>
+          <Text style={[styles.actionBtnText, { color: theme.primaryActionText }]}>Save Note</Text>
         </TouchableOpacity>
       </View>
 
@@ -162,7 +162,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
             }
           }}
         >
-          <Text style={styles.actionBtnText}>Add Priority Task</Text>
+          <Text style={[styles.actionBtnText, { color: theme.primaryActionText }]}>Add Priority Task</Text>
         </TouchableOpacity>
       </View>
 
