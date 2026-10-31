@@ -22,10 +22,18 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
+  const messageColor = message.isError ? theme.accentDanger : isUser ? theme.isDark ? '#FFFFFF' : '#25234A' : theme.textPrimary;
 
   return (
     <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
       <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
+        {!isUser && message.text.trim().length > 0 ? (
+          <View style={styles.assistantMetaRow}>
+            <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
+            <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
+            {!message.isStreaming ? <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
+          </View>
+        ) : null}
         {/* 1. Inline Tool Execution Cards (along with chat flow) */}
         {!isUser && message.toolInvocations && message.toolInvocations.length > 0 && (
           <View style={styles.inlineToolGroup}>
@@ -61,27 +69,12 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                       borderColor: theme.isDark ? '#313A5C' : '#C7D2FE',
                     },
                   ]
-                : [
-                    styles.assistantBubble,
-                  ],
+                : [styles.assistantBubble, message.isError && { backgroundColor: theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2', borderColor: theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA' }],
             ]}
           >
-            <Text
-              style={[
-                styles.messageText,
-                {
-                  color: isUser
-                    ? theme.isDark ? '#FFFFFF' : '#1E1B4B'
-                    : theme.textPrimary,
-                },
-              ]}
-            >
-              {message.text}
-              {message.isStreaming && (
-                <Text style={{ color: theme.accentPrimary }}> ▋</Text>
-              )}
-            </Text>
-
+            <FormattedMessage text={message.text} color={messageColor} theme={theme} />
+            {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
+            {isUser && !message.isStreaming ? <Text style={[styles.userTimestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
           </View>
         )}
         {message.isError && onRetry && (
@@ -94,6 +87,68 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
     </View>
   );
 };
+
+type MessageTheme = ReturnType<typeof useTheme>;
+
+const FormattedMessage: React.FC<{ text: string; color: string; theme: MessageTheme }> = ({ text, color, theme }) => {
+  const lines = text.split('\n');
+  const blocks: Array<{ type: 'paragraph' | 'heading' | 'bullet' | 'number' | 'quote' | 'code' | 'spacer'; text: string; level?: number; marker?: string }> = [];
+  let paragraph: string[] = [];
+  let codeLines: string[] = [];
+  let inCode = false;
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push({ type: 'paragraph', text: paragraph.join('\n') });
+      paragraph = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      if (inCode) {
+        blocks.push({ type: 'code', text: codeLines.join('\n') });
+        codeLines = [];
+      } else flushParagraph();
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) { codeLines.push(line); continue; }
+    if (!line.trim()) { flushParagraph(); if (blocks.length && blocks[blocks.length - 1].type !== 'spacer') blocks.push({ type: 'spacer', text: '' }); continue; }
+    const heading = line.match(/^\s*(#{1,3})\s+(.+)$/);
+    const bullet = line.match(/^\s*[-*•]\s+(.+)$/);
+    const number = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (heading || bullet || number || quote) {
+      flushParagraph();
+      if (heading) blocks.push({ type: 'heading', text: heading[2], level: heading[1].length });
+      else if (bullet) blocks.push({ type: 'bullet', text: bullet[1] });
+      else if (number) blocks.push({ type: 'number', text: number[1], marker: number[0].match(/^\s*(\d+[.)])/)?.[1] });
+      else if (quote) blocks.push({ type: 'quote', text: quote[1] });
+    } else paragraph.push(line);
+  }
+  if (inCode) blocks.push({ type: 'code', text: codeLines.join('\n') });
+  flushParagraph();
+
+  return <View style={styles.formattedContent}>
+    {blocks.map((block, index) => {
+      if (block.type === 'spacer') return <View key={`s${index}`} style={styles.blockSpacer} />;
+      if (block.type === 'code') return <View key={`c${index}`} style={[styles.codeBlock, { backgroundColor: theme.isDark ? '#11131B' : '#F0F2F7', borderColor: theme.border }]}><Text selectable style={[styles.codeText, { color }]}>{block.text}</Text></View>;
+      if (block.type === 'bullet' || block.type === 'number') return <View key={`l${index}`} style={styles.listRow}><Text style={[styles.listMarker, { color: theme.accentPrimary }]}>{block.type === 'bullet' ? '•' : block.marker}</Text><Text selectable style={[styles.messageText, styles.listText, { color }]}>{renderInline(block.text, color, theme)}</Text></View>;
+      if (block.type === 'quote') return <View key={`q${index}`} style={[styles.quoteBlock, { borderLeftColor: theme.accentPrimary }]}><Text selectable style={[styles.messageText, { color: theme.textSecondary, fontStyle: 'italic' }]}>{renderInline(block.text, color, theme)}</Text></View>;
+      if (block.type === 'heading') return <Text key={`h${index}`} selectable style={[styles.heading, { color, fontSize: block.level === 1 ? 20 : block.level === 2 ? 18 : 16 }]}>{renderInline(block.text, color, theme)}</Text>;
+      return <Text key={`p${index}`} selectable style={[styles.messageText, { color }]}>{renderInline(block.text, color, theme)}</Text>;
+    })}
+  </View>;
+};
+
+function renderInline(text: string, color: string, theme: MessageTheme): React.ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g).filter(Boolean).map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**')) return <Text key={index} style={{ fontWeight: '700' }}>{part.slice(2, -2)}</Text>;
+    if (part.startsWith('*') && part.endsWith('*')) return <Text key={index} style={{ fontStyle: 'italic' }}>{part.slice(1, -1)}</Text>;
+    if (part.startsWith('`') && part.endsWith('`')) return <Text key={index} style={{ color: theme.accentPrimary, fontFamily: 'monospace', backgroundColor: theme.surfaceElevated }}>{part.slice(1, -1)}</Text>;
+    return <Text key={index} style={{ color }}>{part}</Text>;
+  });
+}
 
 const styles = StyleSheet.create({
   wrapper: {
@@ -119,6 +174,10 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'flex-start',
   },
+  assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 7 },
+  assistantAvatar: { width: 23, height: 23, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  assistantLabel: { fontSize: 12, fontWeight: '700' },
+  timestamp: { fontSize: 11, marginLeft: 3 },
   inlineToolGroup: {
     width: '100%',
     marginBottom: 6,
@@ -141,12 +200,29 @@ const styles = StyleSheet.create({
   },
   assistantBubble: {
     width: '100%',
-    paddingHorizontal: 0,
-    paddingVertical: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderTopLeftRadius: 5,
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    borderWidth: 1,
   },
+  formattedContent: { width: '100%' },
   messageText: {
     ...Typography.body,
-    letterSpacing: 0.1,
+    letterSpacing: 0,
+  },
+  heading: { fontSize: 18, fontWeight: '700', lineHeight: 25, marginTop: 5, marginBottom: 3 },
+  blockSpacer: { height: 7 },
+  listRow: { flexDirection: 'row', alignItems: 'flex-start', paddingLeft: 3, paddingRight: 2, marginVertical: 2 },
+  listMarker: { width: 18, fontSize: 15, lineHeight: 22, fontWeight: '700' },
+  listText: { flex: 1 },
+  quoteBlock: { borderLeftWidth: 3, paddingLeft: 10, marginVertical: 4 },
+  codeBlock: { width: '100%', padding: 11, borderRadius: 10, borderWidth: 1, marginVertical: 5 },
+  codeText: { fontSize: 12, lineHeight: 18, fontFamily: 'monospace' },
+  streamingCursor: { fontSize: 16, marginTop: 2 },
+  userTimestamp: { alignSelf: 'flex-end', marginTop: 4, fontSize: 10,
   },
   retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
   retryText: { ...Typography.secondary, fontWeight: '500' },
