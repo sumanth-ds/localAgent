@@ -177,7 +177,6 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
         await PermissionsAndroid.requestMultiple([
           PermissionsAndroid.PERMISSIONS.SEND_SMS,
           PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
-          PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
         ]);
       } catch (e) {
         console.warn('[SMSSkill] Permission request error:', e);

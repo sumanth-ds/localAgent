@@ -18,7 +18,6 @@ export class SMSHandler extends BaseAppHandler {
         await PermissionsAndroid.requestMultiple([
           PermissionsAndroid.PERMISSIONS.SEND_SMS,
           PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
-          PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
         ]);
       } catch (e) {
         console.warn('[SMSHandler] Permission request error:', e);

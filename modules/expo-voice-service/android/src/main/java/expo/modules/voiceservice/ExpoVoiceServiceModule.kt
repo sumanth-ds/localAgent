@@ -181,8 +181,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         AsyncFunction("pauseWakeWordDetection") {
             val context = appContext.reactContext ?: return@AsyncFunction false
             try {
-                ContextCompat.startForegroundService(
-                    context,
+                context.startService(
                     Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_PAUSE_WAKE),
                 )
             } catch (_: Exception) { return@AsyncFunction false }

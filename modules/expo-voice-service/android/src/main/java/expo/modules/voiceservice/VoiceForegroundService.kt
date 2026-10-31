@@ -87,7 +87,7 @@ class VoiceForegroundService : Service() {
                     PowerManager.PARTIAL_WAKE_LOCK,
                     "LocalAgent:WakeWord"
                 ).also { it.acquire() }
-                detectorThread = Thread({ detectWakePhrase() }, "LocalAgent-KWS").also {
+                detectorThread = Thread({ detectWakePhrase(startId) }, "LocalAgent-KWS").also {
                     it.priority = Thread.NORM_PRIORITY - 1
                     it.start()
                 }
@@ -130,7 +130,7 @@ class VoiceForegroundService : Service() {
             .build()
     }
 
-    private fun detectWakePhrase() {
+    private fun detectWakePhrase(serviceStartId: Int) {
         AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO)
         var spotter: KeywordSpotter? = null
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
@@ -207,7 +207,7 @@ class VoiceForegroundService : Service() {
             }
         } catch (error: Exception) {
             if (running.get()) reportError(error.message ?: "Wake phrase detector failed")
-            stopSelf()
+            stopSelf(serviceStartId)
         } finally {
             running.set(false)
             try { audioRecord?.stop() } catch (_: Exception) {}
@@ -230,7 +230,7 @@ class VoiceForegroundService : Service() {
                     postWakeDetectedNotification()
                 }
             }
-            stopSelf()
+            stopSelf(serviceStartId)
         }
     }
 

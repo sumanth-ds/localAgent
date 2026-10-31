@@ -260,7 +260,7 @@ export const ChatScreen: React.FC<{
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         style={[styles.kavFlex, { paddingBottom: keyboardVisible ? 0 : 84 }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
         {/* Top Header with Embedded History Drawer Access */}

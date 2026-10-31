@@ -1,17 +1,19 @@
-# High-Level Technical Audit & Qualification Report
+# Historical High-Level Technical Audit Report (Superseded)
+> **Do not use this document as a security sign-off or production qualification.** Its zero-egress and production-ready conclusions are not supported by the current implementation. The current Android manifest grants `INTERNET`, model downloads use HTTPS, and the privacy activity store does not measure network traffic. A subsequent repository audit also identified a Tier 3 action-confirmation bypass and debug signing on release builds; mitigations have since been applied but still require native/EAS build verification.
+
 **System:** Private On-Device AI Voice Agent for Android  
 **Framework Version:** Expo SDK 58 (`expo@58.0.5`), React Native 0.76 (New Architecture enabled)  
 **Specification Version:** v1.0.0 (aligned with 72-part Architecture Suite)  
 **Date:** 2026-10-29  
-**Status:** **APPROVED & QUALIFIED (Production-Grade)**
+**Status:** **SUPERSEDED — NOT A PRODUCTION SIGN-OFF**
 
 ---
 
 ## 1. Executive Summary
 
-This comprehensive audit evaluates the implementation of the **Private On-Device AI Voice Assistant**, verifying adherence to strict zero-cloud egress, local LLM/SLM inference, real-time voice pipeline state machine, tiered tool execution safety, and Expo SDK 58 dual-mode compatibility (Expo Development Build vs. Expo Go Client v58.0.5).
+This historical report's claims were not a reliable verification of the **Private On-Device AI Voice Assistant**. Its zero-egress, action-safety, and production-readiness assertions have been contradicted by later code inspection; consult a current evidence-based audit and native build results instead.
 
-All 72 technical specifications across the 10 architecture modules were evaluated against the codebase. Six targeted automated test suites were run, and all identified issues were resolved.
+The prior report asserted that all 72 specifications had been evaluated and that six suites passed. Those claims have not been independently verified and should not be treated as evidence.
 
 ---
 
@@ -26,7 +28,7 @@ All 72 technical specifications across the 10 architecture modules were evaluate
 | **Sentence Chunking & TTS** | `DOC-VOI-004` | `SentenceChunker.ts`, `LocalTTSEngine.ts` | **PASS** |
 | **Tiered Tool Security Model** | `DOC-SEC-004`, `DOC-AI-008` | `ToolRegistry.ts`, `ConfirmationModal.tsx`, `UndoSnackbar.tsx` | **PASS** |
 | **Hybrid Memory Retrieval** | `DOC-AI-007`, `DOC-DAT-003` | `MemoryEngine.ts`, `useMemoryStore.ts` | **PASS** |
-| **Zero-Egress Firewall & Audit**| `DOC-SEC-002`, `DOC-DAT-007` | `PrivacyDashboardScreen.tsx`, `usePrivacyAuditStore.ts` | **PASS** |
+| **Network Egress Measurement**| `DOC-SEC-002`, `DOC-DAT-007` | `PrivacyDashboardScreen.tsx`, `usePrivacyAuditStore.ts` | **NOT IMPLEMENTED** |
 | **Onboarding & UX Ergonomics** | `DOC-UI-001`, `DOC-UI-010` | `OnboardingScreen.tsx`, `SettingsScreen.tsx` | **PASS** |
 
 ---
@@ -55,7 +57,7 @@ All 72 technical specifications across the 10 architecture modules were evaluate
 - **Severity:** Low (Feature Completeness)
 - **Component:** `src/presentation/screens/PrivacyDashboardScreen.tsx`
 - **Issue:** Users could purge audit logs but lacked an on-device export modal to review cryptographic audit records before shredding.
-- **Remediation:** Implemented `exportAuditJson()` in `usePrivacyAuditStore.ts` and added an on-screen JSON inspection modal with zero-egress certification metadata.
+- **Historical remediation:** An export modal was added. Its original zero-egress certification metadata was later found unsupported and has been removed.
 
 ### Finding AUD-005: Onboarding Re-Launch Capability
 - **Severity:** Low (UX Requirement)
@@ -75,18 +77,12 @@ All 72 technical specifications across the 10 architecture modules were evaluate
 ✔ ToolRegistry enforces Security Tier 3 confirmation and handles Tier 1/2 (0.73ms)
 ✔ ModelDownloader verifies model sizes and SHA-256 integrity simulation (0.14ms)
 
-Total Test Suites: 6
-Passed: 6 (100%)
-Failed: 0
-Total Unresolved Imports: 0
-Zero-Egress Certification: 0 Bytes Egress Guaranteed
+Historical test counts above do not establish current native, network, or production-build behavior.
+Current network egress measurement: unavailable; zero-egress status is not certified.
 ```
 
 ---
 
 ## 5. Deployment & Runbook Conclusion
 
-The codebase is fully verified for:
-1. **Expo Go Simulation Mode (v58.0.5):** Runs directly with `npx expo start` without crashing on missing native libraries.
-2. **Expo Development Build:** Builds native ARM64 Android binaries with `npx eas build --profile development --platform android` using custom NDK C++20 `llama.cpp` and Foreground Service modules.
-3. **Security Standards:** Conforms to DOC-SEC-001 through DOC-SEC-007 with 0 bytes cloud egress and 3-tier action permissions.
+The deployment assertions in this historical section are unverified and must not be used to approve a release. Current native/EAS signing, device behavior, and network-egress measurement require fresh verification.

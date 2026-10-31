@@ -287,7 +287,7 @@ export class AIOrchestrator {
       const res = await SkillRegistry.getInstance().executeSkill(intent.skillId, intent.action, intent.params, {
         sessionId: `skill-${Date.now()}`,
         timestamp: Date.now(),
-        isConfirmedByUser: isConfirmedByUser || appPermission === 'FULL',
+        isConfirmedByUser,
       });
       let finalMessage = res.message;
 
@@ -414,12 +414,16 @@ export class AIOrchestrator {
 
       try {
         const targetTool = this.toolRegistry.getTool(toolCall.tool);
-        const securityTier = targetTool?.securityTier || 2;
+        const requestedSkillId = toolCall.tool === 'run_skill' ? toolCall.params?.skillId : undefined;
+        const requestedSkill = typeof requestedSkillId === 'string'
+          ? SkillRegistry.getInstance().getAllSkills().find((skill) => skill.id === requestedSkillId)
+          : undefined;
+        const securityTier = targetTool?.securityTier ?? requestedSkill?.securityTier ?? 2;
 
         const result = await this.toolRegistry.execute(toolCall, {
           sessionId: `sess-${Date.now()}`,
           timestamp: Date.now(),
-          isConfirmedByUser: securityTier < 3 ? true : isConfirmedByUser,
+          isConfirmedByUser,
         });
 
         session.addToolInvocation({

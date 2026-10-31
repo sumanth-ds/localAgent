@@ -17,13 +17,13 @@
 
 ---
 
-## 1. Zero Involuntary Egress (Strict Offline Perimeter)
-- **Application Manifest Firewall:** In the default offline build, the permission `android.permission.INTERNET` is completely omitted from the Android manifest. The OS kernel mechanically drops any network sockets.
-- **Zero Third-Party SDKs:** No analytics trackers, no advertising IDs, no third-party crash reporters.
+## 1. Network and Third-Party Data Flow
+- The Android manifest includes `android.permission.INTERNET`; the app can download model files over HTTPS and can open external apps or web pages. This is an offline-first design, not a network-isolated build.
+- The app does not currently measure aggregate network egress. The privacy dashboard and exported audit log therefore report the measurement as unavailable and do not certify zero egress.
+- Repository inspection did not identify general analytics or advertising integrations. This is not a network-level guarantee and does not establish the behavior of external apps or every transitive dependency.
 
 ---
 
-## 2. Ephemeral Audio Processing
-- Voice audio is streamed directly into volatile circular RAM buffers.
-- Once audio frames are transcribed by Whisper, the raw PCM buffer is immediately zero-wiped (`memset(buffer, 0, size)`).
-- **Audio recordings are never saved to disk.**
+## 2. Voice Data Handling
+- The native speech-recognition path is configured for on-device recognition and returns an error when on-device recognition is unavailable rather than falling back to the default network recognizer.
+- Device-level audio retention, buffer zeroization, and behavior across supported Android versions have not been independently verified. Do not treat this document as a certification that raw audio is always erased or never reaches another process.

@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Local Private AI Voice Agent",
+    "name": "K Voice",
     "slug": "local-private-ai-agent",
     "scheme": "local-private-ai-agent",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

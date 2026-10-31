@@ -17,6 +17,7 @@ import { PhoneHandler } from './handlers/PhoneHandler';
 import { SMSHandler } from './handlers/SMSHandler';
 import { SystemAppHandler } from './handlers/SystemAppHandler';
 import { DialogueIntentClassifier } from './DialogueIntentClassifier';
+import { shouldRequireActionConfirmation } from '../security/ConfirmationPolicy';
 
 export class IntentRouter {
   private static instance: IntentRouter;
@@ -349,9 +350,9 @@ export class IntentRouter {
           'Messages · Send SMS',
           contact ? `To: ${contact}` : undefined,
           { contact, phone: contact, message },
-          'low',
-          false,
-          undefined
+          'high',
+          true,
+          `Send SMS to ${contact || 'contact'}?`
         ),
       };
     }
@@ -531,14 +532,7 @@ export class IntentRouter {
     confirmationPrompt?: string
   ): AgentActionPayload {
     const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
-    let effectiveConfirmation = requiresConfirmation;
-    if (userPerm === 'FULL') {
-      effectiveConfirmation = false;
-    } else if (userPerm === 'CONFIRM') {
-      effectiveConfirmation = true;
-    } else if (riskLevel === 'high') {
-      effectiveConfirmation = true;
-    }
+    const effectiveConfirmation = shouldRequireActionConfirmation(riskLevel, requiresConfirmation, userPerm);
 
     return {
       id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,

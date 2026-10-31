@@ -12,11 +12,11 @@ export interface AuditEvent {
   timestamp: number;
   type: AuditEventType;
   description: string;
-  bytesEgress: number; // Always 0
+  bytesEgress: number | null;
 }
 
 interface PrivacyAuditStore {
-  totalBytesEgress: number;
+  totalBytesEgress: number | null;
   auditEvents: AuditEvent[];
   logEvent: (type: AuditEventType, description: string) => void;
   clearLogs: () => void;
@@ -24,30 +24,8 @@ interface PrivacyAuditStore {
 }
 
 export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
-  totalBytesEgress: 0,
-  auditEvents: [
-    {
-      id: 'aud-1',
-      timestamp: Date.now() - 300000,
-      type: 'MIC_ACCESS',
-      description: 'Microphone opened locally via AudioRecord (16kHz PCM)',
-      bytesEgress: 0,
-    },
-    {
-      id: 'aud-2',
-      timestamp: Date.now() - 150000,
-      type: 'MEMORY_READ',
-      description: 'Retrieved 2 memory facts from local SQLite store',
-      bytesEgress: 0,
-    },
-    {
-      id: 'aud-3',
-      timestamp: Date.now() - 60000,
-      type: 'TOOL_EXEC',
-      description: 'Executed local tool: get_battery (Read-Only Tier 1)',
-      bytesEgress: 0,
-    },
-  ],
+  totalBytesEgress: null,
+  auditEvents: [],
 
   logEvent: (type, description) => {
     const event: AuditEvent = {
@@ -55,7 +33,7 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
       timestamp: Date.now(),
       type,
       description,
-      bytesEgress: 0,
+      bytesEgress: null,
     };
     set((state) => ({ auditEvents: [event, ...state.auditEvents] }));
   },
@@ -67,7 +45,8 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
       {
         exportedAt: new Date().toISOString(),
         totalBytesEgress: get().totalBytesEgress,
-        zeroEgressCertified: true,
+        zeroEgressCertified: false,
+        egressMeasurementStatus: 'unavailable',
         events: get().auditEvents,
       },
       null,

@@ -142,7 +142,7 @@ export class ToolRegistry {
       if (permission === 'BLOCKED') throw new Error(`${skill.name} is blocked in App Permissions settings.`);
       const res = await SkillRegistry.getInstance().executeSkill(skillId, action, cleanParams.params || {}, {
         ...context,
-        isConfirmedByUser: context.isConfirmedByUser || permission === 'FULL',
+        isConfirmedByUser: context.isConfirmedByUser,
       });
       if (!res.success) throw new Error(res.message);
       return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: 'success', message: res.message };

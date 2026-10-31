@@ -18,6 +18,7 @@ import { PhoneSkill } from './PhoneSkill';
 import { SMSSkill } from './SMSSkill';
 import { WhatsAppSkill } from './WhatsAppSkill';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
+import { requiresExplicitConfirmation } from '../security/ConfirmationPolicy';
 
 export class SkillRegistry {
   private static instance: SkillRegistry | null = null;
@@ -282,6 +283,13 @@ export class SkillRegistry {
     const skill = this.skills.get(id);
     if (!skill) {
       return { success: false, message: `Skill "${id}" not found.`, error: 'NOT_FOUND' };
+    }
+    if (requiresExplicitConfirmation(skill.securityTier, context?.isConfirmedByUser ?? false)) {
+      return {
+        success: false,
+        message: `Explicit user confirmation is required before ${skill.name} can run. No action was performed.`,
+        error: 'CONFIRMATION_REQUIRED',
+      };
     }
     return await skill.execute(action, params, context);
   }

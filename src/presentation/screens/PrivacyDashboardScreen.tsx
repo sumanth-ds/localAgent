@@ -64,9 +64,11 @@ export const PrivacyDashboardScreen: React.FC = () => {
       <Text style={[styles.subtitle, { color: theme.textSecondary }]}>On-device privacy overview</Text>
 
       <View style={[styles.meterCard, { backgroundColor: theme.isDark ? '#064E3B' : '#EAF7F0', borderColor: theme.isDark ? '#059669' : '#B6E4C9' }]}>
-        <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>TOTAL CLOUD EGRESS</Text>
-        <Text style={[styles.meterValue, { color: theme.textPrimary }]}>{totalBytesEgress} Bytes</Text>
-        <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>Data sent to cloud by this app</Text>
+        <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>NETWORK EGRESS</Text>
+        <Text style={[styles.meterValue, { color: theme.textPrimary }]}>
+          {totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress} Bytes`}
+        </Text>
+        <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>This app does not currently measure all network traffic.</Text>
       </View>
 
       <View style={styles.actionRow}>

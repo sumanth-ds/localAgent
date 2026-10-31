@@ -359,7 +359,7 @@ Set an alarm for 7:30 AM<|im_end|>
 });
 
 // Test 8: LLM Health Check & Benchmark Test Prompt Verification
-test('LLM Health Check verifies benchmark AI prompt and local 0-egress execution', async () => {
+test('LLM Health Check verifies a non-empty benchmark response without certifying egress', async () => {
   function runMockHealthCheck(prompt) {
     const userMatch = prompt.match(/<\|im_start\|>user\s*([\s\S]*?)<\|im_end\|>/i);
     const userText = userMatch ? userMatch[1].trim() : prompt.trim();
@@ -373,20 +373,16 @@ test('LLM Health Check verifies benchmark AI prompt and local 0-egress execution
       lower.includes('what is ai')
     ) {
       fullResponse =
-        'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language and recognizing patterns. In this application, a neural model runs completely on your local device hardware to deliver private assistance without sending any data to cloud servers.';
+        'Artificial intelligence is the development of computer systems capable of performing tasks that typically require human cognition, such as understanding language and recognizing patterns. A local neural model can perform some assistance tasks directly on a device.';
     } else {
       fullResponse = `I received your offline message: "${userText}".`;
     }
 
-    // Health check validation criteria:
-    // 1. Must be non-empty and answer the benchmark question
-    // 2. Must consist of valid sentences
-    // 3. Egress must be 0 bytes
-    const totalBytesEgress = 0;
+    // This mock checks response quality only; the app does not measure egress.
+    const totalBytesEgress = null;
     const isValid =
       fullResponse.length > 20 &&
-      fullResponse.toLowerCase().includes('intelligence') &&
-      totalBytesEgress === 0;
+      fullResponse.toLowerCase().includes('intelligence');
 
     return {
       status: isValid ? 'Ready' : 'Error',
@@ -403,7 +399,7 @@ test('LLM Health Check verifies benchmark AI prompt and local 0-egress execution
   assert.equal(result.passed, true);
   assert.equal(result.status, 'Ready');
   assert.equal(result.inferenceStatus, 'Completed');
-  assert.equal(result.egress, 0);
+  assert.equal(result.egress, null);
   assert.ok(result.response.includes('Artificial intelligence is'));
 });
 
@@ -637,6 +633,5 @@ test('Tool Parameter Auto-Coercion prevents expected number received string erro
   assert.strictEqual(normalized.enabled, true);
   assert.strictEqual(normalized.label, 'Morning Alarm');
 });
-
 
 

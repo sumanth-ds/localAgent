@@ -63,7 +63,12 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Privacy">
-          <SettingsRow icon="shield" title="Network activity" description="Recorded by the privacy monitor" value={`${totalBytesEgress} bytes`} />
+          <SettingsRow
+            icon="shield"
+            title="Network activity"
+            description="Network egress is not currently measured by this app."
+            value={totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress} bytes`}
+          />
           <SettingsRow icon="shield" title="Action permissions" description="Set Full, Ask, or Block for each app in App Permissions" last />
         </SettingsSection>
         <SettingsSection title="Privacy activity">

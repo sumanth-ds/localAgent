@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { DeviceCapabilityService, type DeviceHardwareProfile } from '../engine/ai/DeviceCapabilityService';
 import { AIOrchestrator } from '../engine/orchestrator/AIOrchestrator';
 import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
-import { usePrivacyAuditStore } from './usePrivacyAuditStore';
 import { ModelDownloader } from '../engine/ai/ModelDownloader';
 import { AvailableModels } from '../constants/ModelCatalog';
 
@@ -80,11 +79,9 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
         const response = await orchestrator.processUtterance(healthCheckPrompt);
         const latency = Date.now() - startTime;
 
-        // Verify that the inference returned a valid, non-empty response
-        // and that total cloud egress remained strictly 0 bytes
-        const egress = usePrivacyAuditStore.getState().totalBytesEgress;
+        // Verify inference output only; network egress is not measured by this app.
         const isError = response.startsWith('Error:');
-        const isValid = !isError && response.trim().length > 10 && egress === 0;
+        const isValid = !isError && response.trim().length > 10;
 
         if (isValid) {
           set({
