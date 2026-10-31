@@ -10,12 +10,18 @@ import { ModernBottomNav, type MainTabType } from '../components/ModernBottomNav
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../constants/DesignTokens';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
+import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
+import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 
 export const AppNavigator: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MainTabType>('chat');
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
   const [assistantTranscript, setAssistantTranscript] = useState('');
-  const { isOnboarded } = useSettingsStore();
+  const [wakeInvocationKey, setWakeInvocationKey] = useState(0);
+  const [wakeDetectorActive, setWakeDetectorActive] = useState(false);
+  const wakeEngineRef = useRef<WakeWordEngine | null>(null);
+  const isOnboarded = useSettingsStore((s) => s.isOnboarded);
+  const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
   const clearAssistantInvocation = () => {
@@ -40,6 +46,50 @@ export const AppNavigator: React.FC = () => {
     });
     return () => subscription.remove();
   }, []);
+
+  useEffect(() => {
+    if (!wakeWordEnabled || !isOnboarded) {
+      setWakeDetectorActive(false);
+      void wakeEngineRef.current?.stopListening();
+      wakeEngineRef.current = null;
+      return;
+    }
+    const engine = new WakeWordEngine(
+      () => {
+        setWakeDetectorActive(false);
+        // Don't steal focus from the current app. A quiet notification is shown
+        // by Android when the wake phrase was heard while this app was backgrounded.
+        if (AppState.currentState === 'active') {
+          setActiveTab('voice');
+          setWakeInvocationKey((key) => key + 1);
+        }
+      },
+      () => setWakeDetectorActive(false),
+      (message) => {
+        setWakeDetectorActive(false);
+        useVoiceSessionStore.getState().setError(message);
+        useVoiceSessionStore.getState().setStreamingResponse(message);
+      },
+      () => setWakeDetectorActive(true),
+    );
+    wakeEngineRef.current = engine;
+    void engine.startListening();
+    return () => {
+      setWakeDetectorActive(false);
+      void engine.stopListening();
+      if (wakeEngineRef.current === engine) wakeEngineRef.current = null;
+    };
+  }, [wakeWordEnabled, isOnboarded]);
+
+  const armWakeDetector = async () => {
+    const active = await wakeEngineRef.current?.startListening();
+    setWakeDetectorActive(Boolean(active));
+    return Boolean(active);
+  };
+  const pauseWakeDetector = async () => {
+    await wakeEngineRef.current?.stopListening();
+    setWakeDetectorActive(false);
+  };
 
   useEffect(() => {
     const onBackPress = () => {
@@ -76,7 +126,7 @@ export const AppNavigator: React.FC = () => {
       case 'chat':
         return <ChatScreen />;
       case 'voice':
-        return <HomeScreen assistantInvocationKey={assistantInvocationKey} assistantTranscript={assistantTranscript} onAssistantInvocationHandled={clearAssistantInvocation} />;
+        return <HomeScreen assistantInvocationKey={assistantInvocationKey} assistantTranscript={assistantTranscript} onAssistantInvocationHandled={clearAssistantInvocation} wakeInvocationKey={wakeInvocationKey} wakeDetectorActive={wakeDetectorActive} onArmWakeDetector={armWakeDetector} onPauseWakeDetector={pauseWakeDetector} />;
       case 'settings':
         return <SettingsScreen />;
     }

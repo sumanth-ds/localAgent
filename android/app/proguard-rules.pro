@@ -16,3 +16,4 @@
 -dontwarn com.gemalto.jp2.JP2Decoder
 
 # Add any project specific keep options here:
+-keep class com.k2fsa.sherpa.onnx.** { *; }

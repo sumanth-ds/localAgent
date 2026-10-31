@@ -76,7 +76,7 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 4 OF 5</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Wake phrase</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>
-              Turn on “Wake phrase in the app” in General settings to enable one interaction while the Voice page is open. Background availability depends on Android assistant support.
+              Turn on “Wake phrase: Hey Agent” in General settings. Android shows a microphone notification while it listens. Battery and lock-screen rules can limit background access.
             </Text>
             <View style={[styles.micCircle, { backgroundColor: theme.surface, borderColor: theme.accentPrimary }]}>
               <Text style={styles.micIcon}>🎙️</Text>

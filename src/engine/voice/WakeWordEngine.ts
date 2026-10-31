@@ -1,74 +1,95 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 
-/** Foreground-only phrase gate. This is not a low-power keyword detector and never rearms itself. */
+/** Runs one explicit local wake-phrase session. A detection ends the session; it never rearms itself. */
 export class WakeWordEngine {
   private active = false;
   private subscriptions: { remove: () => void }[] = [];
-  private phrase = 'hey agent';
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  private resolveReady: ((ready: boolean) => void) | null = null;
 
   constructor(
     private onWake: () => void,
     private onEnded: () => void = () => {},
     private onError: (message: string) => void = () => {},
+    private onReady: () => void = () => {},
   ) {}
 
   async startListening(): Promise<boolean> {
     if (this.active) return true;
-    if (!ExpoVoiceService || !eventEmitter) {
-      this.onError('Voice service is unavailable in this app build.');
+    if (Platform.OS !== 'android' || !ExpoVoiceService || !eventEmitter) {
+      this.onError('The local wake phrase detector is available in the Android app only.');
       return false;
     }
-    if (Platform.OS === 'android' && !(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO))) {
-      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-      if (result !== PermissionsAndroid.RESULTS.GRANTED) {
-        this.onError('Allow microphone access to use the in-app wake phrase.');
+    if (!(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO))) {
+      const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
+        this.onError('Allow microphone access to enable Hey Agent.');
         return false;
       }
     }
+    if (Number(Platform.Version) >= 33) {
+      const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (!(await PermissionsAndroid.check(permission))) {
+        const result = await PermissionsAndroid.request(permission);
+        if (result !== PermissionsAndroid.RESULTS.GRANTED) {
+          this.onError('Allow notifications so Android can show when Hey Agent is listening.');
+          return false;
+        }
+      }
+    }
+
     this.active = true;
     const emitter = eventEmitter as any;
+    const ready = new Promise<boolean>((resolve) => {
+      this.resolveReady = resolve;
+      this.readyTimer = setTimeout(() => resolve(false), 12_000);
+    });
     this.subscriptions = [
-      emitter.addListener('onSpeechPartialResults', ({ text }: { text?: string }) => this.checkPhrase(text)),
-      emitter.addListener('onSpeechResults', ({ text }: { text?: string }) => {
-        if (this.checkPhrase(text)) return;
-        this.finish('I did not hear “Hey Agent”. Arm the one-time listener and try again.');
+      emitter.addListener('onWakeWordReady', () => {
+        if (this.active) {
+          this.onReady();
+          if (this.readyTimer) clearTimeout(this.readyTimer);
+          this.readyTimer = null;
+          this.resolveReady?.(true);
+          this.resolveReady = null;
+        }
       }),
-      emitter.addListener('onSpeechError', ({ message }: { message?: string }) => this.finish(message || 'The wake phrase session ended. Arm it again to retry.')),
+      emitter.addListener('onWakeWordDetected', () => this.finish(true)),
+      emitter.addListener('onWakeWordError', ({ message }: { message?: string }) => {
+        this.finish(false, message || 'The on-device wake phrase detector could not start.');
+      }),
     ];
+
     try {
-      if (!ExpoVoiceService.isSTTAvailable()) {
-        this.finish('On-device speech recognition is unavailable. Install an offline speech model in Android voice settings.');
+      const started = await ExpoVoiceService.startWakeWordDetection();
+      if (!started) {
+        this.finish(false, 'Could not start the local wake phrase detector. Check microphone permission.');
         return false;
       }
-      await ExpoVoiceService.startSpeechRecognition('en-US');
-      return true;
+      // Do not claim the microphone is armed until native AudioRecord has actually started.
+      const becameReady = await ready;
+      if (!becameReady && this.active) {
+        this.finish(false, 'The wake phrase detector did not become ready. Tap Arm wake phrase to retry.');
+      }
+      return becameReady;
     } catch {
-      this.finish('Could not start on-device speech recognition. Check microphone permission and try again.');
+      this.finish(false, 'Could not start on-device wake phrase detection. Check microphone access and try again.');
       return false;
     }
   }
 
-  private checkPhrase(text?: string): boolean {
-    const normalized = text?.toLocaleLowerCase().normalize('NFKD')
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .replace(/\bagents\b/g, 'agent');
-    if (!this.active || !normalized || !new RegExp(`(?:^|\\s)${this.phrase}(?:$|\\s)`).test(normalized)) return false;
-    this.active = false;
-    this.removeSubscriptions();
-    ExpoVoiceService?.cancelSpeechRecognition?.().catch(() => {});
-    this.onWake();
-    return true;
-  }
-
-  private finish(errorMessage?: string) {
+  private finish(woke: boolean, errorMessage?: string) {
     if (!this.active) return;
     this.active = false;
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    this.resolveReady?.(false);
+    this.resolveReady = null;
     this.removeSubscriptions();
-    ExpoVoiceService?.cancelSpeechRecognition?.().catch(() => {});
+    if (!woke) ExpoVoiceService?.stopWakeWordDetection().catch(() => {});
     this.onEnded();
+    if (woke) this.onWake();
     if (errorMessage) this.onError(errorMessage);
   }
 
@@ -82,8 +103,12 @@ export class WakeWordEngine {
   async stopListening() {
     const wasActive = this.active;
     this.active = false;
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    this.resolveReady?.(false);
+    this.resolveReady = null;
     this.removeSubscriptions();
-    try { await ExpoVoiceService?.cancelSpeechRecognition?.(); } catch {}
+    try { await ExpoVoiceService?.stopWakeWordDetection(); } catch {}
     if (wasActive) this.onEnded();
   }
 }

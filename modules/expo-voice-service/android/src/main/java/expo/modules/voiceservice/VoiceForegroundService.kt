@@ -1,16 +1,52 @@
 package expo.modules.voiceservice
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.ActivityManager
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.Process as AndroidProcess
+import android.os.Process
 import androidx.core.app.NotificationCompat
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import java.util.concurrent.atomic.AtomicBoolean
 
+/** Explicitly user-armed, on-device wake phrase detector. One detection ends this session. */
 class VoiceForegroundService : Service() {
     companion object {
         const val CHANNEL_ID = "voice_agent_persistent_channel"
         const val NOTIFICATION_ID = 2001
+        const val DETECTED_NOTIFICATION_ID = 2002
+        const val ACTION_WAKE_DETECTED = "com.localagent.action.WAKE_WORD_DETECTED"
+        const val ACTION_WAKE_READY = "com.localagent.action.WAKE_WORD_READY"
+        const val ACTION_WAKE_ERROR = "com.localagent.action.WAKE_WORD_ERROR"
+        const val EXTRA_ERROR = "error"
+        const val EXTRA_ACTION = "service_action"
+        const val ACTION_START_WAKE = "start_wake_detection"
+        const val ACTION_START_CAPTURE = "start_voice_capture"
+        const val ACTION_STOP = "stop_wake_detection"
+        private const val MODEL_DIR = "sherpa-kws-mobile"
+        private const val SAMPLE_RATE = 16_000
     }
+
+    private val running = AtomicBoolean(false)
+    @Volatile private var audioRecord: AudioRecord? = null
+    @Volatile private var detectorThread: Thread? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -18,31 +54,214 @@ class VoiceForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Voice session active")
-            .setContentText("Microphone access is in use. Open the app to stop.")
+        if (intent?.getStringExtra(EXTRA_ACTION) == ACTION_STOP) {
+            stopDetector()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val wakeMode = intent?.action == ACTION_START_WAKE
+        startForegroundCompat(buildNotification(wakeMode))
+        if (wakeMode && running.compareAndSet(false, true)) {
+            try {
+                wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "LocalAgent:WakeWord"
+                ).also { it.acquire() }
+                detectorThread = Thread({ detectWakePhrase() }, "LocalAgent-KWS").also {
+                    it.priority = Thread.NORM_PRIORITY - 1
+                    it.start()
+                }
+            } catch (error: Exception) {
+                reportError(error.message ?: "Could not start the on-device wake phrase detector")
+                stopSelf(startId)
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(wakeMode: Boolean): Notification {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val contentIntent = launchIntent?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val stopIntent = Intent(this, VoiceForegroundService::class.java).putExtra(EXTRA_ACTION, ACTION_STOP)
+        val stopPendingIntent = PendingIntent.getService(
+            this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(if (wakeMode) "Hey Agent is armed" else "Voice session active")
+            .setContentText(if (wakeMode) "On-device wake phrase detection is active. Tap Stop to turn off the microphone." else "The microphone is in use for your voice request.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(contentIntent)
             .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .apply { if (wakeMode) addAction(android.R.drawable.ic_media_pause, "Stop", stopPendingIntent) }
+            .build()
+    }
+
+    private fun detectWakePhrase() {
+        AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO)
+        var spotter: KeywordSpotter? = null
+        var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+        try {
+            val modelDir = MODEL_DIR
+            spotter = KeywordSpotter(
+                assetManager = assets,
+                config = KeywordSpotterConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                    modelConfig = OnlineModelConfig(
+                        transducer = OnlineTransducerModelConfig(
+                            encoder = "$modelDir/encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                            decoder = "$modelDir/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                            joiner = "$modelDir/joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
+                        ),
+                        tokens = "$modelDir/tokens.txt",
+                        numThreads = 1,
+                        provider = "cpu",
+                        modelType = "zipformer2",
+                    ),
+                    keywordsFile = "$modelDir/keywords.txt",
+                    keywordsScore = 1.5f,
+                    keywordsThreshold = 0.25f,
+                ),
+            )
+            stream = spotter.createStream()
+
+            val minBuffer = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            check(minBuffer > 0) { "This device could not initialize microphone audio" }
+            val recorder = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuffer, SAMPLE_RATE / 2),
+            )
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be opened" }
+            audioRecord = recorder
+            recorder.startRecording()
+            sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
+
+            val shortBuffer = ShortArray(SAMPLE_RATE / 10)
+            while (running.get() && !Thread.currentThread().isInterrupted) {
+                val count = recorder.read(shortBuffer, 0, shortBuffer.size)
+                if (count <= 0) {
+                    if (count == AudioRecord.ERROR_DEAD_OBJECT) error("Microphone session was interrupted")
+                    continue
+                }
+                val samples = FloatArray(count) { shortBuffer[it] / 32768.0f }
+                stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
+                while (spotter.isReady(stream)) {
+                    spotter.decode(stream)
+                    if (spotter.getResult(stream).keyword.isNotBlank()) {
+                        spotter.reset(stream)
+                        if (running.compareAndSet(true, false)) {
+                            if (isAppVisible()) {
+                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
+                            } else if (isSystemAssistantSelected()) {
+                                sendBroadcast(Intent(LocalAssistantVoiceInteractionService.ACTION_SHOW_WAKE_SESSION).setPackage(packageName))
+                            } else {
+                                postWakeDetectedNotification()
+                            }
+                            stopSelf()
+                        }
+                        return
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            if (running.get()) reportError(error.message ?: "Wake phrase detector failed")
+            stopSelf()
+        } finally {
+            running.set(false)
+            try { audioRecord?.stop() } catch (_: Exception) {}
+            try { audioRecord?.release() } catch (_: Exception) {}
+            audioRecord = null
+            try { stream?.release() } catch (_: Exception) {}
+            try { spotter?.release() } catch (_: Exception) {}
+            releaseWakeLock()
+        }
+    }
+
+    private fun reportError(message: String) {
+        sendBroadcast(Intent(ACTION_WAKE_ERROR).setPackage(packageName).putExtra(EXTRA_ERROR, message))
+    }
+
+    private fun isAppVisible(): Boolean {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        return activityManager.runningAppProcesses
+            ?.firstOrNull { it.pid == AndroidProcess.myPid() }
+            ?.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun isSystemAssistantSelected(): Boolean = try {
+        android.service.voice.VoiceInteractionService.isActiveService(
+            this,
+            ComponentName(this, LocalAssistantVoiceInteractionService::class.java),
+        )
+    } catch (_: Exception) { false }
+
+    private fun postWakeDetectedNotification() {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+        } ?: return
+        val contentIntent = PendingIntent.getActivity(
+            this, 2, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Hey Agent heard you")
+            .setContentText("Tap to open the assistant and speak")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+        getSystemService(NotificationManager::class.java)?.notify(DETECTED_NOTIFICATION_ID, notification)
+    }
 
-        startForeground(NOTIFICATION_ID, notification)
-        return START_STICKY
+    private fun stopDetector() {
+        running.set(false)
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        detectorThread?.interrupt()
+        releaseWakeLock()
+    }
+
+    private fun releaseWakeLock() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
+    }
+
+    override fun onDestroy() {
+        stopDetector()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Voice Agent Background Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shows when the voice session uses the microphone"
+            val channel = NotificationChannel(CHANNEL_ID, "Hey Agent wake phrase", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Visible while on-device wake phrase detection is armed"
             }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
     }
 }

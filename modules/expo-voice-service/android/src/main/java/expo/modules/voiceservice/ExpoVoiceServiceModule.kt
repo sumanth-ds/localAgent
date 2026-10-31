@@ -1,7 +1,9 @@
 package expo.modules.voiceservice
 
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +29,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isListening = false
     private var isRecognizerBusy = false
+    private var wakeBroadcastReceiver: BroadcastReceiver? = null
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -78,6 +81,8 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         Events(
             "onWakeWordDetected",
+            "onWakeWordReady",
+            "onWakeWordError",
             "onAudioAmplitude",
             "onSpeechEndpoint",
             "onSpeechReady",
@@ -93,9 +98,35 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         OnCreate {
             mainHandler.post { ensureTts() }
+            val context = appContext.reactContext
+            if (context != null && wakeBroadcastReceiver == null) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        when (intent?.action) {
+                            VoiceForegroundService.ACTION_WAKE_READY -> sendEvent("onWakeWordReady", mapOf("ready" to true))
+                            VoiceForegroundService.ACTION_WAKE_DETECTED -> sendEvent("onWakeWordDetected", mapOf("phrase" to "hey agent"))
+                            VoiceForegroundService.ACTION_WAKE_ERROR -> sendEvent(
+                                "onWakeWordError",
+                                mapOf("message" to (intent.getStringExtra(VoiceForegroundService.EXTRA_ERROR) ?: "Wake phrase detector failed")),
+                            )
+                        }
+                    }
+                }
+                val filter = IntentFilter().apply {
+                    addAction(VoiceForegroundService.ACTION_WAKE_READY)
+                    addAction(VoiceForegroundService.ACTION_WAKE_DETECTED)
+                    addAction(VoiceForegroundService.ACTION_WAKE_ERROR)
+                }
+                wakeBroadcastReceiver = receiver
+                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            }
         }
 
         OnDestroy {
+            appContext.reactContext?.let { context ->
+                try { wakeBroadcastReceiver?.let { context.unregisterReceiver(it) } } catch (_: Exception) {}
+                wakeBroadcastReceiver = null
+            }
             mainHandler.post {
                 try {
                     speechRecognizer?.cancel()
@@ -112,9 +143,13 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("startWakeWordDetection") {
             val context = appContext.reactContext ?: return@AsyncFunction false
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                sendEvent("onWakeWordError", mapOf("message" to "Allow microphone access before enabling Hey Agent."))
+                return@AsyncFunction false
+            }
             try {
-                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java))
-            } catch (_: Exception) {}
+                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE))
+            } catch (_: Exception) { return@AsyncFunction false }
             true
         }
 
@@ -127,7 +162,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         AsyncFunction("startVoiceCapture") {
             val context = appContext.reactContext ?: return@AsyncFunction false
             try {
-                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java))
+                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_CAPTURE))
             } catch (_: Exception) {}
             true
         }
@@ -264,7 +299,11 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
      * Use the requested/device locale, prefer offline recognition, and permit one bounded
      * retry for a transient Android client-busy error. Never keep restarting recognition.
      */
-    private fun startRecognitionSession(context: Context, requestedLanguage: String?, clientRetryAttempt: Int = 0) {
+    private fun startRecognitionSession(
+        context: Context,
+        requestedLanguage: String?,
+        clientRetryAttempt: Int = 0,
+    ) {
         if (isRecognizerBusy) return
         isRecognizerBusy = true
 
@@ -373,6 +412,14 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     val partial = matches?.firstOrNull() ?: ""
                     if (partial.isNotEmpty()) {
                         sendEvent("onSpeechPartialResults", mapOf("text" to partial))
+                    }
+                }
+
+                override fun onSegmentResults(segmentResults: Bundle) {
+                    val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val segment = matches?.firstOrNull() ?: ""
+                    if (segment.isNotEmpty()) {
+                        sendEvent("onSpeechPartialResults", mapOf("text" to segment))
                     }
                 }
 

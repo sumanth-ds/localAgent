@@ -3,7 +3,10 @@ package expo.modules.voiceservice
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.animation.ValueAnimator
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.speech.RecognitionListener
@@ -15,6 +18,10 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.animation.LinearInterpolator
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sin
 import java.util.Locale
 
 /** Creates a short-lived system assistant session, then hands interaction to the local app UI. */
@@ -25,41 +32,50 @@ class LocalAssistantSessionService : VoiceInteractionSessionService() {
 private class LocalAssistantSession(context: android.content.Context) : VoiceInteractionSession(context) {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    private var orbView: AssistantOrbView? = null
     private var statusText: TextView? = null
     private var timeout: Runnable? = null
 
     override fun onCreateContentView(): View {
         val padding = (20 * context.resources.displayMetrics.density).toInt()
         val root = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             setPadding(padding, padding, padding, padding)
+            minimumWidth = (320 * context.resources.displayMetrics.density).toInt()
             background = GradientDrawable().apply {
-                setColor(Color.rgb(24, 25, 32))
-                cornerRadius = 28 * context.resources.displayMetrics.density
+                setColor(Color.rgb(18, 20, 30))
+                cornerRadius = 32 * context.resources.displayMetrics.density
             }
         }
-        val orb = TextView(context).apply {
-            text = "●"
-            textSize = 32f
-            setTextColor(Color.rgb(129, 140, 248))
+        val orb = AssistantOrbView(context).apply {
+            contentDescription = "Assistant listening animation"
+        }
+        orbView = orb
+        val title = TextView(context).apply {
+            text = "Local assistant"
+            textSize = 18f
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            contentDescription = "Assistant is listening"
+            setPadding(0, padding / 2, 0, 0)
         }
         statusText = TextView(context).apply {
-            text = "Starting private voice input…"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(padding, 0, 0, 0)
+            text = "Ready for your command"
+            textSize = 14f
+            setTextColor(Color.rgb(203, 207, 220))
+            gravity = Gravity.CENTER
+            setPadding(padding / 2, padding / 3, padding / 2, padding / 2)
             contentDescription = "Assistant listening status"
         }
-        root.addView(orb, LinearLayout.LayoutParams(padding * 2, padding * 2))
-        root.addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(orb, LinearLayout.LayoutParams(padding * 5, padding * 5))
+        root.addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(statusText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         return root
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        showStatus("Listening · on this device")
         handler.postDelayed({ startLocalRecognition() }, 250)
     }
 
@@ -86,7 +102,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                     }.also { handler.postDelayed(it, 7_000) }
                 }
                 override fun onBeginningOfSpeech() = showStatus("Listening · on this device")
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) { orbView?.setAudioLevel(rmsdB) }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = showStatus("Processing locally…")
                 override fun onError(error: Int) {
@@ -102,14 +118,16 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                         showStatus("No speech recognized. Invoke again to retry.")
                         return
                     }
-                    showStatus("Processing on this device…")
+                    showStatus("Opening assistant…")
                     val assistantIntent = Intent(Intent.ACTION_MAIN).setClassName(context.packageName, "${context.packageName}.MainActivity").apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
                         putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, text)
                     }
-                    startAssistantActivity(assistantIntent)
-                    hide()
+                    handler.postDelayed({
+                        startAssistantActivity(assistantIntent)
+                        hide()
+                    }, 450)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -133,7 +151,15 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
     }
 
     private fun showStatus(message: String) {
-        handler.post { statusText?.text = message }
+        handler.post {
+            statusText?.text = message
+            orbView?.setStage(when {
+                message.startsWith("Listening") -> AssistantOrbView.STAGE_LISTENING
+                message.startsWith("Processing") || message.startsWith("Opening") -> AssistantOrbView.STAGE_PROCESSING
+                message.startsWith("Ready") -> AssistantOrbView.STAGE_IDLE
+                else -> AssistantOrbView.STAGE_ERROR
+            })
+        }
     }
 
     private fun clearTimeout() {
@@ -150,12 +176,85 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
 
     override fun onHide() {
         releaseRecognizer()
+        orbView?.setStage(AssistantOrbView.STAGE_IDLE)
         super.onHide()
     }
 
     override fun onDestroy() {
         releaseRecognizer()
         super.onDestroy()
+    }
+}
+
+/** Small animated system-session orb with a voice-reactive waveform. */
+private class AssistantOrbView(context: android.content.Context) : View(context) {
+    companion object {
+        const val STAGE_IDLE = 0
+        const val STAGE_LISTENING = 1
+        const val STAGE_PROCESSING = 2
+        const val STAGE_ERROR = 3
+    }
+
+    private val density = context.resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var stage = STAGE_IDLE
+    private var phase = 0f
+    private var audioLevel = 0.25f
+    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1100
+        repeatCount = ValueAnimator.INFINITE
+        repeatMode = ValueAnimator.REVERSE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            phase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    fun setStage(next: Int) {
+        stage = next
+        if (stage == STAGE_IDLE || stage == STAGE_ERROR) animator.cancel()
+        else if (!animator.isStarted) animator.start()
+        invalidate()
+    }
+
+    fun setAudioLevel(rmsDb: Float) {
+        audioLevel = ((rmsDb + 5f) / 18f).coerceIn(0.12f, 1f)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = min(width, height) * 0.22f
+        val pulse = if (stage == STAGE_IDLE || stage == STAGE_ERROR) 0f else phase
+        val color = when (stage) {
+            STAGE_PROCESSING -> Color.rgb(168, 120, 255)
+            STAGE_ERROR -> Color.rgb(138, 145, 160)
+            else -> Color.rgb(104, 126, 255)
+        }
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(25 + (pulse * 24).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        canvas.drawCircle(cx, cy, radius * (2.0f + pulse * 0.22f), paint)
+        paint.color = Color.argb(42 + (pulse * 35).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        canvas.drawCircle(cx, cy, radius * (1.55f + pulse * 0.12f), paint)
+        paint.color = color
+        canvas.drawCircle(cx, cy, radius * (1.05f + pulse * 0.05f), paint)
+
+        val barWidth = 4f * density
+        val gap = 4f * density
+        val totalWidth = 7 * barWidth + 6 * gap
+        val startX = cx - totalWidth / 2f
+        for (index in 0 until 7) {
+            val wave = abs(sin(phase * Math.PI * 2.0 + index * 0.78)).toFloat()
+            val activity = if (stage == STAGE_LISTENING) audioLevel else 0.35f + pulse * 0.4f
+            val barHeight = (5f + wave * activity * 18f) * density
+            val left = startX + index * (barWidth + gap)
+            paint.color = Color.argb(225, 255, 255, 255)
+            canvas.drawRoundRect(left, cy - barHeight / 2f, left + barWidth, cy + barHeight / 2f, barWidth, barWidth, paint)
+        }
     }
 }
 

@@ -1,4 +1,3 @@
-import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
@@ -12,14 +11,13 @@ import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
-import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
 
 const orchestrator = new AIOrchestrator();
 
-export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void }> = ({ assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled }) => {
+export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void; wakeInvocationKey?: number; wakeDetectorActive?: boolean; onArmWakeDetector?: () => Promise<boolean>; onPauseWakeDetector?: () => Promise<void> }> = ({ assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled, wakeInvocationKey = 0, wakeDetectorActive = false, onArmWakeDetector, onPauseWakeDetector }) => {
   const theme = useTheme();
 
   const status = useVoiceSessionStore((s) => s.status);
@@ -38,11 +36,12 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
 
-  const wakeWordRef = useRef<WakeWordEngine | null>(null);
   const isListeningRef = useRef(false);
   const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const allowFollowUpRef = useRef(false);
-  const [wakeWordArmed, setWakeWordArmed] = useState(false);
+  const pauseWakeDetectorRef = useRef(onPauseWakeDetector);
+  const armWakeDetectorRef = useRef(onArmWakeDetector);
+  pauseWakeDetectorRef.current = onPauseWakeDetector;
+  armWakeDetectorRef.current = onArmWakeDetector;
 
   const clearCaptureTimer = () => {
     if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
@@ -67,14 +66,13 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
 
 
   // ─── Voice Input Handlers ──────────────────────────────────────────────────
-  const startVoiceInput = useCallback(async (allowFollowUp = true) => {
+  const startVoiceInput = useCallback(async () => {
     if (isListeningRef.current) return;
     isListeningRef.current = true;
-    allowFollowUpRef.current = allowFollowUp;
     clearCaptureTimer();
 
-    // Stop the one-shot wake session before opening the user capture session.
-    await wakeWordRef.current?.stopListening();
+    // End the explicitly armed wake session before opening the command microphone.
+    await pauseWakeDetectorRef.current?.();
 
     useVoiceSessionStore.getState().setError(null);
     const speechEngine = NativeSpeechEngine.getInstance();
@@ -96,11 +94,6 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
         if (finalText && finalText.trim()) {
           useVoiceSessionStore.getState().setStreamingResponse(finalText);
           useConversationStore.getState().addMessage({ sender: 'user', text: finalText.trim() });
-          if (allowFollowUpRef.current && useSettingsStore.getState().audioFeedbackEnabled) {
-            NativeSpeechEngine.getInstance().onTtsComplete(() => {
-              if (!isListeningRef.current) startVoiceInputRef.current(false);
-            });
-          }
           const reply = await orchestrator.processUtterance(finalText.trim(), false, true);
           if (reply && !reply.startsWith('Error:')) useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
         } else {
@@ -156,6 +149,15 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   const startVoiceInputRef = useRef(startVoiceInput);
   startVoiceInputRef.current = startVoiceInput;
 
+  useEffect(() => () => {
+    isListeningRef.current = false;
+    clearCaptureTimer();
+    if (NativeSpeechEngine.getInstance().getState() !== 'IDLE') {
+      NativeSpeechEngine.getInstance().stopListening().catch(() => {});
+    }
+    useVoiceSessionStore.getState().setStatus('IDLE');
+  }, []);
+
   useEffect(() => {
     if (!assistantInvocationKey) return;
     if (assistantTranscript.trim()) {
@@ -172,63 +174,25 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     }
     useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
     useVoiceSessionStore.getState().setStreamingResponse('Wake detected. Getting ready to listen…');
-    const timer = setTimeout(() => startVoiceInputRef.current(false), 350);
+    const timer = setTimeout(() => startVoiceInputRef.current(), 350);
     onAssistantInvocationHandled?.();
     return () => clearTimeout(timer);
   }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled]);
 
-  // ─── Initialize WakeWordEngine ─────────────────────────────────────────────
   useEffect(() => {
-    useVoiceSessionStore.getState().setStatus('IDLE');
-    isListeningRef.current = false;
-
-    const engine = new WakeWordEngine(() => {
-      setWakeWordArmed(false);
-      // Play acoustic earcon chime when wake-up command is heard
-      if (ExpoAgentTools) {
-        ExpoAgentTools.executeTool('play_wake_chime', '{}').catch(() => {});
-      }
-
-      useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
-      useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening...");
-
-      setTimeout(() => {
-        startVoiceInputRef.current(true);
-      }, 350);
-    }, () => setWakeWordArmed(false), (message) => {
-      setWakeWordArmed(false);
-      useVoiceSessionStore.getState().setError(message);
-      useVoiceSessionStore.getState().setStreamingResponse(message);
-    });
-    wakeWordRef.current = engine;
-
-    if (wakeWordEnabled) {
-      engine.startListening().then(setWakeWordArmed).catch((e) => {
-        setWakeWordArmed(false);
-        useVoiceSessionStore.getState().setError(e?.message || 'Could not arm the wake phrase.');
-      });
-    } else {
-      setWakeWordArmed(false);
-    }
-
-    return () => {
-      isListeningRef.current = false;
-      clearCaptureTimer();
-      setWakeWordArmed(false);
-      engine.stopListening().catch(() => {});
-      if (NativeSpeechEngine.getInstance().getState() !== 'IDLE') {
-        NativeSpeechEngine.getInstance().stopListening().catch(() => {});
-      }
-      useVoiceSessionStore.getState().setStatus('IDLE');
-    };
-  }, [wakeWordEnabled]);
+    if (!wakeInvocationKey) return;
+    useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
+    useVoiceSessionStore.getState().setStreamingResponse("Hey, I'm listening...");
+    const timer = setTimeout(() => startVoiceInputRef.current(), 350);
+    return () => clearTimeout(timer);
+  }, [wakeInvocationKey]);
 
   const handleMicToggle = useCallback(async () => {
     useVoiceSessionStore.getState().setError(null);
     if (status === 'LISTENING') {
       await stopVoiceInput();
     } else {
-      await startVoiceInput(true);
+      await startVoiceInput();
     }
   }, [status, startVoiceInput, stopVoiceInput]);
 
@@ -265,9 +229,11 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       case 'SPEAKING':
         return 'Speaking...';
       case 'ERROR':
-        return 'Microphone unavailable';
+        return error?.toLowerCase().includes('wake phrase') || error?.toLowerCase().includes('wake session')
+          ? 'Wake phrase not detected'
+          : 'Microphone unavailable';
       default:
-        return wakeWordArmed ? 'Wake phrase armed' : 'Ready';
+        return wakeDetectorActive ? 'Wake phrase armed' : 'Ready';
     }
   };
 
@@ -282,12 +248,14 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       case 'SPEAKING':
         return 'Tap orb to stop audio';
       case 'ERROR':
-        return 'Tap orb to retry';
+        return wakeWordEnabled
+          ? 'Tap Arm wake phrase for a new 30-second session'
+          : 'Tap orb to try again';
       default:
-        return wakeWordArmed
+        return wakeDetectorActive
           ? 'Say “Hey Agent” or tap the orb to talk'
           : wakeWordEnabled
-          ? 'Wake phrase is off. Tap below to arm once, or tap the orb to talk.'
+          ? 'Tap below to arm Hey Agent. Listening stops after one wake or when you stop it.'
           : 'Tap orb to start talking';
     }
   };
@@ -322,11 +290,11 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
               styles.micPrivacyBadge,
               {
                 backgroundColor:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' || wakeWordArmed
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' || wakeDetectorActive
                     ? theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.10)'
                     : theme.surfaceElevated,
                 borderColor:
-                  status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.cardBorder,
+                  status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.cardBorder,
               },
             ]}
           >
@@ -335,7 +303,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
                 styles.micDot,
                 {
                   backgroundColor:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.textMuted,
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.textMuted,
                 },
               ]}
             />
@@ -344,13 +312,13 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
                 styles.micPrivacyText,
                 {
                   color:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeWordArmed ? theme.accentSecondary : theme.textSecondary,
+                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.textSecondary,
                 },
               ]}
             >
               {status === 'LISTENING' || status === 'WAKE_DETECTED'
                 ? '● Microphone active (Android speech service)'
-                : wakeWordArmed ? 'Wake phrase listening (one session)' : 'Microphone inactive'}
+                : wakeDetectorActive ? '● Listening for Hey Agent on-device' : 'Microphone inactive'}
             </Text>
           </View>
 
@@ -362,11 +330,11 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
             {getHintLabel()}
           </Text>
 
-          {wakeWordEnabled && !wakeWordArmed && status === 'IDLE' && (
+          {wakeWordEnabled && !wakeDetectorActive && status === 'IDLE' && (
             <TouchableOpacity
               style={[styles.rearmButton, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]}
-              onPress={async () => setWakeWordArmed(await (wakeWordRef.current?.startListening() ?? Promise.resolve(false)))}
-              accessibilityLabel="Arm wake phrase for one listening session"
+              onPress={async () => { await armWakeDetectorRef.current?.(); }}
+              accessibilityLabel="Arm Hey Agent wake phrase"
             >
               <Text style={[styles.rearmButtonText, { color: theme.accentPrimary }]}>Arm wake phrase</Text>
             </TouchableOpacity>
