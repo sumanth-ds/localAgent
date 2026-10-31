@@ -90,7 +90,7 @@ export const MemoryScreen: React.FC = () => {
       <View style={styles.controlRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Use saved memory</Text>
-          <Text style={[styles.subtitle, { color: theme.textMuted }]}>Only relevant items are added to a local model prompt.</Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]}>When on, clear preferences and facts can be saved automatically. Review or delete them here.</Text>
         </View>
         <TouchableOpacity onPress={() => setMemoryEnabled(!memoryEnabled)} style={[styles.toggle, { backgroundColor: memoryEnabled ? theme.accentPrimary : theme.surfaceElevated }]} accessibilityRole="switch" accessibilityState={{ checked: memoryEnabled }}>
           <Text style={styles.toggleText}>{memoryEnabled ? 'On' : 'Off'}</Text>

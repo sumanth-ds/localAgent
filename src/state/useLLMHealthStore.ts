@@ -4,6 +4,7 @@ import { AIOrchestrator } from '../engine/orchestrator/AIOrchestrator';
 import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
 import { usePrivacyAuditStore } from './usePrivacyAuditStore';
 import { ModelDownloader } from '../engine/ai/ModelDownloader';
+import { AvailableModels } from '../constants/ModelCatalog';
 
 export type ModelAvailability = 'Installed' | 'Not Installed';
 export type ModelStatus = 'Ready' | 'Loading' | 'Unavailable' | 'Error';
@@ -32,7 +33,7 @@ interface LLMHealthStore {
 
   // Actions
   runHealthCheck: () => Promise<boolean>;
-  loadModel: (modelName?: string) => Promise<boolean>;
+  loadModel: (modelName?: string, modelId?: string) => Promise<boolean>;
   unloadModel: () => Promise<void>;
   refreshMetrics: () => void;
   resetHealthCheck: () => void;
@@ -122,11 +123,11 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       }
     },
 
-    loadModel: async (modelName = 'Qwen 2.5 0.5B Instruct (Q4_K_M)') => {
+    loadModel: async (modelName = 'Qwen 2.5 · 0.5B', modelId = 'qwen2.5-0.5b-instruct-q4_k_m') => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
       try {
         const downloader = new ModelDownloader();
-        const installed = await downloader.isModelInstalled();
+        const installed = await downloader.isModelInstalled(modelId);
         if (!installed) {
           set({
             modelAvailability: 'Not Installed',
@@ -138,7 +139,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-        const modelPath = ModelDownloader.getModelPath();
+        const modelPath = ModelDownloader.getModelPath(modelId);
         const ok = await runtime.initialize(modelPath);
         if (ok) {
           set({
@@ -146,7 +147,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             inferenceStatus: 'Idle',
             modelAvailability: 'Installed',
             activeModelName: modelName,
-            modelStorageBytes: 491400032,
+            modelStorageBytes: AvailableModels.find((model) => model.id === modelId)?.fileSizeBytes || 0,
             runtimeInitialized: true,
             lastError: null,
           });

@@ -16,6 +16,7 @@ import { MapsHandler } from './handlers/MapsHandler';
 import { PhoneHandler } from './handlers/PhoneHandler';
 import { SMSHandler } from './handlers/SMSHandler';
 import { SystemAppHandler } from './handlers/SystemAppHandler';
+import { DialogueIntentClassifier } from './DialogueIntentClassifier';
 
 export class IntentRouter {
   private static instance: IntentRouter;
@@ -75,6 +76,12 @@ export class IntentRouter {
       .replace(/[.?!,;:]+$/, '')
       .trim();
     const lower = cleaned.toLowerCase();
+
+    // A skill or app name in an informational question is not authorization
+    // to execute an action (e.g. “What can WhatsApp do?”).
+    if (DialogueIntentClassifier.isInformationRequest(cleaned) && !DialogueIntentClassifier.isDirectActionRequest(cleaned)) {
+      return null;
+    }
 
     // ─── Contextual Follow-up ───────────────────────────────────────────────
     // e.g. "play the first one" or "open it"

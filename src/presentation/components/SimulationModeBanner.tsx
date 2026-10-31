@@ -1,16 +1,17 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { isExpoGo } from '../../engine/ai/RuntimeFactory';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { useTheme } from '../../constants/DesignTokens';
 
 export const SimulationModeBanner: React.FC = () => {
+  const theme = useTheme();
   if (!isExpoGo) return null;
 
   return (
-    <View style={styles.banner}>
-      <Text style={styles.badge}>EXPO GO v58.0.5</Text>
-      <Text style={styles.text}>
-        Simulation Mode Active. Build with <Text style={styles.bold}>npx expo run:android</Text> for C++ NDK inference.
+    <View style={[styles.banner, { backgroundColor: theme.activeTabBg, borderColor: theme.cardBorder }]}>
+      <Text style={[styles.badge, { backgroundColor: theme.accentPrimary, color: '#FFFFFF' }]}>SIMULATION</Text>
+      <Text style={[styles.text, { color: theme.textSecondary }]}>
+        On-device inference requires the installed Android app build.
       </Text>
     </View>
   );
@@ -18,8 +19,8 @@ export const SimulationModeBanner: React.FC = () => {
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: '#1E1B4B',
-    borderColor: '#4338CA',
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE',
     borderWidth: 1,
     paddingVertical: 6,
     paddingHorizontal: 12,
@@ -31,7 +32,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   badge: {
-    backgroundColor: '#6366F1',
+    backgroundColor: '#5145CD',
     color: '#FFF',
     fontSize: 10,
     fontWeight: '800',
@@ -40,7 +41,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   text: {
-    color: '#C7D2FE',
+    color: '#475467',
     fontSize: 11,
     flex: 1,
   },

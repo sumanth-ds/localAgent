@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
 
 interface ConfirmationModalProps {
@@ -16,6 +16,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const theme = useTheme();
   const [countdown, setCountdown] = useState(10);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
@@ -46,32 +47,32 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View style={styles.overlay}>
-        <View style={styles.dialog}>
+        <View style={[styles.dialog, { backgroundColor: theme.surface, borderColor: theme.accentWarning }]}>
           <View style={styles.header}>
             <Text style={styles.warningIcon}>⚠️</Text>
-            <Text style={styles.title}>High-Risk Action Confirmation</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>Confirm action</Text>
           </View>
 
-          <Text style={styles.description}>
-            The assistant has requested to execute an irreversible device action. Review the payload below:
+          <Text style={[styles.description, { color: theme.textSecondary }]}>
+            Review what the assistant is about to do:
           </Text>
 
-          <View style={styles.payloadBox}>
-            <Text style={styles.toolName}>Action: {toolCall.tool}</Text>
-            <Text style={styles.params}>{JSON.stringify(toolCall.params, null, 2)}</Text>
+          <View style={[styles.payloadBox, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+            <Text style={[styles.toolName, { color: theme.textPrimary }]}>Action: {toolCall.tool}</Text>
+            <Text style={[styles.params, { color: theme.textSecondary }]}>{JSON.stringify(toolCall.params, null, 2)}</Text>
           </View>
 
-          <Text style={styles.timerText}>
-            Auto-rejecting in <Text style={styles.countdown}>{countdown}s</Text>
+          <Text style={[styles.timerText, { color: theme.textSecondary }]}>
+            Closes in <Text style={[styles.countdown, { color: theme.accentWarning }]}>{countdown}s</Text>
           </Text>
 
           <View style={styles.buttonRow}>
             <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
-              <Text style={styles.cancelText}>Reject / Cancel</Text>
+              <Text style={[styles.cancelText, { color: theme.textSecondary }]}>Cancel</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.confirmButton} onPress={onConfirm}>
-              <Text style={styles.confirmText}>Authorize Execution</Text>
+              <Text style={styles.confirmText}>Continue</Text>
             </TouchableOpacity>
           </View>
         </View>

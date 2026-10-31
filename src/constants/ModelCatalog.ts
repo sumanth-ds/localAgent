@@ -8,40 +8,65 @@ export interface ModelInfo {
   minRamRequirementMb: number;
   isDefault: boolean;
   description: string;
+  bestFor: string;
+  languages: string;
+  license: string;
+  fileName: string;
+  downloadUrl: string;
+  minimumValidBytes: number;
 }
 
+/** GGUF model files and metadata verified against their publishers' model repos. */
 export const AvailableModels: ModelInfo[] = [
   {
     id: 'qwen2.5-0.5b-instruct-q4_k_m',
-    name: 'Qwen 2.5 0.5B Instruct',
-    parameterCount: '490M',
+    name: 'Qwen 2.5 · 0.5B',
+    parameterCount: '0.5 billion',
     quantization: 'Q4_K_M',
-    fileSizeBytes: 491400032,
+    fileSizeBytes: 491_400_032,
     formattedSize: '491 MB',
-    minRamRequirementMb: 2000,
+    minRamRequirementMb: 2_500,
     isDefault: true,
-    description: 'Small multilingual local model. Download once; prompts are then processed on this device.',
+    description: 'Small, fast general-purpose model for everyday chat and simple tasks.',
+    bestFor: 'Fast replies and lower storage use',
+    languages: 'Multilingual',
+    license: 'Apache-2.0',
+    fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    minimumValidBytes: 450_000_000,
   },
   {
-    id: 'smollm2-360m-instruct-q4_k_m',
-    name: 'SmolLM2 360M Instruct',
-    parameterCount: '360M',
-    quantization: 'Q4_K_M',
-    fileSizeBytes: 293601280,
-    formattedSize: '280 MB',
-    minRamRequirementMb: 2800,
+    id: 'smollm2-360m-instruct-q8_0',
+    name: 'SmolLM2 · 360M',
+    parameterCount: '360 million',
+    quantization: 'Q8_0',
+    fileSizeBytes: 386_000_000,
+    formattedSize: '386 MB',
+    minRamRequirementMb: 2_500,
     isDefault: false,
-    description: 'Not available in the current in-app model library.',
+    description: 'Compact English-focused assistant for lightweight writing and short answers.',
+    bestFor: 'English chat on storage-constrained phones',
+    languages: 'Primarily English',
+    license: 'Apache-2.0',
+    fileName: 'smollm2-360m-instruct-q8_0.gguf',
+    downloadUrl: 'https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q8_0.gguf',
+    minimumValidBytes: 350_000_000,
   },
   {
-    id: 'llama-3.2-1b-instruct-q4_k_m',
-    name: 'Llama 3.2 1B Instruct',
-    parameterCount: '1.23B',
+    id: 'qwen2.5-1.5b-instruct-q4_k_m',
+    name: 'Qwen 2.5 · 1.5B',
+    parameterCount: '1.5 billion',
     quantization: 'Q4_K_M',
-    fileSizeBytes: 891289600,
-    formattedSize: '850 MB',
-    minRamRequirementMb: 5500,
+    fileSizeBytes: 1_200_000_000,
+    formattedSize: '1.12 GB',
+    minRamRequirementMb: 5_000,
     isDefault: false,
-    description: 'Not available in the current in-app model library.',
+    description: 'Larger multilingual model with more capacity for detailed answers and tool selection.',
+    bestFor: 'More capable answers when the phone has enough memory',
+    languages: 'Multilingual',
+    license: 'Apache-2.0',
+    fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    minimumValidBytes: 1_050_000_000,
   },
 ];

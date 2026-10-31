@@ -8,6 +8,14 @@ export type MemoryCommand =
   | { type: 'do_not_remember' };
 
 export interface MemoryScopeContext { projectId?: string; conversationId?: string }
+export interface AutoMemoryCandidate {
+  factText: string;
+  category: import('../../types/memory').MemoryCategory;
+  kind: import('../../types/memory').MemoryKind;
+  scope: 'global' | 'project' | 'conversation';
+  confidence: number;
+  importance: number;
+}
 
 /**
  * Lightweight local lexical retrieval plus explicit memory command parsing.
@@ -38,12 +46,14 @@ export class MemoryEngine {
 
   static inferCategory(fact: string): import('../../types/memory').MemoryCategory {
     const lower = fact.toLowerCase();
-    if (/\b(prefer|like|want|style|format)\b/.test(lower)) return 'PREFERENCE';
-    if (/\b(always|never|must|please)\b/.test(lower)) return 'INSTRUCTION';
-    if (/\b(project|app|application|build|architecture|model|requirement)\b/.test(lower)) return 'PROJECT';
+    if (/\b(?:my name|i am|i'm|i live|i work as|i speak|my role|my job|i'm based)\b/.test(lower)) return 'PROFILE';
+    if (/\b(prefer|like|want|style|format|favorite|favourite)\b/.test(lower)) return 'PREFERENCE';
+    if (/\b(always|never|must|please|don't|do not)\b/.test(lower)) return 'INSTRUCTION';
+    if (/\b(project|app|application|build|architecture|model|requirement|we decided|we chose)\b/.test(lower)) return 'PROJECT';
     if (/\b(workflow|usually|process|steps)\b/.test(lower)) return 'WORKFLOW';
     if (/\b(email|phone|contact|number)\b/.test(lower)) return 'CONTACT';
-    if (/\b(name|age|city|timezone|language)\b/.test(lower)) return 'PROFILE';
+    if (/\b(research|learned|reference|source|definition|means)\b/.test(lower)) return 'KNOWLEDGE';
+    if (/\b(name|age|city|timezone|language|location|profession|role)\b/.test(lower)) return 'PROFILE';
     return 'IMPORTANT_FACT';
   }
 
@@ -57,6 +67,29 @@ export class MemoryEngine {
     if (/\b(open question|unresolved|not decided|unknown)\b/.test(lower)) return 'open_question';
     if (/\b(file|document|url|link|reference)\b/.test(lower)) return 'reference';
     return 'fact';
+  }
+
+  /**
+   * Save only high-signal, durable statements that are explicitly phrased as
+   * facts, preferences, workflows, instructions, or project decisions.
+   * Ambiguous chat and sensitive contact/health/financial content are skipped.
+   */
+  static extractAutoMemoryCandidate(text: string): AutoMemoryCandidate | null {
+    const value = text.trim().replace(/[.!?]+$/, '');
+    if (!value || value.length > 240 || /\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record)\b/i.test(value)) return null;
+    const candidates: Array<{ pattern: RegExp; scope: 'global' | 'project' | 'conversation'; category: import('../../types/memory').MemoryCategory; kind: import('../../types/memory').MemoryKind; importance: number }> = [
+      { pattern: /^(?:my name is|i am called)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.85 },
+      { pattern: /^(?:i am|i'm|i work as)\s+(?:a |an )?(?:software|product|project|data|design|marketing|sales|student|teacher|doctor|engineer|developer|manager|founder|writer|researcher|analyst|consultant|parent|freelancer)\b.{0,100}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
+      { pattern: /^(?:i live in|i'm based in|i am based in|i speak|my preferred language is)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.78 },
+      { pattern: /^(?:i prefer|i like|my preference is|my preferred .{2,32} is)\s+(?!to\b).{2,160}$/i, scope: 'global', category: 'PREFERENCE', kind: 'preference', importance: 0.82 },
+      { pattern: /^(?:i usually|i typically|my workflow is|i generally)\s+.{3,160}$/i, scope: 'global', category: 'WORKFLOW', kind: 'fact', importance: 0.72 },
+      { pattern: /^(?:please always|always|never|do not|don't)\s+.{3,160}$/i, scope: 'global', category: 'INSTRUCTION', kind: 'requirement', importance: 0.88 },
+      { pattern: /^(?:for this project,?\s+|this project (?:uses|requires|is built with|runs on)\s+|we (?:decided|chose|agreed) (?:to use |on )?).{3,180}$/i, scope: 'project', category: 'PROJECT', kind: 'decision', importance: 0.84 },
+      { pattern: /^(?:(?:in this|for this) (?:chat|conversation),?\s+)?(?:we decided|our decision is|the plan is|next step is|action item:|todo:).{3,180}$/i, scope: 'conversation', category: 'IMPORTANT_FACT', kind: /^(?:next step is|action item:|todo:)/i.test(value) ? 'action_item' : 'decision', importance: 0.78 },
+    ];
+    const match = candidates.find((candidate) => candidate.pattern.test(value));
+    if (!match) return null;
+    return { factText: value, category: match.category, kind: match.kind, scope: match.scope, confidence: 0.82, importance: match.importance };
   }
 
   static parseCommand(text: string): MemoryCommand | null {

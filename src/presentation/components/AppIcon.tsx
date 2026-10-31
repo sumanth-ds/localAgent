@@ -56,6 +56,7 @@ import {
   Bell,
   Wifi,
   Paperclip,
+  ChevronRight,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -120,7 +121,8 @@ export type IconName =
   | 'external-link'
   | 'bell'
   | 'wifi'
-  | 'paperclip';
+  | 'paperclip'
+  | 'chevron-right';
 
 interface AppIconProps {
   name: IconName;
@@ -257,6 +259,8 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <Wifi size={size} color={color} strokeWidth={strokeWidth} />;
     case 'paperclip':
       return <Paperclip size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'chevron-right':
+      return <ChevronRight size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

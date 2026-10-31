@@ -79,6 +79,35 @@ export class ToolRegistry {
 
   async execute(payload: ToolCallPayload, context: ToolContext): Promise<any> {
     const cleanParams = this.normalizeParams(payload.params);
+    const requestedTool = payload.tool.trim().toLowerCase();
+
+    // Small local models often return the capability name (“note”) instead
+    // of the exact registered tool name (“create_note”). Normalize those
+    // common note variants before the strict tool lookup below.
+    const noteToolAliases = new Set([
+      'note', 'notes', 'save_note', 'add_note', 'create_note', 'list_notes',
+      'view_notes', 'search_notes', 'find_note',
+    ]);
+    if (noteToolAliases.has(requestedTool)) {
+      const requestedAction = String(cleanParams.action || '');
+      const aliasAction = requestedTool === 'list_notes' || requestedTool === 'view_notes'
+        ? 'list'
+        : requestedTool === 'search_notes' || requestedTool === 'find_note'
+          ? 'search'
+          : 'create';
+      // Do not let a vague tool alias execute note edits or deletions without
+      // an explicit, correctly named tool call and the normal confirmation UI.
+      const safeNoteActions = new Set(['create', 'list', 'view', 'search']);
+      const action = safeNoteActions.has(requestedAction) ? requestedAction : aliasAction;
+      const noteParams = {
+        ...cleanParams,
+        content: cleanParams.content ?? cleanParams.text ?? cleanParams.body ?? cleanParams.note,
+        query: cleanParams.query ?? cleanParams.search ?? cleanParams.searchTerm,
+      };
+      const result = await SkillRegistry.getInstance().executeSkill('notes', action, noteParams, context);
+      if (!result.success) throw new Error(result.message);
+      return { ...(result.data && typeof result.data === 'object' ? result.data : {}), status: 'success', message: result.message };
+    }
 
     // Map common tool aliases to SkillRegistry skills
     const skillMapping: Record<string, { skillId: SkillId; action: string }> = {

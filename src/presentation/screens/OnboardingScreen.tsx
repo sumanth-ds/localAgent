@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 import { useSettingsStore } from '../../state/useSettingsStore';
 
 export const OnboardingScreen: React.FC = () => {
   const [step, setStep] = useState(1);
   const { setOnboarded } = useSettingsStore();
+  const theme = useTheme();
 
   const handleNext = () => {
     if (step < 5) {
@@ -16,12 +17,12 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.progressBar}>
         {[1, 2, 3, 4, 5].map((s) => (
           <View
             key={s}
-            style={[styles.progressSegment, s <= step && styles.progressActive]}
+            style={[styles.progressSegment, { backgroundColor: theme.surfaceElevated }, s <= step && { backgroundColor: theme.accentPrimary }]}
           />
         ))}
       </View>
@@ -29,71 +30,70 @@ export const OnboardingScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content}>
         {step === 1 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.badge}>STEP 1 OF 5</Text>
-            <Text style={styles.title}>The Privacy Pledge</Text>
-            <Text style={styles.body}>
-              Your thoughts, speech, and memories never leave this phone.
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 1 OF 5</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>Private by design</Text>
+            <Text style={[styles.body, { color: theme.textSecondary }]}>
+              Your chats and memories are stored on this device. You control what the assistant can access.
             </Text>
-            <View style={styles.card}>
-              <Text style={styles.cardItem}>🔒 100% Offline Core Intelligence</Text>
-              <Text style={styles.cardItem}>🚫 0 Bytes Telemetry / Cloud Egress</Text>
-              <Text style={styles.cardItem}>🛡️ Hardware Keystore Encryption</Text>
-              <Text style={styles.cardItem}>🗑️ Single-Click Cryptographic Shredding</Text>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+              <Text style={[styles.cardItem, { color: theme.textPrimary }]}>🔒 Local chat and memory storage</Text>
+              <Text style={[styles.cardItem, { color: theme.textPrimary }]}>🛡️ Encrypted memory vault</Text>
+              <Text style={[styles.cardItem, { color: theme.textPrimary }]}>⚙️ Permissions you can change</Text>
             </View>
           </View>
         )}
 
         {step === 2 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.badge}>STEP 2 OF 5</Text>
-            <Text style={styles.title}>Audio & Microphone Access</Text>
-            <Text style={styles.body}>
-              The assistant processes voice locally using on-device Whisper speech recognition. Audio is held in volatile RAM only and never saved to storage.
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 2 OF 5</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>Voice access</Text>
+            <Text style={[styles.body, { color: theme.textSecondary }]}>
+              Microphone access is used only when you start voice input or enable the in-app wake phrase. Android may require additional setup for background assistant use.
             </Text>
-            <View style={styles.card}>
-              <Text style={styles.cardHighlight}>Permission: RECORD_AUDIO</Text>
-              <Text style={styles.cardSub}>Required strictly for hands-free local speech-to-text.</Text>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+              <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Microphone permission</Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>You can change this in Android settings at any time.</Text>
             </View>
           </View>
         )}
 
         {step === 3 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.badge}>STEP 3 OF 5</Text>
-            <Text style={styles.title}>Local Model Engine</Text>
-            <Text style={styles.body}>
-              We bundle Qwen 2.5 0.5B Instruct quantized in Q4_K_M (~392 MB), offering sub-second reasoning and low battery consumption.
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 3 OF 5</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>Choose your local model</Text>
+            <Text style={[styles.body, { color: theme.textSecondary }]}>
+              Download a model from AI models in Settings. Model size, language support, and recommended phone memory are shown before you choose.
             </Text>
-            <View style={styles.card}>
-              <Text style={styles.cardHighlight}>Default Model: Qwen 2.5 0.5B Instruct</Text>
-              <Text style={styles.cardSub}>Verified SHA-256 integrity • 4 ARM NEON threads</Text>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+              <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Runs on this phone after download</Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>You can change or remove optional models in Settings.</Text>
             </View>
           </View>
         )}
 
         {step === 4 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.badge}>STEP 4 OF 5</Text>
-            <Text style={styles.title}>Wake-Word Calibration</Text>
-            <Text style={styles.body}>
-              Say &quot;Hey Agent&quot; naturally to calibrate acoustic detection to your voice profile.
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 4 OF 5</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>Wake phrase</Text>
+            <Text style={[styles.body, { color: theme.textSecondary }]}>
+              Turn on “Wake phrase in the app” in General settings to enable one interaction while the Voice page is open. Background availability depends on Android assistant support.
             </Text>
-            <View style={styles.micCircle}>
+            <View style={[styles.micCircle, { backgroundColor: theme.surface, borderColor: theme.accentPrimary }]}>
               <Text style={styles.micIcon}>🎙️</Text>
-              <Text style={styles.micText}>&quot;Hey Agent&quot;</Text>
+              <Text style={[styles.micText, { color: theme.textPrimary }]}>&quot;Hey Agent&quot;</Text>
             </View>
           </View>
         )}
 
         {step === 5 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.badge}>STEP 5 OF 5</Text>
-            <Text style={styles.title}>Ready for Offline Assistance</Text>
-            <Text style={styles.body}>
-              Setup complete. You can now interact with your local agent using voice or text, set alarms, take private notes, and store memories.
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 5 OF 5</Text>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>You’re ready to start</Text>
+            <Text style={[styles.body, { color: theme.textSecondary }]}>
+              Chat by text or voice. Download a local model to use on-device AI, and manage what the assistant can remember in Memory settings.
             </Text>
-            <View style={styles.cardSuccess}>
-              <Text style={styles.cardSuccessText}>✅ Local AI Engine Ready</Text>
+            <View style={[styles.cardSuccess, { backgroundColor: theme.activeTabBg, borderColor: theme.cardBorder }]}>
+              <Text style={[styles.cardSuccessText, { color: theme.accentPrimary }]}>Chat is ready • local model optional</Text>
             </View>
           </View>
         )}
@@ -111,7 +111,7 @@ export const OnboardingScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DesignTokens.colors.backgroundDark,
+    backgroundColor: '#F5F6FA',
     paddingTop: 50,
   },
   progressBar: {

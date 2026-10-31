@@ -14,7 +14,7 @@ export const MemorySettingsScreen: React.FC<MemorySettingsScreenProps> = ({ onBa
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="Memory Vault"
-        subtitle="Encrypted on device. Review and control saved memories."
+        subtitle="Review and control what the assistant remembers"
         onBack={onBack}
       />
       <View style={styles.body}>

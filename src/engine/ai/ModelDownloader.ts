@@ -13,26 +13,28 @@ export interface DownloadProgress {
 export const PRIMARY_MODEL_ID = 'qwen2.5-0.5b-instruct-q4_k_m';
 export const PRIMARY_MODEL_FILENAME = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory || ''}models/`;
-const MODEL_PATH = `${MODEL_DIRECTORY}${PRIMARY_MODEL_FILENAME}`;
-const MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf';
-const MINIMUM_VALID_BYTES = 450_000_000;
 
-/** Downloads the single supported GGUF into app-private storage. */
+/** Downloads supported GGUF models into app-private storage. */
 export class ModelDownloader {
   private activeDownloads = new Map<string, DownloadProgress>();
   private onProgressCallback: ((progress: DownloadProgress) => void) | null = null;
 
-  static getModelPath(): string { return MODEL_PATH; }
+  static getModelPath(modelId = PRIMARY_MODEL_ID): string {
+    const model = AvailableModels.find((item) => item.id === modelId);
+    return `${MODEL_DIRECTORY}${model?.fileName || PRIMARY_MODEL_FILENAME}`;
+  }
 
   setProgressCallback(cb: (progress: DownloadProgress) => void): void {
     this.onProgressCallback = cb;
   }
 
-  async isModelInstalled(): Promise<boolean> {
+  async isModelInstalled(modelId = PRIMARY_MODEL_ID): Promise<boolean> {
     if (!FileSystem.documentDirectory) return false;
+    const model = AvailableModels.find((item) => item.id === modelId);
+    if (!model) return false;
     try {
-      const info = await FileSystem.getInfoAsync(MODEL_PATH);
-      return info.exists && (info.size || 0) >= MINIMUM_VALID_BYTES;
+      const info = await FileSystem.getInfoAsync(ModelDownloader.getModelPath(modelId));
+      return info.exists && (info.size || 0) >= model.minimumValidBytes;
     } catch {
       return false;
     }
@@ -40,19 +42,18 @@ export class ModelDownloader {
 
   async downloadModel(modelId: string): Promise<boolean> {
     const model = AvailableModels.find((item) => item.id === modelId);
-    if (!model || modelId !== PRIMARY_MODEL_ID) {
-      throw new Error('Only Qwen 2.5 0.5B currently has a verified in-app download source.');
-    }
+    if (!model) throw new Error('Choose a supported model from the model library.');
     if (!FileSystem.documentDirectory) throw new Error('Private app storage is unavailable.');
 
     await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
-    const temporaryPath = `${MODEL_PATH}.download`;
+    const modelPath = ModelDownloader.getModelPath(modelId);
+    const temporaryPath = `${modelPath}.download`;
     await FileSystem.deleteAsync(temporaryPath, { idempotent: true });
     this.publish({ modelId, bytesDownloaded: 0, totalBytes: model.fileSizeBytes, percentage: 0, status: 'downloading' });
 
     try {
       const task = FileSystem.createDownloadResumable(
-        MODEL_URL,
+        model.downloadUrl,
         temporaryPath,
         {},
         ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
@@ -73,11 +74,11 @@ export class ModelDownloader {
 
       this.publish({ modelId, bytesDownloaded: model.fileSizeBytes, totalBytes: model.fileSizeBytes, percentage: 99, status: 'verifying' });
       const info = await FileSystem.getInfoAsync(temporaryPath);
-      if (!info.exists || (info.size || 0) < MINIMUM_VALID_BYTES) {
+      if (!info.exists || (info.size || 0) < model.minimumValidBytes) {
         throw new Error('Downloaded model file is incomplete. Check the connection and try again.');
       }
-      await FileSystem.deleteAsync(MODEL_PATH, { idempotent: true });
-      await FileSystem.moveAsync({ from: temporaryPath, to: MODEL_PATH });
+      await FileSystem.deleteAsync(modelPath, { idempotent: true });
+      await FileSystem.moveAsync({ from: temporaryPath, to: modelPath });
       this.publish({ modelId, bytesDownloaded: info.size || model.fileSizeBytes, totalBytes: info.size || model.fileSizeBytes, percentage: 100, status: 'completed' });
       return true;
     } catch (error: any) {
@@ -95,6 +96,13 @@ export class ModelDownloader {
   }
 
   getProgress(modelId: string): DownloadProgress | undefined { return this.activeDownloads.get(modelId); }
+
+  async deleteModel(modelId: string): Promise<void> {
+    if (modelId === PRIMARY_MODEL_ID) throw new Error('The default model cannot be removed.');
+    const model = AvailableModels.find((item) => item.id === modelId);
+    if (!model) throw new Error('Choose a supported model from the model library.');
+    await FileSystem.deleteAsync(ModelDownloader.getModelPath(modelId), { idempotent: true });
+  }
 
   private publish(progress: DownloadProgress) {
     this.activeDownloads.set(progress.modelId, progress);

@@ -3,9 +3,10 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, Modal, Scrol
 import { usePrivacyAuditStore, type AuditEventType } from '../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { useConversationStore } from '../../state/useConversationStore';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 
 export const PrivacyDashboardScreen: React.FC = () => {
+  const theme = useTheme();
   const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
   const { clearAll } = useMemoryStore();
   const clearAllConversations = useConversationStore((state) => state.clearAllConversations);
@@ -58,37 +59,37 @@ export const PrivacyDashboardScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Privacy Dashboard</Text>
-      <Text style={styles.subtitle}>Verifiable Zero-Egress On-Device Security Monitor</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.title, { color: theme.textPrimary }]}>Privacy Dashboard</Text>
+      <Text style={[styles.subtitle, { color: theme.textSecondary }]}>On-device privacy overview</Text>
 
-      <View style={styles.meterCard}>
-        <Text style={styles.meterLabel}>TOTAL CLOUD EGRESS</Text>
-        <Text style={styles.meterValue}>{totalBytesEgress} Bytes</Text>
-        <Text style={styles.meterSubtext}>100% of reasoning, voice & memories remain on device</Text>
+      <View style={[styles.meterCard, { backgroundColor: theme.isDark ? '#064E3B' : '#EAF7F0', borderColor: theme.isDark ? '#059669' : '#B6E4C9' }]}>
+        <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>TOTAL CLOUD EGRESS</Text>
+        <Text style={[styles.meterValue, { color: theme.textPrimary }]}>{totalBytesEgress} Bytes</Text>
+        <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>Data sent to cloud by this app</Text>
       </View>
 
       <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.exportBtn} onPress={handleExport}>
-          <Text style={styles.exportBtnText}>📋 Export Audit JSON</Text>
+        <TouchableOpacity style={[styles.exportBtn, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]} onPress={handleExport}>
+          <Text style={[styles.exportBtnText, { color: theme.accentPrimary }]}>Export audit log</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.purgeBtn} onPress={handlePurgeAll}>
-          <Text style={styles.purgeBtnText}>🚨 Shred Data</Text>
+        <TouchableOpacity style={[styles.purgeBtn, { backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2', borderColor: theme.accentDanger }]} onPress={handlePurgeAll}>
+          <Text style={[styles.purgeBtnText, { color: theme.accentDanger }]}>Erase local data</Text>
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.logTitle}>Device Audit Trail ({auditEvents.length} events)</Text>
+      <Text style={[styles.logTitle, { color: theme.textPrimary }]}>Device activity ({auditEvents.length})</Text>
       <FlatList
         data={auditEvents}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <View style={styles.logItem}>
+          <View style={[styles.logItem, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
             <View style={styles.logHeader}>
               <Text style={[styles.logType, { color: getTagColor(item.type) }]}>{item.type}</Text>
-              <Text style={styles.logTime}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
+              <Text style={[styles.logTime, { color: theme.textMuted }]}>{new Date(item.timestamp).toLocaleTimeString()}</Text>
             </View>
-            <Text style={styles.logDesc}>{item.description}</Text>
+            <Text style={[styles.logDesc, { color: theme.textSecondary }]}>{item.description}</Text>
           </View>
         )}
       />
@@ -96,10 +97,10 @@ export const PrivacyDashboardScreen: React.FC = () => {
       {/* Audit Export Modal */}
       <Modal visible={exportModalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Local Audit Export (DOC-DAT-007)</Text>
-            <ScrollView style={styles.modalBody}>
-              <Text style={styles.modalJson}>{exportedContent}</Text>
+          <View style={[styles.modalContent, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Local audit export</Text>
+            <ScrollView style={[styles.modalBody, { backgroundColor: theme.inputBg }]}>
+              <Text style={[styles.modalJson, { color: theme.textSecondary }]}>{exportedContent}</Text>
             </ScrollView>
             <TouchableOpacity
               style={styles.closeBtn}

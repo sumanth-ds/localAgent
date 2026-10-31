@@ -2,25 +2,21 @@ import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/presentation/navigation/AppNavigator';
-import { RuntimeFactory } from './src/engine/ai/RuntimeFactory';
+import { AvailableModels } from './src/constants/ModelCatalog';
 import { useModelStore } from './src/state/useModelStore';
 import { useLLMHealthStore } from './src/state/useLLMHealthStore';
+import { settingsHydration } from './src/state/useSettingsStore';
+import { useTheme } from './src/constants/DesignTokens';
 
 export default function App() {
+  const theme = useTheme();
   useEffect(() => {
-    // Eagerly initialize on-device local LLM in background on startup
-    const runtime = RuntimeFactory.getRuntime();
-    runtime.initialize().then((ready) => {
-      if (ready) {
-        useModelStore.getState().setModelLoaded(true);
-        useLLMHealthStore.setState({
-          modelStatus: 'Ready',
-          modelAvailability: 'Installed',
-          runtimeInitialized: true,
-          lastError: null,
-        });
-        console.log('[App] On-device local LLM ready for offline inference');
-      }
+    // Restore the selected model first, then load it only if its file exists.
+    settingsHydration.then(() => useModelStore.getState().hydrateActiveModel()).then(async (modelId) => {
+      const model = AvailableModels.find((item) => item.id === modelId) || AvailableModels[0];
+      const ready = await useLLMHealthStore.getState().loadModel(model.name, model.id);
+      useModelStore.getState().setModelLoaded(ready);
+      if (ready) console.log('[App] On-device local LLM ready for offline inference');
     }).catch((err) => {
       console.warn('[App] LLM background init error:', err);
     });
@@ -28,7 +24,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AppNavigator />
     </SafeAreaProvider>
   );

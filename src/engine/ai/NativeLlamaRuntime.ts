@@ -3,6 +3,7 @@ import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { initLlama, type LlamaContext } from 'llama.rn';
 import { ModelDownloader } from './ModelDownloader';
+import { useSettingsStore } from '../../state/useSettingsStore';
 
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
@@ -19,6 +20,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
 
     const targetPath = modelPath || await this.resolveModelPath();
+    const settings = useSettingsStore.getState();
+    const threadCount = settings.hardwareTier === 'LOW' ? 2 : settings.hardwareTier === 'HIGH' ? 6 : 4;
+    const effectiveThreads = settings.batterySaverThrottling ? Math.max(1, threadCount - 1) : threadCount;
+    const contextLength = Math.max(1024, Math.min(8192, settings.contextLength));
 
     this.initializing = (async () => {
       try {
@@ -26,8 +31,8 @@ export class NativeLlamaRuntime implements IModelRuntime {
         
         this.context = await initLlama({
           model: targetPath,
-          n_ctx: 2048,
-          n_threads: 4,
+          n_ctx: contextLength,
+          n_threads: effectiveThreads,
           use_mlock: false,
         });
         
@@ -77,12 +82,16 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
 
     try {
+      const settings = useSettingsStore.getState();
+      const tierTokens = settings.hardwareTier === 'LOW' ? 192 : settings.hardwareTier === 'HIGH' ? 512 : 320;
+      const configuredTokens = options.maxTokens ?? settings.config.maxTokens ?? tierTokens;
+      const maxTokens = settings.batterySaverThrottling ? Math.min(configuredTokens, 160) : configuredTokens;
       const completion = await this.context.completion(
         {
           prompt,
-          n_predict: options.maxTokens ?? 256,
-          temperature: options.temperature ?? 0.3,
-          top_p: options.topP ?? 0.9,
+          n_predict: maxTokens,
+          temperature: options.temperature ?? settings.config.temperature,
+          top_p: options.topP ?? settings.config.topP,
         },
         (data) => {
           if (options.onToken && data.token) {

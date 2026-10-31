@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { DesignTokens } from '../../constants/DesignTokens';
+import { useTheme } from '../../constants/DesignTokens';
 import type { ToolInvocationRecord } from '../../types/tools';
 
 interface Props {
@@ -8,15 +8,16 @@ interface Props {
 }
 
 export const ToolExecutionCard: React.FC<Props> = ({ record }) => {
+  const theme = useTheme();
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { backgroundColor: theme.surfaceElevated, borderLeftColor: theme.accentWarning }]}>
       <View style={styles.header}>
-        <Text style={styles.toolName}>🛠️ {record.toolName}</Text>
-        <Text style={styles.tierBadge}>Tier {record.securityTier}</Text>
+        <Text style={[styles.toolName, { color: theme.textPrimary }]}>🛠️ {record.toolName}</Text>
+        <Text style={[styles.tierBadge, { color: theme.accentWarning }]}>Tier {record.securityTier}</Text>
       </View>
-      <Text style={styles.params}>{JSON.stringify(record.parameters)}</Text>
+      <Text style={[styles.params, { color: theme.textSecondary }]}>{JSON.stringify(record.parameters)}</Text>
       {record.result && (
-        <Text style={styles.result}>Result: {JSON.stringify(record.result)}</Text>
+        <Text style={[styles.result, { color: theme.accentSecondary }]}>Result: {JSON.stringify(record.result)}</Text>
       )}
     </View>
   );
@@ -24,12 +25,12 @@ export const ToolExecutionCard: React.FC<Props> = ({ record }) => {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: DesignTokens.colors.surfaceElevated,
+    backgroundColor: '#FFFFFF',
     borderRadius: 8,
     padding: 10,
     marginTop: 8,
     borderLeftWidth: 3,
-    borderLeftColor: DesignTokens.colors.accentWarning,
+    borderLeftColor: '#D97706',
   },
   header: {
     flexDirection: 'row',
@@ -37,22 +38,22 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   toolName: {
-    color: DesignTokens.colors.textPrimary,
+    color: '#101828',
     fontWeight: '700',
     fontSize: 13,
   },
   tierBadge: {
-    color: DesignTokens.colors.accentWarning,
+    color: '#D97706',
     fontSize: 11,
     fontWeight: '600',
   },
   params: {
-    color: DesignTokens.colors.textSecondary,
+    color: '#475467',
     fontSize: 12,
     fontFamily: 'monospace',
   },
   result: {
-    color: DesignTokens.colors.accentSecondary,
+    color: '#059669',
     fontSize: 12,
     marginTop: 4,
     fontWeight: '500',

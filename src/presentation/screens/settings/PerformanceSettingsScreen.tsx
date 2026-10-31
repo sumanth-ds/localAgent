@@ -33,7 +33,7 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
           <SettingsRow icon="cpu" title="Performance" description="Higher uses more power for faster replies" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier === 'MID' ? 'Balanced' : tier === 'LOW' ? 'Saver' : 'Fast'}</Text></TouchableOpacity>)}</View>} last />
         </SettingsSection>
         <SettingsSection title="Battery">
-          <SettingsRow icon="battery" title="Battery saver" description="Reduce model activity when the battery is low" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+          <SettingsRow icon="battery" title="Reduce model workload" description="Use fewer CPU threads and shorter responses" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
       </ScrollView>
     </View>

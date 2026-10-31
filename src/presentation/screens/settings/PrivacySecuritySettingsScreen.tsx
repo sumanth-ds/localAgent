@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Switch,
   TouchableOpacity,
   Alert,
   Modal,
@@ -12,7 +11,6 @@ import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
-import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
@@ -26,7 +24,6 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
   const theme = useTheme();
   const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
   const { clearAll: clearMemories } = useMemoryStore();
-  const { config, updateConfig } = useSettingsStore();
 
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [exportedJson, setExportedJson] = useState('');
@@ -67,7 +64,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection title="Privacy">
           <SettingsRow icon="shield" title="Network activity" description="Recorded by the privacy monitor" value={`${totalBytesEgress} bytes`} />
-          <SettingsRow icon="shield" title="Biometric confirmation" description="Require device unlock for sensitive actions" right={<Switch value={config.tier3RequireBiometric} onValueChange={(val) => updateConfig({ tier3RequireBiometric: val })} thumbColor={config.tier3RequireBiometric ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+          <SettingsRow icon="shield" title="Action permissions" description="Set Full, Ask, or Block for each app in App Permissions" last />
         </SettingsSection>
         <SettingsSection title="Privacy activity">
           <SettingsRow icon="file-text" title="Audit log" description={`${auditEvents.length} events recorded on this device`} onPress={handleExport} />

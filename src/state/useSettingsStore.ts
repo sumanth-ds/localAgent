@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import * as SecureStore from 'expo-secure-store';
 import { DefaultConfig } from '../constants/DefaultConfig';
 import type { AppTarget } from '../types/agentControl';
 
@@ -39,6 +40,9 @@ interface SettingsStore {
   setAppPermission: (app: AppTarget, level: AppPermissionLevel) => void;
 }
 
+const SETTINGS_KEY = 'local-agent-settings-v1';
+let settingsHydrated = false;
+
 export const useSettingsStore = create<SettingsStore>((set) => ({
   config: DefaultConfig,
   hardwareTier: 'MID',
@@ -78,3 +82,43 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
       },
     })),
 }));
+
+// Settings include permission choices and privacy preferences, so persist them
+// in the OS encrypted key store instead of losing them on every app restart.
+useSettingsStore.subscribe((state) => {
+  if (!settingsHydrated) return;
+  const snapshot = {
+    config: state.config,
+    hardwareTier: state.hardwareTier,
+    isDarkMode: state.isDarkMode,
+    isOnboarded: state.isOnboarded,
+    audioFeedbackEnabled: state.audioFeedbackEnabled,
+    cpuThreads: state.cpuThreads,
+    contextLength: state.contextLength,
+    batterySaverThrottling: state.batterySaverThrottling,
+    appPermissions: state.appPermissions,
+  };
+  void SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(snapshot)).catch((error) => {
+    console.warn('[SettingsStore] Could not save encrypted settings:', error);
+  });
+});
+
+export const settingsHydration = SecureStore.getItemAsync(SETTINGS_KEY).then((stored) => {
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored) as Partial<SettingsStore>;
+      useSettingsStore.setState((current) => ({
+        ...current,
+        ...parsed,
+        config: { ...current.config, ...parsed.config },
+        appPermissions: { ...current.appPermissions, ...parsed.appPermissions },
+      }));
+    } catch (error) {
+      console.warn('[SettingsStore] Saved settings could not be read:', error);
+    }
+  }
+}).catch((error) => {
+  console.warn('[SettingsStore] Encrypted settings are unavailable:', error);
+}).finally(() => {
+  settingsHydrated = true;
+});

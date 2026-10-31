@@ -17,6 +17,7 @@ import { AgentOrchestratorSkill } from './AgentOrchestratorSkill';
 import { PhoneSkill } from './PhoneSkill';
 import { SMSSkill } from './SMSSkill';
 import { WhatsAppSkill } from './WhatsAppSkill';
+import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 
 export class SkillRegistry {
   private static instance: SkillRegistry | null = null;
@@ -77,6 +78,9 @@ export class SkillRegistry {
    * Enhanced intent classification using new skill contracts.
    */
   classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+    if (DialogueIntentClassifier.isInformationRequest(utterance) && !DialogueIntentClassifier.isDirectActionRequest(utterance)) {
+      return null;
+    }
     // First, try using new skill contracts with parseIntent
     for (const skill of this.getAllSkills()) {
       if (typeof (skill as any).parseIntent === 'function') {
