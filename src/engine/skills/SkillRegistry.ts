@@ -186,15 +186,22 @@ export class SkillRegistry {
 
     // 6. Notes
     if (lower.includes('note') && !lower.includes('meeting')) {
-      if (lower.includes('list') || lower.includes('show notes') || lower.includes('my notes')) {
+      if (/^(?:please\s+)?(?:list|show|display|open)\s+(?:all\s+)?(?:my\s+)?notes?\b/i.test(utterance.trim())) {
         return { skillId: 'notes', action: 'list', params: {} };
       }
-      if (lower.includes('search note') || lower.includes('find note')) {
-        const q = utterance.replace(/.*(?:search|find)\s*notes?\s*(?:for|about)?\s*/i, '').trim();
+      const searchMatch = utterance.match(/^(?:please\s+)?(?:search|find)\s+(?:my\s+)?notes?\s+(?:for|about)\s+(.+)$/i);
+      if (searchMatch) {
+        const q = searchMatch[1].trim();
+        if (!q) return null;
         return { skillId: 'notes', action: 'search', params: { query: q } };
       }
-      const noteContent = utterance.replace(/.*(?:save|take|create|write|add)\s*(?:a\s*)?note\s*(?:that|about|:)?\s*/i, '').trim();
-      return { skillId: 'notes', action: 'create', params: { title: 'Personal Note', content: noteContent || utterance } };
+      const createMatch = utterance.match(/^(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+)?(?:save|take|create|write|add|make|note\s+down)\s+(?:me\s+)?(?:a\s+)?note\s*(?:that|about|saying|:)?\s+(.+)$/i);
+      if (createMatch?.[1]?.trim()) {
+        return { skillId: 'notes', action: 'create', params: { title: 'Personal Note', content: createMatch[1].trim() } };
+      }
+      // Mentioning notes, asking about them, or talking about note creation is
+      // not consent to write one. Let the conversational model answer instead.
+      return null;
     }
 
     // 7. Meeting Notes

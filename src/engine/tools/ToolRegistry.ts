@@ -104,6 +104,9 @@ export class ToolRegistry {
         content: cleanParams.content ?? cleanParams.text ?? cleanParams.body ?? cleanParams.note,
         query: cleanParams.query ?? cleanParams.search ?? cleanParams.searchTerm,
       };
+      if (action === 'create' && !String(noteParams.content || '').trim()) {
+        throw new Error('No note content was provided. Nothing was saved.');
+      }
       const result = await SkillRegistry.getInstance().executeSkill('notes', action, noteParams, context);
       if (!result.success) throw new Error(result.message);
       return { ...(result.data && typeof result.data === 'object' ? result.data : {}), status: 'success', message: result.message };

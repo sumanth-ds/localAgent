@@ -3,6 +3,11 @@
  * continue to the conversational model even when they mention a skill name.
  */
 export class DialogueIntentClassifier {
+  static isExplicitNoteCreateRequest(text: string): boolean {
+    const action = '(?:save|take|create|write|add|make|note down)';
+    return new RegExp(`^(?:(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?${action}\\s+(?:me\\s+)?(?:a\\s+)?note\\b|please\\s+${action}\\s+(?:me\\s+)?(?:a\\s+)?note\\b|${action}\\s+(?:me\\s+)?(?:a\\s+)?note\\b)`, 'i').test(text.trim());
+  }
+
   static isDirectActionRequest(text: string): boolean {
     const value = text.trim().replace(/^(?:hey agent|ok agent|hello agent)[, ]*/i, '');
     const action = '(?:open|launch|play|pause|stop|send|call|text|search|find|look up|turn on|turn off|set|create|add|schedule|translate|calculate|summari[sz]e|remind|save|remember|delete|remove|read|show|start|stop|make)';

@@ -27,8 +27,9 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
 
     switch (action) {
       case 'create': {
+        const content = params.content?.trim() || '';
+        if (!content) return { success: false, message: 'What should the note say? Nothing was saved.' };
         const title = params.title || 'Note';
-        const content = params.content || '';
         const note = store.addNote(title, content, params.tags);
         return {
           success: true,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
@@ -22,7 +22,10 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
+  const [expanded, setExpanded] = useState(false);
   const messageColor = message.isError ? theme.accentDanger : isUser ? theme.isDark ? '#FFFFFF' : '#25234A' : theme.textPrimary;
+  const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
+  const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
 
   return (
     <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
@@ -72,11 +75,12 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
                 : [styles.assistantBubble, message.isError && { backgroundColor: theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2', borderColor: theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA' }],
             ]}
           >
-            <FormattedMessage text={message.text} color={messageColor} theme={theme} />
+            <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
             {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
             {isUser && !message.isStreaming ? <Text style={[styles.userTimestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
           </View>
         )}
+        {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
         {message.isError && onRetry && (
           <TouchableOpacity onPress={onRetry} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
             <AppIcon name="refresh" size={15} color={theme.textSecondary} />
@@ -87,6 +91,17 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
     </View>
   );
 };
+
+function makePreview(text: string): string {
+  const limit = 560;
+  const sample = text.slice(0, limit);
+  const paragraphBreak = sample.lastIndexOf('\n\n');
+  const sentenceBreak = Math.max(sample.lastIndexOf('. '), sample.lastIndexOf('! '), sample.lastIndexOf('? '));
+  const boundary = paragraphBreak > 360 ? paragraphBreak : sentenceBreak > 360 ? sentenceBreak + 1 : sample.lastIndexOf(' ');
+  let preview = sample.slice(0, boundary > 0 ? boundary : limit).trim();
+  if ((preview.match(/```/g) || []).length % 2 !== 0) preview = preview.replace(/```[\s\S]*$/, '').trim();
+  return `${preview}…`;
+}
 
 type MessageTheme = ReturnType<typeof useTheme>;
 
@@ -224,6 +239,8 @@ const styles = StyleSheet.create({
   streamingCursor: { fontSize: 16, marginTop: 2 },
   userTimestamp: { alignSelf: 'flex-end', marginTop: 4, fontSize: 10,
   },
+  expandButton: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
+  expandText: { fontSize: 13, fontWeight: '700' },
   retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
   retryText: { ...Typography.secondary, fontWeight: '500' },
 });

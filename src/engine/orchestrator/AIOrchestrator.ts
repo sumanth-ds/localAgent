@@ -14,6 +14,7 @@ import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
+import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
@@ -319,6 +320,34 @@ export class AIOrchestrator {
     const toolCall = this.extractToolCall(fullText);
 
     if (toolCall) {
+      const noteCreateAlias = ['note', 'notes', 'save_note', 'add_note', 'create_note'].includes(toolCall.tool.trim().toLowerCase());
+      const runNotesCreate = toolCall.tool === 'run_skill' && toolCall.params?.skillId === 'notes' && toolCall.params?.action === 'create';
+      if ((noteCreateAlias || runNotesCreate) && !DialogueIntentClassifier.isExplicitNoteCreateRequest(sanitized)) {
+        // A small local model can over-select tools. Correct the false positive
+        // with a text-only pass; never let a mere note mention write user data.
+        session.resetStreamingResponse();
+        const recentDialogue = context.recentMessages.slice(-6).map((item) => `${item.sender === 'user' ? 'User' : 'Assistant'}: ${item.text}`).join('\n');
+        const textOnlyPrompt = `<|im_start|>system\nYou are a private offline assistant. Answer the user's actual question briefly in plain text. Do not create, search, list, or edit notes. A note action was not requested. For a simple question, use one or two sentences.\nRecent conversation:\n${recentDialogue || 'None.'}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
+        try {
+          const reply = await this.runtime.generate(textOnlyPrompt, {
+            onToken: (token) => {
+              session.appendStreamingResponse(token);
+              onResponseToken?.(token);
+            },
+          });
+          if (!this.extractToolCall(reply) && reply.trim()) {
+            this.speakIfVoice(reply.trim(), isVoiceInput, session);
+            return reply.trim();
+          }
+        } catch (error) {
+          console.warn('[AIOrchestrator] Could not correct an unrequested note action:', error);
+        }
+        const safeReply = 'I haven’t created a note. Nothing was saved.';
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(safeReply);
+        this.speakIfVoice(safeReply, isVoiceInput, session);
+        return safeReply;
+      }
       session.setStatus('EXECUTING_TOOL');
       session.setActiveTool(toolCall.tool);
 
