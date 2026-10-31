@@ -79,7 +79,14 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
         handler.postDelayed({ startLocalRecognition() }, 250)
     }
 
-    private fun startLocalRecognition() {
+    private fun startLocalRecognition(
+        languageTag: String = context.getSharedPreferences(
+            VoiceForegroundService.PREFS_NAME,
+            android.content.Context.MODE_PRIVATE,
+        ).getString(VoiceForegroundService.PREF_SPEECH_LANGUAGE, null)
+            ?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag(),
+        languageFallbackAttempt: Boolean = false,
+    ) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             showStatus("On-device speech recognition is unavailable on this device.")
@@ -110,8 +117,19 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onError(error: Int) {
                     clearTimeout()
                     releaseRecognizer()
+                    val baseLanguage = Locale.forLanguageTag(languageTag).language
+                    if ((error == 12 || error == 13) && !languageFallbackAttempt &&
+                        baseLanguage.isNotBlank() && !baseLanguage.equals(languageTag, ignoreCase = true)) {
+                        handler.postDelayed({ startLocalRecognition(baseLanguage, true) }, 250)
+                        return
+                    }
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         showStatus("Microphone access is needed.")
+                    } else if (error == 12 || error == 13) {
+                        val displayLanguage = Locale.forLanguageTag(languageTag).displayLanguage.ifBlank { languageTag }
+                        showStatus("Install an offline speech model for $displayLanguage in Android speech settings.")
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 1400)
                     } else {
                         showStatus("No speech · Hey Agent is ready again")
                         rearmWakePhrase()
@@ -147,7 +165,8 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -282,4 +301,3 @@ private class AssistantOrbView(context: android.content.Context) : View(context)
         }
     }
 }
-

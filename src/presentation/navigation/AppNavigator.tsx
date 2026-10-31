@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, BackHandler, ToastAndroid, Platform, AppState } from 'react-native';
+import { View, StyleSheet, BackHandler, ToastAndroid, Platform, AppState, Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
@@ -19,11 +19,35 @@ export const AppNavigator: React.FC = () => {
   const [assistantTranscript, setAssistantTranscript] = useState('');
   const [wakeInvocationKey, setWakeInvocationKey] = useState(0);
   const [wakeDetectorActive, setWakeDetectorActive] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const wakeEngineRef = useRef<WakeWordEngine | null>(null);
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboardVisible(true);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', (event) => {
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboardVisible(false);
+    });
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setKeyboardVisible(Keyboard.isVisible());
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+      appState.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'chat') setKeyboardVisible(false);
+  }, [activeTab]);
   const clearAssistantInvocation = () => {
     setAssistantTranscript('');
     setAssistantInvocationKey(0);
@@ -44,7 +68,11 @@ export const AppNavigator: React.FC = () => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') consumeInvocation();
     });
-    return () => subscription.remove();
+    const invocationSubscription = ExpoVoiceService?.addListener('onAssistantInvocation', consumeInvocation);
+    return () => {
+      subscription.remove();
+      invocationSubscription?.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -124,7 +152,10 @@ export const AppNavigator: React.FC = () => {
   const renderScreen = () => {
     switch (activeTab) {
       case 'chat':
-        return <ChatScreen />;
+        return <ChatScreen
+          keyboardVisible={keyboardVisible}
+          onKeyboardVisibilityChange={setKeyboardVisible}
+        />;
       case 'voice':
         return <HomeScreen assistantInvocationKey={assistantInvocationKey} assistantTranscript={assistantTranscript} onAssistantInvocationHandled={clearAssistantInvocation} wakeInvocationKey={wakeInvocationKey} wakeDetectorActive={wakeDetectorActive} onArmWakeDetector={armWakeDetector} onPauseWakeDetector={pauseWakeDetector} />;
       case 'settings':
@@ -135,7 +166,7 @@ export const AppNavigator: React.FC = () => {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <View style={styles.screenContainer}>{renderScreen()}</View>
-      <ModernBottomNav activeTab={activeTab} onTabChange={setActiveTab} />
+      <ModernBottomNav activeTab={activeTab} onTabChange={setActiveTab} visible={!keyboardVisible} />
     </SafeAreaView>
   );
 };

@@ -130,7 +130,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
           return {
             ...c,
             title: autoTitle,
-            lastMessageSnippet: msg.text.slice(0, 60),
+            lastMessageSnippet: msg.text.trim() ? msg.text.slice(0, 60) : c.lastMessageSnippet,
             updatedAt: Date.now(),
             messages: updatedMessages,
           };
@@ -147,7 +147,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
   },
 
   updateStreamingMessage: (token: string) => {
-    const { activeMessages } = get();
+    const { activeMessages, activeConversationId, conversations } = get();
     if (activeMessages.length === 0) return;
 
     const lastIdx = activeMessages.length - 1;
@@ -159,7 +159,19 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         text: lastMsg.text + token,
       };
       const updatedMessages = [...activeMessages.slice(0, lastIdx), updated];
-      set({ activeMessages: updatedMessages });
+      set({
+        activeMessages: updatedMessages,
+        conversations: conversations.map((conversation) =>
+          conversation.id === activeConversationId
+            ? {
+                ...conversation,
+                lastMessageSnippet: updated.text.slice(0, 60),
+                updatedAt: Date.now(),
+                messages: updatedMessages,
+              }
+            : conversation
+        ),
+      });
     }
   },
 

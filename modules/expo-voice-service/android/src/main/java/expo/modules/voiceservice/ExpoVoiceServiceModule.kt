@@ -10,6 +10,9 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.ModelDownloadListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.service.voice.VoiceInteractionService
 import android.provider.Settings
 import android.content.ComponentName
@@ -18,7 +21,9 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.functions.Queues
 import java.util.Locale
+import java.util.concurrent.Executor
 import java.util.UUID
 
 class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
@@ -86,6 +91,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onWakeWordDetected",
             "onWakeWordReady",
             "onWakeWordError",
+            "onAssistantInvocation",
             "onAudioAmplitude",
             "onSpeechEndpoint",
             "onSpeechReady",
@@ -94,6 +100,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onSpeechPartialResults",
             "onSpeechResults",
             "onSpeechError",
+            "onSpeechModelDownload",
             "onTtsStart",
             "onTtsDone",
             "onTtsError"
@@ -144,6 +151,13 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             }
         }
 
+        OnActivityEntersForeground {
+            val intent = appContext.currentActivity?.intent
+            if (intent?.getBooleanExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, false) == true) {
+                sendEvent("onAssistantInvocation", emptyMap<String, Any>())
+            }
+        }
+
         AsyncFunction("startWakeWordDetection") {
             val context = appContext.reactContext ?: return@AsyncFunction false
             if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -166,7 +180,12 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("pauseWakeWordDetection") {
             val context = appContext.reactContext ?: return@AsyncFunction false
-            try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_PAUSE_WAKE),
+                )
+            } catch (_: Exception) { return@AsyncFunction false }
             true
         }
 
@@ -174,7 +193,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             val context = appContext.reactContext ?: return@AsyncFunction false
             try {
                 ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_CAPTURE))
-            } catch (_: Exception) {}
+            } catch (_: Exception) { return@AsyncFunction false }
             true
         }
 
@@ -223,6 +242,147 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             val context = appContext.reactContext ?: return@Function false
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                 SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        }
+
+        AsyncFunction("getSpeechRecognitionLanguages") { promise: expo.modules.kotlin.Promise ->
+            val context = appContext.reactContext
+            if (context == null) {
+                promise.reject("ERR_NO_CONTEXT", "Android context is unavailable.", null)
+                return@AsyncFunction
+            }
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                promise.resolve(mapOf(
+                    "available" to false,
+                    "defaultLanguage" to Locale.getDefault().toLanguageTag(),
+                    "languages" to emptyList<Map<String, String>>(),
+                    "message" to "This device does not expose downloadable on-device speech languages.",
+                ))
+                return@AsyncFunction
+            }
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            try {
+                val executor = Executor { command -> mainHandler.post(command) }
+                recognizer.checkRecognitionSupport(intent, executor, object : RecognitionSupportCallback {
+                    override fun onSupportResult(support: RecognitionSupport) {
+                        val installed = support.installedOnDeviceLanguages.toSet()
+                        val pending = support.pendingOnDeviceLanguages.toSet()
+                        val downloadable = support.supportedOnDeviceLanguages.toSet() - installed - pending
+                        val languages = (installed + pending + downloadable).sorted().map { tag ->
+                            mapOf(
+                                "tag" to tag,
+                                "name" to Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault()),
+                                "status" to when {
+                                    tag in installed -> "installed"
+                                    tag in pending -> "pending"
+                                    else -> "downloadable"
+                                },
+                            )
+                        }
+                        recognizer.destroy()
+                        promise.resolve(mapOf(
+                            "available" to true,
+                            "defaultLanguage" to Locale.getDefault().toLanguageTag(),
+                            "languages" to languages,
+                        ))
+                    }
+
+                    override fun onError(error: Int) {
+                        recognizer.destroy()
+                        promise.reject(
+                            "ERR_SPEECH_LANGUAGE_QUERY",
+                            "Could not query this device's offline speech languages (error $error).",
+                            null,
+                        )
+                    }
+                })
+            } catch (error: Exception) {
+                recognizer.destroy()
+                promise.reject("ERR_SPEECH_LANGUAGE_QUERY", error.message ?: "Could not query speech languages.", error)
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("downloadSpeechRecognitionLanguage") { language: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                language.isBlank() || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                return@AsyncFunction false
+            }
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            try {
+                val executor = Executor { command -> mainHandler.post(command) }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    recognizer.triggerModelDownload(intent, executor, object : ModelDownloadListener {
+                        override fun onProgress(completedPercent: Int) {
+                            sendEvent("onSpeechModelDownload", mapOf(
+                                "language" to language,
+                                "status" to "downloading",
+                                "progress" to completedPercent,
+                            ))
+                        }
+
+                        override fun onScheduled() {
+                            sendEvent("onSpeechModelDownload", mapOf("language" to language, "status" to "pending"))
+                        }
+
+                        override fun onSuccess() {
+                            recognizer.destroy()
+                            sendEvent("onSpeechModelDownload", mapOf("language" to language, "status" to "installed", "progress" to 100))
+                        }
+
+                        override fun onError(error: Int) {
+                            recognizer.destroy()
+                            sendEvent("onSpeechModelDownload", mapOf(
+                                "language" to language,
+                                "status" to "error",
+                                "message" to "Android speech service could not download this language (error $error).",
+                            ))
+                        }
+                    })
+                } else {
+                    recognizer.triggerModelDownload(intent)
+                    recognizer.destroy()
+                    sendEvent("onSpeechModelDownload", mapOf("language" to language, "status" to "pending"))
+                }
+                true
+            } catch (_: Exception) {
+                recognizer.destroy()
+                sendEvent("onSpeechModelDownload", mapOf(
+                    "language" to language,
+                    "status" to "error",
+                    "message" to "Could not start the offline speech model download.",
+                ))
+                false
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("setSpeechRecognitionLanguage") { language: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(VoiceForegroundService.PREF_SPEECH_LANGUAGE, language.trim()).apply()
+            true
+        }
+
+        AsyncFunction("openSpeechRecognitionSettings") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            try {
+                val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(context.packageManager) == null) return@AsyncFunction false
+                context.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         Function("isDefaultVoiceAssistant") {
@@ -314,6 +474,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         context: Context,
         requestedLanguage: String?,
         clientRetryAttempt: Int = 0,
+        languageFallbackAttempt: Int = 0,
     ) {
         if (isRecognizerBusy) return
         isRecognizerBusy = true
@@ -336,7 +497,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             val langTag: String = when {
                 !requestedLanguage.isNullOrBlank() -> requestedLanguage
                 else -> {
-                    val dev = Locale.getDefault().toLanguageTag()
+                    val saved = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(VoiceForegroundService.PREF_SPEECH_LANGUAGE, null)
+                    val dev = saved?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
                     if (dev.isNotBlank()) dev else "en-US"
                 }
             }
@@ -381,22 +544,31 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     // ERROR_CLIENT (5): recognizer is briefly busy — retry once after a delay
                     if (error == SpeechRecognizer.ERROR_CLIENT && clientRetryAttempt < 1) {
                         destroyRecognizerThen(delayMs = 400L) {
-                            startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1)
+                            startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1, languageFallbackAttempt)
                         }
                         return
                     }
 
-                    // Treat no-match, timeouts, and language warnings as soft events (not red errors)
-                    val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH ||
-                                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                                 error == 12 ||
-                                 error == 13
+                    if (error == 12 || error == 13) {
+                        val baseLanguage = Locale.forLanguageTag(langTag).language
+                        if (languageFallbackAttempt == 0 && baseLanguage.isNotBlank() && !baseLanguage.equals(langTag, ignoreCase = true)) {
+                            destroyRecognizerThen(delayMs = 250L) {
+                                startRecognitionSession(context, baseLanguage, languageFallbackAttempt = 1)
+                            }
+                            return
+                        }
+                    }
 
+                    // Treat only no-match and timeout as soft events; missing language data needs user action.
+                    val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+
+                    val displayLanguage = Locale.forLanguageTag(langTag).displayLanguage.ifBlank { langTag }
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Microphone audio recording error"
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy — try again"
-                        12, 13,
+                        12, 13 -> "The offline speech model for $displayLanguage is unavailable. Install this language in Android speech settings."
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech recognized"
                         else -> "Speech recognition ended (code $error)"

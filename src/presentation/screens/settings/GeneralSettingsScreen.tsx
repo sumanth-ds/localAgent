@@ -5,6 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
+import type { SpeechRecognitionLanguage, SpeechRecognitionLanguageSupport } from '../../../../modules/expo-voice-service/src';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface GeneralSettingsScreenProps {
@@ -20,6 +21,24 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
     setAudioFeedback,
   } = useSettingsStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
+  const [languageSupport, setLanguageSupport] = React.useState<SpeechRecognitionLanguageSupport | null>(null);
+  const [isLoadingLanguages, setIsLoadingLanguages] = React.useState(false);
+  const [languageError, setLanguageError] = React.useState('');
+  const [downloadStates, setDownloadStates] = React.useState<Record<string, { status: string; progress?: number }>>({});
+
+  const refreshSpeechLanguages = React.useCallback(async () => {
+    if (Platform.OS !== 'android' || !ExpoVoiceService) return;
+    setIsLoadingLanguages(true);
+    setLanguageError('');
+    try {
+      setLanguageSupport(await ExpoVoiceService.getSpeechRecognitionLanguages());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load speech languages.';
+      setLanguageError(message);
+    } finally {
+      setIsLoadingLanguages(false);
+    }
+  }, []);
 
   React.useEffect(() => {
     const refresh = () => setIsDefaultAssistant(ExpoVoiceService?.isDefaultVoiceAssistant?.() || false);
@@ -28,10 +47,78 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
     return () => subscription.remove();
   }, []);
 
+  React.useEffect(() => {
+    void refreshSpeechLanguages();
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshSpeechLanguages();
+    });
+    const downloadSubscription = ExpoVoiceService?.addListener('onSpeechModelDownload', (event: {
+      language?: string;
+      status?: string;
+      progress?: number;
+      message?: string;
+    }) => {
+      if (!event.language || !event.status) return;
+      setDownloadStates((current) => ({
+        ...current,
+        [event.language as string]: { status: event.status as string, progress: event.progress },
+      }));
+      if (event.status === 'error') setLanguageError(event.message || 'Speech language download failed.');
+      if (event.status === 'installed') void refreshSpeechLanguages();
+    });
+    return () => {
+      appStateSubscription.remove();
+      downloadSubscription?.remove();
+    };
+  }, [refreshSpeechLanguages]);
+
   const chooseSystemAssistant = async () => {
     const opened = await ExpoVoiceService?.openVoiceAssistantSettings?.();
     if (!opened) Alert.alert('Assistant settings unavailable', 'This Android version does not expose voice assistant selection.');
   };
+
+  const selectSpeechLanguage = async (language: string) => {
+    try {
+      const saved = await ExpoVoiceService?.setSpeechRecognitionLanguage?.(language);
+      if (saved === false) {
+        setLanguageError('Could not save the selected speech language.');
+        return false;
+      }
+      updateConfig({ speechRecognitionLanguage: language });
+      setLanguageError('');
+      return true;
+    } catch (error) {
+      setLanguageError(error instanceof Error ? error.message : 'Could not save the selected speech language.');
+      return false;
+    }
+  };
+
+  const downloadSpeechLanguage = async (language: SpeechRecognitionLanguage) => {
+    setLanguageError('');
+    if (!(await selectSpeechLanguage(language.tag))) return;
+    setDownloadStates((current) => ({ ...current, [language.tag]: { status: 'downloading', progress: 0 } }));
+    try {
+      const started = await ExpoVoiceService?.downloadSpeechRecognitionLanguage?.(language.tag);
+      if (!started) {
+        setDownloadStates((current) => ({ ...current, [language.tag]: { status: 'error' } }));
+        setLanguageError(`Could not start the ${language.name} offline model download. Check Android speech settings.`);
+      }
+    } catch (error) {
+      setDownloadStates((current) => ({ ...current, [language.tag]: { status: 'error' } }));
+      setLanguageError(error instanceof Error ? error.message : `Could not download ${language.name}.`);
+    }
+  };
+
+  const openSpeechSettings = async () => {
+    try {
+      const opened = await ExpoVoiceService?.openSpeechRecognitionSettings?.();
+      if (!opened) setLanguageError('Android speech recognition settings are unavailable on this device.');
+    } catch (error) {
+      setLanguageError(error instanceof Error ? error.message : 'Android speech settings could not be opened.');
+    }
+  };
+
+  const selectedLanguage = config.speechRecognitionLanguage || languageSupport?.defaultLanguage || '';
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -47,8 +134,72 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
           <SettingsRow icon="volume" title="Read replies aloud" description="Speak the assistant’s responses" right={<Switch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
 
+        {Platform.OS === 'android' ? (
+          <SettingsSection title="Speech recognition languages">
+            <View style={styles.languageInfo}>
+              <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
+                Download your device’s offline speech model for the language you speak. Recognition stays on-device after installation; available languages depend on Android’s speech service.
+              </Text>
+              <TouchableOpacity onPress={() => void selectSpeechLanguage('')} accessibilityRole="button">
+                <Text style={[styles.languageAction, { color: selectedLanguage === languageSupport?.defaultLanguage ? theme.accentPrimary : theme.textMuted }]}>
+                  {selectedLanguage === languageSupport?.defaultLanguage ? 'System default selected' : 'Use system default'}
+                </Text>
+              </TouchableOpacity>
+              {isLoadingLanguages ? <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Checking available offline languages…</Text> : null}
+              {languageSupport?.languages.map((language) => {
+                const download = downloadStates[language.tag];
+                const status = download?.status || language.status;
+                const selected = selectedLanguage === language.tag;
+                const action = status === 'installed'
+                  ? selected ? 'Selected' : 'Use'
+                  : status === 'pending' || status === 'downloading'
+                    ? status === 'downloading' && typeof download?.progress === 'number'
+                      ? `Downloading ${download.progress}%`
+                      : 'Download queued'
+                    : status === 'error' ? 'Retry' : 'Download';
+                return (
+                  <View key={language.tag} style={[styles.languageRow, { borderTopColor: theme.border }]}>
+                    <View style={styles.languageName}>
+                      <Text style={[styles.languageTitle, { color: theme.textPrimary }]}>{language.name}</Text>
+                      <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>{language.tag}</Text>
+                    </View>
+                    <TouchableOpacity
+                      disabled={status === 'pending' || status === 'downloading'}
+                      onPress={() => status === 'installed'
+                        ? void selectSpeechLanguage(language.tag)
+                        : void downloadSpeechLanguage(language)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${action} ${language.name} offline speech model`}
+                    >
+                      <Text style={[styles.languageAction, { color: theme.accentPrimary }]}>
+                        {action}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+              {languageSupport?.available && languageSupport.languages.length === 0 ? (
+                <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
+                  The installed Android speech service did not report downloadable offline languages.
+                </Text>
+              ) : null}
+              {languageError || languageSupport?.message ? (
+                <Text style={[styles.rowSubtitle, { color: languageError ? theme.accentDanger : theme.textMuted }]}>
+                  {languageError || languageSupport?.message}
+                </Text>
+              ) : null}
+              {languageSupport?.available === false || (!languageSupport && !!languageError) ||
+              (languageSupport?.available && languageSupport.languages.length === 0) ? (
+                <TouchableOpacity onPress={() => void openSpeechSettings()} accessibilityRole="button">
+                  <Text style={[styles.languageAction, { color: theme.accentPrimary }]}>Open Android speech settings</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </SettingsSection>
+        ) : null}
+
         <SettingsSection title="Voice wake-up">
-          <SettingsRow icon="mic" title="Wake phrase: Hey Agent" description="On-device detection while enabled" right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Stays armed for repeat wake-ups until turned off. Android shows a mic notification. Select Local Agent as your Android assistant for the system wake-up session.</Text>} />
+          <SettingsRow icon="mic" title="Wake phrase: Hey Agent" description="On-device detection while enabled" right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Stays armed for repeat wake-ups until turned off. Android shows a microphone notification when notifications are allowed. Select Local Agent as your Android assistant for system-wide wake-up.</Text>} />
           {Platform.OS === 'android' ? <SettingsRow icon="mic" title="Android assistant" description={isDefaultAssistant ? 'Selected · cross-app wake enabled' : 'Required for system-wide wake-up'} right={<TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button"><Text style={[styles.actionText, { color: theme.accentPrimary }]}>{isDefaultAssistant ? 'Manage' : 'Choose'}</Text></TouchableOpacity>} footer={!isDefaultAssistant ? <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Open Default apps → Digital assistant app → choose Local Agent. Lock-screen and background behavior still depend on Android and battery settings.</Text> : undefined} last /> : null}
         </SettingsSection>
       </ScrollView>
@@ -90,6 +241,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 3,
     lineHeight: 16,
+  },
+  languageInfo: {
+    paddingBottom: 10,
+  },
+  languageRow: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  languageName: {
+    flex: 1,
+  },
+  languageTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  languageAction: {
+    fontSize: 13,
+    fontWeight: '700',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
   },
   divider: {
     height: 1,

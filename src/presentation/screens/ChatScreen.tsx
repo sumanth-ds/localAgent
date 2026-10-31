@@ -7,6 +7,7 @@ import {
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   Modal,
@@ -15,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from '../components/AppIcon';
@@ -40,7 +42,10 @@ const PROMPT_SUGGESTIONS = [
   'What is artificial intelligence?',
 ];
 
-export const ChatScreen: React.FC = () => {
+export const ChatScreen: React.FC<{
+  keyboardVisible?: boolean;
+  onKeyboardVisibilityChange?: (visible: boolean) => void;
+}> = ({ keyboardVisible = false, onKeyboardVisibilityChange }) => {
   const theme = useTheme();
 
   const {
@@ -130,8 +135,12 @@ export const ChatScreen: React.FC = () => {
   }, []);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
   }, []);
+
+  useEffect(() => {
+    if (keyboardVisible) scrollToBottom();
+  }, [keyboardVisible, scrollToBottom]);
 
   // ─── Send handler with streaming local inference ─────────────────────────
   const handleSend = useCallback(
@@ -216,7 +225,8 @@ export const ChatScreen: React.FC = () => {
     if (sttState === 'LISTENING' || sttState === 'RECORDING') {
       await speechEngine.stopListening();
     } else {
-      await speechEngine.startListening();
+      Keyboard.dismiss();
+      await speechEngine.startListening(useSettingsStore.getState().config.speechRecognitionLanguage || undefined);
     }
   }, [sttState]);
 
@@ -249,15 +259,18 @@ export const ChatScreen: React.FC = () => {
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
-        style={styles.kavFlex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[styles.kavFlex, { paddingBottom: keyboardVisible ? 0 : 84 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
         {/* Top Header with Embedded History Drawer Access */}
           <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
           <TouchableOpacity
             style={styles.headerBtn}
-            onPress={() => setHistoryDrawerVisible(true)}
+            onPress={() => {
+              Keyboard.dismiss();
+              setHistoryDrawerVisible(true);
+            }}
             activeOpacity={0.7}
             accessibilityLabel="Open chat history"
           >
@@ -272,7 +285,10 @@ export const ChatScreen: React.FC = () => {
           <View style={styles.headerRightActions}>
             <TouchableOpacity
               style={styles.headerBtn}
-              onPress={() => setSkillsHubVisible(true)}
+              onPress={() => {
+                Keyboard.dismiss();
+                setSkillsHubVisible(true);
+              }}
               activeOpacity={0.7}
               accessibilityLabel="Browse skills"
             >
@@ -388,6 +404,7 @@ export const ChatScreen: React.FC = () => {
               ]}
               value={inputText}
               onChangeText={setInputText}
+              showSoftInputOnFocus
               placeholder={isMicActive ? 'Listening…' : 'Ask anything'}
               placeholderTextColor={theme.textMuted}
               multiline
@@ -480,7 +497,6 @@ const styles = StyleSheet.create({
   },
   kavFlex: {
     flex: 1,
-    paddingBottom: 84,
   },
   headerBar: {
     flexDirection: 'row',

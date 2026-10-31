@@ -28,17 +28,6 @@ export class WakeWordEngine {
         return false;
       }
     }
-    if (Number(Platform.Version) >= 33) {
-      const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-      if (!(await PermissionsAndroid.check(permission))) {
-        const result = await PermissionsAndroid.request(permission);
-        if (result !== PermissionsAndroid.RESULTS.GRANTED) {
-          this.onError('Allow notifications so Android can show when Hey Agent is listening.');
-          return false;
-        }
-      }
-    }
-
     this.active = true;
     const emitter = eventEmitter as any;
     const ready = new Promise<boolean>((resolve) => {

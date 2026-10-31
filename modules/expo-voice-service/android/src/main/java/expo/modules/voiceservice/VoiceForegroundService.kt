@@ -40,9 +40,11 @@ class VoiceForegroundService : Service() {
         const val EXTRA_ACTION = "service_action"
         const val ACTION_START_WAKE = "start_wake_detection"
         const val ACTION_START_CAPTURE = "start_voice_capture"
+        const val ACTION_PAUSE_WAKE = "pause_wake_detection"
         const val ACTION_STOP = "stop_wake_detection"
         const val PREFS_NAME = "local_agent_voice"
         const val PREF_WAKE_ENABLED = "wake_word_enabled"
+        const val PREF_SPEECH_LANGUAGE = "speech_recognition_language"
         private const val MODEL_DIR = "sherpa-kws-mobile"
         private const val SAMPLE_RATE = 16_000
     }
@@ -60,6 +62,12 @@ class VoiceForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_PAUSE_WAKE) {
+            stopDetector()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.getStringExtra(EXTRA_ACTION) == ACTION_STOP) {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(PREF_WAKE_ENABLED, false).apply()
             stopDetector()
@@ -126,6 +134,7 @@ class VoiceForegroundService : Service() {
         AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO)
         var spotter: KeywordSpotter? = null
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+        var wakeDetected = false
         try {
             val modelDir = MODEL_DIR
             spotter = KeywordSpotter(
@@ -147,7 +156,7 @@ class VoiceForegroundService : Service() {
                     // Tune for normal room distance on phone microphones. The
                     // per-keyword threshold in keywords.txt is the active gate.
                     keywordsScore = 3.0f,
-                    keywordsThreshold = 0.12f,
+                    keywordsThreshold = 0.08f,
                 ),
             )
             stream = spotter.createStream()
@@ -191,21 +200,8 @@ class VoiceForegroundService : Service() {
                     spotter.decode(stream)
                     if (spotter.getResult(stream).keyword.isNotBlank()) {
                         spotter.reset(stream)
-                        if (running.compareAndSet(true, false)) {
-                            if (isAppVisible()) {
-                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
-                            } else if (isSystemAssistantSelected()) {
-                                // Tell the app listener to suspend its local engine state too;
-                                // the selected Android assistant owns the external voice session.
-                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
-                                sendBroadcast(Intent(LocalAssistantVoiceInteractionService.ACTION_SHOW_WAKE_SESSION).setPackage(packageName))
-                            } else {
-                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
-                                postWakeDetectedNotification()
-                            }
-                            stopSelf()
-                        }
-                        return
+                        wakeDetected = running.compareAndSet(true, false)
+                        break
                     }
                 }
             }
@@ -224,6 +220,17 @@ class VoiceForegroundService : Service() {
             try { stream?.release() } catch (_: Exception) {}
             try { spotter?.release() } catch (_: Exception) {}
             releaseWakeLock()
+        }
+        if (wakeDetected) {
+            sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
+            if (!isAppVisible()) {
+                if (isSystemAssistantSelected()) {
+                    sendBroadcast(Intent(LocalAssistantVoiceInteractionService.ACTION_SHOW_WAKE_SESSION).setPackage(packageName))
+                } else {
+                    postWakeDetectedNotification()
+                }
+            }
+            stopSelf()
         }
     }
 
@@ -269,7 +276,12 @@ class VoiceForegroundService : Service() {
     private fun stopDetector() {
         running.set(false)
         try { audioRecord?.stop() } catch (_: Exception) {}
-        detectorThread?.interrupt()
+        val thread = detectorThread
+        thread?.interrupt()
+        if (thread !== Thread.currentThread()) {
+            try { thread?.join(1_500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+        if (thread?.isAlive != true) detectorThread = null
         releaseWakeLock()
     }
 

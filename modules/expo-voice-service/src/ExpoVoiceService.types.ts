@@ -4,6 +4,19 @@ export interface AudioMetrics {
   isMuted: boolean;
 }
 
+export interface SpeechRecognitionLanguage {
+  tag: string;
+  name: string;
+  status: 'installed' | 'pending' | 'downloadable';
+}
+
+export interface SpeechRecognitionLanguageSupport {
+  available: boolean;
+  defaultLanguage: string;
+  languages: SpeechRecognitionLanguage[];
+  message?: string;
+}
+
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
   stopWakeWordDetection(): Promise<void>;
@@ -11,6 +24,10 @@ export interface ExpoVoiceServiceModuleContract {
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
   startSpeechRecognition(language?: string): Promise<boolean>;
+  getSpeechRecognitionLanguages(): Promise<SpeechRecognitionLanguageSupport>;
+  downloadSpeechRecognitionLanguage(language: string): Promise<boolean>;
+  setSpeechRecognitionLanguage(language: string): Promise<boolean>;
+  openSpeechRecognitionSettings(): Promise<boolean>;
   stopSpeechRecognition(): Promise<boolean>;
   cancelSpeechRecognition?(): Promise<boolean>;
   isSTTAvailable(): boolean;
@@ -23,5 +40,5 @@ export interface ExpoVoiceServiceModuleContract {
   isTTSAvailable(): boolean;
   setMuted(muted: boolean): void;
   getAudioMetrics(): AudioMetrics;
-  addListener(eventName: string, listener: (...args: any[]) => void): { remove: () => void };
+  addListener(eventName: string, listener: (event: any) => void): { remove: () => void };
 }

@@ -257,7 +257,10 @@ export class NativeSpeechEngine {
 
     this.setState('STARTING');
     try {
-      await ExpoVoiceService.startVoiceCapture?.();
+      const captureStarted = await ExpoVoiceService.startVoiceCapture?.();
+      if (captureStarted === false) {
+        throw new Error('Android could not start the microphone foreground service.');
+      }
       await ExpoVoiceService.startSpeechRecognition(language);
       return true;
     } catch (e: any) {

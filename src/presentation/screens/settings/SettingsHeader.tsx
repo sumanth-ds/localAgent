@@ -13,7 +13,6 @@ interface SettingsHeaderProps {
 
 export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
   title,
-  subtitle,
   onBack,
   actionBadge,
 }) => {
@@ -29,16 +28,18 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
         },
       ]}
     >
-      {onBack ? <TouchableOpacity
-        style={[styles.backButton, { backgroundColor: theme.surfaceElevated }]}
-        onPress={onBack}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-      >
-        <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
-      </TouchableOpacity> : <View style={styles.backButtonPlaceholder} />}
+      {onBack ? (
+        <TouchableOpacity
+          style={[styles.backButton, { backgroundColor: theme.surfaceElevated }]}
+          onPress={onBack}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
+        </TouchableOpacity>
+      ) : null}
 
       <View style={styles.titleContainer}>
         <View style={styles.titleRow}>
@@ -53,11 +54,6 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
             </View>
           )}
         </View>
-        {subtitle && (
-          <Text style={[Typography.caption, { color: theme.textMuted }]} numberOfLines={1}>
-            {subtitle}
-          </Text>
-        )}
       </View>
     </View>
   );
@@ -66,13 +62,13 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 72,
+    minHeight: 64,
   },
   backButton: {
     width: 44,
@@ -81,7 +77,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backButtonPlaceholder: { width: 44, height: 44 },
   titleContainer: {
     flex: 1,
   },
