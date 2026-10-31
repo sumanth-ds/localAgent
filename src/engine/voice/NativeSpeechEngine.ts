@@ -1,6 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
 
 export type STTState = 'IDLE' | 'STARTING' | 'LISTENING' | 'RECORDING' | 'PROCESSING' | 'ERROR';
 
@@ -261,7 +262,9 @@ export class NativeSpeechEngine {
       if (captureStarted === false) {
         throw new Error('Android could not start the microphone foreground service.');
       }
-      await ExpoVoiceService.startSpeechRecognition(language);
+      const recognitionLanguage =
+        language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
+      await ExpoVoiceService.startSpeechRecognition(recognitionLanguage);
       return true;
     } catch (e: any) {
       this.setState('ERROR');

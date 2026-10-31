@@ -19,6 +19,7 @@ export interface SpeechRecognitionLanguageSupport {
 
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
+  isWakeWordDetectionRunning?(): Promise<boolean>;
   stopWakeWordDetection(): Promise<void>;
   pauseWakeWordDetection?(): Promise<boolean>;
   startVoiceCapture?(): Promise<boolean>;

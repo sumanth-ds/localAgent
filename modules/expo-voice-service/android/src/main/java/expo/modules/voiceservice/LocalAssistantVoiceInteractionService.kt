@@ -1,62 +1,67 @@
 package expo.modules.voiceservice
 
-import android.content.BroadcastReceiver
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
-import androidx.core.content.ContextCompat
 
 /** OS-managed assistant entry point. Android keeps the selected service available for system invocation. */
 class LocalAssistantVoiceInteractionService : VoiceInteractionService() {
     companion object {
+        private const val TAG = "LocalAssistantVoice"
         const val EXTRA_ASSISTANT_INVOCATION = "com.localagent.extra.ASSISTANT_INVOCATION"
         const val EXTRA_ASSISTANT_TRANSCRIPT = "com.localagent.extra.ASSISTANT_TRANSCRIPT"
-        const val ACTION_SHOW_WAKE_SESSION = "com.localagent.action.SHOW_WAKE_ASSISTANT_SESSION"
+        @Volatile private var activeService: LocalAssistantVoiceInteractionService? = null
+
+        fun requestWakeSession(onFailure: () -> Unit): Boolean {
+            val service = activeService ?: return false
+            service.mainHandler.post {
+                if (!isActiveService(
+                        service,
+                        ComponentName(service, LocalAssistantVoiceInteractionService::class.java),
+                    )) {
+                    onFailure()
+                    return@post
+                }
+                try {
+                    service.showSession(
+                        Bundle().apply { putBoolean(EXTRA_ASSISTANT_INVOCATION, true) },
+                        VoiceInteractionSession.SHOW_WITH_ASSIST,
+                    )
+                    android.util.Log.i(TAG, "Assistant session requested")
+                } catch (error: Exception) {
+                    android.util.Log.e(TAG, "Could not show assistant session", error)
+                    onFailure()
+                }
+            }
+            return true
+        }
     }
 
-    private var wakeReceiver: BroadcastReceiver? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == ACTION_SHOW_WAKE_SESSION && isActiveService(
-                        this@LocalAssistantVoiceInteractionService,
-                        ComponentName(this@LocalAssistantVoiceInteractionService, LocalAssistantVoiceInteractionService::class.java),
-                    )) {
-                    showSession(Bundle().apply { putBoolean(EXTRA_ASSISTANT_INVOCATION, true) }, VoiceInteractionSession.SHOW_WITH_ASSIST)
-                }
-            }
-        }
-        wakeReceiver = receiver
-        ContextCompat.registerReceiver(
-            this,
-            receiver,
-            IntentFilter(ACTION_SHOW_WAKE_SESSION),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        activeService = this
         val wakeEnabled = getSharedPreferences(VoiceForegroundService.PREFS_NAME, MODE_PRIVATE)
             .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
+        android.util.Log.i(TAG, "Voice interaction service created; wakeEnabled=$wakeEnabled")
         if (wakeEnabled) {
             try {
-                ContextCompat.startForegroundService(
-                    this,
-                    Intent(this, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE),
+                startForegroundService(
+                    Intent(this, VoiceForegroundService::class.java)
+                        .setAction(VoiceForegroundService.ACTION_START_WAKE),
                 )
-            } catch (_: Exception) {
-                // Android/OEM policy may deny microphone start while locked; the UI reports the active state.
+            } catch (error: Exception) {
+                android.util.Log.e(TAG, "Could not start global wake detection", error)
             }
         }
     }
-
     override fun onDestroy() {
-        try { wakeReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
-        wakeReceiver = null
+        if (activeService === this) activeService = null
         super.onDestroy()
     }
 }
-

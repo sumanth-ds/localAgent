@@ -30,6 +30,7 @@ class LocalAssistantSessionService : VoiceInteractionSessionService() {
 }
 
 private class LocalAssistantSession(context: android.content.Context) : VoiceInteractionSession(context) {
+    private val tag = "LocalAgentSession"
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var orbView: AssistantOrbView? = null
@@ -75,6 +76,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        android.util.Log.i(tag, "Assistant session shown")
         showStatus("Listening · on this device")
         handler.postDelayed({ startLocalRecognition() }, 250)
     }
@@ -102,6 +104,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
             recognizer = localRecognizer
             localRecognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    android.util.Log.i(tag, "On-device speech recognition ready")
                     showStatus("Listening · on this device")
                     timeout = Runnable {
                         showStatus("No speech · Hey Agent is ready again")
@@ -115,6 +118,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = showStatus("Processing locally…")
                 override fun onError(error: Int) {
+                    android.util.Log.w(tag, "On-device speech recognition ended with code=$error")
                     clearTimeout()
                     releaseRecognizer()
                     val baseLanguage = Locale.forLanguageTag(languageTag).language
@@ -139,6 +143,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onResults(results: Bundle?) {
                     clearTimeout()
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    android.util.Log.i(tag, "On-device speech recognition completed; hasResult=${text.isNotBlank()}")
                     releaseRecognizer()
                     if (text.isBlank()) {
                         showStatus("No speech · Hey Agent is ready again")
@@ -173,7 +178,8 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             }
             localRecognizer.startListening(intent)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            android.util.Log.e(tag, "Could not start on-device speech recognition", error)
             releaseRecognizer()
             showStatus("Could not start private voice input. Open the app and check microphone access.")
         }
@@ -219,6 +225,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
     }
 
     override fun onHide() {
+        android.util.Log.i(tag, "Assistant session hidden")
         releaseRecognizer()
         orbView?.setStage(AssistantOrbView.STAGE_IDLE)
         super.onHide()

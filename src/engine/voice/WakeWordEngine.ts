@@ -51,14 +51,30 @@ export class WakeWordEngine {
     ];
 
     try {
+      if (await ExpoVoiceService.isWakeWordDetectionRunning?.()) {
+        if (this.readyTimer) clearTimeout(this.readyTimer);
+        this.readyTimer = null;
+        this.onReady();
+        return true;
+      }
       const started = await ExpoVoiceService.startWakeWordDetection();
       if (!started) {
         this.finish(false, 'Could not start the local wake phrase detector. Check microphone permission.');
         return false;
       }
+      if (await ExpoVoiceService.isWakeWordDetectionRunning?.()) {
+        if (this.readyTimer) clearTimeout(this.readyTimer);
+        this.readyTimer = null;
+        this.onReady();
+        return true;
+      }
       // Do not claim the microphone is armed until native AudioRecord has actually started.
       const becameReady = await ready;
       if (!becameReady && this.active) {
+        if (await ExpoVoiceService.isWakeWordDetectionRunning?.()) {
+          this.onReady();
+          return true;
+        }
         this.finish(false, 'The wake phrase detector did not become ready. Tap Arm wake phrase to retry.');
       }
       return becameReady;
@@ -66,6 +82,20 @@ export class WakeWordEngine {
       this.finish(false, 'Could not start on-device wake phrase detection. Check microphone access and try again.');
       return false;
     }
+  }
+
+  async ensureListening(): Promise<boolean> {
+    if (!this.active) return this.startListening();
+    try {
+      const nativeCaptureActive = await ExpoVoiceService?.isWakeWordDetectionRunning?.();
+      if (nativeCaptureActive !== false) return true;
+    } catch {
+      this.onError('Could not verify the local wake phrase detector. Tap Arm wake phrase to retry.');
+      return false;
+    }
+
+    await this.stopNative(false);
+    return this.startListening();
   }
 
   private finish(woke: boolean, errorMessage?: string) {

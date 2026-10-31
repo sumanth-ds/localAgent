@@ -25,7 +25,7 @@ import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** On-device wake detector; each phrase hands off to voice interaction then returns to idle hotwording. */
 class VoiceForegroundService : Service() {
@@ -47,9 +47,17 @@ class VoiceForegroundService : Service() {
         const val PREF_SPEECH_LANGUAGE = "speech_recognition_language"
         private const val MODEL_DIR = "sherpa-kws-mobile"
         private const val SAMPLE_RATE = 16_000
+        private const val TAG = "LocalAgentWake"
+        @Volatile private var activeAudioRecord: AudioRecord? = null
+        @Volatile private var lastAudioReadUptimeMs = 0L
+
+        fun isWakeDetectionRunning(): Boolean =
+            activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
+                android.os.SystemClock.elapsedRealtime() - lastAudioReadUptimeMs < 15_000
     }
 
-    private val running = AtomicBoolean(false)
+    private val detectorGeneration = AtomicLong(0)
+    @Volatile private var activeGeneration = 0L
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var detectorThread: Thread? = null
     @Volatile private var noiseSuppressor: NoiseSuppressor? = null
@@ -62,6 +70,7 @@ class VoiceForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i(TAG, "Service command: ${intent?.action ?: "restart"}")
         if (intent?.action == ACTION_PAUSE_WAKE) {
             stopDetector()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -81,22 +90,42 @@ class VoiceForegroundService : Service() {
         val wakeMode = intent?.action == ACTION_START_WAKE ||
             (intent == null && prefs.getBoolean(PREF_WAKE_ENABLED, false))
         startForegroundCompat(buildNotification(wakeMode))
-        if (wakeMode && running.compareAndSet(false, true)) {
-            try {
-                wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "LocalAgent:WakeWord"
-                ).also { it.acquire() }
-                detectorThread = Thread({ detectWakePhrase(startId) }, "LocalAgent-KWS").also {
-                    it.priority = Thread.NORM_PRIORITY - 1
-                    it.start()
-                }
-            } catch (error: Exception) {
-                reportError(error.message ?: "Could not start the on-device wake phrase detector")
-                stopSelf(startId)
-            }
-        }
+        if (wakeMode) startDetector(startId)
         return if (wakeMode) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun startDetector(startId: Int) {
+        val existingThread = detectorThread
+        if (existingThread?.isAlive == true) {
+            if (activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
+            } else if (activeGeneration == 0L) {
+                android.os.Handler(mainLooper).postDelayed({
+                    if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_WAKE_ENABLED, false) &&
+                        activeGeneration == 0L) {
+                        startDetector(startId)
+                    }
+                }, 250)
+            }
+            return
+        }
+
+        val generation = detectorGeneration.incrementAndGet()
+        activeGeneration = generation
+        try {
+            wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "LocalAgent:WakeWord"
+            ).also { it.acquire() }
+            detectorThread = Thread({ detectWakePhrase(startId, generation) }, "LocalAgent-KWS").also {
+                it.priority = Thread.NORM_PRIORITY - 1
+                it.start()
+            }
+        } catch (error: Exception) {
+            activeGeneration = 0L
+            reportError(error.message ?: "Could not start the on-device wake phrase detector")
+            stopSelf(startId)
+        }
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -130,10 +159,13 @@ class VoiceForegroundService : Service() {
             .build()
     }
 
-    private fun detectWakePhrase(serviceStartId: Int) {
+    private fun detectWakePhrase(serviceStartId: Int, generation: Long) {
         AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO)
         var spotter: KeywordSpotter? = null
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+        var localAudioRecord: AudioRecord? = null
+        var localNoiseSuppressor: NoiseSuppressor? = null
+        var localAutomaticGainControl: AutomaticGainControl? = null
         var wakeDetected = false
         try {
             val modelDir = MODEL_DIR
@@ -153,8 +185,7 @@ class VoiceForegroundService : Service() {
                         modelType = "zipformer2",
                     ),
                     keywordsFile = "$modelDir/keywords.txt",
-                    // Tune for normal room distance on phone microphones. The
-                    // per-keyword threshold in keywords.txt is the active gate.
+                    // Keep the global gate sensitive to conversational-volume speech.
                     keywordsScore = 3.0f,
                     keywordsThreshold = 0.04f,
                 ),
@@ -173,59 +204,89 @@ class VoiceForegroundService : Service() {
                 maxOf(minBuffer, SAMPLE_RATE / 2),
             )
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be opened" }
+            localAudioRecord = recorder
             audioRecord = recorder
             try {
                 if (NoiseSuppressor.isAvailable()) {
-                    noiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                    localNoiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                    noiseSuppressor = localNoiseSuppressor
                 }
-            } catch (_: Exception) { noiseSuppressor = null }
+            } catch (_: Exception) {
+                localNoiseSuppressor = null
+                noiseSuppressor = null
+            }
             try {
                 if (AutomaticGainControl.isAvailable()) {
-                    automaticGainControl = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+                    localAutomaticGainControl = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+                    automaticGainControl = localAutomaticGainControl
                 }
-            } catch (_: Exception) { automaticGainControl = null }
+            } catch (_: Exception) {
+                localAutomaticGainControl = null
+                automaticGainControl = null
+            }
             recorder.startRecording()
+            activeAudioRecord = recorder
+            android.util.Log.i(TAG, "Wake detector ready; audio source=VOICE_RECOGNITION, sampleRate=$SAMPLE_RATE")
             sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
 
             val shortBuffer = ShortArray(SAMPLE_RATE / 10)
-            while (running.get() && !Thread.currentThread().isInterrupted) {
+            while (activeGeneration == generation && !Thread.currentThread().isInterrupted) {
                 val count = recorder.read(shortBuffer, 0, shortBuffer.size)
-                if (count <= 0) {
-                    if (count == AudioRecord.ERROR_DEAD_OBJECT) error("Microphone session was interrupted")
+                if (count < 0) {
+                    error("Microphone audio read failed with code $count")
+                }
+                if (count == 0) {
                     continue
                 }
+                lastAudioReadUptimeMs = android.os.SystemClock.elapsedRealtime()
                 val samples = FloatArray(count) { shortBuffer[it] / 32768.0f }
                 stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
                 while (spotter.isReady(stream)) {
                     spotter.decode(stream)
                     if (spotter.getResult(stream).keyword.isNotBlank()) {
+                        android.util.Log.i(TAG, "Wake phrase matched")
                         spotter.reset(stream)
-                        wakeDetected = running.compareAndSet(true, false)
+                        wakeDetected = activeGeneration == generation
+                        if (wakeDetected) activeGeneration = 0L
                         break
                     }
                 }
             }
         } catch (error: Exception) {
-            if (running.get()) reportError(error.message ?: "Wake phrase detector failed")
+            android.util.Log.e(TAG, "Wake detector failed", error)
+            if (activeGeneration == generation) reportError(error.message ?: "Wake phrase detector failed")
             stopSelf(serviceStartId)
         } finally {
-            running.set(false)
-            try { audioRecord?.stop() } catch (_: Exception) {}
-            try { audioRecord?.release() } catch (_: Exception) {}
-            audioRecord = null
-            try { noiseSuppressor?.release() } catch (_: Exception) {}
-            noiseSuppressor = null
-            try { automaticGainControl?.release() } catch (_: Exception) {}
-            automaticGainControl = null
+            try { localAudioRecord?.stop() } catch (_: Exception) {}
+            try { localAudioRecord?.release() } catch (_: Exception) {}
+            if (activeAudioRecord === localAudioRecord) {
+                activeAudioRecord = null
+                lastAudioReadUptimeMs = 0L
+            }
+            if (audioRecord === localAudioRecord) audioRecord = null
+            try { localNoiseSuppressor?.release() } catch (_: Exception) {}
+            if (noiseSuppressor === localNoiseSuppressor) noiseSuppressor = null
+            try { localAutomaticGainControl?.release() } catch (_: Exception) {}
+            if (automaticGainControl === localAutomaticGainControl) automaticGainControl = null
             try { stream?.release() } catch (_: Exception) {}
             try { spotter?.release() } catch (_: Exception) {}
-            releaseWakeLock()
+            if (detectorThread === Thread.currentThread()) {
+                detectorThread = null
+                if (activeGeneration == generation) activeGeneration = 0L
+                releaseWakeLock()
+            }
         }
         if (wakeDetected) {
+            val appVisible = isAppVisible()
+            val assistantSelected = isSystemAssistantSelected()
+            android.util.Log.i(TAG, "Wake handoff; appVisible=$appVisible, systemAssistantSelected=$assistantSelected")
             sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
-            if (!isAppVisible()) {
-                if (isSystemAssistantSelected()) {
-                    sendBroadcast(Intent(LocalAssistantVoiceInteractionService.ACTION_SHOW_WAKE_SESSION).setPackage(packageName))
+            if (!appVisible) {
+                if (assistantSelected) {
+                    val sessionRequested = LocalAssistantVoiceInteractionService.requestWakeSession {
+                        postWakeDetectedNotification()
+                    }
+                    if (!sessionRequested) postWakeDetectedNotification()
                 } else {
                     postWakeDetectedNotification()
                 }
@@ -274,7 +335,7 @@ class VoiceForegroundService : Service() {
     }
 
     private fun stopDetector() {
-        running.set(false)
+        activeGeneration = 0L
         try { audioRecord?.stop() } catch (_: Exception) {}
         val thread = detectorThread
         thread?.interrupt()

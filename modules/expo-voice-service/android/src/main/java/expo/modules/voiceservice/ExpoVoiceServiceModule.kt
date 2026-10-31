@@ -164,10 +164,18 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 sendEvent("onWakeWordError", mapOf("message" to "Allow microphone access before enabling Hey Agent."))
                 return@AsyncFunction false
             }
+            if (VoiceForegroundService.isWakeDetectionRunning()) {
+                sendEvent("onWakeWordReady", mapOf("ready" to true))
+                return@AsyncFunction true
+            }
             try {
                 ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE))
             } catch (_: Exception) { return@AsyncFunction false }
             true
+        }
+
+        AsyncFunction("isWakeWordDetectionRunning") {
+            VoiceForegroundService.isWakeDetectionRunning()
         }
 
         AsyncFunction("stopWakeWordDetection") {

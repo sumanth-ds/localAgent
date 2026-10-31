@@ -401,7 +401,7 @@ export const ChatScreen: React.FC<{
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
-              paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl,
+              paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl + DesignTokens.spacing.md,
             },
           ]}
           ListEmptyComponent={
@@ -426,7 +426,7 @@ export const ChatScreen: React.FC<{
             styles.composerContainer,
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && [
               styles.composerContainerKeyboard,
-              { bottom: keyboardHeight },
+              { bottom: keyboardHeight + DesignTokens.spacing.md },
             ],
             {
               backgroundColor: theme.background,

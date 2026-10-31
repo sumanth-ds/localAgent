@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, StyleSheet, BackHandler, ToastAndroid, Platform, AppState, Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -101,8 +101,11 @@ export const AppNavigator: React.FC = () => {
       () => setWakeDetectorActive(false),
       (message) => {
         setWakeDetectorActive(false);
-        useVoiceSessionStore.getState().setError(message);
-        useVoiceSessionStore.getState().setStreamingResponse(message);
+        const currentStatus = useVoiceSessionStore.getState().status;
+        if (currentStatus === 'LISTENING' || currentStatus === 'THINKING' || currentStatus === 'SPEAKING') {
+          useVoiceSessionStore.getState().setError(message);
+          useVoiceSessionStore.getState().setStreamingResponse(message);
+        }
       },
       () => setWakeDetectorActive(true),
     );
@@ -115,15 +118,25 @@ export const AppNavigator: React.FC = () => {
     };
   }, [wakeWordEnabled, isOnboarded]);
 
-  const armWakeDetector = async () => {
-    const active = await wakeEngineRef.current?.startListening();
+  const armWakeDetector = useCallback(async () => {
+    const active = await wakeEngineRef.current?.ensureListening();
     setWakeDetectorActive(Boolean(active));
     return Boolean(active);
-  };
+  }, []);
   const pauseWakeDetector = async () => {
     await wakeEngineRef.current?.pauseListening();
     setWakeDetectorActive(false);
   };
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !wakeWordEnabled || !isOnboarded) return;
+      const status = useVoiceSessionStore.getState().status;
+      if (status !== 'IDLE' && status !== 'ERROR') return;
+      void armWakeDetector();
+    });
+    return () => subscription.remove();
+  }, [wakeWordEnabled, isOnboarded, armWakeDetector]);
 
   useEffect(() => {
     const onBackPress = () => {
