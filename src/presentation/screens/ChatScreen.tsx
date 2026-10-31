@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Keyboard,
   Platform,
+  useWindowDimensions,
   ActivityIndicator,
   Modal,
   BackHandler,
@@ -44,9 +45,13 @@ const PROMPT_SUGGESTIONS = [
 
 export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
+  keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
-}> = ({ keyboardVisible = false, onKeyboardVisibilityChange }) => {
+}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange }) => {
   const theme = useTheme();
+  const { width: viewportWidth } = useWindowDimensions();
+  const expandedComposerHeight = Math.min(196, Math.max(120, Math.round(viewportWidth * 0.28)));
+  const expandedInputHeight = expandedComposerHeight - 60;
 
   const {
     activeMessages,
@@ -99,7 +104,7 @@ export const ChatScreen: React.FC<{
   useEffect(() => {
     setSttState('IDLE');
     if (speechEngine.getState() !== 'IDLE') {
-      speechEngine.stopListening().catch(() => {});
+      speechEngine.stopListening().catch(() => { });
     }
 
     speechEngine.setCallbacks({
@@ -128,9 +133,9 @@ export const ChatScreen: React.FC<{
 
     return () => {
       if (speechEngine.getState() !== 'IDLE') {
-        speechEngine.stopListening().catch(() => {});
+        speechEngine.stopListening().catch(() => { });
       }
-      speechEngine.stopSpeaking().catch(() => {});
+      speechEngine.stopSpeaking().catch(() => { });
     };
   }, []);
 
@@ -255,57 +260,87 @@ export const ChatScreen: React.FC<{
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
   const canSend = (!!inputText.trim() || !!selectedDocument) && !isGenerating;
+  const messageInput = (
+    <TextInput
+      style={[
+        styles.input,
+        keyboardVisible ? styles.inputExpanded : styles.inputCollapsed,
+        keyboardVisible && { height: expandedInputHeight },
+        {
+          color: theme.textPrimary,
+          fontFamily: Typography.body.fontFamily,
+        },
+      ]}
+      value={inputText}
+      onChangeText={setInputText}
+      showSoftInputOnFocus
+      placeholder={isMicActive ? 'Listening…' : 'Ask anything'}
+      placeholderTextColor={theme.textMuted}
+      multiline
+      maxLength={1000}
+      returnKeyType="send"
+      onSubmitEditing={() => canSend && handleSend()}
+      blurOnSubmit={false}
+      onFocus={() => onKeyboardVisibilityChange?.(true)}
+      accessibilityLabel="Message input"
+    />
+  );
+  const attachmentAction = (
+    <TouchableOpacity
+      onPress={handleChooseDocument}
+      disabled={isGenerating}
+      style={styles.composerAction}
+      activeOpacity={0.7}
+      accessibilityLabel="Attach a document"
+      accessibilityHint={`Supported formats: ${SUPPORTED_DOCUMENT_FORMATS}`}
+    >
+      {isReadingDocument ? <ActivityIndicator size="small" color={theme.accentPrimary} /> : <AppIcon name="paperclip" size={19} color={theme.textSecondary} />}
+    </TouchableOpacity>
+  );
+  const trailingActions = (
+    <View style={styles.composerTrailingActions}>
+      <TouchableOpacity
+        onPress={handleToggleMic}
+        style={[
+          styles.composerAction,
+          isMicActive && { backgroundColor: theme.accentSecondary },
+        ]}
+        activeOpacity={0.7}
+        accessibilityLabel={isMicActive ? 'Stop listening' : 'Start voice input'}
+      >
+        <AppIcon
+          name={isMicActive ? 'stop' : 'mic'}
+          size={20}
+          color={isMicActive ? '#FFFFFF' : theme.textSecondary}
+        />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        onPress={() => handleSend()}
+        disabled={!canSend}
+        style={[
+          styles.composerAction,
+          { backgroundColor: canSend ? theme.accentPrimary : theme.surfaceElevated },
+        ]}
+        activeOpacity={0.8}
+        accessibilityLabel="Send message"
+      >
+        {isGenerating ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <AppIcon name="send" size={18} color={canSend ? '#FFFFFF' : theme.textMuted} />
+        )}
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         style={[styles.kavFlex, { paddingBottom: keyboardVisible ? 0 : 84 }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
-        {/* Top Header with Embedded History Drawer Access */}
-          <View style={[styles.headerBar, { borderBottomColor: theme.border }]}>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={() => {
-              Keyboard.dismiss();
-              setHistoryDrawerVisible(true);
-            }}
-            activeOpacity={0.7}
-            accessibilityLabel="Open chat history"
-          >
-            <AppIcon name="history" size={19} color={theme.textPrimary} />
-          </TouchableOpacity>
-
-            <View style={styles.headerCenter} accessibilityRole="header">
-            <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Private AI</Text>
-            <View style={styles.statusLine}><View style={[styles.statusDot, { backgroundColor: theme.accentSecondary }]} /><Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>On-device assistant</Text></View>
-          </View>
-
-          <View style={styles.headerRightActions}>
-            <TouchableOpacity
-              style={styles.headerBtn}
-              onPress={() => {
-                Keyboard.dismiss();
-                setSkillsHubVisible(true);
-              }}
-              activeOpacity={0.7}
-              accessibilityLabel="Browse skills"
-            >
-              <AppIcon name="apps" size={18} color={theme.accentPrimary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.headerBtn}
-              onPress={() => createConversation()}
-              activeOpacity={0.7}
-              accessibilityLabel="Start new conversation"
-            >
-              <AppIcon name="plus" size={19} color={theme.textPrimary} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
         <VoiceStatusBanner
           status={status}
           onCancel={() => {
@@ -336,6 +371,7 @@ export const ChatScreen: React.FC<{
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
+            keyboardVisible && { paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl },
           ]}
           ListEmptyComponent={
             <EmptyState
@@ -357,6 +393,10 @@ export const ChatScreen: React.FC<{
         <View
           style={[
             styles.composerContainer,
+            keyboardVisible && Platform.OS === 'android' && [
+              styles.composerContainerKeyboard,
+              { bottom: keyboardHeight + DesignTokens.spacing.sm },
+            ],
             {
               backgroundColor: theme.background,
             },
@@ -377,96 +417,45 @@ export const ChatScreen: React.FC<{
           <View
             style={[
               styles.inputWrapper,
+              keyboardVisible && [styles.inputWrapperExpanded, { height: expandedComposerHeight }],
               {
                 backgroundColor: theme.inputBg,
                 borderColor: isMicActive ? theme.accentSecondary : theme.inputBorder,
               },
             ]}
           >
-            <TouchableOpacity
-              onPress={handleChooseDocument}
-              disabled={isGenerating}
-              style={styles.composerAction}
-              activeOpacity={0.7}
-              accessibilityLabel="Attach a document"
-              accessibilityHint={`Supported formats: ${SUPPORTED_DOCUMENT_FORMATS}`}
-            >
-              {isReadingDocument ? <ActivityIndicator size="small" color={theme.accentPrimary} /> : <AppIcon name="paperclip" size={19} color={theme.textSecondary} />}
-            </TouchableOpacity>
-
-            <TextInput
+            {messageInput}
+            <View
               style={[
-                styles.input,
-                {
-                  color: theme.textPrimary,
-                  fontFamily: Typography.body.fontFamily,
-                },
+                styles.composerActions,
+                keyboardVisible ? styles.composerActionsExpanded : styles.composerActionsCompact,
               ]}
-              value={inputText}
-              onChangeText={setInputText}
-              showSoftInputOnFocus
-              placeholder={isMicActive ? 'Listening…' : 'Ask anything'}
-              placeholderTextColor={theme.textMuted}
-              multiline
-              maxLength={1000}
-              returnKeyType="send"
-              onSubmitEditing={() => canSend && handleSend()}
-              blurOnSubmit={false}
-              accessibilityLabel="Message input"
-            />
-
-            {/* Mic Button */}
-            <TouchableOpacity
-              onPress={handleToggleMic}
-              style={[
-                styles.composerAction,
-                isMicActive && {
-                  backgroundColor: theme.accentSecondary,
-                },
-              ]}
-              activeOpacity={0.7}
-              accessibilityLabel={isMicActive ? 'Stop listening' : 'Start voice input'}
             >
-              <AppIcon
-                name={isMicActive ? 'stop' : 'mic'}
-                size={20}
-                color={isMicActive ? '#FFFFFF' : theme.textSecondary}
-              />
-            </TouchableOpacity>
-
-            {/* Send Button */}
-            <TouchableOpacity
-              onPress={() => handleSend()}
-              disabled={!canSend}
-              style={[
-                styles.composerAction,
-                {
-                  backgroundColor: canSend ? theme.accentPrimary : theme.surfaceElevated,
-                },
-              ]}
-              activeOpacity={0.8}
-              accessibilityLabel="Send message"
-            >
-              {isGenerating ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <AppIcon
-                  name="send"
-                  size={18}
-                  color={canSend ? '#FFFFFF' : theme.textMuted}
-                />
-              )}
-            </TouchableOpacity>
+              {attachmentAction}
+              {trailingActions}
+            </View>
           </View>
-          <Text style={[styles.composerHint, { color: theme.textMuted }]}>{selectedDocument ? 'Ask a question about your file' : 'Attach a PDF, Office or text file · processed on this device'}</Text>
         </View>
       </KeyboardAvoidingView>
+
+      {!keyboardVisible && (
+        <TouchableOpacity
+          style={[styles.sidebarButton, { backgroundColor: theme.surfaceElevated }]}
+          onPress={() => setHistoryDrawerVisible(true)}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel="Open chat sidebar"
+        >
+          <AppIcon name="menu" size={20} color={theme.textPrimary} />
+        </TouchableOpacity>
+      )}
 
       {/* Embedded Chat History Drawer */}
       <ChatHistoryDrawer
         visible={historyDrawerVisible}
         onClose={() => setHistoryDrawerVisible(false)}
         onNewChat={() => createConversation()}
+        onBrowseSkills={() => setSkillsHubVisible(true)}
       />
 
       {/* 14 Integrated Skills Hub Modal */}
@@ -498,45 +487,19 @@ const styles = StyleSheet.create({
   kavFlex: {
     flex: 1,
   },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: 8,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  sidebarButton: {
+    position: 'absolute',
+    top: 8,
+    left: DesignTokens.spacing.md,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
+    zIndex: 2,
   },
-  headerRightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerCenter: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    fontSize: 17,
-  },
-  headerSubtitle: {
-    ...Typography.smallMeta,
-    fontSize: 11,
-    marginTop: -2,
-  },
-  statusLine: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
   listContent: {
-    paddingTop: DesignTokens.spacing.md,
+    paddingTop: 56,
     paddingBottom: DesignTokens.spacing.lg,
   },
   toolTray: {
@@ -551,6 +514,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: DesignTokens.spacing.md,
     paddingTop: DesignTokens.spacing.sm,
     paddingBottom: DesignTokens.spacing.xs,
+  },
+  composerContainerKeyboard: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
   },
   documentChip: {
     flexDirection: 'row',
@@ -569,12 +537,20 @@ const styles = StyleSheet.create({
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
+    position: 'relative',
     borderRadius: 22,
     borderWidth: 1,
-    paddingLeft: DesignTokens.spacing.md,
-    paddingRight: 5,
-    paddingVertical: 5,
+    padding: 0,
     minHeight: 58,
+  },
+  inputWrapperExpanded: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    minHeight: 0,
+    borderRadius: 26,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.sm,
+    paddingBottom: 4,
   },
   input: {
     flex: 1,
@@ -583,6 +559,48 @@ const styles = StyleSheet.create({
     maxHeight: 100,
     paddingVertical: 8,
     marginRight: DesignTokens.spacing.xs,
+  },
+  inputExpanded: {
+    width: '100%',
+    minHeight: 48,
+    flex: 1,
+    marginRight: 0,
+    paddingHorizontal: DesignTokens.spacing.xs,
+    paddingTop: DesignTokens.spacing.xs,
+    textAlignVertical: 'top',
+  },
+  inputCollapsed: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 58,
+    right: 104,
+    maxHeight: 48,
+    marginRight: 0,
+    paddingVertical: 4,
+    textAlignVertical: 'center',
+  },
+  composerActions: {
+    alignItems: 'center',
+  },
+  composerActionsCompact: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 4,
+    right: 4,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  composerActionsExpanded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+  },
+  composerTrailingActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   composerAction: {
     width: 44,

@@ -9,6 +9,7 @@ import {
   TextInput,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
@@ -18,14 +19,17 @@ interface ChatHistoryDrawerProps {
   visible: boolean;
   onClose: () => void;
   onNewChat: () => void;
+  onBrowseSkills: () => void;
 }
 
 export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   visible,
   onClose,
   onNewChat,
+  onBrowseSkills,
 }) => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const {
     conversations,
     activeConversationId,
@@ -145,7 +149,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="fade"
       transparent={true}
       onRequestClose={onClose}
     >
@@ -162,14 +166,11 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             {
               backgroundColor: theme.background,
               borderColor: theme.cardBorder,
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
             },
           ]}
         >
-          {/* Top Handle */}
-          <View style={styles.handleContainer}>
-            <View style={[styles.handleBar, { backgroundColor: theme.cardBorder }]} />
-          </View>
-
           {/* Header Row */}
           <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
             <View style={styles.headerLeft}>
@@ -180,6 +181,19 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             </View>
 
             <View style={styles.headerActions}>
+              <TouchableOpacity
+                style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
+                onPress={() => {
+                  onBrowseSkills();
+                  onClose();
+                }}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Browse skills"
+              >
+                <AppIcon name="apps" size={18} color={theme.accentPrimary} />
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={[styles.newChatBtn, { backgroundColor: theme.accentPrimary }]}
                 onPress={handleNewChatPress}
@@ -275,28 +289,21 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: 'flex-end',
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
   },
   backdrop: {
-    flex: 1,
+    ...StyleSheet.absoluteFillObject,
   },
   sheetContainer: {
-    height: '75%',
-    borderTopLeftRadius: DesignTokens.borderRadius.xl,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '88%',
     borderTopRightRadius: DesignTokens.borderRadius.xl,
-    borderTopWidth: 1,
+    borderBottomRightRadius: DesignTokens.borderRadius.xl,
+    borderRightWidth: 1,
     overflow: 'hidden',
-  },
-  handleContainer: {
-    width: '100%',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  handleBar: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
   },
   headerRow: {
     flexDirection: 'row',

@@ -24,6 +24,8 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
 }) => {
   const theme = useTheme();
 
+  if (title === 'Voice') return null;
+
   return (
     <View style={[styles.header, { borderBottomColor: theme.border }]}>
       <View style={styles.titleColumn}>

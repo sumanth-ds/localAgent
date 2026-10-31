@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
+import { Typography as DesignTypography } from '../../../constants/DesignTokens';
 import { Typography } from '../../../constants/Typography';
 import { AppIcon } from '../../components/AppIcon';
 
@@ -43,7 +44,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
 
       <View style={styles.titleContainer}>
         <View style={styles.titleRow}>
-          <Text style={[Typography.cardTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+          <Text style={[DesignTypography.screenTitle, { color: theme.textPrimary }]} numberOfLines={1}>
             {title}
           </Text>
           {actionBadge && (
