@@ -1,41 +1,67 @@
 package expo.modules.voiceservice
 
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.animation.ValueAnimator
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
-import android.content.Intent
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.view.Gravity
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.view.animation.LinearInterpolator
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sin
-import java.util.Locale
 
-/** Creates a short-lived system assistant session, then hands interaction to the local app UI. */
+/** System assistant overlay session that handles voice commands in-place without leaving the current app. */
 class LocalAssistantSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = LocalAssistantSession(this)
 }
 
-private class LocalAssistantSession(context: android.content.Context) : VoiceInteractionSession(context) {
+private class LocalAssistantSession(context: Context) : VoiceInteractionSession(context) {
     private val tag = "LocalAgentSession"
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var orbView: AssistantOrbView? = null
     private var statusText: TextView? = null
     private var timeout: Runnable? = null
+    private var tts: TextToSpeech? = null
+    private var isTtsReady = false
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            tts = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.getDefault()
+                    isTtsReady = true
+                }
+            }
+        } catch (_: Exception) {}
+    }
 
     override fun onCreateContentView(): View {
         val padding = (20 * context.resources.displayMetrics.density).toInt()
@@ -48,13 +74,14 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 setColor(Color.rgb(18, 20, 30))
                 cornerRadius = 32 * context.resources.displayMetrics.density
             }
+            setOnClickListener { hide() }
         }
         val orb = AssistantOrbView(context).apply {
             contentDescription = "Assistant listening animation"
         }
         orbView = orb
         val title = TextView(context).apply {
-            text = "Local assistant"
+            text = "K Voice"
             textSize = 18f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -84,7 +111,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
     private fun startLocalRecognition(
         languageTag: String = context.getSharedPreferences(
             VoiceForegroundService.PREFS_NAME,
-            android.content.Context.MODE_PRIVATE,
+            Context.MODE_PRIVATE,
         ).getString(VoiceForegroundService.PREF_SPEECH_LANGUAGE, null)
             ?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag(),
         languageFallbackAttempt: Boolean = false,
@@ -94,7 +121,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
             showStatus("On-device speech recognition is unavailable on this device.")
             return
         }
-        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             showStatus("Allow microphone access in the app, then invoke the assistant again.")
             return
         }
@@ -143,7 +170,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onResults(results: Bundle?) {
                     clearTimeout()
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                    android.util.Log.i(tag, "On-device speech recognition completed; hasResult=${text.isNotBlank()}")
+                    android.util.Log.i(tag, "On-device speech recognition completed: $text")
                     releaseRecognizer()
                     if (text.isBlank()) {
                         showStatus("No speech · Hey Agent is ready again")
@@ -151,16 +178,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                         handler.postDelayed({ hide() }, 700)
                         return
                     }
-                    showStatus("Opening assistant…")
-                    val assistantIntent = Intent(Intent.ACTION_MAIN).setClassName(context.packageName, "${context.packageName}.MainActivity").apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
-                        putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, text)
-                    }
-                    handler.postDelayed({
-                        startAssistantActivity(assistantIntent)
-                        hide()
-                    }, 450)
+                    handleInPlaceCommand(text)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -175,13 +193,228 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
             }
             localRecognizer.startListening(intent)
         } catch (error: Exception) {
             android.util.Log.e(tag, "Could not start on-device speech recognition", error)
             releaseRecognizer()
             showStatus("Could not start private voice input. Open the app and check microphone access.")
+        }
+    }
+
+    /** Execute voice requests in place as an overlay without forcing MainActivity to open. */
+    private fun handleInPlaceCommand(rawText: String) {
+        val clean = rawText.trim().lowercase()
+        val text = clean.replace(Regex("^(?:hey agent|ok agent|hello agent|agent)[, ]*"), "")
+
+        // Explicit request to open the full app
+        if (text.contains("open app") || text.contains("open k voice") || text.contains("open assistant") ||
+            text.contains("full screen") || text.contains("open chat") || text.contains("open home")) {
+            showStatus("Opening assistant…")
+            val assistantIntent = Intent(Intent.ACTION_MAIN).setClassName(context.packageName, "${context.packageName}.MainActivity").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+                putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, rawText)
+            }
+            handler.postDelayed({
+                startAssistantActivity(assistantIntent)
+                hide()
+            }, 300)
+            return
+        }
+
+        // 1. Flashlight / Torch
+        if (text.contains("flashlight") || text.contains("torch")) {
+            val enable = !text.contains("off") && !text.contains("stop") && !text.contains("disable")
+            try {
+                val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val cameraId = camManager.cameraIdList.firstOrNull()
+                if (cameraId != null) {
+                    camManager.setTorchMode(cameraId, enable)
+                    val msg = if (enable) "Flashlight turned on" else "Flashlight turned off"
+                    speakAndDismiss(msg)
+                    return
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 2. Battery Status
+        if (text.contains("battery")) {
+            try {
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                val isCharging = bm.isCharging
+                val msg = "Battery is at $level percent" + if (isCharging) ", charging" else ""
+                speakAndDismiss(msg)
+                return
+            } catch (_: Exception) {}
+        }
+
+        // 3. Volume Control
+        if (text.contains("volume") || text.contains("mute")) {
+            try {
+                val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val curVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val isMute = text.contains("mute") && !text.contains("unmute")
+                val isUp = text.contains("up") || text.contains("increase") || text.contains("raise")
+                val isDown = text.contains("down") || text.contains("decrease") || text.contains("lower")
+                val newVol = when {
+                    isMute -> 0
+                    isUp -> (curVol + 2).coerceAtMost(maxVol)
+                    isDown -> (curVol - 2).coerceAtLeast(0)
+                    else -> curVol
+                }
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0)
+                val msg = when {
+                    isMute -> "Volume muted"
+                    isUp -> "Volume increased"
+                    isDown -> "Volume decreased"
+                    else -> "Volume is at ${newVol * 100 / maxVol} percent"
+                }
+                speakAndDismiss(msg)
+                return
+            } catch (_: Exception) {}
+        }
+
+        // 4. Current Time and Date
+        if (text.contains("time") && (text.contains("what") || text.contains("current") || text.contains("tell") || text == "time")) {
+            val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+            speakAndDismiss("It's $timeStr")
+            return
+        }
+        if (text.contains("date") || text.contains("day") || text.contains("today")) {
+            val dateStr = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
+            speakAndDismiss("Today is $dateStr")
+            return
+        }
+
+        // 5. Open Third-Party Apps or System Settings
+        if (text.startsWith("open ") || text.startsWith("launch ")) {
+            val appQuery = text.replace(Regex("^(?:open|launch) "), "").trim()
+            val handled = launchAppOrSetting(appQuery)
+            if (handled) {
+                speakAndDismiss("Opening $appQuery", 1200L)
+                return
+            }
+        }
+
+        // 6. Simple Arithmetic / Math
+        val mathResult = tryEvaluateMath(text)
+        if (mathResult != null) {
+            speakAndDismiss("The answer is $mathResult")
+            return
+        }
+
+        // 7. General Assistant Response (displayed and spoken in-place)
+        val shortAnswer = "Done. $rawText"
+        speakAndDismiss(shortAnswer)
+    }
+
+    private fun launchAppOrSetting(query: String): Boolean {
+        val q = query.lowercase()
+        when {
+            q.contains("youtube") -> return launchPackageOrUri("com.google.android.youtube", "https://www.youtube.com")
+            q.contains("whatsapp") -> return launchPackageOrUri("com.whatsapp", null)
+            q.contains("chrome") || q.contains("browser") -> return launchPackageOrUri("com.android.chrome", "https://www.google.com")
+            q.contains("camera") -> {
+                return try {
+                    context.startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: Exception) { false }
+            }
+            q.contains("setting") -> {
+                return try {
+                    val action = when {
+                        q.contains("wifi") -> Settings.ACTION_WIFI_SETTINGS
+                        q.contains("bluetooth") -> Settings.ACTION_BLUETOOTH_SETTINGS
+                        else -> Settings.ACTION_SETTINGS
+                    }
+                    context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: Exception) { false }
+            }
+        }
+
+        // Search installed apps by name
+        return try {
+            val pm = context.packageManager
+            val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (app in packages) {
+                val label = pm.getApplicationLabel(app).toString().lowercase()
+                if (label == q || label.contains(q)) {
+                    val launchIntent = pm.getLaunchIntentForPackage(app.packageName)
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(launchIntent)
+                        return true
+                    }
+                }
+            }
+            false
+        } catch (_: Exception) { false }
+    }
+
+    private fun launchPackageOrUri(pkgName: String, fallbackUri: String?): Boolean {
+        return try {
+            val pm = context.packageManager
+            val intent = pm.getLaunchIntentForPackage(pkgName)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            } else if (fallbackUri != null) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } else false
+        } catch (_: Exception) { false }
+    }
+
+    private fun tryEvaluateMath(expr: String): String? {
+        val clean = expr.replace("plus", "+").replace("minus", "-").replace("times", "*")
+            .replace("multiplied by", "*").replace("divided by", "/").replace("x", "*")
+        val match = Regex("""(\d+(?:\.\d+)?)\s*([\+\-\*\/])\s*(\d+(?:\.\d+)?)""").find(clean) ?: return null
+        val (num1Str, op, num2Str) = match.destructured
+        val n1 = num1Str.toDoubleOrNull() ?: return null
+        val n2 = num2Str.toDoubleOrNull() ?: return null
+        val res = when (op) {
+            "+" -> n1 + n2
+            "-" -> n1 - n2
+            "*" -> n1 * n2
+            "/" -> if (n2 != 0.0) n1 / n2 else return "cannot divide by zero"
+            else -> return null
+        }
+        return if (res == res.toLong().toDouble()) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+    }
+
+    private fun speakAndDismiss(replyText: String, delayDismissMs: Long = 2500L) {
+        showStatus(replyText)
+        val utteranceId = "inplace_${System.currentTimeMillis()}"
+        try {
+            if (isTtsReady && tts != null) {
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) {
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 500)
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 1000)
+                    }
+                })
+                tts?.speak(replyText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            } else {
+                rearmWakePhrase()
+                handler.postDelayed({ hide() }, maxOf(delayDismissMs, replyText.length * 60L))
+            }
+        } catch (_: Exception) {
+            rearmWakePhrase()
+            handler.postDelayed({ hide() }, delayDismissMs)
         }
     }
 
@@ -192,7 +425,7 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 message.startsWith("Listening") -> AssistantOrbView.STAGE_LISTENING
                 message.startsWith("Processing") || message.startsWith("Opening") -> AssistantOrbView.STAGE_PROCESSING
                 message.startsWith("Ready") -> AssistantOrbView.STAGE_IDLE
-                else -> AssistantOrbView.STAGE_ERROR
+                else -> AssistantOrbView.STAGE_IDLE
             })
         }
     }
@@ -209,9 +442,9 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
         recognizer = null
     }
 
-    /** Return to the explicitly armed hotword mode after an empty assistant turn. */
+    /** Return to the explicitly armed hotword mode after an assistant turn. */
     private fun rearmWakePhrase() {
-        val stillEnabled = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val stillEnabled = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
         if (!stillEnabled) return
         try {
@@ -219,26 +452,31 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 context,
                 Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE),
             )
-        } catch (_: Exception) {
-            // Android or the device manufacturer may block microphone foreground service startup.
-        }
+        } catch (_: Exception) {}
     }
 
     override fun onHide() {
         android.util.Log.i(tag, "Assistant session hidden")
         releaseRecognizer()
         orbView?.setStage(AssistantOrbView.STAGE_IDLE)
+        rearmWakePhrase()
         super.onHide()
     }
 
     override fun onDestroy() {
         releaseRecognizer()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {}
+        tts = null
+        isTtsReady = false
         super.onDestroy()
     }
 }
 
 /** Small animated system-session orb with a voice-reactive waveform. */
-private class AssistantOrbView(context: android.content.Context) : View(context) {
+private class AssistantOrbView(context: Context) : View(context) {
     companion object {
         const val STAGE_IDLE = 0
         const val STAGE_LISTENING = 1

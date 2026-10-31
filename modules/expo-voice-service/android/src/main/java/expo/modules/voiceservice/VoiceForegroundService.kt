@@ -1,24 +1,26 @@
 package expo.modules.voiceservice
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.app.ActivityManager
-import android.content.Intent
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Process as AndroidProcess
-import android.os.Process
 import androidx.core.app.NotificationCompat
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
@@ -54,13 +56,22 @@ class VoiceForegroundService : Service() {
         fun isWakeDetectionRunning(): Boolean =
             activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
                 android.os.SystemClock.elapsedRealtime() - lastAudioReadUptimeMs < 15_000
+
+        fun startWakeDetection(context: Context) {
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, VoiceForegroundService::class.java).setAction(ACTION_START_WAKE)
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     private val detectorGeneration = AtomicLong(0)
     @Volatile private var activeGeneration = 0L
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var detectorThread: Thread? = null
-    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
+    @Volatile private var acousticEchoCanceler: AcousticEchoCanceler? = null
     @Volatile private var automaticGainControl: AutomaticGainControl? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -100,7 +111,7 @@ class VoiceForegroundService : Service() {
             if (activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
             } else if (activeGeneration == 0L) {
-                android.os.Handler(mainLooper).postDelayed({
+                Handler(mainLooper).postDelayed({
                     if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_WAKE_ENABLED, false) &&
                         activeGeneration == 0L) {
                         startDetector(startId)
@@ -164,7 +175,7 @@ class VoiceForegroundService : Service() {
         var spotter: KeywordSpotter? = null
         var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
         var localAudioRecord: AudioRecord? = null
-        var localNoiseSuppressor: NoiseSuppressor? = null
+        var localAcousticEchoCanceler: AcousticEchoCanceler? = null
         var localAutomaticGainControl: AutomaticGainControl? = null
         var wakeDetected = false
         try {
@@ -185,9 +196,9 @@ class VoiceForegroundService : Service() {
                         modelType = "zipformer2",
                     ),
                     keywordsFile = "$modelDir/keywords.txt",
-                    // Keep the global gate sensitive to conversational-volume speech.
-                    keywordsScore = 3.0f,
-                    keywordsThreshold = 0.04f,
+                    // High sensitivity for whisper and soft speech
+                    keywordsScore = 2.5f,
+                    keywordsThreshold = 0.015f,
                 ),
             )
             stream = spotter.createStream()
@@ -206,15 +217,7 @@ class VoiceForegroundService : Service() {
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be opened" }
             localAudioRecord = recorder
             audioRecord = recorder
-            try {
-                if (NoiseSuppressor.isAvailable()) {
-                    localNoiseSuppressor = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
-                    noiseSuppressor = localNoiseSuppressor
-                }
-            } catch (_: Exception) {
-                localNoiseSuppressor = null
-                noiseSuppressor = null
-            }
+
             try {
                 if (AutomaticGainControl.isAvailable()) {
                     localAutomaticGainControl = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
@@ -223,6 +226,16 @@ class VoiceForegroundService : Service() {
             } catch (_: Exception) {
                 localAutomaticGainControl = null
                 automaticGainControl = null
+            }
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    localAcousticEchoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+                    acousticEchoCanceler = localAcousticEchoCanceler
+                    android.util.Log.i(TAG, "Acoustic Echo Canceler enabled (rejecting device audio)")
+                }
+            } catch (_: Exception) {
+                localAcousticEchoCanceler = null
+                acousticEchoCanceler = null
             }
             recorder.startRecording()
             activeAudioRecord = recorder
@@ -239,7 +252,16 @@ class VoiceForegroundService : Service() {
                     continue
                 }
                 lastAudioReadUptimeMs = android.os.SystemClock.elapsedRealtime()
-                val samples = FloatArray(count) { shortBuffer[it] / 32768.0f }
+
+                // Dynamic whisper gain: boost quiet speech while preventing clipping on loud volume
+                var maxPeak = 0f
+                for (i in 0 until count) {
+                    val absVal = kotlin.math.abs(shortBuffer[i].toFloat())
+                    if (absVal > maxPeak) maxPeak = absVal
+                }
+                val gain = if (maxPeak < 4000f) 3.5f else if (maxPeak < 12000f) 2.2f else 1.4f
+                val samples = FloatArray(count) { (shortBuffer[it] / 32768.0f * gain).coerceIn(-1.0f, 1.0f) }
+
                 stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
                 while (spotter.isReady(stream)) {
                     spotter.decode(stream)
@@ -264,10 +286,10 @@ class VoiceForegroundService : Service() {
                 lastAudioReadUptimeMs = 0L
             }
             if (audioRecord === localAudioRecord) audioRecord = null
-            try { localNoiseSuppressor?.release() } catch (_: Exception) {}
-            if (noiseSuppressor === localNoiseSuppressor) noiseSuppressor = null
             try { localAutomaticGainControl?.release() } catch (_: Exception) {}
             if (automaticGainControl === localAutomaticGainControl) automaticGainControl = null
+            try { localAcousticEchoCanceler?.release() } catch (_: Exception) {}
+            if (acousticEchoCanceler === localAcousticEchoCanceler) acousticEchoCanceler = null
             try { stream?.release() } catch (_: Exception) {}
             try { spotter?.release() } catch (_: Exception) {}
             if (detectorThread === Thread.currentThread()) {
@@ -278,17 +300,12 @@ class VoiceForegroundService : Service() {
         }
         if (wakeDetected) {
             val appVisible = isAppVisible()
-            val assistantSelected = isSystemAssistantSelected()
-            android.util.Log.i(TAG, "Wake handoff; appVisible=$appVisible, systemAssistantSelected=$assistantSelected")
+            android.util.Log.i(TAG, "Wake handoff; appVisible=$appVisible")
             sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
             if (!appVisible) {
-                if (assistantSelected) {
-                    val sessionRequested = LocalAssistantVoiceInteractionService.requestWakeSession {
-                        postWakeDetectedNotification()
-                    }
-                    if (!sessionRequested) postWakeDetectedNotification()
-                } else {
-                    postWakeDetectedNotification()
+                // Background wake: Show the Siri-style floating overlay in-place at that place!
+                Handler(Looper.getMainLooper()).post {
+                    AssistantOverlayManager.show(applicationContext)
                 }
             }
             stopSelf(serviceStartId)
@@ -312,27 +329,6 @@ class VoiceForegroundService : Service() {
             ComponentName(this, LocalAssistantVoiceInteractionService::class.java),
         )
     } catch (_: Exception) { false }
-
-    private fun postWakeDetectedNotification() {
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
-        } ?: return
-        val contentIntent = PendingIntent.getActivity(
-            this, 2, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Hey Agent heard you")
-            .setContentText("Tap to open the assistant and speak")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentIntent(contentIntent)
-            .setAutoCancel(true)
-            .setOngoing(false)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-        getSystemService(NotificationManager::class.java)?.notify(DETECTED_NOTIFICATION_ID, notification)
-    }
 
     private fun stopDetector() {
         activeGeneration = 0L

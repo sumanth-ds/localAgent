@@ -1,9 +1,19 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, BackHandler, ToastAndroid, Platform, AppState, Keyboard } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  BackHandler,
+  ToastAndroid,
+  Platform,
+  AppState,
+  Keyboard,
+  PanResponder,
+  Animated,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
-import { HistoryScreen } from '../screens/HistoryScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { ModernBottomNav, type MainTabType } from '../components/ModernBottomNav';
@@ -13,7 +23,10 @@ import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 
+const TABS: MainTabType[] = ['chat', 'voice', 'settings'];
+
 export const AppNavigator: React.FC = () => {
+  const { width: screenWidth } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<MainTabType>('chat');
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
   const [assistantTranscript, setAssistantTranscript] = useState('');
@@ -21,6 +34,105 @@ export const AppNavigator: React.FC = () => {
   const [wakeDetectorActive, setWakeDetectorActive] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  const activeTabIndexRef = useRef(0);
+  const translateX = useRef(new Animated.Value(0)).current;
+  const panStartOffset = useRef(0);
+
+  const keyboardVisibleRef = useRef(keyboardVisible);
+  keyboardVisibleRef.current = keyboardVisible;
+
+  const screenWidthRef = useRef(screenWidth);
+  screenWidthRef.current = screenWidth;
+
+  const animateToTab = useCallback(
+    (index: number, velocity?: number) => {
+      const clampedIndex = Math.max(0, Math.min(TABS.length - 1, index));
+      activeTabIndexRef.current = clampedIndex;
+      setActiveTab(TABS[clampedIndex]);
+
+      Animated.spring(translateX, {
+        toValue: -clampedIndex * screenWidthRef.current,
+        velocity: velocity ? -velocity : undefined,
+        tension: 68,
+        friction: 12,
+        useNativeDriver: true,
+      }).start();
+    },
+    [translateX]
+  );
+
+  const handleTabChange = useCallback(
+    (tab: MainTabType) => {
+      const index = TABS.indexOf(tab);
+      if (index !== -1) {
+        animateToTab(index);
+      }
+    },
+    [animateToTab]
+  );
+
+  useEffect(() => {
+    const index = TABS.indexOf(activeTab);
+    activeTabIndexRef.current = index;
+    translateX.setValue(-index * screenWidth);
+  }, [screenWidth]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        if (keyboardVisibleRef.current) return false;
+        const { dx, dy } = gestureState;
+        // Require clear horizontal intent: at least 18px horizontal and 1.6x vertical
+        return Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6;
+      },
+      onPanResponderGrant: () => {
+        const width = screenWidthRef.current;
+        panStartOffset.current = -activeTabIndexRef.current * width;
+        translateX.stopAnimation();
+      },
+      onPanResponderMove: (_, gestureState) => {
+        const width = screenWidthRef.current;
+        let newOffset = panStartOffset.current + gestureState.dx;
+        const maxOffset = 0;
+        const minOffset = -(TABS.length - 1) * width;
+        // Subtle resistance beyond boundaries
+        if (newOffset > maxOffset) {
+          newOffset = maxOffset + (newOffset - maxOffset) * 0.25;
+        } else if (newOffset < minOffset) {
+          newOffset = minOffset + (newOffset - minOffset) * 0.25;
+        }
+        translateX.setValue(newOffset);
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (keyboardVisibleRef.current) return;
+        const width = screenWidthRef.current;
+        const { dx, vx } = gestureState;
+        const currentIndex = activeTabIndexRef.current;
+        let targetIndex = currentIndex;
+
+        if (dx < -width * 0.2 || (dx < -30 && vx < -0.35)) {
+          // Swipe Left -> next tab
+          if (currentIndex < TABS.length - 1) {
+            targetIndex = currentIndex + 1;
+          }
+        } else if (dx > width * 0.2 || (dx > 30 && vx > 0.35)) {
+          // Swipe Right -> previous tab
+          if (currentIndex > 0) {
+            targetIndex = currentIndex - 1;
+          }
+        }
+        animateToTab(targetIndex, vx);
+      },
+      onPanResponderTerminate: () => {
+        animateToTab(activeTabIndexRef.current);
+      },
+      onPanResponderTerminationRequest: () => false,
+    })
+  ).current;
+
   const wakeEngineRef = useRef<WakeWordEngine | null>(null);
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
@@ -54,6 +166,7 @@ export const AppNavigator: React.FC = () => {
   useEffect(() => {
     if (activeTab !== 'chat') setKeyboardVisible(false);
   }, [activeTab]);
+
   const clearAssistantInvocation = () => {
     setAssistantTranscript('');
     setAssistantInvocationKey(0);
@@ -64,7 +177,7 @@ export const AppNavigator: React.FC = () => {
       try {
         const result = ExpoVoiceService?.consumeAssistantInvocation?.();
         if (result?.invoked) {
-          setActiveTab('voice');
+          handleTabChange('voice');
           setAssistantTranscript(result.transcript || '');
           setAssistantInvocationKey((key) => key + 1);
         }
@@ -79,7 +192,7 @@ export const AppNavigator: React.FC = () => {
       subscription.remove();
       invocationSubscription?.remove();
     };
-  }, []);
+  }, [handleTabChange]);
 
   useEffect(() => {
     if (!wakeWordEnabled || !isOnboarded) {
@@ -94,7 +207,6 @@ export const AppNavigator: React.FC = () => {
         // Don't steal focus from the current app. A quiet notification is shown
         // by Android when the wake phrase was heard while this app was backgrounded.
         if (AppState.currentState === 'active') {
-          setActiveTab('voice');
           setWakeInvocationKey((key) => key + 1);
         }
       },
@@ -123,6 +235,7 @@ export const AppNavigator: React.FC = () => {
     setWakeDetectorActive(Boolean(active));
     return Boolean(active);
   }, []);
+
   const pauseWakeDetector = async () => {
     await wakeEngineRef.current?.pauseListening();
     setWakeDetectorActive(false);
@@ -140,9 +253,9 @@ export const AppNavigator: React.FC = () => {
 
   useEffect(() => {
     const onBackPress = () => {
-      // 1. If currently on Voice or Settings tab, return to Chat tab
+      // 1. If currently on Voice or Settings tab, smoothly animate back to Chat tab
       if (activeTab !== 'chat') {
-        setActiveTab('chat');
+        handleTabChange('chat');
         return true;
       }
 
@@ -162,31 +275,49 @@ export const AppNavigator: React.FC = () => {
 
     const backSubscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backSubscription.remove();
-  }, [activeTab]);
+  }, [activeTab, handleTabChange]);
 
   if (!isOnboarded) {
     return <OnboardingScreen />;
   }
 
-  const renderScreen = () => {
-    switch (activeTab) {
-      case 'chat':
-        return <ChatScreen
-          keyboardVisible={keyboardVisible}
-          keyboardHeight={keyboardHeight}
-          onKeyboardVisibilityChange={setKeyboardVisible}
-        />;
-      case 'voice':
-        return <HomeScreen assistantInvocationKey={assistantInvocationKey} assistantTranscript={assistantTranscript} onAssistantInvocationHandled={clearAssistantInvocation} wakeInvocationKey={wakeInvocationKey} wakeDetectorActive={wakeDetectorActive} onArmWakeDetector={armWakeDetector} onPauseWakeDetector={pauseWakeDetector} />;
-      case 'settings':
-        return <SettingsScreen />;
-    }
-  };
-
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-      <View style={styles.screenContainer}>{renderScreen()}</View>
-      <ModernBottomNav activeTab={activeTab} onTabChange={setActiveTab} visible={!keyboardVisible} />
+      <View style={styles.screenContainer} {...panResponder.panHandlers}>
+        <Animated.View
+          style={[
+            styles.animatedTrack,
+            {
+              width: screenWidth * 3,
+              transform: [{ translateX }],
+            },
+          ]}
+        >
+          <View style={[styles.tabScreen, { width: screenWidth }]}>
+            <ChatScreen
+              keyboardVisible={keyboardVisible}
+              keyboardHeight={keyboardHeight}
+              onKeyboardVisibilityChange={setKeyboardVisible}
+              wakeInvocationKey={wakeInvocationKey}
+            />
+          </View>
+          <View style={[styles.tabScreen, { width: screenWidth }]}>
+            <HomeScreen
+              assistantInvocationKey={assistantInvocationKey}
+              assistantTranscript={assistantTranscript}
+              onAssistantInvocationHandled={clearAssistantInvocation}
+              wakeInvocationKey={wakeInvocationKey}
+              wakeDetectorActive={wakeDetectorActive}
+              onArmWakeDetector={armWakeDetector}
+              onPauseWakeDetector={pauseWakeDetector}
+            />
+          </View>
+          <View style={[styles.tabScreen, { width: screenWidth }]}>
+            <SettingsScreen />
+          </View>
+        </Animated.View>
+      </View>
+      <ModernBottomNav activeTab={activeTab} onTabChange={handleTabChange} visible={!keyboardVisible} />
     </SafeAreaView>
   );
 };
@@ -197,5 +328,13 @@ const styles = StyleSheet.create({
   },
   screenContainer: {
     flex: 1,
+    overflow: 'hidden',
+  },
+  animatedTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  tabScreen: {
+    height: '100%',
   },
 });

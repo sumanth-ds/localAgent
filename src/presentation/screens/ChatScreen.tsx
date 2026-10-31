@@ -49,7 +49,8 @@ export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
   keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
-}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange }) => {
+  wakeInvocationKey?: number;
+}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange, wakeInvocationKey = 0 }) => {
   const theme = useTheme();
   const { width: viewportWidth } = useWindowDimensions();
   const expandedComposerHeight = Math.min(196, Math.max(120, Math.round(viewportWidth * 0.28)));
@@ -242,6 +243,14 @@ export const ChatScreen: React.FC<{
   );
 
   // ─── Mic toggle ──────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!wakeInvocationKey) return;
+    if (sttState !== 'LISTENING' && sttState !== 'RECORDING' && !isGenerating) {
+      Keyboard.dismiss();
+      void speechEngine.startListening(useSettingsStore.getState().config.speechRecognitionLanguage || undefined);
+    }
+  }, [wakeInvocationKey, sttState, isGenerating]);
+
   const handleToggleMic = useCallback(async () => {
     if (sttState === 'LISTENING' || sttState === 'RECORDING') {
       await speechEngine.stopListening();

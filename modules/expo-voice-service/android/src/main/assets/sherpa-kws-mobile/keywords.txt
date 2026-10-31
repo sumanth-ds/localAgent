@@ -1,2 +1,4 @@
-▁HE Y ▁A G ENT :3.0 #0.04
-▁HA Y ▁A G ENT :3.0 #0.04
+▁HE Y ▁A G ENT :2.5 #0.015
+▁HA Y ▁A G ENT :2.5 #0.015
+▁HE ▁A G ENT :2.5 #0.015
+▁HI ▁A G ENT :2.5 #0.015
