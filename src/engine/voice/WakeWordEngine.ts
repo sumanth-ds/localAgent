@@ -101,6 +101,14 @@ export class WakeWordEngine {
   isActive() { return this.active; }
 
   async stopListening() {
+    await this.stopNative(true);
+  }
+
+  async pauseListening() {
+    await this.stopNative(false);
+  }
+
+  private async stopNative(disablePersistedMode: boolean) {
     const wasActive = this.active;
     this.active = false;
     if (this.readyTimer) clearTimeout(this.readyTimer);
@@ -108,7 +116,10 @@ export class WakeWordEngine {
     this.resolveReady?.(false);
     this.resolveReady = null;
     this.removeSubscriptions();
-    try { await ExpoVoiceService?.stopWakeWordDetection(); } catch {}
+    try {
+      if (disablePersistedMode) await ExpoVoiceService?.stopWakeWordDetection();
+      else await ExpoVoiceService?.pauseWakeWordDetection?.();
+    } catch {}
     if (wasActive) this.onEnded();
   }
 }

@@ -38,6 +38,11 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
 
   const isListeningRef = useRef(false);
   const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const assistantSpeakingRef = useRef(false);
+  const bargeCaptureAttemptedRef = useRef(false);
+  const suppressSpeechEndRef = useRef(false);
+  const assistantSpeechStartedRef = useRef<() => void>(() => {});
+  const assistantSpeechEndedRef = useRef<() => void>(() => {});
   const pauseWakeDetectorRef = useRef(onPauseWakeDetector);
   const armWakeDetectorRef = useRef(onArmWakeDetector);
   pauseWakeDetectorRef.current = onPauseWakeDetector;
@@ -47,6 +52,20 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
     captureTimerRef.current = null;
   };
+
+  const finishFollowUpWindow = useCallback(() => {
+    clearCaptureTimer();
+    captureTimerRef.current = setTimeout(() => {
+      if (assistantSpeakingRef.current || !isListeningRef.current) return;
+      isListeningRef.current = false;
+      void NativeSpeechEngine.getInstance().stopListening();
+      useVoiceSessionStore.getState().setStatus('IDLE');
+      useVoiceSessionStore.getState().setStreamingResponse('');
+      if (useSettingsStore.getState().config.wakeWordEnabled) {
+        void armWakeDetectorRef.current?.();
+      }
+    }, 7000);
+  }, []);
 
   // Handle Android hardware back press on Voice Screen
   useEffect(() => {
@@ -66,9 +85,11 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
 
 
   // ─── Voice Input Handlers ──────────────────────────────────────────────────
-  const startVoiceInput = useCallback(async () => {
+  const startVoiceInput = useCallback(async (bargeMode = false) => {
     if (isListeningRef.current) return;
     isListeningRef.current = true;
+    if (!bargeMode) bargeCaptureAttemptedRef.current = false;
+    const wasAlreadySpeaking = NativeSpeechEngine.getInstance().isCurrentlySpeaking();
     clearCaptureTimer();
 
     // End the explicitly armed wake session before opening the command microphone.
@@ -80,24 +101,55 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     speechEngine.setCallbacks({
       onStateChange: (st) => {
         if (st === 'RECORDING' || st === 'LISTENING') {
+          if (bargeMode && (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking())) return;
           useVoiceSessionStore.getState().setStatus('LISTENING');
         } else if (st === 'PROCESSING') {
           useVoiceSessionStore.getState().setStatus('THINKING');
         }
       },
       onPartialResult: (partialText) => {
+        if (speechEngine.isCurrentlySpeaking() && bargeMode) {
+          const assistantText = useVoiceSessionStore.getState().streamingResponse;
+          if (speechEngine.isLikelyTtsEcho(partialText, assistantText)) return;
+          bargeMode = false;
+          assistantSpeakingRef.current = false;
+          suppressSpeechEndRef.current = true;
+          void orchestrator.interruptForBargeIn().finally(() => {
+            setTimeout(() => { suppressSpeechEndRef.current = false; }, 250);
+          });
+          useVoiceSessionStore.getState().setStatus('LISTENING');
+        }
         useVoiceSessionStore.getState().setStreamingResponse(partialText);
       },
       onFinalResult: async (finalText) => {
         clearCaptureTimer();
         isListeningRef.current = false;
+        const ttsStillSpeaking = speechEngine.isCurrentlySpeaking();
+        if (ttsStillSpeaking && bargeMode && speechEngine.isLikelyTtsEcho(
+          finalText,
+          useVoiceSessionStore.getState().streamingResponse,
+        )) {
+          useVoiceSessionStore.getState().setStatus('SPEAKING');
+          return;
+        }
+        if (ttsStillSpeaking && bargeMode) {
+          assistantSpeakingRef.current = false;
+          suppressSpeechEndRef.current = true;
+          await orchestrator.interruptForBargeIn();
+          suppressSpeechEndRef.current = false;
+        }
+        bargeCaptureAttemptedRef.current = false;
         if (finalText && finalText.trim()) {
           useVoiceSessionStore.getState().setStreamingResponse(finalText);
           useConversationStore.getState().addMessage({ sender: 'user', text: finalText.trim() });
           const reply = await orchestrator.processUtterance(finalText.trim(), false, true);
           if (reply && !reply.startsWith('Error:')) useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+          if (!useSettingsStore.getState().audioFeedbackEnabled && useSettingsStore.getState().config.wakeWordEnabled) {
+            void armWakeDetectorRef.current?.();
+          }
         } else {
           useVoiceSessionStore.getState().setStatus('IDLE');
+          if (useSettingsStore.getState().config.wakeWordEnabled) void armWakeDetectorRef.current?.();
         }
       },
       onError: (err) => {
@@ -110,17 +162,29 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
           lower.includes('language') ||
           lower.includes('pack')
         ) {
-          useVoiceSessionStore.getState().setStatus('IDLE');
-          useVoiceSessionStore.getState().setStreamingResponse('');
+          if (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking()) {
+            useVoiceSessionStore.getState().setStatus('SPEAKING');
+          } else {
+            useVoiceSessionStore.getState().setStatus('IDLE');
+            useVoiceSessionStore.getState().setStreamingResponse('');
+            if (useSettingsStore.getState().config.wakeWordEnabled) void armWakeDetectorRef.current?.();
+          }
         } else {
           useVoiceSessionStore.getState().setError(err);
         }
 
       },
+      onAssistantSpeaking: () => assistantSpeechStartedRef.current(),
+      onAssistantSpeechEnded: () => assistantSpeechEndedRef.current(),
     });
 
-    useVoiceSessionStore.getState().setStatus('LISTENING');
-    useVoiceSessionStore.getState().setStreamingResponse('Listening...');
+    if (bargeMode && wasAlreadySpeaking) {
+      assistantSpeakingRef.current = true;
+      useVoiceSessionStore.getState().setStatus('SPEAKING');
+    } else {
+      useVoiceSessionStore.getState().setStatus('LISTENING');
+      useVoiceSessionStore.getState().setStreamingResponse('Listening...');
+    }
     const ok = await speechEngine.startListening();
     if (!ok) {
       clearCaptureTimer();
@@ -128,13 +192,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       useVoiceSessionStore.getState().setStatus('IDLE');
       return;
     }
-    captureTimerRef.current = setTimeout(() => {
-      if (!isListeningRef.current) return;
-      isListeningRef.current = false;
-      NativeSpeechEngine.getInstance().stopListening().catch(() => {});
-      useVoiceSessionStore.getState().setStatus('IDLE');
-      useVoiceSessionStore.getState().setStreamingResponse('No speech heard. Tap the orb to try again.');
-    }, 7000);
+    if (!bargeMode || !wasAlreadySpeaking) finishFollowUpWindow();
   }, []);
 
   const stopVoiceInput = useCallback(async () => {
@@ -149,13 +207,35 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   const startVoiceInputRef = useRef(startVoiceInput);
   startVoiceInputRef.current = startVoiceInput;
 
-  useEffect(() => () => {
-    isListeningRef.current = false;
-    clearCaptureTimer();
-    if (NativeSpeechEngine.getInstance().getState() !== 'IDLE') {
-      NativeSpeechEngine.getInstance().stopListening().catch(() => {});
+  assistantSpeechStartedRef.current = () => {
+    assistantSpeakingRef.current = true;
+    if (isListeningRef.current || bargeCaptureAttemptedRef.current) return;
+    bargeCaptureAttemptedRef.current = true;
+    void startVoiceInputRef.current(true);
+  };
+  assistantSpeechEndedRef.current = () => {
+    assistantSpeakingRef.current = false;
+    if (suppressSpeechEndRef.current) {
+      suppressSpeechEndRef.current = false;
+      return;
     }
-    useVoiceSessionStore.getState().setStatus('IDLE');
+    bargeCaptureAttemptedRef.current = false;
+    if (isListeningRef.current) finishFollowUpWindow();
+    else void startVoiceInputRef.current(false);
+  };
+
+  useEffect(() => {
+    const speechEngine = NativeSpeechEngine.getInstance();
+    speechEngine.setCallbacks({
+      onAssistantSpeaking: () => assistantSpeechStartedRef.current(),
+      onAssistantSpeechEnded: () => assistantSpeechEndedRef.current(),
+    });
+    return () => {
+      isListeningRef.current = false;
+      clearCaptureTimer();
+      if (speechEngine.getState() !== 'IDLE') speechEngine.stopListening().catch(() => {});
+      useVoiceSessionStore.getState().setStatus('IDLE');
+    };
   }, []);
 
   useEffect(() => {
@@ -189,8 +269,23 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
 
   const handleMicToggle = useCallback(async () => {
     useVoiceSessionStore.getState().setError(null);
-    if (status === 'LISTENING') {
+    const speechEngine = NativeSpeechEngine.getInstance();
+    if (status === 'LISTENING' || (speechEngine.isCurrentlySpeaking() && isListeningRef.current)) {
+      if (speechEngine.isCurrentlySpeaking()) {
+        suppressSpeechEndRef.current = true;
+        await orchestrator.interruptForBargeIn();
+        assistantSpeakingRef.current = false;
+        bargeCaptureAttemptedRef.current = false;
+      }
       await stopVoiceInput();
+    } else if (speechEngine.isCurrentlySpeaking() || status === 'SPEAKING') {
+      // A tap while speech is playing is an immediate user interruption.
+      suppressSpeechEndRef.current = true;
+      await orchestrator.interruptForBargeIn();
+      assistantSpeakingRef.current = false;
+      bargeCaptureAttemptedRef.current = false;
+      useVoiceSessionStore.getState().setStatus('IDLE');
+      await startVoiceInput();
     } else {
       await startVoiceInput();
     }
@@ -246,16 +341,16 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       case 'THINKING':
         return 'Local model reasoning...';
       case 'SPEAKING':
-        return 'Tap orb to stop audio';
+        return isListeningRef.current ? 'Speak to interrupt · tap to stop listening' : 'Speak anytime to interrupt';
       case 'ERROR':
         return wakeWordEnabled
-          ? 'Tap Arm wake phrase for a new 30-second session'
+          ? 'Tap Arm wake phrase to resume'
           : 'Tap orb to try again';
       default:
         return wakeDetectorActive
           ? 'Say “Hey Agent” or tap the orb to talk'
           : wakeWordEnabled
-          ? 'Tap below to arm Hey Agent. Listening stops after one wake or when you stop it.'
+          ? 'Arm Hey Agent once to use it repeatedly. Each voice turn closes after 7 seconds of silence.'
           : 'Tap orb to start talking';
     }
   };
@@ -279,7 +374,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
             style={styles.orbWrapper}
             onPress={handleMicToggle}
             activeOpacity={0.88}
-            accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : 'Start talking'}
+            accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : status === 'SPEAKING' ? 'Speak to interrupt' : 'Start talking'}
           >
             <VoiceOrb status={status} wakeWordEnabled={wakeWordEnabled} />
           </TouchableOpacity>
@@ -400,7 +495,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
         ]}
         onPress={handleMicToggle}
         activeOpacity={0.8}
-        accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : 'Start listening'}
+        accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : status === 'SPEAKING' ? 'Speak to interrupt' : 'Start listening'}
       >
         <AppIcon
           name={status === 'LISTENING' ? 'stop' : 'mic'}

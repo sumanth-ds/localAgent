@@ -9,6 +9,8 @@ export interface STTCallbacks {
   onPartialResult?: (partialText: string) => void;
   onFinalResult?: (finalText: string) => void;
   onError?: (error: string) => void;
+  onAssistantSpeaking?: () => void;
+  onAssistantSpeechEnded?: () => void;
 }
 
 export class NativeSpeechEngine {
@@ -17,6 +19,7 @@ export class NativeSpeechEngine {
   private callbacks: STTCallbacks = {};
   private activeSubscriptions: { remove: () => void }[] = [];
   private isSpeaking = false;
+  private currentTtsText = '';
   private ttsCompletionListeners = new Set<() => void>();
   private ttsProgressListeners = new Set<() => void>();
   private isQueuedSpeechActive = false;
@@ -113,22 +116,31 @@ export class NativeSpeechEngine {
       this.activeSubscriptions.push(
         emitter.addListener('onTtsStart', () => {
           this.isSpeaking = true;
+          this.callbacks.onAssistantSpeaking?.();
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onTtsDone', () => {
           this.isSpeaking = false;
-        this.notifyTtsProgress();
-        if (!this.isQueuedSpeechActive) this.notifyTtsComplete();
+          this.currentTtsText = '';
+          this.notifyTtsProgress();
+          if (!this.isQueuedSpeechActive) {
+            this.callbacks.onAssistantSpeechEnded?.();
+            this.notifyTtsComplete();
+          }
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onTtsError', () => {
           this.isSpeaking = false;
-        this.notifyTtsProgress();
-        if (!this.isQueuedSpeechActive) this.notifyTtsComplete();
+          this.currentTtsText = '';
+          this.notifyTtsProgress();
+          if (!this.isQueuedSpeechActive) {
+            this.callbacks.onAssistantSpeechEnded?.();
+            this.notifyTtsComplete();
+          }
         })
       );
     } catch (e) {
@@ -168,6 +180,7 @@ export class NativeSpeechEngine {
   finishQueuedSpeech(): void {
     if (!this.isQueuedSpeechActive) return;
     this.isQueuedSpeechActive = false;
+    this.callbacks.onAssistantSpeechEnded?.();
     this.notifyTtsComplete();
   }
 
@@ -285,11 +298,25 @@ export class NativeSpeechEngine {
     if (!cleanSpeech) return false;
 
     try {
+      this.currentTtsText = cleanSpeech;
       return await ExpoVoiceService.speak(cleanSpeech, rate, pitch);
     } catch (e) {
       console.warn('Native TTS speak error:', e);
       return false;
     }
+  }
+
+  isLikelyTtsEcho(transcript: string, assistantText = ''): boolean {
+    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const candidate = normalize(transcript);
+    if (!candidate) return true;
+    if (candidate.length < 10) return true;
+    const current = normalize(this.currentTtsText);
+    const response = normalize(assistantText);
+    return Boolean(
+      (current && (current.includes(candidate) || candidate.includes(current.slice(0, Math.min(current.length, candidate.length))))) ||
+      (response && response.includes(candidate))
+    );
   }
 
   async stopSpeaking(): Promise<boolean> {

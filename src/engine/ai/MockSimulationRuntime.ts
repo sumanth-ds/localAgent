@@ -11,7 +11,7 @@ export class MockSimulationRuntime implements IModelRuntime {
     throw new Error('Local AI is unavailable in this build. Install the app development build and download a supported model in Settings → AI model.');
   }
 
-  cancel(): void {}
+  async cancel(): Promise<void> {}
   isReady(): boolean { return false; }
   getRuntimeName(): string { return 'Local model unavailable'; }
 }

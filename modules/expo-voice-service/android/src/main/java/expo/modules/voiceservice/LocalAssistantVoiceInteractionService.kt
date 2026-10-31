@@ -39,6 +39,18 @@ class LocalAssistantVoiceInteractionService : VoiceInteractionService() {
             IntentFilter(ACTION_SHOW_WAKE_SESSION),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        val wakeEnabled = getSharedPreferences(VoiceForegroundService.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
+        if (wakeEnabled) {
+            try {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE),
+                )
+            } catch (_: Exception) {
+                // Android/OEM policy may deny microphone start while locked; the UI reports the active state.
+            }
+        }
     }
 
     override fun onDestroy() {

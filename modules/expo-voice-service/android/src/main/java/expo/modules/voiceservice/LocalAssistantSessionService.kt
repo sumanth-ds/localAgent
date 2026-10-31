@@ -97,8 +97,10 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onReadyForSpeech(params: Bundle?) {
                     showStatus("Listening · on this device")
                     timeout = Runnable {
-                        showStatus("Listening stopped. Invoke again to try once more.")
-                        try { localRecognizer.stopListening() } catch (_: Exception) {}
+                        showStatus("No speech · Hey Agent is ready again")
+                        releaseRecognizer()
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 700)
                     }.also { handler.postDelayed(it, 7_000) }
                 }
                 override fun onBeginningOfSpeech() = showStatus("Listening · on this device")
@@ -107,15 +109,23 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
                 override fun onEndOfSpeech() = showStatus("Processing locally…")
                 override fun onError(error: Int) {
                     clearTimeout()
-                    showStatus(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "Microphone access is needed." else "No speech recognized. Invoke again to retry.")
                     releaseRecognizer()
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        showStatus("Microphone access is needed.")
+                    } else {
+                        showStatus("No speech · Hey Agent is ready again")
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 700)
+                    }
                 }
                 override fun onResults(results: Bundle?) {
                     clearTimeout()
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                     releaseRecognizer()
                     if (text.isBlank()) {
-                        showStatus("No speech recognized. Invoke again to retry.")
+                        showStatus("No speech · Hey Agent is ready again")
+                        rearmWakePhrase()
+                        handler.postDelayed({ hide() }, 700)
                         return
                     }
                     showStatus("Opening assistant…")
@@ -172,6 +182,21 @@ private class LocalAssistantSession(context: android.content.Context) : VoiceInt
         try { recognizer?.cancel() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
+    }
+
+    /** Return to the explicitly armed hotword mode after an empty assistant turn. */
+    private fun rearmWakePhrase() {
+        val stillEnabled = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
+        if (!stillEnabled) return
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE),
+            )
+        } catch (_: Exception) {
+            // Android or the device manufacturer may block microphone foreground service startup.
+        }
     }
 
     override fun onHide() {

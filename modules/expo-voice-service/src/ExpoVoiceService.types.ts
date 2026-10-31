@@ -7,6 +7,7 @@ export interface AudioMetrics {
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
   stopWakeWordDetection(): Promise<void>;
+  pauseWakeWordDetection?(): Promise<boolean>;
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
   startSpeechRecognition(language?: string): Promise<boolean>;

@@ -87,7 +87,7 @@ export const AppNavigator: React.FC = () => {
     return Boolean(active);
   };
   const pauseWakeDetector = async () => {
-    await wakeEngineRef.current?.stopListening();
+    await wakeEngineRef.current?.pauseListening();
     setWakeDetectorActive(false);
   };
 

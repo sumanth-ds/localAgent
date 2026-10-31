@@ -47,6 +47,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 override fun onDone(utteranceId: String?) {
                     sendEvent("onTtsDone", mapOf("utteranceId" to (utteranceId ?: "")))
                 }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    sendEvent("onTtsDone", mapOf("utteranceId" to (utteranceId ?: ""), "interrupted" to interrupted))
+                }
                 override fun onError(utteranceId: String?) {
                     sendEvent("onTtsError", mapOf("utteranceId" to (utteranceId ?: ""), "error" to "TTS playback failed"))
                 }
@@ -154,6 +157,14 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         AsyncFunction("stopWakeWordDetection") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false).apply()
+            try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
+            true
+        }
+
+        AsyncFunction("pauseWakeWordDetection") {
             val context = appContext.reactContext ?: return@AsyncFunction false
             try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
             true

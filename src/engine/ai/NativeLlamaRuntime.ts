@@ -107,9 +107,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
   }
 
-  cancel(): void {
+  async cancel(): Promise<void> {
     if (this.context) {
-      this.context.stopCompletion().catch(() => {});
+      try { await this.context.stopCompletion(); } catch {}
     }
   }
 

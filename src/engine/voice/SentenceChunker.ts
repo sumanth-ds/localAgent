@@ -5,6 +5,7 @@
 export class SentenceChunker {
   private buffer = '';
   private onSentenceCallback: (sentence: string) => void;
+  private firstPhraseSent = false;
 
   constructor(onSentence: (sentence: string) => void) {
     this.onSentenceCallback = onSentence;
@@ -19,8 +20,21 @@ export class SentenceChunker {
       const sentence = match[1].trim();
       if (sentence.length > 2) {
         this.onSentenceCallback(sentence);
+        this.firstPhraseSent = true;
       }
       this.buffer = this.buffer.slice(match[0].length);
+    }
+
+    // Begin playback as soon as four complete words are available. The first
+    // chunk is kept intact at whitespace boundaries, while later chunks wait
+    // for natural punctuation so TTS does not sound unnaturally fragmented.
+    if (!this.firstPhraseSent) {
+      const firstPhrase = this.buffer.match(/^\s*(\S+(?:\s+\S+){3})\s+/);
+      if (firstPhrase) {
+        this.onSentenceCallback(firstPhrase[1].trim());
+        this.buffer = this.buffer.slice(firstPhrase[0].length);
+        this.firstPhraseSent = true;
+      }
     }
   }
 
@@ -33,5 +47,6 @@ export class SentenceChunker {
 
   reset(): void {
     this.buffer = '';
+    this.firstPhraseSent = false;
   }
 }

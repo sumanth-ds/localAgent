@@ -39,6 +39,8 @@ class VoiceForegroundService : Service() {
         const val ACTION_START_WAKE = "start_wake_detection"
         const val ACTION_START_CAPTURE = "start_voice_capture"
         const val ACTION_STOP = "stop_wake_detection"
+        const val PREFS_NAME = "local_agent_voice"
+        const val PREF_WAKE_ENABLED = "wake_word_enabled"
         private const val MODEL_DIR = "sherpa-kws-mobile"
         private const val SAMPLE_RATE = 16_000
     }
@@ -55,13 +57,17 @@ class VoiceForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.getStringExtra(EXTRA_ACTION) == ACTION_STOP) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(PREF_WAKE_ENABLED, false).apply()
             stopDetector()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
-        val wakeMode = intent?.action == ACTION_START_WAKE
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        if (intent?.action == ACTION_START_WAKE) prefs.edit().putBoolean(PREF_WAKE_ENABLED, true).apply()
+        val wakeMode = intent?.action == ACTION_START_WAKE ||
+            (intent == null && prefs.getBoolean(PREF_WAKE_ENABLED, false))
         startForegroundCompat(buildNotification(wakeMode))
         if (wakeMode && running.compareAndSet(false, true)) {
             try {
@@ -78,7 +84,7 @@ class VoiceForegroundService : Service() {
                 stopSelf(startId)
             }
         }
-        return START_NOT_STICKY
+        return if (wakeMode) START_STICKY else START_NOT_STICKY
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -173,8 +179,12 @@ class VoiceForegroundService : Service() {
                             if (isAppVisible()) {
                                 sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                             } else if (isSystemAssistantSelected()) {
+                                // Tell the app listener to suspend its local engine state too;
+                                // the selected Android assistant owns the external voice session.
+                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                                 sendBroadcast(Intent(LocalAssistantVoiceInteractionService.ACTION_SHOW_WAKE_SESSION).setPackage(packageName))
                             } else {
+                                sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                                 postWakeDetectedNotification()
                             }
                             stopSelf()

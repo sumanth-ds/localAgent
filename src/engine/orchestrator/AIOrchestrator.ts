@@ -12,6 +12,7 @@ import { MemoryEngine } from '../memory/MemoryEngine';
 import { ContextManager, CURRENT_PROJECT_ID } from '../memory/ContextManager';
 import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
+import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
@@ -27,6 +28,7 @@ export class AIOrchestrator {
   private toolRegistry = new ToolRegistry();
   private runtime = RuntimeFactory.getRuntime();
   private tts = new LocalTTSEngine();
+  private turnVersion = 0;
 
   constructor() {
     this.toolRegistry.registerTool(AlarmTool);
@@ -41,11 +43,20 @@ export class AIOrchestrator {
     return this.toolRegistry;
   }
 
+  async interruptForBargeIn(): Promise<void> {
+    this.turnVersion += 1;
+    this.tts.cancelStreamingSpeech();
+    await Promise.all([this.tts.stop(), this.runtime.cancel()]);
+  }
+
   private speakIfVoice(message: string, isVoiceInput: boolean, session: any, _timeoutMs = 1500) {
     if (isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled) {
       session.setStatus('SPEAKING');
       this.tts.speak(message, () => {
-        if (useVoiceSessionStore.getState().status === 'SPEAKING') session.setStatus('IDLE');
+        // TTS completion also opens the short voice follow-up window. Do not
+        // overwrite its STARTING/LISTENING state with IDLE.
+        if (useVoiceSessionStore.getState().status === 'SPEAKING' &&
+            NativeSpeechEngine.getInstance().getState() === 'IDLE') session.setStatus('IDLE');
         session.setActiveTool(null);
       });
     } else {
@@ -60,6 +71,7 @@ export class AIOrchestrator {
     isVoiceInput = false,
     onResponseToken?: (token: string) => void
   ): Promise<string> {
+    const turnVersion = ++this.turnVersion;
     const session = useVoiceSessionStore.getState();
     const audit = usePrivacyAuditStore.getState();
 
@@ -334,6 +346,7 @@ export class AIOrchestrator {
     try {
       fullText = await this.runtime.generate(prompt, {
         onToken: (token) => {
+          if (turnVersion !== this.turnVersion) return;
           session.appendStreamingResponse(token);
           if (previewMode === 'structured') return;
           if (previewMode === 'text') {
@@ -353,8 +366,10 @@ export class AIOrchestrator {
           }
         },
       });
+      if (turnVersion !== this.turnVersion) return '';
       chunker.flush();
     } catch (e: any) {
+      if (turnVersion !== this.turnVersion) return '';
       if (streamSpeech) this.tts.finishStreamingSpeech();
       const errMsg = e.message || 'Inference error';
       session.setError(errMsg);
