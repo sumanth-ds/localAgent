@@ -23,6 +23,8 @@ import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
+import { AppLockGate } from '../components/AppLockGate';
+import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 
 const overlayOrchestrator = new AIOrchestrator();
 
@@ -194,6 +196,10 @@ export const AppNavigator: React.FC = () => {
     const overlaySubscription = ExpoVoiceService?.addListener?.('onOverlayQuery', async ({ query }: { query: string }) => {
       try {
         console.log('[AppNavigator] Overlay query received for local AI execution:', query);
+        if (useBiometricAuthStore.getState().isLocked) {
+          await ExpoVoiceService?.sendOverlayResponse?.('The app is locked with biometric security. Please unlock the app first.');
+          return;
+        }
         const reply = await overlayOrchestrator.processUtterance(query, true, true);
         await ExpoVoiceService?.sendOverlayResponse?.(reply);
       } catch (err: any) {
@@ -297,43 +303,45 @@ export const AppNavigator: React.FC = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-      <View style={styles.screenContainer} {...panResponder.panHandlers}>
-        <Animated.View
-          style={[
-            styles.animatedTrack,
-            {
-              width: screenWidth * 3,
-              transform: [{ translateX }],
-            },
-          ]}
-        >
-          <View style={[styles.tabScreen, { width: screenWidth }]}>
-            <ChatScreen
-              keyboardVisible={keyboardVisible}
-              keyboardHeight={keyboardHeight}
-              onKeyboardVisibilityChange={setKeyboardVisible}
-              wakeInvocationKey={wakeInvocationKey}
-            />
-          </View>
-          <View style={[styles.tabScreen, { width: screenWidth }]}>
-            <HomeScreen
-              assistantInvocationKey={assistantInvocationKey}
-              assistantTranscript={assistantTranscript}
-              onAssistantInvocationHandled={clearAssistantInvocation}
-              wakeInvocationKey={wakeInvocationKey}
-              wakeDetectorActive={wakeDetectorActive}
-              onArmWakeDetector={armWakeDetector}
-              onPauseWakeDetector={pauseWakeDetector}
-            />
-          </View>
-          <View style={[styles.tabScreen, { width: screenWidth }]}>
-            <SettingsScreen />
-          </View>
-        </Animated.View>
-      </View>
-      <ModernBottomNav activeTab={activeTab} onTabChange={handleTabChange} visible={!keyboardVisible} />
-    </SafeAreaView>
+    <AppLockGate>
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
+        <View style={styles.screenContainer} {...panResponder.panHandlers}>
+          <Animated.View
+            style={[
+              styles.animatedTrack,
+              {
+                width: screenWidth * 3,
+                transform: [{ translateX }],
+              },
+            ]}
+          >
+            <View style={[styles.tabScreen, { width: screenWidth }]}>
+              <ChatScreen
+                keyboardVisible={keyboardVisible}
+                keyboardHeight={keyboardHeight}
+                onKeyboardVisibilityChange={setKeyboardVisible}
+                wakeInvocationKey={wakeInvocationKey}
+              />
+            </View>
+            <View style={[styles.tabScreen, { width: screenWidth }]}>
+              <HomeScreen
+                assistantInvocationKey={assistantInvocationKey}
+                assistantTranscript={assistantTranscript}
+                onAssistantInvocationHandled={clearAssistantInvocation}
+                wakeInvocationKey={wakeInvocationKey}
+                wakeDetectorActive={wakeDetectorActive}
+                onArmWakeDetector={armWakeDetector}
+                onPauseWakeDetector={pauseWakeDetector}
+              />
+            </View>
+            <View style={[styles.tabScreen, { width: screenWidth }]}>
+              <SettingsScreen />
+            </View>
+          </Animated.View>
+        </View>
+        <ModernBottomNav activeTab={activeTab} onTabChange={handleTabChange} visible={!keyboardVisible} />
+      </SafeAreaView>
+    </AppLockGate>
   );
 };
 

@@ -409,10 +409,28 @@ object AssistantOverlayManager {
         }
     }
 
+    private fun isBiometricLocked(): Boolean {
+        return try {
+            val clazz = Class.forName("expo.modules.agenttools.BiometricSecurityManager")
+            val field = clazz.getField("isAppLocked")
+            field.getBoolean(null)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun handleCommand(context: Context, raw: String) {
         siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
         val clean = raw.trim().lowercase(Locale.ROOT)
         val text = clean.replace(Regex("^(?:hey agent|ok agent|hello agent|agent)[, ]*"), "")
+
+        // Security gate: prevent voice overlay from exposing private memory or tools when app is locked
+        if (isBiometricLocked() && (text.contains("memory") || text.contains("vault") || text.contains("remember") ||
+            text.contains("who am i") || text.contains("my name") || text.contains("note") ||
+            text.contains("message") || text.contains("call") || text.contains("contact") || text.contains("file"))) {
+            speakAndDismiss(context, "The app is locked with biometric security. Please unlock the app first.")
+            return
+        }
 
         // 1. Explicit request to open full app
         if (text.contains("open app") || text.contains("open k voice") || text.contains("open assistant") ||

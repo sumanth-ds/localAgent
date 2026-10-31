@@ -3,6 +3,8 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import type { MemoryRecord } from '../../types/memory';
 import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from './MemoryVaultCipher';
+import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
+import { BiometricSecurityService } from '../security/BiometricSecurityService';
 
 const MEMORY_FILE = `${FileSystem.documentDirectory || ''}local-memory-v1.json`;
 const BACKUP_FILE = `${MEMORY_FILE}.bak`;
@@ -14,6 +16,9 @@ let keyPromise: Promise<string> | null = null;
 export class LocalMemoryRepository {
   static async load(): Promise<{ records: MemoryRecord[]; enabled: boolean; error?: string }> {
     if (!FileSystem.documentDirectory) return { records: [], enabled: true, error: 'Secure local storage is unavailable on this device.' };
+    if (useBiometricAuthStore.getState().isLocked) {
+      return { records: [], enabled: true, error: 'App is locked with biometrics. Authenticate to access memory vault.' };
+    }
     try {
       let info = await FileSystem.getInfoAsync(MEMORY_FILE);
       let sourceFile = MEMORY_FILE;
@@ -75,6 +80,10 @@ export class LocalMemoryRepository {
 }
 
 async function getKey(create: boolean): Promise<string | null> {
+  if (useBiometricAuthStore.getState().isLocked) return null;
+  if (BiometricSecurityService.getInstance().isKeyInvalidated()) {
+    throw new Error('Biometric enrollment changed on device; master key invalidated.');
+  }
   if (!keyPromise) {
     keyPromise = (async () => {
       const current = await SecureStore.getItemAsync(KEY_ID);

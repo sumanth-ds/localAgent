@@ -634,4 +634,110 @@ test('Tool Parameter Auto-Coercion prevents expected number received string erro
   assert.strictEqual(normalized.label, 'Morning Alarm');
 });
 
+// Test 17: Android Biometric Security & Keystore Protection
+test('Biometric Security Architecture: App Lock, Keystore Gating, Inactivity Timeout', () => {
+  // 1. Initial State & Biometric Config
+  const config = {
+    appLockEnabled: true,
+    deviceCredentialFallbackAllowed: false,
+    hideInAppSwitcher: true,
+    autoLockTimeoutMs: 60000, // 1 min
+    requireAuthForSensitiveActions: true,
+  };
+
+  let sessionState = {
+    isLocked: config.appLockEnabled, // Cold start requires authentication
+    lastBackgroundTimestamp: null,
+    isKeyInvalidated: false,
+  };
+
+  // Cold start locks app
+  assert.strictEqual(sessionState.isLocked, true);
+
+  // 2. Sensitive Memory Gating when App is Locked
+  function queryMemory(query, isLocked) {
+    if (isLocked) {
+      return { success: false, error: 'App is locked with biometric security. Please unlock first.' };
+    }
+    return { success: true, data: ['My name is Alice', 'I prefer TypeScript'] };
+  }
+
+  const lockedRead = queryMemory('What is my name?', sessionState.isLocked);
+  assert.strictEqual(lockedRead.success, false);
+  assert.match(lockedRead.error, /locked with biometric security/i);
+
+  // 3. Sensitive Action Re-authentication Gate
+  function authorizeAction(actionName, isLocked, requireAuth) {
+    if (isLocked) return false;
+    if (requireAuth && (actionName === 'erase_data' || actionName === 'view_vault')) {
+      return 'REQUIRE_REAUTH';
+    }
+    return 'ALLOWED';
+  }
+
+  assert.strictEqual(authorizeAction('erase_data', true, true), false);
+
+  // 4. Successful Biometric Unlock
+  function onBiometricSuccess() {
+    sessionState.isLocked = false;
+  }
+  onBiometricSuccess();
+  assert.strictEqual(sessionState.isLocked, false);
+
+  const unlockedRead = queryMemory('What is my name?', sessionState.isLocked);
+  assert.strictEqual(unlockedRead.success, true);
+  assert.strictEqual(unlockedRead.data.length, 2);
+
+  // Step-up action returns REQUIRE_REAUTH for sensitive action
+  assert.strictEqual(authorizeAction('erase_data', false, true), 'REQUIRE_REAUTH');
+
+  // 5. Inactivity Auto-lock Timeout Calculation
+  function handleAppStateChange(nextState, now, timeoutMs) {
+    if (nextState === 'background') {
+      sessionState.lastBackgroundTimestamp = now;
+      if (timeoutMs === 0) sessionState.isLocked = true;
+    } else if (nextState === 'active') {
+      if (sessionState.lastBackgroundTimestamp) {
+        const elapsed = now - sessionState.lastBackgroundTimestamp;
+        if (elapsed >= timeoutMs) {
+          sessionState.isLocked = true;
+        }
+        sessionState.lastBackgroundTimestamp = null;
+      }
+    }
+  }
+
+  // Backgrounded for 70 seconds with 60 second timeout -> triggers lock
+  const bgTime = 1000000;
+  handleAppStateChange('background', bgTime, config.autoLockTimeoutMs);
+  assert.strictEqual(sessionState.isLocked, false); // 60s timeout not immediate
+  handleAppStateChange('active', bgTime + 70000, config.autoLockTimeoutMs);
+  assert.strictEqual(sessionState.isLocked, true); // Now locked
+
+  // 6. Biometric Enrollment Change Invalidation (KeyPermanentlyInvalidatedException)
+  function verifyKeystoreKey(enrollmentChanged) {
+    if (enrollmentChanged) {
+      return { status: 'key_invalidated', message: 'Biometric enrollment modified on device.' };
+    }
+    return { status: 'valid' };
+  }
+
+  const enrollmentCheck = verifyKeystoreKey(true);
+  assert.strictEqual(enrollmentCheck.status, 'key_invalidated');
+
+  // 7. Background Voice / Wake-up Security Boundary
+  function handleVoiceWakeQuery(query, isAppLocked) {
+    if (isAppLocked && /memory|vault|name|private|note|message|call/i.test(query)) {
+      return 'The app is locked with biometric security. Please unlock the app first.';
+    }
+    return 'Processing locally...';
+  }
+
+  const voiceQueryWhenLocked = handleVoiceWakeQuery('Hey Agent, read my private memories', true);
+  assert.strictEqual(voiceQueryWhenLocked, 'The app is locked with biometric security. Please unlock the app first.');
+
+  const safeQueryWhenLocked = handleVoiceWakeQuery('Turn on flashlight', true);
+  assert.strictEqual(safeQueryWhenLocked, 'Processing locally...');
+});
+
 

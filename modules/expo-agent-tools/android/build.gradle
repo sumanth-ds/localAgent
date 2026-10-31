@@ -18,4 +18,5 @@ android {
 dependencies {
     implementation project(':expo-modules-core')
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
+    implementation "androidx.biometric:biometric:1.1.0"
 }

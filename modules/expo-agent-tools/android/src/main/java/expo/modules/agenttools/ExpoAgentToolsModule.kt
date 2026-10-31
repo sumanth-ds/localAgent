@@ -629,5 +629,55 @@ class ExpoAgentToolsModule : Module() {
                 "play_wake_chime"
             )
         }
+
+        AsyncFunction("canAuthenticate") {
+            val context = appContext.reactContext ?: return@AsyncFunction "{\"status\": \"no_context\"}"
+            BiometricSecurityManager.canAuthenticate(context)
+        }
+
+        AsyncFunction("authenticate") { paramsJson: String, promise: expo.modules.kotlin.Promise ->
+            val activity = appContext.currentActivity as? androidx.fragment.app.FragmentActivity
+            if (activity == null) {
+                promise.resolve("{\"success\": false, \"error\": \"no_activity\", \"message\": \"Host activity is unavailable\"}")
+                return@AsyncFunction
+            }
+            val params = org.json.JSONObject(paramsJson)
+            val title = params.optString("title", "Biometric Authentication")
+            val subtitle = params.optString("subtitle", "")
+            val description = params.optString("description", "Confirm your identity with fingerprint or face")
+            val allowDeviceCredential = params.optBoolean("allowDeviceCredentialFallback", false)
+
+            BiometricSecurityManager.authenticate(activity, title, subtitle, description, allowDeviceCredential) { resultJson ->
+                promise.resolve(resultJson)
+            }
+        }
+
+        Function("setAppSwitcherProtection") { enabled: Boolean ->
+            BiometricSecurityManager.setAppSwitcherProtection(appContext.currentActivity, enabled)
+        }
+
+        Function("setAppLocked") { isLocked: Boolean ->
+            BiometricSecurityManager.isAppLocked = isLocked
+        }
+
+        Function("isAppLocked") {
+            BiometricSecurityManager.isAppLocked
+        }
+
+        Function("isKeyInvalidated") {
+            BiometricSecurityManager.isKeyInvalidated()
+        }
+
+        Function("resetKeystoreKey") {
+            BiometricSecurityManager.resetKeystoreKey()
+        }
+
+        Function("encryptWithKeystore") { plaintext: String ->
+            BiometricSecurityManager.encryptData(plaintext)
+        }
+
+        Function("decryptWithKeystore") { ivBase64: String, ciphertextBase64: String ->
+            BiometricSecurityManager.decryptData(ivBase64, ciphertextBase64)
+        }
     }
 }

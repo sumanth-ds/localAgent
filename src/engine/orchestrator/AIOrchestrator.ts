@@ -22,6 +22,7 @@ import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
+import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import type { ToolCallPayload } from '../../types/tools';
 
 export class AIOrchestrator {
@@ -86,10 +87,20 @@ export class AIOrchestrator {
 
     audit.logEvent('MIC_ACCESS', 'User input received for local processing; content omitted from audit log.');
 
+    // Enforce biometric app lock on sensitive data & actions
+    const isAppLocked = useBiometricAuthStore.getState().isLocked;
+    const memoryCommand = MemoryEngine.parseCommand(sanitized);
+
+    if (isAppLocked && (memoryCommand || /^(?:what is my name|who am i|what do you know|what do you remember)/i.test(sanitized))) {
+      const lockedMsg = 'The app is locked with biometric security. Please unlock the app to access private memories.';
+      session.appendStreamingResponse(lockedMsg);
+      this.speakIfVoice(lockedMsg, isVoiceInput, session);
+      return lockedMsg;
+    }
+
     // Memory writes, deletions, and listings require an explicit user command.
     if (!useMemoryStore.getState().hydrated) await hydrateMemoryStore();
     const memory = useMemoryStore.getState();
-    const memoryCommand = MemoryEngine.parseCommand(sanitized);
     if (memoryCommand) {
       const activeConversationId = useConversationStore.getState().activeConversationId || undefined;
       let message: string;
@@ -268,6 +279,14 @@ export class AIOrchestrator {
     // 2. High-confidence deterministic Skill & Intent Router across all 14 skills
     const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
     if (intent) {
+      if (isAppLocked && ['phone', 'sms', 'whatsapp', 'notes', 'file_search', 'contacts'].includes(intent.skillId)) {
+        const lockedMsg = 'Biometric authentication is required to access sensitive tools. Please unlock the app.';
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(lockedMsg);
+        this.speakIfVoice(lockedMsg, isVoiceInput, session);
+        return lockedMsg;
+      }
+
       const permissionKey: Partial<Record<typeof intent.skillId, keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']>> = {
         whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
       };
