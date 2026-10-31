@@ -10,3 +10,4 @@ scratch/
 android/.gradle/
 android/keystore.properties
 android/app/kvoice-release.keystore
+android/app/src/main/assets/models/*.gguf
