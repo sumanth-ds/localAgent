@@ -50,3 +50,32 @@ test('encrypted vault payload round-trips without exposing plaintext and rejects
   assert.throws(() => decryptVaultPayload({ ...encrypted, ciphertext: `${encrypted.ciphertext.slice(0, -3)}AAA` }, key), /authentication failed/);
   assert.throws(() => decryptVaultPayload(encrypted, '33'.repeat(64)), /authentication failed/);
 });
+
+test('automatic memory candidate extraction from chat and voice input', () => {
+  // Single declarative statement
+  const nameCand = MemoryEngine.extractAutoMemoryCandidate('My name is Alice');
+  assert.ok(nameCand);
+  assert.equal(nameCand.category, 'PROFILE');
+  assert.equal(nameCand.factText, 'My name is Alice');
+
+  // Compound utterance with conversational filler
+  const multiCands = MemoryEngine.extractAutoMemoryCandidates('By the way, I live in Seattle and I love Italian food');
+  assert.equal(multiCands.length, 2);
+  assert.equal(multiCands[0].category, 'PROFILE');
+  assert.equal(multiCands[0].factText, 'I live in Seattle');
+  assert.equal(multiCands[1].category, 'PREFERENCE');
+  assert.equal(multiCands[1].factText, 'I love Italian food');
+
+  // User instructions and rules
+  const instrCand = MemoryEngine.extractAutoMemoryCandidate('Please always format responses in bullet points');
+  assert.ok(instrCand);
+  assert.equal(instrCand.category, 'INSTRUCTION');
+
+  // Inquiries and questions are NOT extracted as memories
+  const questionCand = MemoryEngine.extractAutoMemoryCandidate('What is my favorite food?');
+  assert.equal(questionCand, null);
+
+  // Sensitive items are excluded
+  const sensCand = MemoryEngine.extractAutoMemoryCandidate('My password is secure123');
+  assert.equal(sensCand, null);
+});

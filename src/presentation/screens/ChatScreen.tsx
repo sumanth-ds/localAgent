@@ -14,7 +14,9 @@ import {
   ActivityIndicator,
   Modal,
   BackHandler,
+  Vibration,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
@@ -87,6 +89,22 @@ export const ChatScreen: React.FC<{
   const flatListRef = useRef<FlatList>(null);
   const rootHeightBeforeKeyboardRef = useRef(0);
   const [windowResizesForKeyboard, setWindowResizesForKeyboard] = useState(false);
+  const lastVibrationTimeRef = useRef(0);
+
+  const triggerResponseWritingHaptic = useCallback(() => {
+    const now = Date.now();
+    // Throttle vibration to provide a crisp, tactile typing rhythm as response tokens are written
+    if (now - lastVibrationTimeRef.current >= 80) {
+      lastVibrationTimeRef.current = now;
+      try {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {
+          Vibration.vibrate(20);
+        });
+      } catch {
+        Vibration.vibrate(20);
+      }
+    }
+  }, []);
 
 
 
@@ -117,7 +135,7 @@ export const ChatScreen: React.FC<{
     return () => sub.remove();
   }, [skillsHubVisible, historyDrawerVisible, activeAction]);
 
-  // ─── STT Callbacks ────────────────────────────────────────────────────────
+  // â”€â”€â”€ STT Callbacks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     setSttState('IDLE');
     if (speechEngine.getState() !== 'IDLE') {
@@ -164,7 +182,7 @@ export const ChatScreen: React.FC<{
     if (keyboardVisible) scrollToBottom();
   }, [keyboardVisible, scrollToBottom]);
 
-  // ─── Send handler with streaming local inference ─────────────────────────
+  // â”€â”€â”€ Send handler with streaming local inference â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleSend = useCallback(
     async (textOverride?: string, fromVoice = false) => {
       const typedPrompt = (textOverride || inputText).trim();
@@ -176,7 +194,7 @@ export const ChatScreen: React.FC<{
       // 1. Add user message
       addMessage({
         sender: 'user',
-        text: selectedDocument ? `${typedPrompt || 'Summarize this document'}\n\n📄 ${selectedDocument.name}` : prompt,
+        text: selectedDocument ? `${typedPrompt || 'Summarize this document'}\n\nðŸ“„ ${selectedDocument.name}` : prompt,
       });
 
       if (!textOverride) {
@@ -203,7 +221,10 @@ export const ChatScreen: React.FC<{
           prompt,
           false,
           fromVoice,
-          (token) => updateStreamingMessage(token)
+          (token) => {
+            updateStreamingMessage(token);
+            triggerResponseWritingHaptic();
+          }
         );
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
@@ -211,7 +232,7 @@ export const ChatScreen: React.FC<{
 
         if (reply.startsWith('Error:')) {
           finalizeStreamingMessage(
-            'I couldn’t generate a reply. Check that your on-device model is ready, then try again.',
+            'I couldnâ€™t generate a reply. Check that your on-device model is ready, then try again.',
             undefined,
             undefined,
             true,
@@ -228,7 +249,7 @@ export const ChatScreen: React.FC<{
       } catch (err: any) {
         console.warn('[ChatScreen] Message generation failed:', err);
         finalizeStreamingMessage(
-          'I couldn’t generate a reply. Check that your on-device model is ready, then try again.',
+          'I couldnâ€™t generate a reply. Check that your on-device model is ready, then try again.',
           undefined,
           undefined,
           true,
@@ -242,7 +263,7 @@ export const ChatScreen: React.FC<{
     [inputText, selectedDocument, isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, scrollToBottom],
   );
 
-  // ─── Mic toggle ──────────────────────────────────────────────────────────
+  // â”€â”€â”€ Mic toggle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (!wakeInvocationKey) return;
     if (sttState !== 'LISTENING' && sttState !== 'RECORDING' && !isGenerating) {
@@ -277,7 +298,7 @@ export const ChatScreen: React.FC<{
       const message = error?.message || 'Try another file or a text based format.';
       setSelectedDocument(null);
       // Keep feedback in the chat UI so users can recover without a blocking alert.
-      addMessage({ sender: 'assistant', text: `I couldn’t read that document. ${message}` });
+      addMessage({ sender: 'assistant', text: `I couldnâ€™t read that document. ${message}` });
     } finally {
       setIsReadingDocument(false);
     }
@@ -299,7 +320,7 @@ export const ChatScreen: React.FC<{
       value={inputText}
       onChangeText={setInputText}
       showSoftInputOnFocus
-      placeholder={isMicActive ? 'Listening…' : 'Ask or type / for skills'}
+      placeholder={isMicActive ? 'Listeningâ€¦' : 'Ask or type / for skills'}
       placeholderTextColor={theme.textMuted}
       multiline
       maxLength={1000}
@@ -499,7 +520,7 @@ export const ChatScreen: React.FC<{
               <View style={[styles.fileBadge, { backgroundColor: theme.activeTabBg }]}><AppIcon name="file-text" size={18} color={theme.accentPrimary} /></View>
               <View style={styles.documentChipText}>
                 <Text style={[styles.documentName, { color: theme.textPrimary }]} numberOfLines={1}>{selectedDocument.name}</Text>
-                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Attached · ready to analyze</Text>
+                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Attached Â· ready to analyze</Text>
               </View>
               <TouchableOpacity onPress={() => setSelectedDocument(null)} accessibilityLabel="Remove selected document">
                 <AppIcon name="close" size={18} color={theme.textSecondary} />

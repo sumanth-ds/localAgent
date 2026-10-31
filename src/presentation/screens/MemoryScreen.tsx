@@ -1,163 +1,404 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Switch,
+} from 'react-native';
+import { SettingsScrollView as ScrollView } from './settings/SettingsScrollView';
+import { SettingsRow, SettingsSection } from './settings/SettingsList';
+import { CustomPopupModal } from '../components/CustomPopupModal';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { useConversationStore } from '../../state/useConversationStore';
-import { useTheme, Typography } from '../../constants/DesignTokens';
+import { useTheme } from '../../constants/DesignTokens';
 import type { MemoryRecord, MemoryScope } from '../../types/memory';
 import { CURRENT_PROJECT_ID } from '../../engine/memory/ContextManager';
-import { MemoryEngine } from '../../engine/memory/MemoryEngine';
-
-const SCOPES: { id: MemoryScope; label: string }[] = [
-  { id: 'global', label: 'Global' }, { id: 'project', label: 'Project' }, { id: 'conversation', label: 'Chats' },
-];
 
 export const MemoryScreen: React.FC = () => {
   const theme = useTheme();
-  const { memories, memoryEnabled, hydrated, storageError, setMemoryEnabled, deleteMemory, deleteMemories, disableMemory, enableMemory, addMemory, updateMemory } = useMemoryStore();
+  const {
+    memories,
+    memoryEnabled,
+    hydrated,
+    storageError,
+    setMemoryEnabled,
+    deleteMemory,
+    deleteMemories,
+    disableMemory,
+    enableMemory,
+    updateMemory,
+  } = useMemoryStore();
   const conversationId = useConversationStore((state) => state.activeConversationId);
   const [scope, setScope] = useState<MemoryScope>('global');
   const [search, setSearch] = useState('');
-  const [newFact, setNewFact] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
 
-  const scoped = useMemo(() => memories.filter((item) => item.scope === scope &&
-    (scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
-    `${item.factText} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase())), [memories, scope, conversationId, search]);
+  // Custom popup states
+  const [popupNotice, setPopupNotice] = useState<{
+    title: string;
+    message: string;
+    icon?: 'alert' | 'info' | 'check-circle';
+    iconColor?: string;
+  } | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [clearScopeVisible, setClearScopeVisible] = useState(false);
 
-  const addFact = () => {
-    if (!newFact.trim()) return;
-    if (scope === 'conversation' && !conversationId) {
-      Alert.alert('No open chat', 'Open a chat before saving conversation memory.');
-      return;
-    }
-    if (!useMemoryStore.getState().hydrated) {
-      Alert.alert('Memory vault is opening', 'Wait a moment, then save again.');
-      return;
-    }
-    const saved = addMemory(newFact, MemoryEngine.inferCategory(newFact), {
-      scope,
-      kind: MemoryEngine.inferKind(newFact),
-      projectId: scope === 'project' ? CURRENT_PROJECT_ID : undefined,
-      conversationId: scope === 'conversation' ? conversationId || undefined : undefined,
-      source: 'explicit_user',
-      importance: 0.85,
-      lifetime: 'long_term',
-    });
-    if (saved) setNewFact('');
-    else Alert.alert(storageError ? 'Memory is unavailable' : 'Memory is off', storageError || 'Turn memory on to save this item.');
-  };
-
-  const clearScope = () => Alert.alert('Delete saved memories?', `This permanently deletes ${scope} memories from this device.`, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: async () => {
-      try { await deleteMemories(scoped.map((item) => item.id)); }
-      catch { Alert.alert('Memory could not be deleted', 'Open Memory settings to see the vault status.'); }
-    } },
-  ]);
-
-  const renderItem = ({ item }: { item: MemoryRecord }) => (
-    <View style={[styles.card, { backgroundColor: 'transparent', borderColor: theme.border, opacity: item.isActive ? 1 : 0.65 }]}>
-      <View style={styles.cardHeader}>
-        <Text style={[styles.categoryBadge, { color: theme.accentSecondary, backgroundColor: theme.surfaceElevated }]}>{item.kind || item.category.replace('_', ' ')}</Text>
-        <Text style={[styles.scopeBadge, { color: theme.textMuted }]}>{item.source === 'explicit_user' ? 'YOU SAVED' : item.source.toUpperCase()}</Text>
-      </View>
-      {editingId === item.id ? (
-        <View>
-          <TextInput value={editText} onChangeText={setEditText} multiline style={[styles.input, { color: theme.textPrimary, borderColor: theme.inputBorder }]} />
-          <View style={styles.inlineActions}>
-            <TextAction title="Save" color={theme.accentPrimary} onPress={() => { updateMemory(item.id, { factText: editText.trim() }); setEditingId(null); }} />
-            <TextAction title="Cancel" color={theme.textMuted} onPress={() => setEditingId(null)} />
-          </View>
-        </View>
-      ) : <Text style={[styles.factText, { color: theme.textPrimary }]}>{item.factText}</Text>}
-      <Text style={[styles.meta, { color: theme.textMuted }]}>{item.scope === 'global' ? 'Available across chats' : item.scope === 'project' ? 'Available in this project' : 'Saved for this chat'}</Text>
-      <View style={styles.inlineActions}>
-        <TextAction title="Edit" color={theme.accentPrimary} onPress={() => { setEditingId(item.id); setEditText(item.factText); }} />
-        <TextAction title="Change expiry" color={theme.textSecondary} onPress={() => {
-          const choices = ['permanent', 'long_term', 'temporary', 'session_only'] as const;
-          const next = choices[(choices.indexOf(item.lifetime) + 1) % choices.length];
-          updateMemory(item.id, { lifetime: next, expiresAt: next === 'temporary' ? Date.now() + 7 * 24 * 60 * 60 * 1000 : undefined });
-        }} />
-        <TextAction title={item.isActive ? 'Disable' : 'Enable'} color={theme.textSecondary} onPress={() => item.isActive ? disableMemory(item.id) : enableMemory(item.id)} />
-        <TextAction title="Delete" color={theme.accentDanger} onPress={() => deleteMemory(item.id)} />
-      </View>
-    </View>
+  const scoped = useMemo(
+    () =>
+      memories.filter(
+        (item) =>
+          item.scope === scope &&
+          (scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
+          `${item.factText} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase())
+      ),
+    [memories, scope, conversationId, search]
   );
 
+  const confirmDeleteMemory = () => {
+    if (deleteTargetId) {
+      deleteMemory(deleteTargetId);
+      setDeleteTargetId(null);
+    }
+  };
+
+  const confirmClearScope = async () => {
+    setClearScopeVisible(false);
+    try {
+      await deleteMemories(scoped.map((item) => item.id));
+    } catch {
+      setPopupNotice({
+        title: 'Could not delete memories',
+        message: 'Please check your memory vault status.',
+        icon: 'alert',
+        iconColor: theme.accentDanger,
+      });
+    }
+  };
+
   return (
-    <KeyboardAvoidingView style={[styles.container, { backgroundColor: theme.background }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <View style={styles.controlRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Use saved memory</Text>
-          <Text style={[styles.subtitle, { color: theme.textMuted }]}>When on, clear preferences and facts can be saved automatically. Review or delete them here.</Text>
-        </View>
-        <TouchableOpacity onPress={() => setMemoryEnabled(!memoryEnabled)} style={[styles.toggle, { backgroundColor: memoryEnabled ? theme.accentPrimary : theme.surfaceElevated }]} accessibilityRole="switch" accessibilityState={{ checked: memoryEnabled }}>
-          <Text style={styles.toggleText}>{memoryEnabled ? 'On' : 'Off'}</Text>
-        </TouchableOpacity>
-      </View>
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {/* Preferences */}
+        <SettingsSection title="Preferences">
+          <SettingsRow
+            icon="brain"
+            title="Use saved memory"
+            description="When enabled, preferences and facts are remembered and recalled offline"
+            right={
+              <Switch
+                value={memoryEnabled}
+                onValueChange={setMemoryEnabled}
+                thumbColor={memoryEnabled ? theme.accentPrimary : '#666'}
+                trackColor={{ false: '#333', true: theme.activeTabBg }}
+              />
+            }
+            last
+          />
+        </SettingsSection>
 
-      <View style={styles.tabs}>
-        {SCOPES.map((item) => (
-          <TouchableOpacity key={item.id} onPress={() => setScope(item.id)} style={[styles.tab, { backgroundColor: scope === item.id ? theme.activeTabBg : theme.surfaceElevated }]}>
-            <Text style={{ color: scope === item.id ? theme.accentPrimary : theme.textSecondary, ...Typography.smallMeta }}>{item.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <Text style={[styles.scopeDescription, { color: theme.textMuted }]}>
-        {scope === 'global' ? 'Available across chats when relevant.' : scope === 'project' ? 'Shared across this app project, separate from personal memory.' : 'Saved per chat. Only matching chat memories are recalled.'}
-      </Text>
-      <Text style={[styles.securityNote, { color: theme.textMuted }]}>Encrypted on this device. The encryption key is stored in system secure storage; memory is never uploaded.</Text>
-      {!hydrated && <Text style={[styles.securityNote, { color: theme.textSecondary }]}>Opening encrypted memory vault…</Text>}
-      {!!storageError && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accentDanger }]}>Memory vault unavailable: {storageError} You can clear it to start a new vault.</Text>}
-      <TextInput style={[styles.searchBar, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder="Search this memory section" placeholderTextColor={theme.textMuted} value={search} onChangeText={setSearch} />
-      <View style={styles.addSection}>
-        <TextInput style={[styles.input, styles.newFactInput, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, color: theme.textPrimary }]} placeholder={`Add ${scope} memory…`} placeholderTextColor={theme.textMuted} value={newFact} onChangeText={setNewFact} multiline />
-        <TouchableOpacity style={[styles.addBtn, { backgroundColor: theme.accentPrimary }]} onPress={addFact}><Text style={[styles.addBtnText, { color: theme.primaryActionText }]}>Save</Text></TouchableOpacity>
-      </View>
+        {/* Vault Status & Security */}
+        <SettingsSection title="Vault security">
+          <SettingsRow
+            icon="shield"
+            title="Hardware encryption"
+            description="Stored in hardware-backed secure storage. Never uploaded."
+            value="AES-256"
+          />
+          <SettingsRow
+            icon="database"
+            title="Vault status"
+            description={
+              storageError
+                ? storageError
+                : hydrated
+                ? 'Unlocked and ready for local queries'
+                : 'Opening encrypted vault…'
+            }
+            value={hydrated ? 'Ready' : 'Standby'}
+            last
+          />
+        </SettingsSection>
 
-      <View style={styles.listHeader}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{scoped.length} {scope} memories</Text>
-        {!!scoped.length && <TextAction title="Clear section" color={theme.accentDanger} onPress={clearScope} />}
-      </View>
-      <FlatList data={scoped} keyExtractor={(item) => item.id} renderItem={renderItem} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" ListEmptyComponent={<Text style={[styles.empty, { color: theme.textMuted }]}>Nothing saved here yet. Tell the assistant “Remember that…” or add a memory above.</Text>} />
+        {/* Scope Filter */}
+        <SettingsSection title="Scope filter">
+          <SettingsRow
+            title="Global"
+            description="Available across all conversations and skills"
+            value={scope === 'global' ? 'Selected' : undefined}
+            onPress={() => setScope('global')}
+          />
+          <SettingsRow
+            title="Project"
+            description="Shared across this workspace, separated from personal memory"
+            value={scope === 'project' ? 'Selected' : undefined}
+            onPress={() => setScope('project')}
+          />
+          <SettingsRow
+            title="Chats"
+            description="Scoped exclusively to the current active chat session"
+            value={scope === 'conversation' ? 'Selected' : undefined}
+            onPress={() => setScope('conversation')}
+            last
+          />
+        </SettingsSection>
+
+        {/* Search Bar */}
+        <SettingsSection title="Search vault">
+          <View style={styles.searchBox}>
+            <TextInput
+              style={[
+                styles.searchInput,
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary,
+                },
+              ]}
+              placeholder={`Search ${scope} memories…`}
+              placeholderTextColor={theme.textMuted}
+              value={search}
+              onChangeText={setSearch}
+            />
+          </View>
+        </SettingsSection>
+
+        {/* Saved Memories List */}
+        <SettingsSection
+          title={`Saved memories · ${scope} (${scoped.length})`}
+        >
+          {scoped.length === 0 ? (
+            <SettingsRow
+              icon="info"
+              title="Nothing saved here yet"
+              description="Tell the assistant “Remember that…” or add a memory above."
+              last
+            />
+          ) : (
+            scoped.map((item, index) => {
+              const isEditing = editingId === item.id;
+              return (
+                <SettingsRow
+                  key={item.id}
+                  icon="database"
+                  title={item.factText}
+                  description={`${item.category.replace('_', ' ')} · ${
+                    item.source === 'explicit_user' ? 'Direct input' : 'Assistant learned'
+                  } · ID: auto`}
+                  value={item.isActive ? 'Active' : 'Disabled'}
+                  last={index === scoped.length - 1}
+                  footer={
+                    isEditing ? (
+                      <View style={styles.editBox}>
+                        <TextInput
+                          value={editText}
+                          onChangeText={setEditText}
+                          multiline
+                          style={[
+                            styles.factInput,
+                            {
+                              backgroundColor: theme.inputBg,
+                              borderColor: theme.inputBorder,
+                              color: theme.textPrimary,
+                            },
+                          ]}
+                        />
+                        <View style={styles.actionRow}>
+                          <TouchableOpacity
+                            style={[styles.smallBtn, { backgroundColor: theme.accentPrimary }]}
+                            onPress={() => {
+                              updateMemory(item.id, { factText: editText.trim() });
+                              setEditingId(null);
+                            }}
+                          >
+                            <Text style={[styles.smallBtnText, { color: theme.primaryActionText }]}>Save</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.smallBtn, { backgroundColor: theme.surfaceElevated }]}
+                            onPress={() => setEditingId(null)}
+                          >
+                            <Text style={[styles.smallBtnText, { color: theme.textSecondary }]}>Cancel</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setEditingId(item.id);
+                            setEditText(item.factText);
+                          }}
+                        >
+                          <Text style={[styles.actionText, { color: theme.accentPrimary }]}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            const choices = ['permanent', 'long_term', 'temporary', 'session_only'] as const;
+                            const next = choices[(choices.indexOf(item.lifetime) + 1) % choices.length];
+                            updateMemory(item.id, {
+                              lifetime: next,
+                              expiresAt: next === 'temporary' ? Date.now() + 7 * 24 * 60 * 60 * 1000 : undefined,
+                            });
+                          }}
+                        >
+                          <Text style={[styles.actionText, { color: theme.textSecondary }]}>
+                            Expiry ({item.lifetime})
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => (item.isActive ? disableMemory(item.id) : enableMemory(item.id))}
+                        >
+                          <Text style={[styles.actionText, { color: theme.textSecondary }]}>
+                            {item.isActive ? 'Disable' : 'Enable'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setDeleteTargetId(item.id)}>
+                          <Text style={[styles.actionText, { color: theme.accentDanger }]}>Delete</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )
+                  }
+                />
+              );
+            })
+          )}
+        </SettingsSection>
+
+        {/* Clear Section Action */}
+        {scoped.length > 0 ? (
+          <SettingsSection title="Section cleanup">
+            <SettingsRow
+              icon="trash"
+              title={`Clear all ${scope} memories`}
+              description={`Permanently deletes all ${scoped.length} memories in this section`}
+              danger
+              onPress={() => setClearScopeVisible(true)}
+              last
+            />
+          </SettingsSection>
+        ) : null}
+      </ScrollView>
+
+      {/* Notice Popup Modal */}
+      <CustomPopupModal
+        visible={!!popupNotice}
+        title={popupNotice?.title || ''}
+        message={popupNotice?.message || ''}
+        icon={popupNotice?.icon || 'info'}
+        iconColor={popupNotice?.iconColor || theme.accentPrimary}
+        onDismiss={() => setPopupNotice(null)}
+        actions={[
+          {
+            text: 'OK',
+            style: 'primary',
+            onPress: () => setPopupNotice(null),
+          },
+        ]}
+      />
+
+      {/* Delete Single Memory Modal */}
+      <CustomPopupModal
+        visible={!!deleteTargetId}
+        title="Delete memory?"
+        message="This will permanently delete this memory from your device's encrypted vault."
+        icon="trash"
+        iconColor={theme.accentDanger}
+        onDismiss={() => setDeleteTargetId(null)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setDeleteTargetId(null),
+          },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: confirmDeleteMemory,
+          },
+        ]}
+      />
+
+      {/* Clear Scope Section Modal */}
+      <CustomPopupModal
+        visible={clearScopeVisible}
+        title={`Clear all ${scope} memories?`}
+        message={`This will permanently delete all ${scoped.length} ${scope} memories from this device.`}
+        icon="trash"
+        iconColor={theme.accentDanger}
+        onDismiss={() => setClearScopeVisible(false)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setClearScopeVisible(false),
+          },
+          {
+            text: 'Delete all',
+            style: 'destructive',
+            onPress: confirmClearScope,
+          },
+        ]}
+      />
     </KeyboardAvoidingView>
   );
 };
 
-const TextAction = ({ title, color, onPress }: { title: string; color: string; onPress: () => void }) => (
-  <TouchableOpacity onPress={onPress} accessibilityRole="button"><Text style={[styles.actionText, { color }]}>{title}</Text></TouchableOpacity>
-);
-
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16 },
-  controlRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  sectionTitle: { ...Typography.secondary, fontWeight: '700' },
-  subtitle: { ...Typography.smallMeta, marginTop: 3 },
-  toggle: { minWidth: 54, alignItems: 'center', paddingHorizontal: 11, paddingVertical: 8, borderRadius: 18 },
-  toggleText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
-  tabs: { flexDirection: 'row', gap: 8 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 10 },
-  scopeDescription: { ...Typography.smallMeta, marginVertical: 8 },
-  securityNote: { ...Typography.smallMeta, fontSize: 10, marginBottom: 10 },
-  searchBar: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
-  addSection: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
-  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, minHeight: 42 },
-  newFactInput: { flex: 1, maxHeight: 96 },
-  addBtn: { paddingHorizontal: 15, minHeight: 42, justifyContent: 'center', borderRadius: 9 },
-  addBtnText: { color: '#FFF', fontWeight: '700' },
-  listHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  list: { paddingBottom: 30 },
-  card: { borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: 0, paddingHorizontal: 0, paddingVertical: 14, marginBottom: 0 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 },
-  categoryBadge: { fontSize: 10, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5, fontWeight: '700', textTransform: 'uppercase' },
-  scopeBadge: { fontSize: 9, fontWeight: '700' },
-  factText: { ...Typography.body, marginBottom: 6 },
-  meta: { ...Typography.smallMeta, fontSize: 10, marginTop: 3 },
-  inlineActions: { flexDirection: 'row', gap: 16, marginTop: 9 },
-  actionText: { fontSize: 12, fontWeight: '600' },
-  empty: { ...Typography.secondary, textAlign: 'center', padding: 22 },
-  error: { ...Typography.smallMeta, marginBottom: 10 },
-  diagnostics: { padding: 10, borderRadius: 10, gap: 5, marginBottom: 9 },
-  recentBox: { padding: 10, borderRadius: 10, gap: 5, marginBottom: 9 },
+  container: {
+    flex: 1,
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 100,
+  },
+  factInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    minHeight: 60,
+    textAlignVertical: 'top',
+  },
+  searchBox: {
+    paddingVertical: 4,
+  },
+  searchInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 16,
+    paddingTop: 6,
+    alignItems: 'center',
+  },
+  actionText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  editBox: {
+    gap: 10,
+    paddingTop: 6,
+  },
+  smallBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  smallBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
 });

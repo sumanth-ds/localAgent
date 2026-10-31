@@ -17,7 +17,8 @@ export type SettingsCategoryKey =
   | 'app-permissions'
   | 'storage'
   | 'about'
-  | 'memory';
+  | 'memory'
+  | 'audit-log';
 
 interface SettingsLandingScreenProps {
   onSelectCategory: (category: SettingsCategoryKey) => void;

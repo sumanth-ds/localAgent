@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableOpacity } from 'react-native';
 import { SettingsScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
+import { CustomPopupModal } from '../../components/CustomPopupModal';
 import { useModelStore } from '../../../state/useModelStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
@@ -81,6 +82,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
+  const [deleteConfirmModel, setDeleteConfirmModel] = useState<ModelInfo | null>(null);
+  const [replaceTargetModel, setReplaceTargetModel] = useState<{ target: ModelInfo; installed: ModelInfo[] } | null>(null);
 
   const hwProfile = DeviceCapabilityService.getHardwareProfile();
   const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? true;
@@ -153,48 +156,27 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     if (installedIds.length >= 2 && !installedModels[model.id]) {
       const model1 = AvailableModels.find((m) => m.id === installedIds[0]);
       const model2 = AvailableModels.find((m) => m.id === installedIds[1]);
-
-      Alert.alert(
-        'Storage Limit (Max 2 models)',
-        `To preserve phone storage, a maximum of 2 models can be kept on this device. To download ${model.name}, choose an existing model to remove:`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: `Remove ${model1?.name || 'First model'}`,
-            style: 'destructive',
-            onPress: async () => {
-              if (model1) {
-                if (isModelLoaded && activeModelId === model1.id) {
-                  await unloadModel();
-                  setModelLoaded(false);
-                }
-                await modelDownloader.deleteModel(model1.id);
-                setInstalledModels((prev) => ({ ...prev, [model1.id]: false }));
-                await startDownload(model);
-              }
-            },
-          },
-          {
-            text: `Remove ${model2?.name || 'Second model'}`,
-            style: 'destructive',
-            onPress: async () => {
-              if (model2) {
-                if (isModelLoaded && activeModelId === model2.id) {
-                  await unloadModel();
-                  setModelLoaded(false);
-                }
-                await modelDownloader.deleteModel(model2.id);
-                setInstalledModels((prev) => ({ ...prev, [model2.id]: false }));
-                await startDownload(model);
-              }
-            },
-          },
-        ]
-      );
+      const installed = [model1, model2].filter(Boolean) as ModelInfo[];
+      setReplaceTargetModel({ target: model, installed });
       return;
     }
 
     await startDownload(model);
+  };
+
+  const confirmReplaceAndDownload = async (modelToRemove: ModelInfo, modelToDownload: ModelInfo) => {
+    setReplaceTargetModel(null);
+    try {
+      if (isModelLoaded && activeModelId === modelToRemove.id) {
+        await unloadModel();
+        setModelLoaded(false);
+      }
+      await modelDownloader.deleteModel(modelToRemove.id);
+      setInstalledModels((prev) => ({ ...prev, [modelToRemove.id]: false }));
+      await startDownload(modelToDownload);
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Could not replace model.');
+    }
   };
 
   const handleCancelDownload = async (modelId: string) => {
@@ -249,33 +231,104 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   };
 
   const handleDelete = (model: ModelInfo) => {
-    Alert.alert(
-      'Remove model file?',
-      `Delete ${model.name} (${model.formattedSize}) from this device? You can download it again later.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              if (isModelLoaded && activeModelId === model.id) {
-                await unloadModel();
-                setModelLoaded(false);
-              }
-              await modelDownloader.deleteModel(model.id);
-              setInstalledModels((prev) => ({ ...prev, [model.id]: false }));
-              if (activeModel.id === model.id) {
-                setActiveModel(PRIMARY_MODEL_ID);
-              }
-            } catch (err: any) {
-              setDownloadError(err?.message || 'Could not remove model.');
-            }
-          },
-        },
-      ]
-    );
+    setDeleteConfirmModel(model);
   };
+
+  const confirmDeleteModel = async () => {
+    if (!deleteConfirmModel) return;
+    const model = deleteConfirmModel;
+    setDeleteConfirmModel(null);
+    try {
+      if (isModelLoaded && activeModelId === model.id) {
+        await unloadModel();
+        setModelLoaded(false);
+      }
+      await modelDownloader.deleteModel(model.id);
+      setInstalledModels((prev) => ({ ...prev, [model.id]: false }));
+      if (activeModel.id === model.id) {
+        setActiveModel(PRIMARY_MODEL_ID);
+      }
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Could not remove model.');
+    }
+  };
+
+  const renderModals = () => (
+    <>
+      {/* Delete Confirmation Modal */}
+      <CustomPopupModal
+        visible={!!deleteConfirmModel}
+        title="Remove model file?"
+        message={
+          deleteConfirmModel
+            ? `Delete ${deleteConfirmModel.name} (${deleteConfirmModel.formattedSize}) from this device? You can download it again later.`
+            : ''
+        }
+        icon="trash"
+        iconColor={theme.accentDanger}
+        onDismiss={() => setDeleteConfirmModel(null)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setDeleteConfirmModel(null),
+          },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: confirmDeleteModel,
+          },
+        ]}
+      />
+
+      {/* Storage Limit Replacement Modal */}
+      <CustomPopupModal
+        visible={!!replaceTargetModel}
+        title="Storage limit (max 2 models)"
+        message={
+          replaceTargetModel
+            ? `To preserve device storage, a maximum of 2 models can be kept offline. Select which model to remove before downloading ${replaceTargetModel.target.name}:`
+            : ''
+        }
+        icon="alert"
+        iconColor={theme.accentWarning}
+        onDismiss={() => setReplaceTargetModel(null)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setReplaceTargetModel(null),
+          },
+        ]}
+      >
+        {replaceTargetModel?.installed.map((installedModel) => (
+          <TouchableOpacity
+            key={installedModel.id}
+            style={[
+              styles.replaceChoiceCard,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() =>
+              confirmReplaceAndDownload(installedModel, replaceTargetModel.target)
+            }
+            activeOpacity={0.7}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.replaceChoiceTitle, { color: theme.textPrimary }]}>
+                {installedModel.name}
+              </Text>
+              <Text style={[styles.replaceChoiceMeta, { color: theme.textMuted }]}>
+                {installedModel.formattedSize} · {installedModel.hardwareTag}
+              </Text>
+            </View>
+            <Text style={[styles.replaceChoiceBtn, { color: theme.accentDanger }]}>
+              Replace
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </CustomPopupModal>
+    </>
+  );
 
   // ── DETAIL / INFO VIEW FOR A SELECTED MODEL ────────────────────────────
   if (selectedModelId) {
@@ -541,6 +594,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             />
           </SettingsSection>
         </SettingsScrollView>
+        {renderModals()}
       </KeyboardAvoidingView>
     );
   }
@@ -616,6 +670,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             })}
           </SettingsSection>
         </SettingsScrollView>
+        {renderModals()}
       </KeyboardAvoidingView>
     );
   }
@@ -740,6 +795,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           />
         </SettingsSection>
       </SettingsScrollView>
+      {renderModals()}
     </KeyboardAvoidingView>
   );
 };
@@ -778,5 +834,26 @@ const styles = StyleSheet.create({
   warningDescription: {
     fontSize: 12,
     lineHeight: 17,
+  },
+  replaceChoiceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
+    gap: 10,
+  },
+  replaceChoiceTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  replaceChoiceMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  replaceChoiceBtn: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

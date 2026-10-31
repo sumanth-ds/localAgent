@@ -1,60 +1,38 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-  Modal,
-} from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { CustomPopupModal } from '../../components/CustomPopupModal';
 
 interface PrivacySecuritySettingsScreenProps {
   onBack: () => void;
   onOpenActionPermissions?: () => void;
   onOpenMemory?: () => void;
+  onOpenAuditLog?: () => void;
 }
 
 export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScreenProps> = ({
   onBack,
   onOpenActionPermissions,
   onOpenMemory,
+  onOpenAuditLog,
 }) => {
   const theme = useTheme();
-  const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
+  const { totalBytesEgress, auditEvents, clearLogs } = usePrivacyAuditStore();
   const { memories, clearAll: clearMemories } = useMemoryStore();
 
-  const [exportModalVisible, setExportModalVisible] = useState(false);
-  const [exportedJson, setExportedJson] = useState('');
+  const [shredConfirmVisible, setShredConfirmVisible] = useState(false);
+  const [clearedNoticeVisible, setClearedNoticeVisible] = useState(false);
 
-  const handleExport = () => {
-    const json = exportAuditJson();
-    setExportedJson(json);
-    setExportModalVisible(true);
-  };
-
-  const handleShredData = () => {
-    Alert.alert(
-      'Erase saved data?',
-      'This permanently removes saved memories and privacy activity from this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Erase data',
-          style: 'destructive',
-          onPress: async () => {
-            await clearMemories();
-            clearLogs();
-            Alert.alert('Data Cleared', 'Saved memories and privacy logs were cleared from this device.');
-          },
-        },
-      ]
-    );
+  const confirmShredData = async () => {
+    setShredConfirmVisible(false);
+    await clearMemories();
+    clearLogs();
+    setClearedNoticeVisible(true);
   };
 
   return (
@@ -88,31 +66,63 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
             last
           />
         </SettingsSection>
-        <SettingsSection title="Privacy activity">
-          <SettingsRow icon="file-text" title="Audit log" description={`${auditEvents.length} events recorded on this device`} onPress={handleExport} />
-          <SettingsRow icon="trash" title="Erase saved data and logs" description="Remove saved memories and privacy activity" danger onPress={handleShredData} last />
-        </SettingsSection>
 
-        {/* Export Modal */}
-        <Modal visible={exportModalVisible} transparent animationType="slide">
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Privacy activity
-              </Text>
-              <ScrollView style={styles.modalScroll}>
-                <Text style={styles.modalCode}>{exportedJson}</Text>
-              </ScrollView>
-              <TouchableOpacity
-                style={[styles.closeModalBtn, { backgroundColor: theme.accentPrimary }]}
-                onPress={() => setExportModalVisible(false)}
-              >
-                <Text style={[styles.closeModalText, { color: theme.primaryActionText }]}>Close</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
+        <SettingsSection title="Privacy activity">
+          <SettingsRow
+            icon="file-text"
+            title="Audit log"
+            description={`${auditEvents.length} events recorded on this device`}
+            onPress={onOpenAuditLog}
+          />
+          <SettingsRow
+            icon="trash"
+            title="Erase saved data and logs"
+            description="Remove saved memories and privacy activity"
+            danger
+            onPress={() => setShredConfirmVisible(true)}
+            last
+          />
+        </SettingsSection>
       </ScrollView>
+
+      {/* Confirmation Modal for Data Erasure */}
+      <CustomPopupModal
+        visible={shredConfirmVisible}
+        title="Erase saved data?"
+        message="This will permanently delete all saved memories and local privacy logs from this device."
+        icon="trash"
+        iconColor={theme.accentDanger}
+        onDismiss={() => setShredConfirmVisible(false)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setShredConfirmVisible(false),
+          },
+          {
+            text: 'Erase data',
+            style: 'destructive',
+            onPress: confirmShredData,
+          },
+        ]}
+      />
+
+      {/* Notice Modal when Cleared */}
+      <CustomPopupModal
+        visible={clearedNoticeVisible}
+        title="Data Cleared"
+        message="Saved memories and local privacy logs were successfully erased."
+        icon="check-circle"
+        iconColor={theme.accentSecondary}
+        onDismiss={() => setClearedNoticeVisible(false)}
+        actions={[
+          {
+            text: 'OK',
+            style: 'primary',
+            onPress: () => setClearedNoticeVisible(false),
+          },
+        ]}
+      />
     </View>
   );
 };
@@ -124,42 +134,5 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 100,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  modalBox: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 16,
-    maxHeight: '80%',
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 12,
-  },
-  modalScroll: {
-    backgroundColor: '#0A0D14',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 14,
-  },
-  modalCode: {
-    color: '#10B981',
-    fontFamily: 'monospace',
-    fontSize: 11,
-  },
-  closeModalBtn: {
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  closeModalText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
 });

@@ -11,6 +11,7 @@ import { AppPermissionsSettingsScreen } from './settings/AppPermissionsSettingsS
 import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
+import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useTheme } from '../../constants/DesignTokens';
 
@@ -63,8 +64,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
             onBack={handleBack}
             onOpenActionPermissions={() => pushCategory('app-permissions')}
             onOpenMemory={() => pushCategory('memory')}
+            onOpenAuditLog={() => pushCategory('audit-log')}
           />
         );
+      case 'audit-log':
+        return <AuditLogSettingsScreen onBack={handleBack} />;
       case 'app-permissions':
         return <AppPermissionsSettingsScreen onBack={handleBack} />;
       case 'storage':

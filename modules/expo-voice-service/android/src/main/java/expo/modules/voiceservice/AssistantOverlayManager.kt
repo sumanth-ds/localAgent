@@ -90,7 +90,7 @@ object AssistantOverlayManager {
                 }
                 overlayContainer = container
 
-                // Floating card wrapper
+                // Floating card wrapper - Frosted glassmorphism container
                 val cardLayout = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -98,14 +98,16 @@ object AssistantOverlayManager {
                     val padVert = (16 * density).toInt()
                     setPadding(padHoriz, padVert, padHoriz, padVert)
                     background = GradientDrawable().apply {
-                        setColor(Color.argb(242, 18, 20, 32)) // Frosted dark glass
-                        cornerRadius = 28 * density
-                        setStroke((1 * density).toInt(), Color.argb(60, 255, 255, 255))
+                        // Translucent frosted glass surface
+                        setColor(Color.argb(135, 12, 18, 32))
+                        cornerRadius = 32 * density
+                        // High-contrast luminous glass highlight border
+                        setStroke((1.5f * density).toInt(), Color.argb(85, 255, 255, 255))
                     }
-                    elevation = 16 * density
+                    elevation = 20 * density
                 }
 
-                // Top Header Row (Hey Agent badge + Close button)
+                // Top Header Row (Glass pill badge + Glass close button)
                 val headerRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -117,35 +119,64 @@ object AssistantOverlayManager {
                     }
                 }
 
-                // Glowing green dot
+                // Glass badge pill container
+                val badgeContainer = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val bPadH = (10 * density).toInt()
+                    val bPadV = (4 * density).toInt()
+                    setPadding(bPadH, bPadV, bPadH, bPadV)
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(45, 255, 255, 255))
+                        cornerRadius = 14 * density
+                        setStroke((0.8f * density).toInt(), Color.argb(55, 255, 255, 255))
+                    }
+                }
+
+                // Glowing emerald status dot
                 val statusDot = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), (8 * density).toInt()).apply {
-                        rightMargin = (8 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams((7 * density).toInt(), (7 * density).toInt()).apply {
+                        rightMargin = (6 * density).toInt()
                     }
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(Color.rgb(52, 211, 153)) // Emerald green
+                        setColor(Color.rgb(52, 211, 153)) // Emerald 400
                     }
                 }
 
                 val titleView = TextView(context).apply {
-                    text = "Hey Agent"
-                    textSize = 12f
-                    setTextColor(Color.rgb(156, 163, 175))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = "Hey Agent • Local AI"
+                    textSize = 11.5f
+                    setTextColor(Color.argb(235, 255, 255, 255))
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 }
 
+                badgeContainer.addView(statusDot)
+                badgeContainer.addView(titleView)
+
+                // Header spacer
+                val headerSpacer = View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                }
+
+                // Frosted circular close button
                 val closeButton = TextView(context).apply {
                     text = "✕"
-                    textSize = 14f
-                    setTextColor(Color.rgb(156, 163, 175))
-                    val pad = (6 * density).toInt()
-                    setPadding(pad, pad, pad, pad)
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.argb(210, 255, 255, 255))
+                    val btnSize = (26 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.argb(45, 255, 255, 255))
+                        setStroke((0.8f * density).toInt(), Color.argb(55, 255, 255, 255))
+                    }
                     setOnClickListener { dismiss(context) }
                 }
 
-                headerRow.addView(statusDot)
-                headerRow.addView(titleView)
+                headerRow.addView(badgeContainer)
+                headerRow.addView(headerSpacer)
                 headerRow.addView(closeButton)
                 cardLayout.addView(headerRow)
 
@@ -163,12 +194,14 @@ object AssistantOverlayManager {
                 siriOrbView = orb
                 cardLayout.addView(orb)
 
-                // Live Transcript / Question text
+                // Live Transcript / Question text with soft drop-shadow
                 val transcript = TextView(context).apply {
                     text = "Listening…"
-                    textSize = 16f
+                    textSize = 16.5f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    setShadowLayer(8 * density, 0f, 2 * density, Color.argb(160, 0, 0, 0))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -179,17 +212,28 @@ object AssistantOverlayManager {
                 transcriptText = transcript
                 cardLayout.addView(transcript)
 
-                // Assistant Response text
+                // Assistant Response text in glass bubble
                 val response = TextView(context).apply {
                     text = ""
                     textSize = 13.5f
-                    setTextColor(Color.rgb(147, 197, 253)) // Soft light blue
+                    setTextColor(Color.rgb(224, 242, 254)) // Sky 100
                     gravity = Gravity.CENTER
                     visibility = View.GONE
+                    val padH = (14 * density).toInt()
+                    val padV = (8 * density).toInt()
+                    setPadding(padH, padV, padH, padV)
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(50, 255, 255, 255))
+                        cornerRadius = 16 * density
+                        setStroke((0.8f * density).toInt(), Color.argb(55, 255, 255, 255))
+                    }
+                    setShadowLayer(6 * density, 0f, 1 * density, Color.argb(140, 0, 0, 0))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
+                    ).apply {
+                        topMargin = (4 * density).toInt()
+                    }
                 }
                 responseText = response
                 cardLayout.addView(response)
@@ -206,16 +250,19 @@ object AssistantOverlayManager {
                 }
                 container.addView(cardLayout, cardParams)
 
-                // WindowManager layout params
+                // WindowManager layout params with hardware backdrop blur support
                 val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 } else {
                     @Suppress("DEPRECATION")
                     WindowManager.LayoutParams.TYPE_PHONE
                 }
-                val windowFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                var windowFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    windowFlags = windowFlags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                }
 
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -225,6 +272,9 @@ object AssistantOverlayManager {
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        blurBehindRadius = (28 * density).toInt()
+                    }
                 }
 
                 // Smooth slide-up entrance animation

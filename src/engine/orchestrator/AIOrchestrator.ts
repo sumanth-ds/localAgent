@@ -186,22 +186,24 @@ export class AIOrchestrator {
       return message;
     }
 
-    // Automatically retain only clear durable statements. The encrypted vault
-    // and its existing memory-enabled switch remain the user control boundary.
-    const autoMemory = MemoryEngine.extractAutoMemoryCandidate(sanitized);
+    // Automatically retain durable statements from user chat and voice.
+    const autoMemories = MemoryEngine.extractAutoMemoryCandidates(sanitized);
     const autoMemoryConversationId = useConversationStore.getState().activeConversationId || undefined;
-    if (autoMemory && (autoMemory.scope !== 'conversation' || autoMemoryConversationId) && memory.memoryEnabled && memory.hydrated && !memory.storageError) {
-      const saved = memory.addMemory(autoMemory.factText, autoMemory.category, {
-        scope: autoMemory.scope,
-        projectId: autoMemory.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
-        conversationId: autoMemory.scope === 'conversation' ? autoMemoryConversationId : undefined,
-        kind: autoMemory.kind,
-        confidence: autoMemory.confidence,
-        importance: autoMemory.importance,
-        source: 'conversation_inference',
-        lifetime: 'long_term',
-      });
-      if (saved) audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was saved from the conversation`);
+    if (autoMemories.length > 0 && memory.memoryEnabled && memory.hydrated && !memory.storageError) {
+      for (const autoMemory of autoMemories) {
+        if (autoMemory.scope === 'conversation' && !autoMemoryConversationId) continue;
+        const saved = memory.addMemory(autoMemory.factText, autoMemory.category, {
+          scope: autoMemory.scope,
+          projectId: autoMemory.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
+          conversationId: autoMemory.scope === 'conversation' ? autoMemoryConversationId : undefined,
+          kind: autoMemory.kind,
+          confidence: autoMemory.confidence,
+          importance: autoMemory.importance,
+          source: 'conversation_inference',
+          lifetime: 'long_term',
+        });
+        if (saved) audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was automatically saved from conversation`);
+      }
     }
 
     const statedName = MemoryEngine.extractPersonalName(sanitized);

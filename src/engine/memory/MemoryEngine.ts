@@ -70,26 +70,101 @@ export class MemoryEngine {
   }
 
   /**
-   * Save only high-signal, durable statements that are explicitly phrased as
-   * facts, preferences, workflows, instructions, or project decisions.
-   * Ambiguous chat and sensitive contact/health/financial content are skipped.
+   * Save durable statements that are phrased as facts, preferences, workflows,
+   * instructions, or project decisions from chat and voice input.
+   * Ambiguous chat, questions, and sensitive contact/health/financial content are skipped.
    */
-  static extractAutoMemoryCandidate(text: string): AutoMemoryCandidate | null {
-    const value = text.trim().replace(/[.!?]+$/, '');
-    if (!value || value.length > 240 || /\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record)\b/i.test(value)) return null;
-    const candidates: Array<{ pattern: RegExp; scope: 'global' | 'project' | 'conversation'; category: import('../../types/memory').MemoryCategory; kind: import('../../types/memory').MemoryKind; importance: number }> = [
-      { pattern: /^(?:my name (?:is|'s)|i am called|call me)\s+[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,4}$/iu, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.9 },
-      { pattern: /^(?:i am|i'm|i work as)\s+(?:a |an )?(?:software|product|project|data|design|marketing|sales|student|teacher|doctor|engineer|developer|manager|founder|writer|researcher|analyst|consultant|parent|freelancer)\b.{0,100}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
-      { pattern: /^(?:i live in|i'm based in|i am based in|i speak|my preferred language is)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.78 },
-      { pattern: /^(?:i prefer|i like|my preference is|my preferred .{2,32} is)\s+(?!to\b).{2,160}$/i, scope: 'global', category: 'PREFERENCE', kind: 'preference', importance: 0.82 },
-      { pattern: /^(?:i usually|i typically|my workflow is|i generally)\s+.{3,160}$/i, scope: 'global', category: 'WORKFLOW', kind: 'fact', importance: 0.72 },
-      { pattern: /^(?:please always|always|never|do not|don't)\s+.{3,160}$/i, scope: 'global', category: 'INSTRUCTION', kind: 'requirement', importance: 0.88 },
+  static extractAutoMemoryCandidates(text: string): AutoMemoryCandidate[] {
+    const raw = text.trim();
+    if (!raw || raw.length > 500) return [];
+    if (/\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record)\b/i.test(raw)) {
+      return [];
+    }
+
+    // Split compound utterances / multiple sentences into individual declarative clauses
+    const segments = raw
+      .split(/(?:[.\n;]+|\s+and\s+(?:also\s+)?(?=i\s+|my\s+))/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 4);
+
+    const patterns: Array<{
+      pattern: RegExp;
+      scope: 'global' | 'project' | 'conversation';
+      category: import('../../types/memory').MemoryCategory;
+      kind: import('../../types/memory').MemoryKind;
+      importance: number;
+    }> = [
+      // Profile / Name
+      { pattern: /^(?:my name (?:is|'s)|i am called|call me)\s+[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,4}$/iu, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.95 },
+      // Profile / Profession & Role
+      { pattern: /^(?:i am|i'm|i work as)\s+(?:a |an )?(?:software|frontend|backend|fullstack|mobile|cloud|ai|devops|data|product|project|design|marketing|sales|student|teacher|doctor|nurse|engineer|developer|manager|founder|writer|researcher|analyst|consultant|parent|freelancer|lawyer|musician|artist|accountant)\b.{0,100}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.85 },
+      // Profile / Location & Origin
+      { pattern: /^(?:i live in|i'm based in|i am based in|i'm living in|i am from|i'm from)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
+      // Profile / Language
+      { pattern: /^(?:i speak|my preferred language is|my native language is)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
+      // Profile / Birthday & Age
+      { pattern: /^(?:my birthday is|i was born on|i am \d{1,3} years old|i'm \d{1,3} years old)\b.{0,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.85 },
+      // Profile / Pets & Family
+      { pattern: /^(?:my (?:dog|cat|pet|wife|husband|partner|child|son|daughter) (?:is|is named|'s name is)|i have a (?:dog|cat|pet) named)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.8 },
+      // Profile / Vehicle & Drive
+      { pattern: /^(?:i drive|my car is)\s+(?:a |an )?.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.75 },
+      // Profile / Allergies
+      { pattern: /^(?:i am allergic to|i have an allergy to)\s+.{2,80}$/i, scope: 'global', category: 'PROFILE', kind: 'fact', importance: 0.9 },
+      // Preference / Likes, Dislikes, Favorites
+      { pattern: /^(?:i prefer|i like|i love|i enjoy|i hate|i dislike|my preference is|my preferred .{2,32} is|my favorite .{2,32} is)\s+(?!to\b).{2,160}$/i, scope: 'global', category: 'PREFERENCE', kind: 'preference', importance: 0.85 },
+      // Preference / Dietary
+      { pattern: /^(?:i am|i'm)\s+(?:a |an )?(?:vegan|vegetarian|pescatarian)\b.{0,80}$/i, scope: 'global', category: 'PREFERENCE', kind: 'preference', importance: 0.85 },
+      // Workflow
+      { pattern: /^(?:i usually|i typically|my workflow is|i generally|i tend to)\s+.{3,160}$/i, scope: 'global', category: 'WORKFLOW', kind: 'fact', importance: 0.75 },
+      // Instruction
+      { pattern: /^(?:please always|always|never|do not ever|don't ever|please make sure to|make sure to)\s+.{3,160}$/i, scope: 'global', category: 'INSTRUCTION', kind: 'requirement', importance: 0.88 },
+      // Project
       { pattern: /^(?:for this project,?\s+|this project (?:uses|requires|is built with|runs on)\s+|we (?:decided|chose|agreed) (?:to use |on )?).{3,180}$/i, scope: 'project', category: 'PROJECT', kind: 'decision', importance: 0.84 },
-      { pattern: /^(?:(?:in this|for this) (?:chat|conversation),?\s+)?(?:we decided|our decision is|the plan is|next step is|action item:|todo:).{3,180}$/i, scope: 'conversation', category: 'IMPORTANT_FACT', kind: /^(?:next step is|action item:|todo:)/i.test(value) ? 'action_item' : 'decision', importance: 0.78 },
+      // Conversation Action Items / Decisions
+      { pattern: /^(?:(?:in this|for this) (?:chat|conversation),?\s+)?(?:we decided|our decision is|the plan is|our plan is|next step is|action item:|todo:).{3,180}$/i, scope: 'conversation', category: 'IMPORTANT_FACT', kind: 'decision', importance: 0.78 },
     ];
-    const match = candidates.find((candidate) => candidate.pattern.test(value));
-    if (!match) return null;
-    return { factText: value, category: match.category, kind: match.kind, scope: match.scope, confidence: 0.82, importance: match.importance };
+
+    const results: AutoMemoryCandidate[] = [];
+    const seenTexts = new Set<string>();
+
+    for (const segment of segments) {
+      // Strip leading conversational preambles
+      const cleaned = segment
+        .replace(/^[,\s.!?]+/, '')
+        .replace(/[,\s.!?]+$/, '')
+        .replace(/^(?:hey (?:agent|there|assistant)|hello|hi|by the way|also|fyi|just so you know|please note(?: that)?|keep in mind(?: that)?|to let you know|note that|i wanted to say that|remember that)[, ]*/i, '')
+        .trim();
+
+      // Skip questions and inquiries
+      if (!cleaned || cleaned.endsWith('?') || /^(?:what|who|where|when|why|how|do i|am i|did i|does|is there|can you tell me|remind me|could you|would you)\b/i.test(cleaned)) {
+        continue;
+      }
+
+      for (const p of patterns) {
+        if (p.pattern.test(cleaned)) {
+          const lower = cleaned.toLowerCase();
+          if (!seenTexts.has(lower)) {
+            seenTexts.add(lower);
+            results.push({
+              factText: cleaned,
+              category: p.category,
+              kind: p.kind,
+              scope: p.scope,
+              confidence: 0.85,
+              importance: p.importance,
+            });
+          }
+          break;
+        }
+      }
+    }
+
+    return results;
+  }
+
+  static extractAutoMemoryCandidate(text: string): AutoMemoryCandidate | null {
+    const list = this.extractAutoMemoryCandidates(text);
+    return list.length > 0 ? list[0] : null;
   }
 
   static extractPersonalName(factText: string): string | null {
