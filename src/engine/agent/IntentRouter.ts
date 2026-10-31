@@ -484,12 +484,21 @@ export class IntentRouter {
   /**
    * Executes an authorized action payload through its registered handler.
    */
-  public async executeAction(payload: AgentActionPayload): Promise<HandlerResult> {
+  public async executeAction(
+    payload: AgentActionPayload,
+    isConfirmedByUser = false,
+  ): Promise<HandlerResult> {
     const userPerm = useSettingsStore.getState().appPermissions?.[payload.app] ?? 'FULL';
     if (userPerm === 'BLOCKED') {
       return {
         success: false,
         message: `Action blocked: ${payload.app.toUpperCase()} is blocked in App Permissions settings.`,
+      };
+    }
+    if (payload.requiresConfirmation && !isConfirmedByUser) {
+      return {
+        success: false,
+        message: 'Explicit user confirmation is required. No action was performed.',
       };
     }
 

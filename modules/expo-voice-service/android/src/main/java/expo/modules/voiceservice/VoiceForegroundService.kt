@@ -156,7 +156,7 @@ class VoiceForegroundService : Service() {
                     // Tune for normal room distance on phone microphones. The
                     // per-keyword threshold in keywords.txt is the active gate.
                     keywordsScore = 3.0f,
-                    keywordsThreshold = 0.08f,
+                    keywordsThreshold = 0.04f,
                 ),
             )
             stream = spotter.createStream()

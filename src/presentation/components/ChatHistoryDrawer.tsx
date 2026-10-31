@@ -174,7 +174,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           {/* Header Row */}
           <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
             <View style={styles.headerLeft}>
-              <AppIcon name="history" size={20} color={theme.accentPrimary} />
               <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
                 Chat History
               </Text>
@@ -182,25 +181,13 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
             <View style={styles.headerActions}>
               <TouchableOpacity
-                style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
-                onPress={() => {
-                  onBrowseSkills();
-                  onClose();
-                }}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Browse skills"
-              >
-                <AppIcon name="apps" size={18} color={theme.accentPrimary} />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.newChatBtn, { backgroundColor: theme.accentPrimary }]}
+                style={[styles.closeBtn, styles.newChatIconBtn, { backgroundColor: theme.accentPrimary }]}
                 onPress={handleNewChatPress}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="New chat"
               >
-                <AppIcon name="plus" size={14} color="#FFFFFF" />
-                <Text style={styles.newChatText}>New Chat</Text>
+                <AppIcon name="plus" size={20} color="#FFFFFF" />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -213,6 +200,32 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               </TouchableOpacity>
             </View>
           </View>
+
+          <TouchableOpacity
+            style={[
+              styles.skillsDiscoveryCard,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => {
+              onBrowseSkills();
+              onClose();
+            }}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Explore AI skills"
+            accessibilityHint="See what your assistant can do"
+          >
+            <AppIcon name="sparkles" size={20} color={theme.accentPrimary} />
+            <View style={styles.skillsDiscoveryText}>
+              <Text style={[styles.skillsDiscoveryTitle, { color: theme.textPrimary }]}>
+                Explore AI skills
+              </Text>
+              <Text style={[styles.skillsDiscoveryDescription, { color: theme.textSecondary }]}>
+                See what your assistant can do
+              </Text>
+            </View>
+            <AppIcon name="chevron-right" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
 
           {/* Search bar */}
           {conversations.length > 0 && (
@@ -292,7 +305,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   sheetContainer: {
     position: 'absolute',
@@ -327,18 +344,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  newChatBtn: {
+  newChatIconBtn: {
+    width: 40,
+    height: 40,
+  },
+  skillsDiscoveryCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingVertical: 6,
-    borderRadius: DesignTokens.borderRadius.full,
+    gap: DesignTokens.spacing.md,
+    marginHorizontal: DesignTokens.spacing.lg,
+    marginTop: DesignTokens.spacing.md,
+    padding: DesignTokens.spacing.md,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
   },
-  newChatText: {
-    ...Typography.smallMeta,
-    color: '#FFFFFF',
+  skillsDiscoveryText: {
+    flex: 1,
+  },
+  skillsDiscoveryTitle: {
+    ...Typography.bodyMedium,
+    fontSize: 14,
     fontWeight: '600',
+  },
+  skillsDiscoveryDescription: {
+    ...Typography.smallMeta,
+    marginTop: 2,
   },
   closeBtn: {
     width: 32,

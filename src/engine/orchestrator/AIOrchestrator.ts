@@ -252,7 +252,7 @@ export class AIOrchestrator {
         session.setStatus('EXECUTING_TOOL');
         useAgentActionStore.getState().updateActionState(payload.id, 'EXECUTING');
 
-        const result = await IntentRouter.getInstance().executeAction(payload);
+        const result = await IntentRouter.getInstance().executeAction(payload, isConfirmedByUser);
         const outcomeState = result.success ? 'SUCCESS' : 'FAILED';
         useAgentActionStore.getState().updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
 

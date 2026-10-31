@@ -51,7 +51,7 @@ export const useAgentActionStore = create<AgentActionState>((set, get) => ({
     set({ activeAction: { ...action, state: 'EXECUTING' }, pendingAction: null });
 
     const router = IntentRouter.getInstance();
-    const result = await router.executeAction(action);
+    const result = await router.executeAction(action, true);
 
     if (result.success) {
       set((s) => ({

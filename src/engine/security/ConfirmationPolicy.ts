@@ -14,5 +14,5 @@ export function shouldRequireActionConfirmation(
 ): boolean {
   return riskLevel === 'high' ||
     appPermission === 'CONFIRM' ||
-    (requiresConfirmation && appPermission !== 'FULL');
+    requiresConfirmation;
 }

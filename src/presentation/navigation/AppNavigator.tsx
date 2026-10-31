@@ -20,7 +20,6 @@ export const AppNavigator: React.FC = () => {
   const [wakeInvocationKey, setWakeInvocationKey] = useState(0);
   const [wakeDetectorActive, setWakeDetectorActive] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const wakeEngineRef = useRef<WakeWordEngine | null>(null);
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
@@ -30,19 +29,16 @@ export const AppNavigator: React.FC = () => {
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', (event) => {
       Keyboard.scheduleLayoutAnimation(event);
-      setKeyboardHeight(event.endCoordinates.height);
       setKeyboardVisible(true);
     });
     const hide = Keyboard.addListener('keyboardDidHide', (event) => {
       Keyboard.scheduleLayoutAnimation(event);
-      setKeyboardHeight(0);
       setKeyboardVisible(false);
     });
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         const visible = Keyboard.isVisible();
         setKeyboardVisible(visible);
-        if (!visible) setKeyboardHeight(0);
       }
     });
     return () => {
@@ -161,7 +157,6 @@ export const AppNavigator: React.FC = () => {
       case 'chat':
         return <ChatScreen
           keyboardVisible={keyboardVisible}
-          keyboardHeight={keyboardHeight}
           onKeyboardVisibilityChange={setKeyboardVisible}
         />;
       case 'voice':

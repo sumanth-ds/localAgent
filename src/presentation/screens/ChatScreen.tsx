@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
@@ -19,6 +20,7 @@ import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
+import { SkillRegistry } from '../../engine/skills/SkillRegistry';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from '../components/AppIcon';
 import { ChatMessage } from '../components/ChatMessage';
@@ -45,9 +47,8 @@ const PROMPT_SUGGESTIONS = [
 
 export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
-  keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
-}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange }) => {
+}> = ({ keyboardVisible = false, onKeyboardVisibilityChange }) => {
   const theme = useTheme();
   const { width: viewportWidth } = useWindowDimensions();
   const expandedComposerHeight = Math.min(196, Math.max(120, Math.round(viewportWidth * 0.28)));
@@ -68,6 +69,18 @@ export const ChatScreen: React.FC<{
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<{ name: string; content: string } | null>(null);
   const [isReadingDocument, setIsReadingDocument] = useState(false);
+  const allSkills = useMemo(() => SkillRegistry.getInstance().getAllSkills(), []);
+  const slashSkillQuery = inputText.startsWith('/')
+    ? inputText.slice(1).trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    : null;
+  const slashSkills = slashSkillQuery === null
+    ? []
+    : allSkills
+      .filter((skill) => (
+        skill.name.toLowerCase().includes(slashSkillQuery)
+        || skill.id.replace(/_/g, ' ').includes(slashSkillQuery)
+      ))
+      .slice(0, 5);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -259,7 +272,7 @@ export const ChatScreen: React.FC<{
   }, [isReadingDocument, isGenerating, addMessage]);
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
-  const canSend = (!!inputText.trim() || !!selectedDocument) && !isGenerating;
+  const canSend = slashSkillQuery === null && (!!inputText.trim() || !!selectedDocument) && !isGenerating;
   const messageInput = (
     <TextInput
       style={[
@@ -274,7 +287,7 @@ export const ChatScreen: React.FC<{
       value={inputText}
       onChangeText={setInputText}
       showSoftInputOnFocus
-      placeholder={isMicActive ? 'Listening…' : 'Ask anything'}
+      placeholder={isMicActive ? 'Listening…' : 'Ask or type / for skills'}
       placeholderTextColor={theme.textMuted}
       multiline
       maxLength={1000}
@@ -371,7 +384,7 @@ export const ChatScreen: React.FC<{
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
-            keyboardVisible && { paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl },
+            keyboardVisible && { paddingBottom: expandedComposerHeight + DesignTokens.spacing.xl },
           ]}
           ListEmptyComponent={
             <EmptyState
@@ -395,13 +408,65 @@ export const ChatScreen: React.FC<{
             styles.composerContainer,
             keyboardVisible && Platform.OS === 'android' && [
               styles.composerContainerKeyboard,
-              { bottom: keyboardHeight + DesignTokens.spacing.sm },
+              { bottom: DesignTokens.spacing.sm },
             ],
             {
               backgroundColor: theme.background,
             },
           ]}
         >
+          {slashSkillQuery !== null && (
+            <View style={[styles.slashSkillsPanel, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
+              <View style={styles.slashSkillsHeader}>
+                <View>
+                  <Text style={[styles.slashSkillsTitle, { color: theme.textPrimary }]}>Discover skills</Text>
+                  <Text style={[styles.slashSkillsHint, { color: theme.textSecondary }]}>
+                    Choose one to ask what it can do
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    setInputText('');
+                    Keyboard.dismiss();
+                    setSkillsHubVisible(true);
+                  }}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Browse all AI skills"
+                >
+                  <Text style={[styles.browseSkillsText, { color: theme.accentPrimary }]}>Browse all</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView
+                style={styles.slashSkillsList}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                {slashSkills.length > 0 ? slashSkills.map((skill) => (
+                  <TouchableOpacity
+                    key={skill.id}
+                    style={[styles.slashSkillRow, { borderTopColor: theme.border }]}
+                    onPress={() => setInputText(`What can I do with the ${skill.name} skill?`)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ask what the ${skill.name} skill can do`}
+                  >
+                    <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
+                    <View style={styles.slashSkillText}>
+                      <Text style={[styles.slashSkillName, { color: theme.textPrimary }]}>{skill.name}</Text>
+                      <Text style={[styles.slashSkillDescription, { color: theme.textSecondary }]} numberOfLines={1}>
+                        {skill.description}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )) : (
+                  <Text style={[styles.noSlashSkills, { color: theme.textSecondary }]}>
+                    No matching skills. Try another name.
+                  </Text>
+                )}
+              </ScrollView>
+            </View>
+          )}
           {selectedDocument && (
             <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
               <View style={[styles.fileBadge, { backgroundColor: theme.activeTabBg }]}><AppIcon name="file-text" size={18} color={theme.accentPrimary} /></View>
@@ -519,6 +584,59 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+  },
+  slashSkillsPanel: {
+    borderWidth: 1,
+    borderRadius: DesignTokens.borderRadius.lg,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.sm,
+    marginBottom: DesignTokens.spacing.sm,
+    maxHeight: 220,
+  },
+  slashSkillsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: DesignTokens.spacing.xs,
+  },
+  slashSkillsTitle: {
+    ...Typography.bodyMedium,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  slashSkillsHint: {
+    ...Typography.smallMeta,
+    fontSize: 11,
+  },
+  browseSkillsText: {
+    ...Typography.smallMeta,
+    fontWeight: '600',
+  },
+  slashSkillsList: {
+    flexShrink: 1,
+  },
+  slashSkillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm,
+    minHeight: 48,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: DesignTokens.spacing.xs,
+  },
+  slashSkillText: {
+    flex: 1,
+  },
+  slashSkillName: {
+    ...Typography.bodyMedium,
+    fontSize: 13,
+  },
+  slashSkillDescription: {
+    ...Typography.smallMeta,
+    fontSize: 11,
+  },
+  noSlashSkills: {
+    ...Typography.smallMeta,
+    paddingVertical: DesignTokens.spacing.md,
   },
   documentChip: {
     flexDirection: 'row',

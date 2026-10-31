@@ -52,17 +52,10 @@ const DEFAULT_CONVERSATION_ID = 'conv_default';
 const initialConversations: Conversation[] = [
   {
     id: DEFAULT_CONVERSATION_ID,
-    title: 'Private AI Assistant',
-    lastMessageSnippet: 'Hello! I am your private AI assistant. Everything stays strictly on your device.',
+    title: 'New Conversation',
+    lastMessageSnippet: 'Start a private conversation',
     updatedAt: Date.now(),
-    messages: [
-      {
-        id: 'msg_welcome',
-        sender: 'assistant',
-        text: 'Hello! I am your private on-device assistant. All language processing and voice transcription run locally on this phone without sending data to the cloud. How can I help you today?',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    ],
+    messages: [],
   },
 ];
 
