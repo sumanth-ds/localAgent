@@ -16,14 +16,18 @@ import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface PrivacySecuritySettingsScreenProps {
   onBack: () => void;
+  onOpenActionPermissions?: () => void;
+  onOpenMemory?: () => void;
 }
 
 export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScreenProps> = ({
   onBack,
+  onOpenActionPermissions,
+  onOpenMemory,
 }) => {
   const theme = useTheme();
   const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
-  const { clearAll: clearMemories } = useMemoryStore();
+  const { memories, clearAll: clearMemories } = useMemoryStore();
 
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [exportedJson, setExportedJson] = useState('');
@@ -69,7 +73,20 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
             description="Network egress is not currently measured by this app."
             value={totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress} bytes`}
           />
-          <SettingsRow icon="shield" title="Action permissions" description="Set Full, Ask, or Block for each app in App Permissions" last />
+          <SettingsRow
+            icon="shield"
+            title="Action permissions"
+            description="Set Full, Ask, or Block for each app"
+            onPress={onOpenActionPermissions}
+          />
+          <SettingsRow
+            icon="database"
+            title="Saved memories"
+            description="Items stored on this device"
+            value={`${memories.length}`}
+            onPress={onOpenMemory}
+            last
+          />
         </SettingsSection>
         <SettingsSection title="Privacy activity">
           <SettingsRow icon="file-text" title="Audit log" description={`${auditEvents.length} events recorded on this device`} onPress={handleExport} />
@@ -108,117 +125,6 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 100,
   },
-  meterCard: {
-    backgroundColor: '#064E3B',
-    borderColor: '#059669',
-    borderWidth: 1.5,
-    borderRadius: 14,
-    padding: 18,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  meterLabel: {
-    color: '#A7F3D0',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
-  meterValue: {
-    color: '#FFFFFF',
-    fontSize: 34,
-    fontWeight: '900',
-    marginVertical: 4,
-  },
-  meterSub: {
-    color: '#D1FAE5',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  card: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 16,
-    marginBottom: 16,
-  },
-  cardHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-  },
-  cardExplainer: {
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  tierItem: {
-    paddingVertical: 4,
-  },
-  tierHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  tierTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  tierBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  tierDesc: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  divider: {
-    height: 1,
-    marginVertical: 10,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  rowSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  auditBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  auditBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  shredBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#EF4444',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  shredBtnText: {
-    color: '#EF4444',
-    fontSize: 12,
-    fontWeight: '700',
-  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',
@@ -253,7 +159,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   closeModalText: {
-    color: '#FFF',
     fontSize: 13,
     fontWeight: '700',
   },

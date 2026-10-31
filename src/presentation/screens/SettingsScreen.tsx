@@ -19,21 +19,29 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory = null }) => {
-  const [activeCategory, setActiveCategory] = useState<SettingsCategoryKey | null>(initialCategory);
+  const [categoryStack, setCategoryStack] = useState<SettingsCategoryKey[]>(
+    initialCategory ? [initialCategory] : []
+  );
   const theme = useTheme();
 
+  const activeCategory = categoryStack.length > 0 ? categoryStack[categoryStack.length - 1] : null;
+
+  const pushCategory = (category: SettingsCategoryKey) => {
+    setCategoryStack((prev) => [...prev, category]);
+  };
+
   const handleBack = () => {
-    setActiveCategory(null);
+    setCategoryStack((prev) => (prev.length > 0 ? prev.slice(0, prev.length - 1) : []));
   };
 
   useEffect(() => {
-    if (!activeCategory) return;
+    if (categoryStack.length === 0) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setActiveCategory(null);
+      handleBack();
       return true;
     });
     return () => sub.remove();
-  }, [activeCategory]);
+  }, [categoryStack]);
 
   const renderActiveScreen = () => {
     switch (activeCategory) {
@@ -50,17 +58,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
       case 'appearance':
         return <AppearanceSettingsScreen onBack={handleBack} />;
       case 'privacy-security':
-        return <PrivacySecuritySettingsScreen onBack={handleBack} />;
+        return (
+          <PrivacySecuritySettingsScreen
+            onBack={handleBack}
+            onOpenActionPermissions={() => pushCategory('app-permissions')}
+            onOpenMemory={() => pushCategory('memory')}
+          />
+        );
       case 'app-permissions':
         return <AppPermissionsSettingsScreen onBack={handleBack} />;
       case 'storage':
-        return <StorageSettingsScreen onBack={handleBack} />;
+        return (
+          <StorageSettingsScreen
+            onBack={handleBack}
+            onOpenMemory={() => pushCategory('memory')}
+          />
+        );
       case 'about':
         return <AboutSettingsScreen onBack={handleBack} />;
       case 'memory':
         return <MemorySettingsScreen onBack={handleBack} />;
       default:
-        return <SettingsLandingScreen onSelectCategory={setActiveCategory} />;
+        return <SettingsLandingScreen onSelectCategory={pushCategory} />;
     }
   };
 

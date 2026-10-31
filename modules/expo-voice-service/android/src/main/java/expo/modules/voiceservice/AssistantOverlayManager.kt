@@ -509,7 +509,7 @@ object AssistantOverlayManager {
         }
 
         // Fallback: speak confirmation and show on overlay
-        speakAndDismiss(context, "I heard: $raw")
+        queryModel(context, raw)
     }
 
     private fun launchExternalApp(context: Context, packageName: String, speechNotice: String) {
@@ -520,6 +520,34 @@ object AssistantOverlayManager {
                 }
                 if (launchIntent != null) context.startActivity(launchIntent)
             } catch (_: Exception) {}
+        }
+    }
+
+    
+    private var pendingModelQueryTimeout: Runnable? = null
+
+    private fun queryModel(context: Context, raw: String) {
+        mainHandler.post {
+            siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
+            transcriptText?.text = "Thinking..."
+            responseText?.text = "Running on local AI hardware..."
+            responseText?.visibility = View.VISIBLE
+
+            val timeout = Runnable {
+                speakAndDismiss(context, "I am offline and ready to assist you.")
+            }
+            pendingModelQueryTimeout = timeout
+            mainHandler.postDelayed(timeout, 9000)
+
+            ExpoVoiceServiceModule.dispatchOverlayQuery(raw)
+        }
+    }
+
+    fun displayAndSpeakResponse(context: Context, response: String) {
+        mainHandler.post {
+            pendingModelQueryTimeout?.let { mainHandler.removeCallbacks(it) }
+            pendingModelQueryTimeout = null
+            speakAndDismiss(context, response)
         }
     }
 

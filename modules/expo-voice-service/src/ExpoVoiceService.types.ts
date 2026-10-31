@@ -17,6 +17,25 @@ export interface SpeechRecognitionLanguageSupport {
   message?: string;
 }
 
+export interface NativeDeviceHardwareInfo {
+  totalRamMb: number;
+  availableRamMb: number;
+  isLowMemory: boolean;
+  totalStorageMb: number;
+  availableStorageMb: number;
+  cpuCores: number;
+  cpuArchitecture: string;
+  supportedAbis: string[];
+  socModel: string;
+  socManufacturer: string;
+  deviceBrand: string;
+  deviceModel: string;
+  deviceName: string;
+  osVersion: string;
+  apiLevel: number;
+  securityPatch: string;
+}
+
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
   isWakeWordDetectionRunning?(): Promise<boolean>;
@@ -41,5 +60,7 @@ export interface ExpoVoiceServiceModuleContract {
   isTTSAvailable(): boolean;
   setMuted(muted: boolean): void;
   getAudioMetrics(): AudioMetrics;
+  getDeviceHardwareInfo?(): Promise<NativeDeviceHardwareInfo>;
+  sendOverlayResponse?(response: string): Promise<boolean>;
   addListener(eventName: string, listener: (event: any) => void): { remove: () => void };
 }

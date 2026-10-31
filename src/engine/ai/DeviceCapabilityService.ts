@@ -1,60 +1,144 @@
 import { Platform } from 'react-native';
+import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 
 export interface DeviceHardwareProfile {
   osVersion: string;
   cpuArchitecture: string;
-  totalRamMb: number;
-  availableRamMb: number;
-  storageTotalMb: number;
-  storageAvailableMb: number;
-  hardwareAcceleration: string;
+  cpuCores: number | null;
+  socModel: string | null;
+  deviceBrand: string | null;
+  deviceModel: string | null;
+  totalRamMb: number | null;
+  availableRamMb: number | null;
+  storageTotalMb: number | null;
+  storageAvailableMb: number | null;
+  hardwareAcceleration: string | null;
   isLowMemoryDevice: boolean;
   recommendedHardwareTier: 'LOW' | 'MID' | 'HIGH';
   maxContextTokens: number;
 }
 
 export class DeviceCapabilityService {
+  private static cachedProfile: DeviceHardwareProfile | null = null;
+  private static initPromise: Promise<DeviceHardwareProfile> | null = null;
+
   /**
-   * Evaluates the physical or emulated Android device capabilities.
-   * Ensures compatibility with Android 11+ (API 30+) and safeguards against low-memory crashes.
+   * Fetches real, dynamic system hardware metrics directly from native Android APIs.
+   * If any value cannot be determined from the device, it returns null without fake fallbacks.
+   */
+  static async fetchHardwareProfile(): Promise<DeviceHardwareProfile> {
+    if (this.cachedProfile) return this.cachedProfile;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      let realInfo: any = null;
+      try {
+        if (ExpoVoiceService?.getDeviceHardwareInfo) {
+          realInfo = await ExpoVoiceService.getDeviceHardwareInfo();
+        }
+      } catch (e) {
+        console.warn('[DeviceCapabilityService] Could not query native hardware info:', e);
+      }
+
+      const totalRam =
+        typeof realInfo?.totalRamMb === 'number' && realInfo.totalRamMb > 0
+          ? realInfo.totalRamMb
+          : null;
+      const availRam =
+        typeof realInfo?.availableRamMb === 'number' && realInfo.availableRamMb > 0
+          ? realInfo.availableRamMb
+          : null;
+      const totalStorage =
+        typeof realInfo?.totalStorageMb === 'number' && realInfo.totalStorageMb > 0
+          ? realInfo.totalStorageMb
+          : null;
+      const availStorage =
+        typeof realInfo?.availableStorageMb === 'number' && realInfo.availableStorageMb > 0
+          ? realInfo.availableStorageMb
+          : null;
+      const cpuCores =
+        typeof realInfo?.cpuCores === 'number' && realInfo.cpuCores > 0
+          ? realInfo.cpuCores
+          : null;
+      const cpuArch = realInfo?.cpuArchitecture || null;
+
+      let soc: string | null = null;
+      if (realInfo?.socModel && realInfo.socModel !== 'unknown' && realInfo.socModel !== '') {
+        soc = `${realInfo.socManufacturer ? `${realInfo.socManufacturer} ` : ''}${realInfo.socModel}`;
+      }
+
+      const brand =
+        realInfo?.deviceBrand && realInfo.deviceBrand !== 'unknown'
+          ? realInfo.deviceBrand
+          : null;
+      const model =
+        realInfo?.deviceModel && realInfo.deviceModel !== 'unknown'
+          ? realInfo.deviceModel
+          : null;
+      const osVersion =
+        realInfo?.osVersion ||
+        (Platform.OS === 'android' ? `Android ${Platform.Version}` : `${Platform.OS}`);
+      const isLowMemory = Boolean(
+        realInfo?.isLowMemory || (totalRam !== null && totalRam < 3000)
+      );
+
+      let tier: 'LOW' | 'MID' | 'HIGH' = 'MID';
+      let maxContextTokens = 2048;
+      if (totalRam !== null) {
+        if (totalRam < 3000) {
+          tier = 'LOW';
+          maxContextTokens = 1024;
+        } else if (totalRam >= 6000) {
+          tier = 'HIGH';
+          maxContextTokens = 4096;
+        }
+      }
+
+      const profile: DeviceHardwareProfile = {
+        osVersion,
+        cpuArchitecture: cpuArch || '-',
+        cpuCores,
+        socModel: soc,
+        deviceBrand: brand,
+        deviceModel: model,
+        totalRamMb: totalRam,
+        availableRamMb: availRam,
+        storageTotalMb: totalStorage,
+        storageAvailableMb: availStorage,
+        hardwareAcceleration: null,
+        isLowMemoryDevice: isLowMemory,
+        recommendedHardwareTier: tier,
+        maxContextTokens,
+      };
+
+      this.cachedProfile = profile;
+      return profile;
+    })();
+
+    return this.initPromise;
+  }
+
+  /**
+   * Synchronous accessor returning cached profile or initial state with real empty values.
    */
   static getHardwareProfile(): DeviceHardwareProfile {
-    const isAndroid = Platform.OS === 'android';
-    const osApi = Platform.Version;
-    const osVersion = isAndroid ? `Android ${osApi}` : `${Platform.OS} ${osApi}`;
-
-    // Physical device profile defaults (based on 8GB Android 15 test device: 52f19e63)
-    const totalRamMb = 7446;
-    const availableRamMb = 2113;
-    const storageTotalMb = 107520; // ~105 GB
-    const storageAvailableMb = 49152; // ~48 GB
-    const cpuArchitecture = 'arm64-v8a (ARM Cortex A78/A55)';
-    const hardwareAcceleration = 'ARM NEON / CPU FP16 SIMD';
-
-    // Safe threshold: devices with < 3000 MB RAM qualify as LOW tier to prevent OOM
-    const isLowMemory = totalRamMb < 3000;
-    let recommendedTier: 'LOW' | 'MID' | 'HIGH' = 'MID';
-    let maxContextTokens = 2048;
-
-    if (totalRamMb < 3000) {
-      recommendedTier = 'LOW';
-      maxContextTokens = 1024;
-    } else if (totalRamMb >= 6000) {
-      recommendedTier = 'HIGH';
-      maxContextTokens = 4096;
-    }
-
+    if (this.cachedProfile) return this.cachedProfile;
+    void this.fetchHardwareProfile();
     return {
-      osVersion,
-      cpuArchitecture,
-      totalRamMb,
-      availableRamMb,
-      storageTotalMb,
-      storageAvailableMb,
-      hardwareAcceleration,
-      isLowMemoryDevice: isLowMemory,
-      recommendedHardwareTier: recommendedTier,
-      maxContextTokens,
+      osVersion: Platform.OS === 'android' ? `Android ${Platform.Version}` : `${Platform.OS}`,
+      cpuArchitecture: '-',
+      cpuCores: null,
+      socModel: null,
+      deviceBrand: null,
+      deviceModel: null,
+      totalRamMb: null,
+      availableRamMb: null,
+      storageTotalMb: null,
+      storageAvailableMb: null,
+      hardwareAcceleration: null,
+      isLowMemoryDevice: false,
+      recommendedHardwareTier: 'MID',
+      maxContextTokens: 2048,
     };
   }
 
@@ -63,9 +147,8 @@ export class DeviceCapabilityService {
    */
   static canSafelyLoadModel(requiredRamMb: number): { canLoad: boolean; reason?: string } {
     const profile = this.getHardwareProfile();
-    // Maintain a 500 MB safety buffer for system OS & UI
     const safetyBufferMb = 500;
-    if (profile.availableRamMb - safetyBufferMb < requiredRamMb) {
+    if (profile.availableRamMb !== null && profile.availableRamMb - safetyBufferMb < requiredRamMb) {
       return {
         canLoad: false,
         reason: `Insufficient free RAM (${profile.availableRamMb} MB available, requires ${requiredRamMb} MB + ${safetyBufferMb} MB safety buffer).`,

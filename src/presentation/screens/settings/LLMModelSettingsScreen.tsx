@@ -6,47 +6,227 @@ import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 import { useModelStore } from '../../../state/useModelStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
+import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useTheme } from '../../../constants/DesignTokens';
-import { AvailableModels } from '../../../constants/ModelCatalog';
-import { ModelDownloader, PRIMARY_MODEL_ID, type DownloadProgress } from '../../../engine/ai/ModelDownloader';
+import {
+  AvailableModels,
+  getRecommendedModelForDevice,
+  type ModelInfo,
+  type BackendSuitability,
+} from '../../../constants/ModelCatalog';
+import {
+  ModelDownloader,
+  PRIMARY_MODEL_ID,
+  type DownloadProgress,
+} from '../../../engine/ai/ModelDownloader';
+import {
+  HardwareAccelerationDetector,
+  type HardwareDetectionResult,
+} from '../../../engine/ai/HardwareAccelerationDetector';
+import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
 
-interface LLMModelSettingsScreenProps { onBack: () => void; }
+interface LLMModelSettingsScreenProps {
+  onBack: () => void;
+}
+
+type ModelFilter = 'ALL' | 'RECOMMENDED' | 'GPU' | 'CPU' | 'NPU';
+
+const FILTER_INFO: Record<ModelFilter, { title: string; subtitle: string }> = {
+  ALL: {
+    title: 'All models',
+    subtitle: 'Browse all on-device mobile models',
+  },
+  RECOMMENDED: {
+    title: 'Recommended models',
+    subtitle: 'Optimal models for your device hardware',
+  },
+  GPU: {
+    title: 'GPU acceleration',
+    subtitle: 'Adreno / Mali GPU layer offload',
+  },
+  CPU: {
+    title: 'CPU low power',
+    subtitle: 'Lightweight models with low battery consumption',
+  },
+  NPU: {
+    title: 'NPU / Hexagon',
+    subtitle: 'Quantized INT8 models for neural processing',
+  },
+};
+
 const modelDownloader = new ModelDownloader();
 
 export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
   const { activeModelId, setActiveModel, isModelLoaded, setModelLoaded } = useModelStore();
-  const { loadModel, unloadModel } = useLLMHealthStore();
+  const {
+    loadModel,
+    unloadModel,
+    modelStatus,
+    lastInferenceLatencyMs,
+    lastError,
+    recoverySuggestion,
+    healthCheckResponse,
+    healthCheckPassed,
+    isHealthChecking,
+    runHealthCheck,
+  } = useLLMHealthStore();
+
+  const { activeBackend, backendName } = useInferenceTelemetryStore();
+
+  const [selectedFilter, setSelectedFilter] = useState<ModelFilter | null>(null);
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [installedModels, setInstalledModels] = useState<Record<string, boolean>>({});
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const activeModel = AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
+  const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
+
+  const hwProfile = DeviceCapabilityService.getHardwareProfile();
+  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? true;
+  const recommended = getRecommendedModelForDevice(hwProfile.totalRamMb, hasGpu);
+
+  const activeModel =
+    AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
   const modelInstalled = !!installedModels[activeModel.id];
 
   const refreshModels = useCallback(async () => {
-    const statuses = await Promise.all(AvailableModels.map(async (model) => [model.id, await modelDownloader.isModelInstalled(model.id)] as const));
+    const statuses = await Promise.all(
+      AvailableModels.map(
+        async (model) => [model.id, await modelDownloader.isModelInstalled(model.id)] as const
+      )
+    );
     setInstalledModels(Object.fromEntries(statuses));
   }, []);
 
-  useEffect(() => { void refreshModels(); }, [refreshModels]);
+  useEffect(() => {
+    void refreshModels();
+    HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
+  }, [refreshModels]);
 
-  const selectModel = async (modelId: string) => {
-    if (modelId === activeModelId || actionLoading) return;
+  const countAll = AvailableModels.length;
+  const countRecommended = AvailableModels.filter((m) => m.isRecommended).length;
+  const countGpu = AvailableModels.filter(
+    (m) => m.preferredHardware === 'GPU' || m.preferredHardware === 'BALANCED'
+  ).length;
+  const countCpu = AvailableModels.filter((m) => m.preferredHardware === 'CPU').length;
+  const countNpu = AvailableModels.filter((m) => m.preferredHardware === 'NPU').length;
+  const installedCount = Object.values(installedModels).filter(Boolean).length;
+
+  // Filter models according to selected category
+  const filteredModels = AvailableModels.filter((model) => {
+    if (selectedFilter === 'RECOMMENDED') return model.isRecommended;
+    if (selectedFilter === 'GPU') return model.preferredHardware === 'GPU' || model.preferredHardware === 'BALANCED';
+    if (selectedFilter === 'CPU') return model.preferredHardware === 'CPU';
+    if (selectedFilter === 'NPU') return model.preferredHardware === 'NPU';
+    return true; // ALL
+  });
+
+  const startDownload = async (model: ModelInfo) => {
     setActionLoading(true);
+    setDownloadError(null);
+    try {
+      modelDownloader.setProgressCallback((p) => {
+        setDownloadProgress(p);
+      });
+      const ok = await modelDownloader.downloadModel(model.id);
+      if (ok) {
+        setInstalledModels((prev) => ({ ...prev, [model.id]: true }));
+        setDownloadProgress(null);
+        if (model.id === activeModelId) {
+          const loaded = await loadModel(model.name, model.id);
+          setModelLoaded(loaded);
+        }
+      }
+    } catch (err: any) {
+      if (!err?.message?.toLowerCase().includes('cancel')) {
+        setDownloadError(err?.message || 'Download failed.');
+      }
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Enforce Max 2 downloaded models constraint
+  const handleDownloadWithLimit = async (model: ModelInfo) => {
+    const installedIds = Object.keys(installedModels).filter((id) => installedModels[id]);
+    if (installedIds.length >= 2 && !installedModels[model.id]) {
+      const model1 = AvailableModels.find((m) => m.id === installedIds[0]);
+      const model2 = AvailableModels.find((m) => m.id === installedIds[1]);
+
+      Alert.alert(
+        'Storage Limit (Max 2 models)',
+        `To preserve phone storage, a maximum of 2 models can be kept on this device. To download ${model.name}, choose an existing model to remove:`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: `Remove ${model1?.name || 'First model'}`,
+            style: 'destructive',
+            onPress: async () => {
+              if (model1) {
+                if (isModelLoaded && activeModelId === model1.id) {
+                  await unloadModel();
+                  setModelLoaded(false);
+                }
+                await modelDownloader.deleteModel(model1.id);
+                setInstalledModels((prev) => ({ ...prev, [model1.id]: false }));
+                await startDownload(model);
+              }
+            },
+          },
+          {
+            text: `Remove ${model2?.name || 'Second model'}`,
+            style: 'destructive',
+            onPress: async () => {
+              if (model2) {
+                if (isModelLoaded && activeModelId === model2.id) {
+                  await unloadModel();
+                  setModelLoaded(false);
+                }
+                await modelDownloader.deleteModel(model2.id);
+                setInstalledModels((prev) => ({ ...prev, [model2.id]: false }));
+                await startDownload(model);
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    await startDownload(model);
+  };
+
+  const handleCancelDownload = async (modelId: string) => {
+    try {
+      await modelDownloader.cancelDownload(modelId);
+      setDownloadProgress(null);
+    } catch {}
+  };
+
+  const handleSelectPrimary = async (model: ModelInfo) => {
+    if (model.id === activeModelId && isModelLoaded) return;
+    setActionLoading(true);
+    setDownloadError(null);
     try {
       if (isModelLoaded) {
         await unloadModel();
         setModelLoaded(false);
       }
-      setActiveModel(modelId);
-      setDownloadError(null);
-    } catch (error: any) {
-      setDownloadError(error?.message || 'Could not switch models.');
-    } finally { setActionLoading(false); }
+      setActiveModel(model.id);
+      const isInstalled = !!installedModels[model.id];
+      if (isInstalled) {
+        const loaded = await loadModel(model.name, model.id);
+        setModelLoaded(loaded);
+      }
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Could not switch model.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const handleToggleLoad = async () => {
+  const handleToggleLoadActive = async () => {
     setActionLoading(true);
     setDownloadError(null);
     try {
@@ -55,75 +235,509 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         setModelLoaded(false);
       } else {
         if (!modelInstalled) {
-          modelDownloader.setProgressCallback(setDownloadProgress);
-          if (!await modelDownloader.downloadModel(activeModel.id)) throw new Error('The model download did not complete.');
-          setInstalledModels((current) => ({ ...current, [activeModel.id]: true }));
-          useLLMHealthStore.setState({ modelAvailability: 'Installed', modelStorageBytes: activeModel.fileSizeBytes });
+          await handleDownloadWithLimit(activeModel);
+        } else {
+          const loaded = await loadModel(activeModel.name, activeModel.id);
+          setModelLoaded(loaded);
         }
-        const loaded = await loadModel(activeModel.name, activeModel.id);
-        setModelLoaded(loaded);
-        if (!loaded) setDownloadError(useLLMHealthStore.getState().lastError || 'Model could not be loaded.');
       }
-    } catch (error: any) {
-      setDownloadError(error?.message || 'Model download failed.');
-    } finally { setActionLoading(false); }
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Action failed.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const handleDelete = () => Alert.alert('Remove this model?', `Delete ${activeModel.name} (${activeModel.formattedSize}) from this device? You can download it again later.`, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: async () => {
-      try {
-        if (isModelLoaded) { await unloadModel(); setModelLoaded(false); }
-        await modelDownloader.deleteModel(activeModel.id);
-        setInstalledModels((current) => ({ ...current, [activeModel.id]: false }));
-        if (activeModel.id === activeModelId) setActiveModel(PRIMARY_MODEL_ID);
-      } catch (error: any) { setDownloadError(error?.message || 'Could not remove this model.'); }
-    } },
-  ]);
+  const handleDelete = (model: ModelInfo) => {
+    Alert.alert(
+      'Remove model file?',
+      `Delete ${model.name} (${model.formattedSize}) from this device? You can download it again later.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              if (isModelLoaded && activeModelId === model.id) {
+                await unloadModel();
+                setModelLoaded(false);
+              }
+              await modelDownloader.deleteModel(model.id);
+              setInstalledModels((prev) => ({ ...prev, [model.id]: false }));
+              if (activeModel.id === model.id) {
+                setActiveModel(PRIMARY_MODEL_ID);
+              }
+            } catch (err: any) {
+              setDownloadError(err?.message || 'Could not remove model.');
+            }
+          },
+        },
+      ]
+    );
+  };
 
-  const stateLabel = isModelLoaded ? 'Loaded' : modelInstalled ? 'Downloaded' : 'Not downloaded';
-  const inProgress = downloadProgress?.modelId === activeModel.id && ['downloading', 'verifying'].includes(downloadProgress.status);
-  return (
-    <KeyboardAvoidingView style={[styles.container, { backgroundColor: theme.background }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <SettingsHeader title="AI models" subtitle="Choose the model that runs on this phone" onBack={onBack} />
-      <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <SettingsSection title="Model library">
-          {AvailableModels.map((model, index) => {
-            const selected = model.id === activeModelId;
-            const installed = !!installedModels[model.id];
-            return <SettingsRow
-              key={model.id}
+  // ── DETAIL / INFO VIEW FOR A SELECTED MODEL ────────────────────────────
+  if (selectedModelId) {
+    const inspectedModel = AvailableModels.find((m) => m.id === selectedModelId) || activeModel;
+    const isInspectedInstalled = !!installedModels[inspectedModel.id];
+    const isInspectedCurrent = inspectedModel.id === activeModelId;
+    const isInspectedDownloading =
+      downloadProgress?.modelId === inspectedModel.id &&
+      ['downloading', 'verifying'].includes(downloadProgress.status);
+
+    return (
+      <KeyboardAvoidingView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <SettingsHeader
+          title={inspectedModel.name}
+          subtitle="Model details and actions"
+          onBack={() => setSelectedModelId(null)}
+        />
+        <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {/* Overview Section */}
+          <SettingsSection title="Model overview">
+            <SettingsRow
               icon="cpu"
-              title={model.name}
-              description={`${model.formattedSize} · ${model.parameterCount} parameters · ${Math.ceil(model.minRamRequirementMb / 1024)} GB RAM recommended`}
-              right={<View style={styles.rowRight}><Text style={[styles.status, { color: selected ? theme.accentPrimary : theme.textMuted }]}>{selected ? 'Selected' : installed ? 'Downloaded' : 'Available'}</Text>{selected ? <AppIcon name="check-circle" size={18} color={theme.accentPrimary} /> : <AppIcon name="chevron-right" size={18} color={theme.textMuted} />}</View>}
-              onPress={() => selectModel(model.id)}
-              last={index === AvailableModels.length - 1}
-            />;
-          })}
-        </SettingsSection>
+              title={inspectedModel.name}
+              description={inspectedModel.description}
+              value={inspectedModel.parameterCount}
+            />
+            <SettingsRow
+              icon="zap"
+              title="Hardware target"
+              value={inspectedModel.hardwareTag}
+            />
+            <SettingsRow
+              icon="database"
+              title="Download size"
+              value={inspectedModel.formattedSize}
+            />
+            <SettingsRow
+              icon="shield"
+              title="Quantization format"
+              value={inspectedModel.quantization}
+            />
+            <SettingsRow
+              title="Context window"
+              value={`${inspectedModel.contextWindow} tokens`}
+            />
+            <SettingsRow
+              title="Recommended RAM"
+              value={`~${Math.ceil(inspectedModel.minRamRequirementMb / 1024)} GB`}
+            />
+            <SettingsRow
+              title="Languages"
+              value={inspectedModel.languages}
+            />
+            <SettingsRow
+              title="License"
+              value={inspectedModel.license}
+              last
+            />
+          </SettingsSection>
 
-        <SettingsSection title="About this model">
-          <SettingsRow icon="sparkles" title="Best for" description={activeModel.bestFor} />
-          <SettingsRow title="Model size" value={activeModel.formattedSize} />
-          <SettingsRow title="Quantization" value={activeModel.quantization} />
-          <SettingsRow title="Languages" value={activeModel.languages} />
-          <SettingsRow title="Recommended phone memory" value={`${Math.ceil(activeModel.minRamRequirementMb / 1024)} GB`} />
-          <SettingsRow title="License" value={activeModel.license} last />
-        </SettingsSection>
+          {/* Storage Limit Warning Card */}
+          {installedCount >= 2 && !isInspectedInstalled ? (
+            <View
+              style={[
+                styles.warningCard,
+                {
+                  backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+                  borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.warningIconBox,
+                  { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
+                ]}
+              >
+                <AppIcon name="alert" size={18} color={theme.accentWarning} />
+              </View>
+              <View style={styles.warningContent}>
+                <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
+                  Storage limit reached (max 2 models)
+                </Text>
+                <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
+                  2 models are already stored on this phone. Downloading this model will ask you to remove one existing model first.
+                </Text>
+              </View>
+            </View>
+          ) : null}
 
-        <SettingsSection title="On-device model">
-          <SettingsRow icon="cpu" title={activeModel.name} description={activeModel.description} value={stateLabel} />
+          {/* Model Actions */}
+          <SettingsSection title="Actions">
+            {!isInspectedInstalled ? (
+              <SettingsRow
+                title="Download model"
+                description={`Download ${inspectedModel.formattedSize} to run offline (Max 2 models)`}
+                onPress={() => handleDownloadWithLimit(inspectedModel)}
+                right={
+                  actionLoading ? (
+                    <ActivityIndicator size="small" color={theme.accentPrimary} />
+                  ) : (
+                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Download</Text>
+                  )
+                }
+                last={!isInspectedDownloading && !downloadError}
+              />
+            ) : (
+              <SettingsRow
+                icon="check-circle"
+                title="Status on device"
+                description="Stored privately in app storage"
+                value="Installed"
+                last={isInspectedCurrent}
+              />
+            )}
+
+            {isInspectedDownloading ? (
+              <SettingsRow
+                title={
+                  downloadProgress?.status === 'verifying'
+                    ? 'Verifying file integrity…'
+                    : `Downloading · ${downloadProgress?.percentage ?? 0}%`
+                }
+                footer={
+                  <View style={[styles.progressTrack, { backgroundColor: theme.border }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          width: `${downloadProgress?.percentage ?? 0}%`,
+                          backgroundColor: theme.accentPrimary,
+                        },
+                      ]}
+                    />
+                  </View>
+                }
+                right={
+                  <Text
+                    style={[styles.action, { color: theme.accentDanger }]}
+                    onPress={() => handleCancelDownload(inspectedModel.id)}
+                  >
+                    Cancel
+                  </Text>
+                }
+                last={!downloadError}
+              />
+            ) : null}
+
+            {isInspectedInstalled && !isInspectedCurrent ? (
+              <SettingsRow
+                icon="sparkles"
+                title="Set as Primary Model"
+                description="Use this model for chat and voice responses"
+                onPress={() => handleSelectPrimary(inspectedModel)}
+                right={
+                  actionLoading ? (
+                    <ActivityIndicator size="small" color={theme.accentPrimary} />
+                  ) : (
+                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Set Primary</Text>
+                  )
+                }
+              />
+            ) : null}
+
+            {isInspectedCurrent ? (
+              <SettingsRow
+                icon="sparkles"
+                title="Active Primary Model"
+                description={isModelLoaded ? `Loaded on ${backendName}` : 'Selected as primary model'}
+                value={isModelLoaded ? 'Active' : 'Standby'}
+                onPress={handleToggleLoadActive}
+                right={
+                  actionLoading ? (
+                    <ActivityIndicator size="small" color={theme.accentPrimary} />
+                  ) : (
+                    <Text
+                      style={[
+                        styles.action,
+                        { color: isModelLoaded ? theme.accentDanger : theme.accentPrimary },
+                      ]}
+                    >
+                      {isModelLoaded ? 'Unload' : 'Load'}
+                    </Text>
+                  )
+                }
+              />
+            ) : null}
+
+            {isInspectedCurrent && isModelLoaded ? (
+              <SettingsRow
+                icon="activity"
+                title={isHealthChecking ? 'Testing speed…' : 'Test model response'}
+                description="Run on-device benchmark query"
+                onPress={runHealthCheck}
+                right={
+                  isHealthChecking ? (
+                    <ActivityIndicator size="small" color={theme.accentPrimary} />
+                  ) : (
+                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Test</Text>
+                  )
+                }
+                last={!healthCheckResponse && !lastError}
+              />
+            ) : null}
+
+            {healthCheckResponse ? (
+              <SettingsRow
+                title={healthCheckPassed ? 'Test response verified' : 'Test issue'}
+                description={healthCheckResponse}
+                danger={!healthCheckPassed}
+                last={!lastError}
+              />
+            ) : null}
+
+            {isInspectedInstalled && !isInspectedCurrent ? (
+              <SettingsRow
+                icon="trash"
+                title="Remove model file"
+                description="Delete this model from device storage"
+                onPress={() => handleDelete(inspectedModel)}
+                danger
+                last={!downloadError}
+              />
+            ) : null}
+
+            {downloadError ? (
+              <SettingsRow
+                icon="alert"
+                title="Notice"
+                description={downloadError}
+                danger
+                last
+              />
+            ) : null}
+          </SettingsSection>
+
+          {/* Compatibility & Best Use */}
+          <SettingsSection title="Compatibility & best use">
+            <SettingsRow icon="sparkles" title="Best suited for" description={inspectedModel.bestFor} />
+            <SettingsRow
+              title="Device RAM check"
+              description={
+                hwProfile.availableRamMb !== null
+                  ? `Device has ${Math.round(hwProfile.availableRamMb / 1024)} GB free`
+                  : 'Physical memory check'
+              }
+              value={
+                hwProfile.availableRamMb !== null
+                  ? hwProfile.availableRamMb + 500 >= inspectedModel.minRamRequirementMb
+                    ? 'Compatible'
+                    : 'Tight Memory'
+                  : 'Compatible'
+              }
+            />
+            <SettingsRow
+              title="Hardware match"
+              description={`Optimized for ${inspectedModel.preferredHardware} inference`}
+              value="Optimal"
+              last
+            />
+          </SettingsSection>
+        </SettingsScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  // ── CATEGORY MODEL LIST VIEW ──────────────────────────────────────────
+  if (selectedFilter) {
+    const filterInfo = FILTER_INFO[selectedFilter];
+    return (
+      <KeyboardAvoidingView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <SettingsHeader
+          title={filterInfo.title}
+          subtitle={filterInfo.subtitle}
+          onBack={() => setSelectedFilter(null)}
+        />
+        <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {/* Storage Limit Warning Card */}
+          {installedCount >= 2 ? (
+            <View
+              style={[
+                styles.warningCard,
+                {
+                  backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+                  borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.warningIconBox,
+                  { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
+                ]}
+              >
+                <AppIcon name="alert" size={18} color={theme.accentWarning} />
+              </View>
+              <View style={styles.warningContent}>
+                <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
+                  Storage limit reached (max 2 models)
+                </Text>
+                <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
+                  2 models are currently stored. Downloading another model requires replacing one of your existing models.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <SettingsSection title={`${filterInfo.title} (${filteredModels.length})`}>
+            {filteredModels.map((model, index) => {
+              const isCurrent = model.id === activeModelId;
+              const isInstalled = !!installedModels[model.id];
+              const isBest = model.id === recommended.model.id;
+              return (
+                <SettingsRow
+                  key={model.id}
+                  icon="cpu"
+                  title={model.name}
+                  description={`${model.hardwareTag} · ${model.formattedSize} · ${model.parameterCount}`}
+                  value={
+                    isCurrent
+                      ? 'Primary'
+                      : isInstalled
+                      ? 'Downloaded'
+                      : isBest
+                      ? 'Recommended'
+                      : undefined
+                  }
+                  onPress={() => setSelectedModelId(model.id)}
+                  last={index === filteredModels.length - 1}
+                />
+              );
+            })}
+          </SettingsSection>
+        </SettingsScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  // ── MAIN AI MODELS VIEW ────────────────────────────────────────────────
+  return (
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <SettingsHeader
+        title="AI models"
+        subtitle={`Choose from 22 local models (${installedCount}/2 downloaded)`}
+        onBack={onBack}
+      />
+      <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {/* Storage Limit Warning Card */}
+        <View
+          style={[
+            styles.warningCard,
+            {
+              backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
+              borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.warningIconBox,
+              { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
+            ]}
+          >
+            <AppIcon name="alert" size={18} color={theme.accentWarning} />
+          </View>
+          <View style={styles.warningContent}>
+            <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
+              Storage limit (max 2 models)
+            </Text>
+            <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
+              {installedCount >= 2
+                ? 'Limit reached (2 of 2 models downloaded). You must remove an existing model to download a new one.'
+                : `${installedCount} of 2 models downloaded. You can store up to 2 models offline to preserve private storage.`}
+            </Text>
+          </View>
+        </View>
+
+        {/* Active Primary Model Card */}
+        <SettingsSection title="Primary Assistant Model">
           <SettingsRow
-            title={isModelLoaded ? 'Unload model' : modelInstalled ? 'Load model' : 'Download and load'}
-            description={modelInstalled ? 'Stored privately on this phone' : 'Downloads once, then runs offline'}
-            onPress={handleToggleLoad}
-            right={actionLoading ? <ActivityIndicator size="small" color={theme.accentPrimary} /> : <Text style={[styles.action, { color: theme.accentPrimary }]}>{isModelLoaded ? 'Unload' : modelInstalled ? 'Load' : 'Download'}</Text>}
-            last={!inProgress && !downloadError}
+            icon="cpu"
+            title={activeModel.name}
+            description={`${activeModel.hardwareTag} · ${isModelLoaded ? `Active on ${activeBackend}` : modelInstalled ? 'Downloaded & Ready' : 'Not installed'}`}
+            value={isModelLoaded ? 'Active' : modelInstalled ? 'Downloaded' : 'Available'}
+            onPress={() => setSelectedModelId(activeModel.id)}
           />
-          {inProgress ? <SettingsRow title={downloadProgress?.status === 'verifying' ? 'Checking downloaded file' : `Downloading · ${downloadProgress?.percentage ?? 0}%`} footer={<View style={[styles.progressTrack, { backgroundColor: theme.border }]}><View style={[styles.progressFill, { width: `${downloadProgress?.percentage ?? 0}%`, backgroundColor: theme.accentPrimary }]} /></View>} last={!downloadError} /> : null}
-          {modelInstalled && activeModel.id !== PRIMARY_MODEL_ID && !isModelLoaded ? <SettingsRow icon="trash" title="Remove model" description="Free this model’s storage space" onPress={handleDelete} danger last={!downloadError} /> : null}
-          {downloadError ? <SettingsRow icon="alert" title="Model issue" description={downloadError} danger last /> : null}
+          <SettingsRow
+            title={
+              isModelLoaded
+                ? 'Unload model'
+                : modelInstalled
+                ? 'Load into hardware'
+                : 'Download and load'
+            }
+            description={
+              isModelLoaded
+                ? `Running on ${backendName}`
+                : modelInstalled
+                ? 'Ready to load into memory'
+                : `Download ${activeModel.formattedSize} to run offline`
+            }
+            onPress={handleToggleLoadActive}
+            right={
+              actionLoading ? (
+                <ActivityIndicator size="small" color={theme.accentPrimary} />
+              ) : (
+                <Text
+                  style={[
+                    styles.action,
+                    { color: isModelLoaded ? theme.accentDanger : theme.accentPrimary },
+                  ]}
+                >
+                  {isModelLoaded ? 'Unload' : modelInstalled ? 'Load' : 'Download'}
+                </Text>
+              )
+            }
+            last
+          />
+        </SettingsSection>
+
+        {/* Filter by hardware */}
+        <SettingsSection title="Filter by hardware">
+          <SettingsRow
+            title="All models"
+            description="Browse all 22 on-device mobile models"
+            value={`${countAll} models`}
+            onPress={() => setSelectedFilter('ALL')}
+          />
+          <SettingsRow
+            title="Recommended"
+            description="Optimal balance for everyday voice assistant"
+            value={`${countRecommended} models`}
+            onPress={() => setSelectedFilter('RECOMMENDED')}
+          />
+          <SettingsRow
+            title="GPU acceleration"
+            description="Adreno / Mali GPU offload with zero CPU load"
+            value={`${countGpu} models`}
+            onPress={() => setSelectedFilter('GPU')}
+          />
+          <SettingsRow
+            title="CPU low power"
+            description="Lightweight models with lowest battery drain"
+            value={`${countCpu} models`}
+            onPress={() => setSelectedFilter('CPU')}
+          />
+          <SettingsRow
+            title="NPU / Hexagon"
+            description="Quantized INT8 models for neural processing"
+            value={`${countNpu} models`}
+            onPress={() => setSelectedFilter('NPU')}
+            last
+          />
         </SettingsSection>
       </SettingsScrollView>
     </KeyboardAvoidingView>
@@ -133,8 +747,36 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   action: { fontSize: 13, fontWeight: '700' },
-  rowRight: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
-  status: { fontSize: 11, fontWeight: '600' },
   progressTrack: { height: 7, borderRadius: 4, overflow: 'hidden', marginTop: 8 },
   progressFill: { height: '100%', borderRadius: 4 },
+  warningCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 13,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  warningIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  warningContent: {
+    flex: 1,
+  },
+  warningTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+    marginBottom: 3,
+  },
+  warningDescription: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
 });

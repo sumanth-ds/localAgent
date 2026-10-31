@@ -1,0 +1,95 @@
+import { create } from 'zustand';
+import type { HardwareAccelerationType } from '../engine/ai/HardwareAccelerationDetector';
+
+export interface BackendBenchmarkRecord {
+  backend: HardwareAccelerationType;
+  name: string;
+  isStable: boolean;
+  tokensPerSecond: number;
+  timeToFirstTokenMs: number;
+  totalDurationMs: number;
+  tokensGenerated: number;
+  error?: string;
+  timestamp: number;
+}
+
+interface InferenceTelemetryStore {
+  activeBackend: HardwareAccelerationType;
+  backendName: string;
+  userPreference: 'AUTO' | 'GPU' | 'NPU' | 'CPU';
+  lastTtftMs: number | null;
+  lastTokensPerSecond: number | null;
+  lastInferenceDurationMs: number | null;
+  totalTokensGenerated: number;
+  totalInferenceCount: number;
+  successfulInferenceCount: number;
+  failureCount: number;
+  fallbackCount: number;
+  lastFallbackReason: string | null;
+  benchmarks: Record<string, BackendBenchmarkRecord>;
+  fastestBenchmarkedBackend: HardwareAccelerationType | null;
+  isBenchmarking: boolean;
+
+  setUserPreference: (preference: 'AUTO' | 'GPU' | 'NPU' | 'CPU') => void;
+  recordInferenceMetrics: (
+    backend: HardwareAccelerationType,
+    name: string,
+    ttftMs: number,
+    tps: number,
+    durationMs: number,
+    tokensCount: number
+  ) => void;
+  recordFallback: (fromBackend: string, toBackend: string, reason: string) => void;
+  setBenchmarkResults: (
+    results: Record<string, BackendBenchmarkRecord>,
+    fastest: HardwareAccelerationType
+  ) => void;
+  setBenchmarking: (isBenchmarking: boolean) => void;
+}
+
+export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) => ({
+  activeBackend: 'CPU',
+  backendName: 'CPU Vector Engine (ARM NEON)',
+  userPreference: 'AUTO',
+  lastTtftMs: null,
+  lastTokensPerSecond: null,
+  lastInferenceDurationMs: null,
+  totalTokensGenerated: 0,
+  totalInferenceCount: 0,
+  successfulInferenceCount: 0,
+  failureCount: 0,
+  fallbackCount: 0,
+  lastFallbackReason: null,
+  benchmarks: {},
+  fastestBenchmarkedBackend: null,
+  isBenchmarking: false,
+
+  setUserPreference: (userPreference) => set({ userPreference }),
+
+  recordInferenceMetrics: (backend, name, ttftMs, tps, durationMs, tokensCount) =>
+    set((state) => ({
+      activeBackend: backend,
+      backendName: name,
+      lastTtftMs: Math.round(ttftMs),
+      lastTokensPerSecond: Number(tps.toFixed(1)),
+      lastInferenceDurationMs: Math.round(durationMs),
+      totalTokensGenerated: state.totalTokensGenerated + tokensCount,
+      totalInferenceCount: state.totalInferenceCount + 1,
+      successfulInferenceCount: state.successfulInferenceCount + 1,
+    })),
+
+  recordFallback: (fromBackend, toBackend, reason) =>
+    set((state) => ({
+      fallbackCount: state.fallbackCount + 1,
+      lastFallbackReason: `${fromBackend} -> ${toBackend}: ${reason}`,
+    })),
+
+  setBenchmarkResults: (benchmarks, fastest) =>
+    set({
+      benchmarks,
+      fastestBenchmarkedBackend: fastest,
+      isBenchmarking: false,
+    }),
+
+  setBenchmarking: (isBenchmarking) => set({ isBenchmarking }),
+}));

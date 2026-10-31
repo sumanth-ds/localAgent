@@ -146,7 +146,7 @@ export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreen
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
-        title="App Permissions"
+        title="Action permissions"
         subtitle="Choose what the assistant may do"
         onBack={onBack}
       />
@@ -176,79 +176,11 @@ const styles = StyleSheet.create({
   content: {
     padding: DesignTokens.spacing.md,
   },
-  legendCard: {
-    borderRadius: DesignTokens.borderRadius.lg,
-    padding: DesignTokens.spacing.md,
-    borderWidth: 1,
-    marginBottom: DesignTokens.spacing.lg,
-  },
-  legendTitle: {
-    ...Typography.secondary,
-    fontWeight: '700',
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 8,
-  },
-  legendText: {
-    ...Typography.secondary,
-    flex: 1,
-  },
-  section: {
-    marginBottom: DesignTokens.spacing.md,
-  },
-  sectionHeader: {
-    ...Typography.smallMeta,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginBottom: DesignTokens.spacing.sm,
-    paddingHorizontal: 4,
-  },
-  appCard: {
-    borderRadius: DesignTokens.borderRadius.lg,
-    padding: DesignTokens.spacing.md,
-    borderWidth: 1,
-    marginBottom: DesignTokens.spacing.sm,
-  },
-  appHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: DesignTokens.spacing.sm,
-  },
-  iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: DesignTokens.spacing.sm,
-  },
-  appInfo: {
-    flex: 1,
-  },
-  appTitle: {
-    ...Typography.bodyMedium,
-    fontWeight: '700',
-  },
-  appDescription: {
-    ...Typography.secondary,
-    marginTop: 2,
-  },
   segmentedContainer: {
     flexDirection: 'row',
     borderRadius: DesignTokens.borderRadius.md,
     padding: 3,
-    marginTop: 4,
+    marginTop: 6,
   },
   segmentButton: {
     flex: 1,

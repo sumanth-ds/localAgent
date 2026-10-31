@@ -1,13 +1,15 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { PrivacyBadge } from './PrivacyBadge';
+import { AppIcon } from './AppIcon';
 
 interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
   showPrivacyBadge?: boolean;
   showLogo?: boolean;
+  onBack?: () => void;
   rightAction?: {
     icon: React.ReactNode;
     onPress: () => void;
@@ -19,7 +21,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   title,
   subtitle,
   showPrivacyBadge = true,
-  showLogo = true,
+  onBack,
   rightAction,
 }) => {
   const theme = useTheme();
@@ -30,7 +32,18 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     <View style={[styles.header, { borderBottomColor: theme.border }]}>
       <View style={styles.titleColumn}>
         <View style={styles.titleRow}>
-          
+          {onBack && !rightAction && (
+            <TouchableOpacity
+              onPress={onBack}
+              style={[styles.backBtn, { backgroundColor: theme.surfaceElevated }]}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <AppIcon name="back" size={20} color={theme.textPrimary} strokeWidth={2.4} />
+            </TouchableOpacity>
+          )}
           <Text style={[styles.title, { color: theme.textPrimary }]}>{title}</Text>
           {showPrivacyBadge && (
             <View style={styles.badgeWrapper}>
@@ -68,6 +81,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     backgroundColor: 'transparent',
   },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
   titleColumn: {
     flex: 1,
     justifyContent: 'center',
@@ -75,12 +96,6 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  logo: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    marginRight: 8,
   },
   title: {
     ...Typography.screenTitle,

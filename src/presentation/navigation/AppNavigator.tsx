@@ -22,6 +22,9 @@ import { useTheme } from '../../constants/DesignTokens';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
 import { WakeWordEngine } from '../../engine/voice/WakeWordEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
+
+const overlayOrchestrator = new AIOrchestrator();
 
 const TABS: MainTabType[] = ['chat', 'voice', 'settings'];
 
@@ -188,9 +191,21 @@ export const AppNavigator: React.FC = () => {
       if (state === 'active') consumeInvocation();
     });
     const invocationSubscription = ExpoVoiceService?.addListener('onAssistantInvocation', consumeInvocation);
+    const overlaySubscription = ExpoVoiceService?.addListener?.('onOverlayQuery', async ({ query }: { query: string }) => {
+      try {
+        console.log('[AppNavigator] Overlay query received for local AI execution:', query);
+        const reply = await overlayOrchestrator.processUtterance(query, true, true);
+        await ExpoVoiceService?.sendOverlayResponse?.(reply);
+      } catch (err: any) {
+        console.error('[AppNavigator] Overlay model inference failed:', err);
+        await ExpoVoiceService?.sendOverlayResponse?.('Sorry, could not process that request.');
+      }
+    });
+
     return () => {
       subscription.remove();
       invocationSubscription?.remove();
+      overlaySubscription?.remove();
     };
   }, [handleTabChange]);
 

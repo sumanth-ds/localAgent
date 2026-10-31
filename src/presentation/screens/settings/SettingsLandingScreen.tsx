@@ -7,8 +7,17 @@ import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
 export type SettingsCategoryKey =
-  | 'general' | 'llm-model' | 'model-health' | 'skills-hub' | 'performance'
-  | 'appearance' | 'privacy-security' | 'app-permissions' | 'storage' | 'about' | 'memory';
+  | 'general'
+  | 'llm-model'
+  | 'model-health'
+  | 'skills-hub'
+  | 'performance'
+  | 'appearance'
+  | 'privacy-security'
+  | 'app-permissions'
+  | 'storage'
+  | 'about'
+  | 'memory';
 
 interface SettingsLandingScreenProps {
   onSelectCategory: (category: SettingsCategoryKey) => void;
@@ -30,19 +39,15 @@ const GROUPS: SettingsGroup[] = [
   {
     title: 'Assistant',
     items: [
-      { key: 'llm-model', icon: 'cpu', title: 'AI model', description: 'Choose or manage the on-device model' },
+      { key: 'llm-model', icon: 'cpu', title: 'AI model', description: 'Choose model, check status and diagnostics' },
       { key: 'skills-hub', icon: 'apps', title: 'Skills', description: 'Notes, reminders, files, translation and more' },
-      { key: 'model-health', icon: 'activity', title: 'Model status', description: 'Check model health and response speed' },
       { key: 'general', icon: 'mic', title: 'Voice', description: 'Wake word and spoken replies' },
     ],
   },
   {
     title: 'Privacy & data',
     items: [
-      { key: 'privacy-security', icon: 'shield', title: 'Privacy', description: 'Review data use and privacy activity' },
-      { key: 'app-permissions', icon: 'shield', title: 'App permissions', description: 'Choose which actions need your approval' },
-      { key: 'memory', icon: 'database', title: 'Saved memory', description: 'Review or remove facts saved by the assistant' },
-      { key: 'storage', icon: 'hard-drive', title: 'Storage', description: 'Manage models and saved conversations' },
+      { key: 'privacy-security', icon: 'shield', title: 'Privacy', description: 'Network activity, saved memories, permissions and audit logs' },
     ],
   },
   {

@@ -1,5 +1,9 @@
 package expo.modules.voiceservice
 
+import android.app.ActivityManager
+import android.os.Environment
+import android.os.StatFs
+import android.os.Build
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -27,6 +31,14 @@ import java.util.concurrent.Executor
 import java.util.UUID
 
 class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
+    companion object {
+        private var instance: ExpoVoiceServiceModule? = null
+
+        fun dispatchOverlayQuery(query: String) {
+            instance?.sendEvent("onOverlayQuery", mapOf("query" to query))
+        }
+    }
+
     private var isMuted = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -107,6 +119,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         )
 
         OnCreate {
+            instance = this@ExpoVoiceServiceModule
             mainHandler.post { ensureTts() }
             val context = appContext.reactContext
             if (context != null && wakeBroadcastReceiver == null) {
@@ -133,6 +146,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         OnDestroy {
+            if (instance == this@ExpoVoiceServiceModule) instance = null
             appContext.reactContext?.let { context ->
                 try { wakeBroadcastReceiver?.let { context.unregisterReceiver(it) } } catch (_: Exception) {}
                 wakeBroadcastReceiver = null
@@ -372,6 +386,65 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 false
             }
         }.runOnQueue(Queues.MAIN)
+
+                AsyncFunction("getDeviceHardwareInfo") {
+            val context = appContext.reactContext ?: return@AsyncFunction emptyMap<String, Any>()
+            
+            // Real Memory metrics
+            val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            actManager?.getMemoryInfo(memInfo)
+            val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).toInt()
+            val availableRamMb = (memInfo.availMem / (1024L * 1024L)).toInt()
+            val isLowMem = memInfo.lowMemory
+
+            // Real Storage metrics
+            val dataDir = Environment.getDataDirectory()
+            val stat = StatFs(dataDir.path)
+            val blockSize = stat.blockSizeLong
+            val totalStorageMb = ((stat.blockCountLong * blockSize) / (1024L * 1024L)).toInt()
+            val availableStorageMb = ((stat.availableBlocksLong * blockSize) / (1024L * 1024L)).toInt()
+
+            // Real CPU metrics
+            val cpuCores = Runtime.getRuntime().availableProcessors()
+            val cpuArch = if (Build.SUPPORTED_ABIS.isNotEmpty()) Build.SUPPORTED_ABIS[0] else "arm64-v8a"
+            val supportedAbis = Build.SUPPORTED_ABIS.toList()
+            val socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else Build.HARDWARE
+            val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else Build.MANUFACTURER
+            val brand = Build.BRAND
+            val model = Build.MODEL
+            val device = Build.DEVICE
+
+            // OS metrics
+            val osVersion = "Android " + Build.VERSION.RELEASE
+            val apiLevel = Build.VERSION.SDK_INT
+            val securityPatch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Build.VERSION.SECURITY_PATCH else "N/A"
+
+            mapOf(
+                "totalRamMb" to totalRamMb,
+                "availableRamMb" to availableRamMb,
+                "isLowMemory" to isLowMem,
+                "totalStorageMb" to totalStorageMb,
+                "availableStorageMb" to availableStorageMb,
+                "cpuCores" to cpuCores,
+                "cpuArchitecture" to cpuArch,
+                "supportedAbis" to supportedAbis,
+                "socModel" to (socModel ?: ""),
+                "socManufacturer" to (socManufacturer ?: ""),
+                "deviceBrand" to (brand ?: ""),
+                "deviceModel" to (model ?: ""),
+                "deviceName" to (device ?: ""),
+                "osVersion" to osVersion,
+                "apiLevel" to apiLevel,
+                "securityPatch" to securityPatch
+            )
+        }
+
+AsyncFunction("sendOverlayResponse") { response: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            AssistantOverlayManager.displayAndSpeakResponse(context, response)
+            true
+        }
 
         AsyncFunction("setSpeechRecognitionLanguage") { language: String ->
             val context = appContext.reactContext ?: return@AsyncFunction false
