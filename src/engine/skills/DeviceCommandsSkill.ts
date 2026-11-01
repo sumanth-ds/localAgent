@@ -26,7 +26,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
   description = 'Control permitted hardware features with proper validation, execution, and verification layers.';
   category = 'device' as const;
   supportedActions = ['torch', 'battery', 'wifi', 'hotspot', 'mobile_data', 'bluetooth', 'volume', 'brightness'];
-  requiredPermissions = ['android.permission.CAMERA'];
+  requiredPermissions: string[] = [];
   securityTier = 2 as const;
   schema = DeviceCommandsParamsSchema;
 

@@ -6,6 +6,7 @@ import {
   FlatList,
   ScrollView,
   TextInput,
+  Image,
   TouchableOpacity,
   KeyboardAvoidingView,
   Keyboard,
@@ -36,6 +37,9 @@ import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { NativeSpeechEngine, type STTState } from '../../engine/voice/NativeSpeechEngine';
 import * as DocumentPicker from 'expo-document-picker';
 import { extractDocumentText, SUPPORTED_DOCUMENT_FORMATS } from '../../engine/documents/DocumentTextExtractor';
+import { persistPickedAttachment, removePersistedAttachment } from '../../engine/documents/ChatAttachmentStorage';
+import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
+import type { ChatAttachment } from '../../types/attachments';
 
 const orchestrator = new AIOrchestrator();
 const speechEngine = NativeSpeechEngine.getInstance();
@@ -72,7 +76,7 @@ export const ChatScreen: React.FC<{
   const [isGenerating, setIsGenerating] = useState(false);
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
-  const [selectedDocument, setSelectedDocument] = useState<{ name: string; content: string } | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<{ attachment: ChatAttachment; content: string; processingError?: string } | null>(null);
   const [isReadingDocument, setIsReadingDocument] = useState(false);
   const allSkills = useMemo(() => SkillRegistry.getInstance().getAllSkills(), []);
   const slashSkillQuery = inputText.startsWith('/')
@@ -188,15 +192,22 @@ export const ChatScreen: React.FC<{
   const handleSend = useCallback(
     async (textOverride?: string, fromVoice = false) => {
       const typedPrompt = (textOverride || inputText).trim();
+      const attachment = selectedDocument?.attachment;
+      const attachmentContext = selectedDocument
+        ? selectedDocument.content
+          ? `\n\nExtracted text from ${attachment?.originalName}:\n${selectedDocument.content}`
+          : `\n\nThe file "${attachment?.originalName}" is attached. ${selectedDocument.processingError || 'Its contents could not be extracted on this device; do not claim to have analyzed the file.'}`
+        : '';
       const prompt = selectedDocument
-        ? `${typedPrompt || 'Summarize this document'}\n\nDocument (${selectedDocument.name}):\n${selectedDocument.content}`
+        ? `${typedPrompt || 'Analyze the attached file'}${attachmentContext}`
         : typedPrompt;
       if (!prompt || isGenerating) return;
 
       // 1. Add user message
       addMessage({
         sender: 'user',
-        text: selectedDocument ? `${typedPrompt || 'Summarize this document'}\n\nðŸ“„ ${selectedDocument.name}` : prompt,
+        text: typedPrompt || (attachment ? `Attached ${attachment.originalName}` : prompt),
+        attachments: attachment ? [{ ...attachment, status: 'attached' }] : undefined,
       });
 
       if (!textOverride) {
@@ -285,6 +296,7 @@ export const ChatScreen: React.FC<{
 
   const handleChooseDocument = useCallback(async () => {
     if (isReadingDocument || isGenerating) return;
+    const previousAttachment = selectedDocument?.attachment;
     try {
       const picked = await DocumentPicker.getDocumentAsync({
         type: ['*/*', 'image/*'],
@@ -294,20 +306,40 @@ export const ChatScreen: React.FC<{
       if (picked.canceled || !picked.assets?.[0]) return;
       const file = picked.assets[0];
       setIsReadingDocument(true);
-      const content = await extractDocumentText(file.uri, file.name, file.size);
-      setSelectedDocument({ name: file.name, content });
+      const attachment = await persistPickedAttachment(file);
+      if (previousAttachment && previousAttachment.id !== attachment.id) {
+        void removePersistedAttachment(previousAttachment).catch((error: unknown) => {
+          console.warn('[ChatScreen] Could not replace the previous draft attachment:', error);
+        });
+      }
+      setSelectedDocument({ attachment: { ...attachment, status: 'processing' }, content: '' });
+      let content = '';
+      let processingError: string | undefined;
+      if (['image', 'pdf', 'document', 'spreadsheet', 'text'].includes(attachment.type)) {
+        try {
+          content = await extractDocumentText(attachment.localUri, attachment.originalName, attachment.size);
+        } catch (error) {
+          processingError = error instanceof Error ? error.message : 'Local text extraction failed.';
+        }
+      } else {
+        processingError = 'This file type can be attached, but this model cannot analyze its contents.';
+      }
+      setSelectedDocument({
+        attachment: { ...attachment, status: 'ready' },
+        content,
+        processingError,
+      });
     } catch (error: any) {
       const message = error?.message || 'Try another file or a text based format.';
-      setSelectedDocument(null);
       // Keep feedback in the chat UI so users can recover without a blocking alert.
       addMessage({ sender: 'assistant', text: `I couldnâ€™t read that document. ${message}` });
     } finally {
       setIsReadingDocument(false);
     }
-  }, [isReadingDocument, isGenerating, addMessage]);
+  }, [isReadingDocument, isGenerating, selectedDocument, addMessage]);
 
   const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
-  const canSend = slashSkillQuery === null && (!!inputText.trim() || !!selectedDocument) && !isGenerating;
+  const canSend = slashSkillQuery === null && (!!inputText.trim() || !!selectedDocument) && !isGenerating && !isReadingDocument;
   const messageInput = (
     <TextInput
       style={[
@@ -556,12 +588,26 @@ export const ChatScreen: React.FC<{
           )}
           {selectedDocument && (
             <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
-              <View style={[styles.fileBadge, { backgroundColor: theme.activeTabBg }]}><AppIcon name="file-text" size={18} color={theme.accentPrimary} /></View>
+              {selectedDocument.attachment.type === 'image' ? (
+                <Image source={{ uri: selectedDocument.attachment.localUri }} style={styles.attachmentThumbnail} resizeMode="cover" />
+              ) : (
+                <View style={[styles.fileBadge, { backgroundColor: theme.activeTabBg }]}><AppIcon name="file-text" size={18} color={theme.accentPrimary} /></View>
+              )}
               <View style={styles.documentChipText}>
-                <Text style={[styles.documentName, { color: theme.textPrimary }]} numberOfLines={1}>{selectedDocument.name}</Text>
-                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>Attached Â· ready to analyze</Text>
+                <Text style={[styles.documentName, { color: theme.textPrimary }]} numberOfLines={1}>{selectedDocument.attachment.originalName}</Text>
+                <Text style={[styles.documentSub, { color: theme.textSecondary }]}>
+                  {selectedDocument.attachment.status === 'processing' ? 'Processing locally…' :
+                    selectedDocument.processingError ? 'Attached · contents unavailable' :
+                      `${formatAttachmentSize(selectedDocument.attachment.size)} · ready`}
+                </Text>
               </View>
-              <TouchableOpacity onPress={() => setSelectedDocument(null)} accessibilityLabel="Remove selected document">
+              <TouchableOpacity onPress={() => {
+                const current = selectedDocument;
+                setSelectedDocument(null);
+                void removePersistedAttachment(current.attachment).catch((error: unknown) => {
+                  console.warn('[ChatScreen] Could not remove draft attachment:', error);
+                });
+              }} accessibilityLabel="Remove selected document">
                 <AppIcon name="close" size={18} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -736,6 +782,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   fileBadge: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  attachmentThumbnail: { width: 56, height: 48, borderRadius: 10, backgroundColor: '#17191F' },
   documentChipText: { flex: 1 },
   documentName: { fontSize: 13, fontWeight: '600' },
   documentSub: { fontSize: 11, marginTop: 2 },

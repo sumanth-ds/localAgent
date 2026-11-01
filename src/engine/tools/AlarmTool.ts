@@ -14,16 +14,12 @@ export const AlarmTool: AgentTool<z.infer<typeof AlarmSchema>> = {
   securityTier: 2, // Reversible state change
   schema: AlarmSchema,
   async execute(params, context: ToolContext) {
-    if (ExpoAgentTools) {
-      try {
-        return await ExpoAgentTools.executeTool('set_alarm', JSON.stringify(params));
-      } catch (e: any) {
-        console.warn('Native alarm invocation failed, fallback to simulated state:', e);
-      }
+    if (!ExpoAgentTools) {
+      throw new Error('Alarm control is unavailable on this device. No alarm was set.');
     }
-    return {
-      status: 'success',
-      message: `Alarm set for ${params.hour}:${params.minutes.toString().padStart(2, '0')} (${params.label})`,
-    };
+    const rawResult = await ExpoAgentTools.executeTool('set_alarm', JSON.stringify(params));
+    const result = JSON.parse(rawResult) as { status?: string; message?: string };
+    if (result.status !== 'success') throw new Error(result.message || 'The device did not confirm the alarm. No success is reported.');
+    return result;
   },
 };

@@ -76,9 +76,7 @@ export const useBiometricAuthStore = create<BiometricAuthState>((set, get) => ({
       const enrollmentChanged = service.isKeyInvalidated();
       const initialLocked = config.appLockEnabled;
 
-      if (config.hideInAppSwitcher) {
-        service.setAppSwitcherProtection(true);
-      }
+      service.setAppSwitcherProtection(!__DEV__ && config.hideInAppSwitcher);
 
       service.setAppLocked(initialLocked);
 
@@ -255,7 +253,7 @@ export const useBiometricAuthStore = create<BiometricAuthState>((set, get) => ({
       requireAuthForSensitiveActions: get().requireAuthForSensitiveActions,
     };
     await SecureStore.setItemAsync(BIOMETRIC_CONFIG_KEY, JSON.stringify(nextConfig));
-    service.setAppSwitcherProtection(enabled);
+    service.setAppSwitcherProtection(!__DEV__ && enabled);
     set({ hideInAppSwitcher: enabled });
   },
 

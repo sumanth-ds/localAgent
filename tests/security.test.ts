@@ -10,6 +10,7 @@ import { buildToolSchemasDescription } from '../src/engine/tools/ToolDiscovery';
 import { parseCalendarTime } from '../src/engine/skills/CalendarTime';
 import { usePrivacyAuditStore } from '../src/state/usePrivacyAuditStore';
 import { calculatePercentile } from '../src/engine/ai/LatencyMetrics';
+import { resolveSkillAction } from '../src/engine/tools/ToolManifest';
 
 test('Tier 3 policy requires explicit user confirmation', () => {
   assert.equal(requiresExplicitConfirmation(3, false), true);
@@ -75,6 +76,23 @@ test('email draft tool is discoverable and explicitly described as unsent pendin
   assert.equal(requiresSkillActionConfirmation('email', 'compose', 3, false), true);
   assert.equal(requiresSkillActionConfirmation('email', 'compose', 3, true), false);
 });
+
+test('canonical tool IDs and explicit aliases resolve without guessing ambiguous skills', () => {
+  const skills = [
+    { id: 'reminders' as const, name: 'Reminders', supportedActions: ['create', 'list', 'cancel'] },
+    { id: 'email' as const, name: 'Email Draft', supportedActions: ['compose'] },
+    { id: 'notes' as const, name: 'Notes', supportedActions: ['create', 'list', 'delete'] },
+  ];
+
+  assert.equal(resolveSkillAction('reminders.create', {}, skills)?.skillId, 'reminders');
+  assert.equal(resolveSkillAction('create_reminder', {}, skills)?.action, 'create');
+  assert.equal(resolveSkillAction('reminders', { action: 'list' }, skills)?.action, 'list');
+  assert.equal(resolveSkillAction('reminder', {}, skills), null);
+  assert.equal(resolveSkillAction('composeEmail', {}, skills)?.skillId, 'email');
+  assert.equal(resolveSkillAction('email.compose', {}, skills)?.action, 'compose');
+  assert.equal(resolveSkillAction('notes', { action: 'delete' }, skills)?.action, 'delete');
+});
+
 
 test('end-to-end latency percentiles use bounded nearest-rank samples', () => {
   assert.equal(calculatePercentile([], 0.5), null);

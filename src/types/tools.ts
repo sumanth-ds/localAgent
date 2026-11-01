@@ -6,6 +6,7 @@ export interface ToolContext {
   sessionId: string;
   timestamp: number;
   isConfirmedByUser: boolean;
+  contentRefinementAllowed?: boolean;
   signal?: AbortSignal;
 }
 

@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { ensureAndroidPermissions } from '../../engine/security/AndroidPermissionManager';
 
 export const OnboardingScreen: React.FC = () => {
   const [step, setStep] = useState(1);
+  const [permissionStatus, setPermissionStatus] = useState<'not_requested' | 'requesting' | 'granted' | 'denied'>('not_requested');
+  const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const { setOnboarded } = useSettingsStore();
   const theme = useTheme();
 
@@ -52,7 +55,38 @@ export const OnboardingScreen: React.FC = () => {
             </Text>
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
               <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Microphone permission</Text>
-              <Text style={[styles.cardSub, { color: theme.textMuted }]}>You can change this in Android settings at any time.</Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>Only needed for voice input and wake phrase. Text chat stays available if you skip or deny it.</Text>
+              <TouchableOpacity
+                style={[styles.permissionButton, { backgroundColor: theme.accentPrimary }]}
+                onPress={async () => {
+                  setPermissionStatus('requesting');
+                  setPermissionMessage(null);
+                  try {
+                    const result = await ensureAndroidPermissions(['android.permission.RECORD_AUDIO']);
+                    setPermissionStatus(result.granted ? 'granted' : 'denied');
+                    setPermissionMessage(result.granted
+                      ? 'Microphone access granted.'
+                      : result.message || 'Microphone access was not granted. Voice features can be enabled later.');
+                  } catch (error) {
+                    setPermissionStatus('denied');
+                    setPermissionMessage(error instanceof Error ? error.message : 'Could not verify microphone permission.');
+                  }
+                }}
+                disabled={permissionStatus === 'requesting'}
+                accessibilityRole="button"
+                accessibilityLabel="Request microphone permission"
+              >
+                {permissionStatus === 'requesting'
+                  ? <ActivityIndicator size="small" color={theme.primaryActionText} />
+                  : <Text style={[styles.permissionButtonText, { color: theme.primaryActionText }]}>
+                    {permissionStatus === 'granted' ? 'Microphone allowed' : 'Allow microphone for voice'}
+                  </Text>}
+              </TouchableOpacity>
+              {permissionMessage ? (
+                <Text style={[styles.cardSub, { color: permissionStatus === 'denied' ? theme.accentWarning : theme.textSecondary }]}>
+                  {permissionMessage}
+                </Text>
+              ) : null}
             </View>
           </View>
         )}
@@ -177,6 +211,8 @@ const styles = StyleSheet.create({
     color: DesignTokens.colors.textMuted,
     fontSize: 12,
   },
+  permissionButton: { minHeight: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14 },
+  permissionButtonText: { fontSize: 13, fontWeight: '700' },
   micCircle: {
     alignSelf: 'center',
     width: 140,

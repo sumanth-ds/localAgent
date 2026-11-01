@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { ToolInvocationRecord } from '../types/tools';
 import type { AgentActionPayload } from '../types/agentControl';
+import type { ChatAttachment } from '../types/attachments';
 import { LocalConversationRepository } from '../engine/storage/LocalConversationRepository';
+import { removePersistedAttachment } from '../engine/documents/ChatAttachmentStorage';
 
 export interface ChatMessageItem {
   id: string;
@@ -13,6 +15,7 @@ export interface ChatMessageItem {
   retryPrompt?: string;
   toolInvocations?: ToolInvocationRecord[];
   actionPayload?: AgentActionPayload;
+  attachments?: ChatAttachment[];
 }
 
 export interface Conversation {
@@ -251,7 +254,14 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
 
   deleteConversation: (id: string) => {
     const { conversations, activeConversationId } = get();
+    const deletedConversation = conversations.find((conversation) => conversation.id === id);
     const remaining = conversations.filter((c) => c.id !== id);
+    const orphanedAttachments = deletedConversation?.messages.flatMap((message) => message.attachments || []) || [];
+    if (orphanedAttachments.length > 0) {
+      void Promise.all(orphanedAttachments.map(removePersistedAttachment)).catch((error: unknown) => {
+        console.warn('[Conversations] Could not remove deleted conversation attachments:', error);
+      });
+    }
 
     let nextActiveId = activeConversationId;
     let nextMessages = get().activeMessages;

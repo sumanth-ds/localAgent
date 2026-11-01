@@ -5,6 +5,7 @@ import { type IconName } from '../../components/AppIcon';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { diagnosticsEnabled } from '../../../config/featureFlags';
 
 export type SettingsCategoryKey =
   | 'general'
@@ -18,7 +19,8 @@ export type SettingsCategoryKey =
   | 'storage'
   | 'about'
   | 'memory'
-  | 'audit-log';
+  | 'audit-log'
+  | 'debug-tools';
 
 interface SettingsLandingScreenProps {
   onSelectCategory: (category: SettingsCategoryKey) => void;
@@ -63,12 +65,18 @@ const GROUPS: SettingsGroup[] = [
 
 export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({ onSelectCategory }) => {
   const theme = useTheme();
+  const groups = diagnosticsEnabled
+    ? [...GROUPS, {
+        title: 'Development',
+        items: [{ key: 'debug-tools' as const, icon: 'activity' as const, title: 'Tool diagnostics', description: 'Registry health, execution errors, and attachment state' }],
+      }]
+    : GROUPS;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       <SettingsHeader title="Settings" subtitle="Manage your assistant, privacy, and preferences" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {GROUPS.map((group) => (
+        {groups.map((group) => (
           <SettingsSection key={group.title} title={group.title}>
             {group.items.map((item, index) => (
               <SettingsRow

@@ -107,15 +107,31 @@ export class SkillRegistry {
   /**
    * Legacy deterministic intent classification for backward compatibility.
    */
-  private classifyIntentLegacy(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+  private classifyIntentLegacy(rawUtterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+    const attachment = rawUtterance.match(/\n\nExtracted text from [^:\n]+:\n([\s\S]*)$/);
+    const utterance = attachment ? rawUtterance.slice(0, attachment.index).trim() : rawUtterance;
+    const attachedContent = attachment?.[1]?.trim();
     const lower = utterance.toLowerCase().trim();
 
     if (/\b(?:draft|compose|write|send)\s+(?:an?\s+)?e-?mail\b/.test(lower)) {
       const recipient = utterance.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i)?.[0];
       if (recipient) {
         const subject = utterance.match(/\bsubject\s*[:=]?\s*(.+?)(?=\s+\b(?:saying|body|message)\b|$)/i)?.[1]?.trim() || '';
-        const body = utterance.match(/\b(?:saying|body|message)\s*[:=]?\s*(.+)$/i)?.[1]?.trim() || '';
-        return { skillId: 'email', action: 'compose', params: { to: recipient, subject, body } };
+        const body = utterance.match(/\b(?:saying|body|message)\s*[:=]?\s*(.+)$/i)?.[1]?.trim() || attachedContent || '';
+        const refineBody = /\b(?:professionally|professional(?:ly)?|rewrite|rephrase|proofread|improve|correct grammar|fix grammar)\b/i.test(utterance);
+        return {
+          skillId: 'email',
+          action: 'compose',
+          params: {
+            to: recipient,
+            subject,
+            body,
+            refineBody,
+            refinementInstruction: refineBody
+              ? 'Professionally refine the email body while preserving all facts, dates, amounts, names, and commitments.'
+              : undefined,
+          },
+        };
       }
     }
 
@@ -220,7 +236,7 @@ export class SkillRegistry {
 
     // 7. Meeting Notes
     if (lower.includes('meeting note') || lower.includes('meeting transcript') || lower.includes('minutes of')) {
-      const raw = utterance.replace(/.*(?:turn|convert|summarize|extract)?\s*(?:this|the)?\s*(?:meeting|transcript)\s*(?:into|to|as)?\s*/i, '').trim();
+      const raw = attachedContent || utterance.replace(/.*(?:turn|convert|summarize|extract)?\s*(?:this|the)?\s*(?:meeting|transcript)\s*(?:into|to|as)?\s*/i, '').trim();
       return { skillId: 'meeting_notes', action: 'structure', params: { transcript: raw || utterance, title: 'Meeting Notes' } };
     }
 
@@ -228,25 +244,56 @@ export class SkillRegistry {
     if (lower.includes('translate') || lower.includes('in hindi') || lower.includes('in spanish') || lower.includes('in french')) {
       const langMatch = lower.match(/(?:into|to|in)\s+([a-z]+)\s*$/i);
       const target = langMatch?.[1] || 'Hindi';
-      const textToTranslate = utterance
+      const textToTranslate = attachedContent || utterance
         .replace(/^.*?\btranslate\b\s*(?:this\s*)?(?:message|text)?\s*/i, '')
         .replace(/\s+(?:into|to|in)\s+[a-z]+\s*$/i, '')
         .replace(/^[:,-]\s*/, '')
         .trim();
-      return { skillId: 'translation', action: 'translate', params: { text: textToTranslate || utterance, targetLanguage: target } };
+      return { skillId: 'translation', action: 'translate', params: { text: textToTranslate, targetLanguage: target } };
     }
 
     // 9. Writing Assistant
-    if (lower.includes('rewrite') || lower.includes('proofread') || lower.includes('draft email') || lower.includes('draft a message')) {
-      const style = lower.includes('professionally') || lower.includes('professional') ? 'professional' : lower.includes('casual') ? 'casual' : lower.includes('concise') ? 'concise' : 'formal';
-      const clean = utterance.replace(/.*(?:rewrite|draft|proofread)\s*(?:this|an)?\s*(?:email|message)?\s*(?:professionally|casually|concisely)?\s*[:,-]?\s*/i, '').trim();
-      return { skillId: 'writing_assistant', action: 'rewrite', params: { text: clean || utterance, style } };
+    const contentSeparator = utterance.indexOf(':');
+    const directive = contentSeparator >= 0 ? utterance.slice(0, contentSeparator).trim() : utterance;
+    const directiveLower = directive.toLowerCase();
+    if (/\b(?:rewrite|rephrase|improve|proofread|professionalize|simplify|shorten|shorter|expand|correct grammar|fix grammar|trim whitespace|remove extra spaces|normalize line endings|capitalize first letter|normalize punctuation|draft (?:an? )?(?:email|message)|make (?:this )?(?:note|email|message|text )?(?:more )?(?:professional|formal|friendly|concise|shorter|simpler))\b/i.test(directive)) {
+      const style = directiveLower.includes('professional') ? 'professional' : directiveLower.includes('casual') || directiveLower.includes('friendly') ? 'casual' : directiveLower.includes('concise') || directiveLower.includes('shorter') ? 'concise' : 'formal';
+      const operation = /\b(?:proofread|correct grammar|fix grammar)\b/i.test(directive)
+        ? 'GRAMMAR_FIX'
+        : /\b(?:trim whitespace|remove extra spaces|normalize line endings|capitalize first letter|normalize punctuation)\b/i.test(directive)
+          ? 'GRAMMAR_FIX'
+        : /\b(?:shorten|shorter|concise)\b/i.test(directive)
+          ? 'SHORTEN'
+          : /\bsimplify\b/i.test(directive)
+            ? 'SIMPLIFY'
+            : /\bexpand\b/i.test(directive)
+              ? 'EXPAND'
+              : /\b(?:professionalize|professionally|professional)\b/i.test(directive)
+                ? 'PROFESSIONALIZE'
+                : /\brephrase\b/i.test(directive) ? 'REPHRASE' : 'REWRITE';
+      const instructionPrefix = /^(?:please\s+)?(?:(?:rewrite|rephrase|improve|proofread|professionalize|simplify|shorten|expand|correct grammar|fix grammar|trim whitespace|remove extra spaces|normalize line endings|capitalize first letter|normalize punctuation)\s+(?:this\s+)?(?:note|email|message|text)?\s*(?:more\s+)?(?:professionally|professional|formally|formal|casually|friendly|concisely|concise|shorter|simpler)?|make\s+(?:this\s+)?(?:note|email|message|text)?\s*(?:more\s+)?(?:professional|formal|friendly|concise|shorter|simpler)|(?:draft\s+(?:an?\s+)?(?:email|message)))\s*[:,-]?\s*/i;
+      const clean = attachedContent || utterance.replace(instructionPrefix, '').trim();
+      if (!clean) return null;
+      const instruction = contentSeparator >= 0
+        ? utterance.slice(0, contentSeparator).trim()
+        : utterance;
+      const action = /\bdraft (?:an? )?(?:email|message)\b/i.test(utterance) ? 'draft' : 'rewrite';
+      return {
+        skillId: 'writing_assistant',
+        action,
+        params: {
+          text: clean || utterance,
+          style,
+          operation,
+          instruction,
+        },
+      };
     }
 
     // 10. Document Summarization
     if (/\b(summarize|summary)\b/.test(lower) && !/\b(find|search|list|locate)\b/.test(lower)) {
       const clean = utterance.replace(/^.*?\b(?:summarize|summary)\b\s*(?:this\s*)?(?:pdf|document|file|text)?\s*[:,-]?\s*/i, '').trim();
-      return { skillId: 'document_summary', action: 'summarize', params: { content: clean, fileName: 'Document' } };
+      return { skillId: 'document_summary', action: 'summarize', params: { content: attachedContent || clean, fileName: 'Document' } };
     }
 
     // 11. Contacts
@@ -333,7 +380,10 @@ export class SkillRegistry {
       };
     }
 
-    const permissionResult = await ensureAndroidPermissions(skill.requiredPermissions);
+    const requiredPermissions = id === 'device_commands' && action === 'torch'
+      ? ['android.permission.CAMERA']
+      : skill.requiredPermissions;
+    const permissionResult = await ensureAndroidPermissions(requiredPermissions);
     if (!permissionResult.granted) {
       return {
         success: false,

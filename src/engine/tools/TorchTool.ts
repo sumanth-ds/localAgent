@@ -18,16 +18,12 @@ export const TorchTool: AgentTool<z.infer<typeof TorchSchema>> = {
   securityTier: 2,
   schema: TorchSchema,
   async execute(params) {
-    if (ExpoAgentTools) {
-      try {
-        return await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify(params));
-      } catch (e: any) {
-        console.warn('Native torch invocation failed, fallback to simulated state:', e);
-      }
+    if (!ExpoAgentTools) {
+      throw new Error('Flashlight control is unavailable on this device. No change was made.');
     }
-    return {
-      status: 'success',
-      torchEnabled: params.enabled,
-    };
+    const rawResult = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify(params));
+    const result = JSON.parse(rawResult) as { status?: string; message?: string; torchEnabled?: boolean };
+    if (result.status !== 'success') throw new Error(result.message || 'The device did not confirm the flashlight change.');
+    return result;
   },
 };

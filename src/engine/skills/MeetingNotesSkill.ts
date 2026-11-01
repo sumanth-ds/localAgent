@@ -4,6 +4,7 @@ import { useTasksStore } from '../../state/useTasksStore';
 import { useNotesStore } from '../../state/useNotesStore';
 import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { z } from 'zod';
+import { ContentRefinementEngine } from '../content/ContentRefinementEngine';
 
 const MeetingNotesParamsSchema = z.object({
   transcript: z.coerce.string(),
@@ -21,7 +22,11 @@ export class MeetingNotesSkill extends BaseSkill<z.infer<typeof MeetingNotesPara
   securityTier = 2 as const;
   schema = MeetingNotesParamsSchema;
 
-  protected async handleAction(action: string, params: z.infer<typeof MeetingNotesParamsSchema>): Promise<SkillActionResult> {
+  protected async handleAction(
+    action: string,
+    params: z.infer<typeof MeetingNotesParamsSchema>,
+    context?: import('../../types/tools').ToolContext,
+  ): Promise<SkillActionResult> {
     const raw = (params.transcript || '').trim();
     if (!raw) {
       return {
@@ -31,31 +36,37 @@ export class MeetingNotesSkill extends BaseSkill<z.infer<typeof MeetingNotesPara
       };
     }
 
-    const runtime = RuntimeFactory.getRuntime();
-    const prompt = `<|im_start|>system
-You are an executive meeting secretary. Transform the following transcript into:
-1. SUMMARY (2-3 sentences)
-2. DECISIONS (Bullet points)
-3. ACTION ITEMS (List each actionable task with responsible owner)
-<|im_end|>
-<|im_start|>user
-Meeting Topic: ${params.title}
-Transcript:
-${raw.slice(0, 1500)}
-<|im_end|>
-<|im_start|>assistant
-`;
-
-    let formattedOutput = '';
-    try {
-      formattedOutput = (await runtime.generate(prompt, {})).trim();
-    } catch (_) {
-      // Deterministic fallback
-      formattedOutput = `**Summary:** Meeting discussed project milestones.\n\n**Decisions:**\n• Proceed with current timeline.\n\n**Action Items:**\n• Complete action items from transcript.`;
+    const result = await ContentRefinementEngine.getInstance().refine({
+      skillId: this.id,
+      action,
+      operation: 'SUMMARIZE',
+      content: raw,
+      instruction: `Structure these meeting notes titled "${params.title}" as a concise summary, decisions, and action items. Do not invent owners, decisions, or tasks.`,
+      userRequested: context?.contentRefinementAllowed ?? true,
+    }, RuntimeFactory.getRuntime(), context?.signal);
+    if (!result.decision.required) {
+      return {
+        success: false,
+        message: 'No meeting-note transformation was explicitly requested; the transcript was not changed or saved.',
+        error: 'REFINEMENT_NOT_REQUESTED',
+        data: result.transformation,
+      };
+    }
+    if (result.status === 'fallback') {
+      return {
+        success: false,
+        message: `I couldn't safely structure these meeting notes, so I did not save or create tasks. The original transcript is unchanged. ${result.error || ''}`.trim(),
+        error: 'REFINEMENT_FALLBACK',
+        data: result.transformation,
+      };
     }
 
-    // Save as persistent note
-    useNotesStore.getState().addNote(params.title, formattedOutput, ['meeting', 'minutes']);
+    const formattedOutput = result.transformation.transformed;
+    useNotesStore.getState().addNote(
+      params.title,
+      `## Structured meeting notes\n${formattedOutput}\n\n## Original transcript\n${raw}`,
+      ['meeting', 'minutes'],
+    );
 
     // Extract action items into real tasks if requested or by default
     const actionItemLines = formattedOutput
@@ -63,7 +74,7 @@ ${raw.slice(0, 1500)}
       .filter((line) => line.trim().startsWith('•') || line.trim().startsWith('-') || /^\d+\./.test(line.trim()));
 
     const createdTasks = [];
-    if (params.autoCreateTasks || actionItemLines.length > 0) {
+    if (params.autoCreateTasks) {
       const tasksStore = useTasksStore.getState();
       for (const item of actionItemLines.slice(0, 3)) {
         const cleanTitle = item.replace(/^[•\-\d.\s]+/, '').trim();
@@ -77,7 +88,7 @@ ${raw.slice(0, 1500)}
     return {
       success: true,
       message: `${formattedOutput}\n\n${createdTasks.length > 0 ? `📋 *Created ${createdTasks.length} task(s) from action items.*` : ''}`,
-      data: { notes: formattedOutput, tasks: createdTasks },
+      data: { ...result.transformation, tasks: createdTasks },
     };
   }
 }

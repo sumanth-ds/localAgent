@@ -17,6 +17,19 @@ export interface AddMemoryOptions {
   expiresAt?: number;
 }
 
+export interface MemoryRequestDiagnostics {
+  conversationId: string | null;
+  messagesAvailable: number;
+  messagesRetrieved: number;
+  candidatesConsidered: number;
+  memoriesRetrieved: number;
+  memoriesInjected: number;
+  memoriesIgnored: number;
+  memoriesSaved: number;
+  contextItemsInjected: number;
+  retrievalLatencyMs: number;
+}
+
 interface MemoryStore {
   memories: MemoryRecord[];
   memoryEnabled: boolean;
@@ -24,6 +37,7 @@ interface MemoryStore {
   storageError: string | null;
   lastRetrievalDiagnostics: MemoryRetrievalDiagnostic[];
   lastRetrievalQuery: string;
+  lastRequestDiagnostics: MemoryRequestDiagnostics;
   addMemory: (factText: string, category?: MemoryCategory | string, options?: AddMemoryOptions) => MemoryRecord | undefined;
   updateMemory: (id: string, patch: Partial<Pick<MemoryRecord, 'factText' | 'category' | 'importance' | 'lifetime' | 'expiresAt'>>) => void;
   deleteMemory: (id: string) => Promise<void>;
@@ -35,6 +49,8 @@ interface MemoryStore {
   searchMemories: (query: string, scope?: MemoryScope) => MemoryRecord[];
   getRelevantMemories: (query: string, context: { projectId?: string; conversationId?: string }, limit?: number) => MemoryRecord[];
   recordMemoryUse: (ids: string[]) => void;
+  recordContextBuild: (conversationId: string | null, messagesAvailable: number, messagesRetrieved: number) => void;
+  recordAutomaticMemoryOutcome: (candidates: number, saved: number) => void;
 }
 
 const legacyCategoryMap: Record<string, MemoryCategory> = {
@@ -56,6 +72,18 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
   storageError: null,
   lastRetrievalDiagnostics: [],
   lastRetrievalQuery: '',
+  lastRequestDiagnostics: {
+    conversationId: null,
+    messagesAvailable: 0,
+    messagesRetrieved: 0,
+    candidatesConsidered: 0,
+    memoriesRetrieved: 0,
+    memoriesInjected: 0,
+    memoriesIgnored: 0,
+    memoriesSaved: 0,
+    contextItemsInjected: 0,
+    retrievalLatencyMs: 0,
+  },
 
   addMemory: (factText, category = 'IMPORTANT_FACT', options = {}) => {
     const fact = factText.trim();
@@ -151,16 +179,37 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
   },
 
   getRelevantMemories: (query, context, limit = 5) => {
+    const startedAt = Date.now();
     if (!get().memoryEnabled) {
-      set({ lastRetrievalDiagnostics: [], lastRetrievalQuery: query });
+      set((state) => ({
+        lastRetrievalDiagnostics: [],
+        lastRetrievalQuery: query,
+        lastRequestDiagnostics: {
+          ...state.lastRequestDiagnostics,
+          memoriesRetrieved: 0,
+          memoriesInjected: 0,
+          memoriesIgnored: 0,
+          retrievalLatencyMs: Date.now() - startedAt,
+        },
+      }));
       return [];
     }
     const eligible = MemoryEngine.filterByScope(get().memories, context);
     const ranked = MemoryEngine.rankRelevantMemories(query, eligible, limit);
-    set({ lastRetrievalQuery: query, lastRetrievalDiagnostics: ranked.map(({ memory, score, matched }) => ({
-      memoryId: memory.id, scope: memory.scope, source: memory.source, confidence: memory.confidence, importance: memory.importance, score,
-      reason: matched ? `Matched ${matched} query term(s); ranked by importance, confidence and recency` : 'High importance, confidence and recency',
-    })) });
+    set((state) => ({
+      lastRetrievalQuery: query,
+      lastRetrievalDiagnostics: ranked.map(({ memory, score, matched }) => ({
+        memoryId: memory.id, scope: memory.scope, source: memory.source, confidence: memory.confidence, importance: memory.importance, score,
+        reason: matched ? `Matched ${matched} query term(s); ranked by importance, confidence and recency` : 'High importance, confidence and recency',
+      })),
+      lastRequestDiagnostics: {
+        ...state.lastRequestDiagnostics,
+        memoriesRetrieved: ranked.length,
+        memoriesInjected: ranked.length,
+        memoriesIgnored: Math.max(0, eligible.length - ranked.length),
+        retrievalLatencyMs: Date.now() - startedAt,
+      },
+    }));
     return ranked.map(({ memory }) => memory);
   },
 
@@ -173,6 +222,22 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
       return { memories };
     });
   },
+  recordContextBuild: (conversationId, messagesAvailable, messagesRetrieved) => set((state) => ({
+    lastRequestDiagnostics: {
+      ...state.lastRequestDiagnostics,
+      conversationId,
+      messagesAvailable,
+      messagesRetrieved,
+      contextItemsInjected: messagesRetrieved + state.lastRequestDiagnostics.memoriesInjected,
+    },
+  })),
+  recordAutomaticMemoryOutcome: (candidatesConsidered, memoriesSaved) => set((state) => ({
+    lastRequestDiagnostics: {
+      ...state.lastRequestDiagnostics,
+      candidatesConsidered,
+      memoriesSaved,
+    },
+  })),
 }));
 
 let hydrationPromise: Promise<void> | null = null;

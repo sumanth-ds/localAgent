@@ -206,6 +206,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
+    if (options.signal?.aborted) throw new Error('Inference cancelled.');
     if (!this.ready || !this.context) {
       console.log('[NativeLlamaRuntime] Runtime not ready, auto-initializing...');
       const initialized = await this.initialize();
@@ -218,14 +219,23 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
     // Mutex guard to prevent concurrent execution on the single underlying context
     while (this.isGenerating) {
+      if (options.signal?.aborted) throw new Error('Inference cancelled.');
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    if (options.signal?.aborted) throw new Error('Inference cancelled.');
     this.isGenerating = true;
 
     const startTime = Date.now();
     let ttftMs = 0;
     let tokensGenerated = 0;
     let firstTokenSeen = false;
+    const abortCompletion = () => {
+      if (!this.context) return;
+      void this.context.stopCompletion().catch((error: unknown) => {
+        console.warn('[NativeLlamaRuntime] Could not stop cancelled inference:', error);
+      });
+    };
+    options.signal?.addEventListener('abort', abortCompletion, { once: true });
 
     try {
       const settings = useSettingsStore.getState();
@@ -244,6 +254,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
           top_p: options.topP ?? settings.config.topP,
         },
         (data) => {
+          if (options.signal?.aborted) return;
           if (!firstTokenSeen && data.token) {
             firstTokenSeen = true;
             ttftMs = Date.now() - startTime;
@@ -282,6 +293,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
       }
       return text;
     } catch (e: any) {
+      if (options.signal?.aborted) throw new Error('Inference cancelled.');
       console.warn(`[NativeLlamaRuntime] Inference error on ${this.activeBackend}:`, e.message);
 
       // Graceful runtime recovery: if GPU inference fails mid-execution,
@@ -309,6 +321,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
       throw new Error(`On-device inference failed: ${e.message}`);
     } finally {
+      options.signal?.removeEventListener('abort', abortCompletion);
       this.isGenerating = false;
     }
   }

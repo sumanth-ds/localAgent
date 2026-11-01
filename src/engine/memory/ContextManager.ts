@@ -29,6 +29,7 @@ export class ContextManager {
     }));
     const diagnostics = useMemoryStore.getState().lastRetrievalDiagnostics;
     useMemoryStore.getState().recordMemoryUse(memories.map((memory) => memory.id));
+    useMemoryStore.getState().recordContextBuild(conversationId, messages.length, recentMessages.length);
     return { recentMessages, memories, diagnostics };
   }
 }

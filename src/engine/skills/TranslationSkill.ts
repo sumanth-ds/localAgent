@@ -2,6 +2,7 @@ import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { z } from 'zod';
+import { ContentRefinementEngine } from '../content/ContentRefinementEngine';
 
 const TranslationParamsSchema = z.object({
   text: z.coerce.string(),
@@ -19,8 +20,12 @@ export class TranslationSkill extends BaseSkill<z.infer<typeof TranslationParams
   securityTier = 1 as const;
   schema = TranslationParamsSchema;
 
-  protected async handleAction(action: string, params: z.infer<typeof TranslationParamsSchema>): Promise<SkillActionResult> {
-    const input = (params.text || '').trim();
+  protected async handleAction(
+    action: string,
+    params: z.infer<typeof TranslationParamsSchema>,
+    context?: import('../../types/tools').ToolContext,
+  ): Promise<SkillActionResult> {
+    const input = params.text || '';
     const target = params.targetLanguage || 'Hindi';
 
     if (!input) {
@@ -31,30 +36,34 @@ export class TranslationSkill extends BaseSkill<z.infer<typeof TranslationParams
       };
     }
 
-    const runtime = RuntimeFactory.getRuntime();
-    const prompt = `<|im_start|>system
-You are a precise, offline language translator. Translate the text into ${target}.
-Preserve original names, formatting, and polite tone. Provide ONLY the direct translation.
-<|im_end|>
-<|im_start|>user
-${input}
-<|im_end|>
-<|im_start|>assistant
-`;
-
-    try {
-      const translated = await runtime.generate(prompt, {});
-      return {
-        success: true,
-        message: translated.trim(),
-        data: { original: input, targetLanguage: target, translation: translated.trim() },
-      };
-    } catch (e: any) {
+    const result = await ContentRefinementEngine.getInstance().refine({
+      skillId: this.id,
+      action,
+      operation: 'TRANSLATE',
+      content: input,
+      instruction: `Translate the supplied content into ${target}, preserving its meaning and formatting.`,
+      userRequested: context?.contentRefinementAllowed ?? true,
+    }, RuntimeFactory.getRuntime(), context?.signal);
+    if (!result.decision.required) {
       return {
         success: false,
-        message: `Translation failed: ${e.message}`,
-        error: e.message,
+        message: 'No translation was explicitly requested, so the original was left unchanged.',
+        error: 'REFINEMENT_NOT_REQUESTED',
+        data: { ...result.transformation, targetLanguage: target, refinement: result.decision },
       };
     }
+    if (result.status === 'fallback') {
+      return {
+        success: false,
+        message: `I couldn't safely translate that content. The original remains unchanged. ${result.error || ''}`.trim(),
+        error: 'REFINEMENT_FALLBACK',
+        data: { ...result.transformation, targetLanguage: target, refinement: result.decision },
+      };
+    }
+    return {
+      success: true,
+      message: `**Original:**\n${input}\n\n**${target} translation:**\n${result.transformation.transformed}`,
+      data: { ...result.transformation, targetLanguage: target, refinement: result.decision },
+    };
   }
 }

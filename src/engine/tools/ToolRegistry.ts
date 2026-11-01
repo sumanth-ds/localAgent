@@ -1,19 +1,73 @@
 import type { AgentTool, ToolCallPayload, ToolContext } from '../../types/tools';
 import { SkillRegistry } from '../skills/SkillRegistry';
-import type { SkillId } from '../../types/skills';
-import { useSettingsStore } from '../../state/useSettingsStore';
-import type { AppTarget } from '../../types/agentControl';
 import { buildToolSchemasDescription } from './ToolDiscovery';
+import { getNativeToolManifest, getToolActionManifest, resolveNativeTool, resolveSkillAction } from './ToolManifest';
+import { requiresSkillActionConfirmation } from '../security/ConfirmationPolicy';
+import { useSettingsStore } from '../../state/useSettingsStore';
+import type { SkillId } from '../../types/skills';
+
+export interface ToolExecutionDiagnostic {
+  timestamp: number;
+  requestedTool: string;
+  canonicalId: string;
+  status: 'success' | 'failed' | 'confirmation_required';
+  durationMs: number;
+  schemaStatus: 'valid' | 'invalid' | 'unknown';
+  permissionStatus: string;
+  retryCount: number;
+  errorCode?: string;
+}
+
+export interface ToolStatusRecord {
+  canonicalId: string;
+  skill: string;
+  registered: boolean;
+  handler: string;
+  permission: string;
+  riskLevel: number;
+  schemaValid: boolean;
+  timeoutMs: number;
+  lastExecution?: ToolExecutionDiagnostic;
+}
+
+export interface ToolDryRunResult {
+  canonicalId: string;
+  valid: boolean;
+  permissionStatus: string;
+  confirmationRequired: boolean;
+  execution: 'not_run';
+  errors: string[];
+}
+
+class ToolTimeoutError extends Error {
+  constructor(toolId: string) {
+    super(`The ${toolId} action timed out. Its final device state could not be verified.`);
+    this.name = 'ToolTimeoutError';
+  }
+}
 
 export class ToolRegistry {
+  private static instance: ToolRegistry | null = null;
   private tools = new Map<string, AgentTool>();
+  private lastExecutions = new Map<string, ToolExecutionDiagnostic>();
+
+  static getInstance(): ToolRegistry {
+    if (!this.instance) this.instance = new ToolRegistry();
+    return this.instance;
+  }
 
   registerTool(tool: AgentTool): void {
+    const existing = this.tools.get(tool.name);
+    if (existing === tool) return;
+    if (!tool.name.trim() || existing) {
+      throw new Error(`Tool registration rejected: "${tool.name}" is empty or already registered.`);
+    }
     this.tools.set(tool.name, tool);
   }
 
   getTool(name: string): AgentTool | undefined {
-    return this.tools.get(name);
+    const normalized = name.trim().replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+    return this.tools.get(normalized) || this.tools.get(name);
   }
 
   getAllTools(): AgentTool[] {
@@ -22,7 +76,171 @@ export class ToolRegistry {
 
   getSchemasDescription(userInput?: string): string {
     const allSkills = SkillRegistry.getInstance().getAllSkills();
-    return buildToolSchemasDescription(userInput, allSkills);
+    return buildToolSchemasDescription(userInput, allSkills, this.getAllTools());
+  }
+
+  validate(): string[] {
+    const skills = SkillRegistry.getInstance().getAllSkills();
+    const issues: string[] = [];
+    for (const skill of skills) {
+      if (typeof skill.execute !== 'function') issues.push(`${skill.id}: skill handler is missing`);
+      if (!Array.isArray(skill.requiredPermissions)) issues.push(`${skill.id}: permission declaration is missing`);
+      if (![1, 2, 3].includes(skill.securityTier)) issues.push(`${skill.id}: risk tier is invalid`);
+      if (!skill.schema || typeof skill.schema.safeParse !== 'function') issues.push(`${skill.id}: parameter schema is missing`);
+      for (const action of skill.supportedActions) {
+        const definition = getToolActionManifest([skill]).find((entry) => entry.action === action);
+        if (!definition || definition.timeoutMs <= 0) issues.push(`${skill.id}.${action}: handler or timeout is not declared`);
+      }
+    }
+    for (const tool of this.tools.values()) {
+      if (!tool.name.trim() || typeof tool.execute !== 'function') issues.push(`${tool.name}: native tool handler is invalid`);
+      if (!tool.schema || typeof tool.schema.safeParse !== 'function') issues.push(`${tool.name}: native tool schema is invalid`);
+      if (![1, 2, 3].includes(tool.securityTier)) issues.push(`${tool.name}: native tool risk tier is invalid`);
+    }
+    const aliases = new Map<string, string>();
+    for (const entry of getToolActionManifest(skills)) {
+      for (const alias of entry.aliases) {
+        const existing = aliases.get(alias);
+        if (existing && existing !== `${entry.skillId}.${entry.action}`) issues.push(`${alias}: alias maps to multiple canonical tools`);
+        aliases.set(alias, `${entry.skillId}.${entry.action}`);
+      }
+    }
+    for (const entry of getNativeToolManifest(this.getAllTools())) {
+      if (!this.getTool(entry.name)) issues.push(`${entry.canonicalId}: native handler is missing`);
+    }
+    return issues;
+  }
+
+  getDiagnostics(): ToolExecutionDiagnostic[] {
+    return [...this.lastExecutions.values()].sort((a, b) => b.timestamp - a.timestamp);
+  }
+
+  getStatusReport(): ToolStatusRecord[] {
+    const skills = SkillRegistry.getInstance().getAllSkills();
+    const actions = getToolActionManifest(skills);
+    const report: ToolStatusRecord[] = actions.map((action) => {
+      const skill = skills.find((item) => item.id === action.skillId);
+      return {
+        canonicalId: `${action.skillId}.${action.action}`,
+        skill: skill?.name || action.skillId,
+        registered: !!skill && skill.supportedActions.includes(action.action),
+        handler: skill?.constructor.name || 'Missing',
+        permission: skill?.requiredPermissions.join(', ') || 'None',
+        riskLevel: skill?.securityTier || 0,
+        schemaValid: !!skill?.schema && typeof skill.schema.safeParse === 'function',
+        timeoutMs: action.timeoutMs,
+        lastExecution: this.lastExecutions.get(`${action.skillId}.${action.action}`),
+      };
+    });
+    for (const tool of this.getAllTools()) {
+      report.push({
+        canonicalId: `native.${tool.name}`,
+        skill: 'Native',
+        registered: true,
+        handler: tool.name,
+        permission: getNativeToolManifest([tool]).length > 0 ? 'Declared in manifest' : 'Runtime/native',
+        riskLevel: tool.securityTier,
+        schemaValid: typeof tool.schema.safeParse === 'function',
+        timeoutMs: getNativeToolManifest([tool])[0]?.timeoutMs || 10000,
+        lastExecution: this.lastExecutions.get(`native.${tool.name}`),
+      });
+    }
+    return report;
+  }
+
+  dryRun(payload: ToolCallPayload, isConfirmedByUser = false): ToolDryRunResult {
+    const skills = SkillRegistry.getInstance();
+    const params = this.normalizeParams(payload.params);
+    const action = resolveSkillAction(payload.tool, params, skills.getAllSkills());
+    if (action) {
+      const skill = skills.getSkill(action.skillId);
+      if (!skill) {
+        return { canonicalId: `${action.skillId}.${action.action}`, valid: false, permissionStatus: 'unknown', confirmationRequired: false, execution: 'not_run', errors: ['Skill handler is missing.'] };
+      }
+      const actionParams = payload.tool.trim().toLowerCase() === 'run_skill' && params.params && typeof params.params === 'object'
+        ? params.params
+        : params;
+      const parsed = skill.schema?.safeParse(actionParams);
+      const errors = !skill.schema
+        ? ['The skill has no parameter schema registered.']
+        : parsed && !parsed.success
+          ? [parsed.error.issues[0]?.message || 'Parameters do not match the skill schema.']
+          : [];
+      const appPermissionKey: Partial<Record<SkillId, keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']>> = {
+        whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
+      };
+      const permissionKey = appPermissionKey[action.skillId];
+      const appPermission = permissionKey ? useSettingsStore.getState().appPermissions[permissionKey] : 'FULL';
+      if (appPermission === 'BLOCKED') errors.push('Feature is blocked in App Permissions settings.');
+      const confirmationRequired = requiresSkillActionConfirmation(action.skillId, action.action, skill.securityTier, isConfirmedByUser) ||
+        appPermission === 'CONFIRM' && !isConfirmedByUser;
+      return {
+        canonicalId: `${action.skillId}.${action.action}`,
+        valid: errors.length === 0,
+        permissionStatus: appPermission === 'BLOCKED' ? 'blocked' : skill.requiredPermissions.length ? 'permission declared; not requested by dry-run' : 'not required',
+        confirmationRequired,
+        execution: 'not_run',
+        errors,
+      };
+    }
+
+    const tool = resolveNativeTool(payload.tool, this.getAllTools()) || this.getTool(payload.tool);
+    if (!tool) {
+      return { canonicalId: 'unknown', valid: false, permissionStatus: 'unknown', confirmationRequired: false, execution: 'not_run', errors: ['No registered tool matches this name or alias.'] };
+    }
+    const parsed = tool.schema.safeParse(params);
+    const errors = parsed.success ? [] : [parsed.error.issues[0]?.message || 'Parameters do not match the tool schema.'];
+    const confirmationRequired = tool.securityTier === 3 && !isConfirmedByUser;
+    return {
+      canonicalId: `native.${tool.name}`,
+      valid: errors.length === 0,
+      permissionStatus: 'validated without requesting Android permissions',
+      confirmationRequired,
+      execution: 'not_run',
+      errors,
+    };
+  }
+
+  private recordExecution(diagnostic: ToolExecutionDiagnostic): void {
+    this.lastExecutions.set(diagnostic.canonicalId, diagnostic);
+  }
+
+  recordUnknownToolRequest(requestedTool: string): void {
+    this.recordExecution({
+      timestamp: Date.now(),
+      requestedTool,
+      canonicalId: 'unknown',
+      status: 'failed',
+      durationMs: 0,
+      schemaStatus: 'unknown',
+      permissionStatus: 'unknown',
+      retryCount: 0,
+      errorCode: 'UNKNOWN_TOOL',
+    });
+  }
+
+  private async runWithTimeout<T>(
+    toolId: string,
+    timeoutMs: number,
+    context: ToolContext,
+    execute: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const abortFromParent = () => controller.abort();
+    context.signal?.addEventListener('abort', abortFromParent, { once: true });
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutTimer = setTimeout(() => {
+        controller.abort();
+        reject(new ToolTimeoutError(toolId));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([execute(controller.signal), timeout]);
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      context.signal?.removeEventListener('abort', abortFromParent);
+    }
   }
 
   /**
@@ -60,87 +278,84 @@ export class ToolRegistry {
   async execute(payload: ToolCallPayload, context: ToolContext): Promise<any> {
     if (context.signal?.aborted) throw new Error('Tool execution cancelled before it started.');
     const cleanParams = this.normalizeParams(payload.params);
-    const requestedTool = payload.tool.trim().toLowerCase();
-
-    // Small local models often return the capability name (“note”) instead
-    // of the exact registered tool name (“create_note”). Normalize those
-    // common note variants before the strict tool lookup below.
-    const noteToolAliases = new Set([
-      'note', 'notes', 'save_note', 'add_note', 'create_note', 'list_notes',
-      'view_notes', 'search_notes', 'find_note',
-    ]);
-    if (noteToolAliases.has(requestedTool)) {
-      const requestedAction = String(cleanParams.action || '');
-      const aliasAction = requestedTool === 'list_notes' || requestedTool === 'view_notes'
-        ? 'list'
-        : requestedTool === 'search_notes' || requestedTool === 'find_note'
-          ? 'search'
-          : 'create';
-      // Do not let a vague tool alias execute note edits or deletions without
-      // an explicit, correctly named tool call and the normal confirmation UI.
-      const safeNoteActions = new Set(['create', 'list', 'view', 'search']);
-      const action = safeNoteActions.has(requestedAction) ? requestedAction : aliasAction;
-      const noteParams = {
-        ...cleanParams,
-        content: cleanParams.content ?? cleanParams.text ?? cleanParams.body ?? cleanParams.note,
-        query: cleanParams.query ?? cleanParams.search ?? cleanParams.searchTerm,
-      };
-      if (action === 'create' && !String(noteParams.content || '').trim()) {
-        throw new Error('No note content was provided. Nothing was saved.');
+    const skills = SkillRegistry.getInstance();
+    const action = resolveSkillAction(payload.tool, cleanParams, skills.getAllSkills());
+    if (action) {
+      const startedAt = Date.now();
+      const nestedParams = cleanParams.params;
+      const actionParams = payload.tool.trim().toLowerCase() === 'run_skill' &&
+        nestedParams && typeof nestedParams === 'object' && !Array.isArray(nestedParams)
+        ? nestedParams as Record<string, unknown>
+        : cleanParams;
+      const actionSkill = skills.getSkill(action.skillId);
+      if (!actionSkill?.schema) {
+        this.recordExecution({
+          timestamp: Date.now(),
+          requestedTool: payload.tool,
+          canonicalId: `${action.skillId}.${action.action}`,
+          status: 'failed',
+          durationMs: Date.now() - startedAt,
+          schemaStatus: 'unknown',
+          permissionStatus: 'not_checked',
+          retryCount: 0,
+          errorCode: 'MISSING_SKILL_SCHEMA',
+        });
+        throw new Error(`The ${action.skillId} skill has no parameter schema registered. No action was performed.`);
       }
-      const result = await SkillRegistry.getInstance().executeSkill('notes', action, noteParams, context);
-      if (!result.success) throw new Error(result.message);
-      return { ...(result.data && typeof result.data === 'object' ? result.data : {}), status: 'success', message: result.message };
-    }
-
-    // Map common tool aliases to SkillRegistry skills
-    const skillMapping: Record<string, { skillId: SkillId; action: string }> = {
-      create_task: { skillId: 'tasks', action: 'create' },
-      create_reminder: { skillId: 'reminders', action: 'create' },
-      calculate: { skillId: 'calculator', action: 'calculate' },
-      search_contacts: { skillId: 'contacts', action: 'search' },
-      search_files: { skillId: 'file_search', action: 'search' },
-      summarize_doc: { skillId: 'document_summary', action: 'summarize' },
-      translate_text: { skillId: 'translation', action: 'translate' },
-      rewrite_text: { skillId: 'writing_assistant', action: 'rewrite' },
-      meeting_notes: { skillId: 'meeting_notes', action: 'structure' },
-    };
-
-    if (payload.tool === 'run_skill') {
-      const skillId = cleanParams.skillId as SkillId;
-      const action = String(cleanParams.action || '');
-      const skill = SkillRegistry.getInstance().getSkill(skillId);
-      if (!skill || !skill.supportedActions.includes(action)) {
-        throw new Error('The model requested an unknown skill or unsupported action.');
+      if (action.skillId === 'notes') {
+        actionParams.content = actionParams.content ?? actionParams.text ?? actionParams.body ?? actionParams.note;
+        actionParams.query = actionParams.query ?? actionParams.search ?? actionParams.searchTerm;
       }
-      const appPermissionKey: Partial<Record<SkillId, AppTarget>> = {
-        whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
-      };
-      const appPermission = appPermissionKey[skillId];
-      const permission = appPermission
-        ? (useSettingsStore.getState().appPermissions?.[appPermission] ?? 'FULL')
-        : 'FULL';
-      if (permission === 'BLOCKED') throw new Error(`${skill.name} is blocked in App Permissions settings.`);
-      const res = await SkillRegistry.getInstance().executeSkill(skillId, action, cleanParams.params || {}, {
-        ...context,
-        isConfirmedByUser: context.isConfirmedByUser,
+      let result: Awaited<ReturnType<typeof skills.executeSkill>>;
+      try {
+        result = await this.runWithTimeout(
+          `${action.skillId}.${action.action}`,
+          action.timeoutMs,
+          context,
+          (signal) => skills.executeSkill(action.skillId, action.action, actionParams, { ...context, signal }),
+        );
+      } catch (error) {
+        this.recordExecution({
+          timestamp: Date.now(),
+          requestedTool: payload.tool,
+          canonicalId: `${action.skillId}.${action.action}`,
+          status: 'failed',
+          durationMs: Date.now() - startedAt,
+          schemaStatus: 'valid',
+          permissionStatus: 'unknown',
+          retryCount: 0,
+          errorCode: error instanceof ToolTimeoutError ? 'TIMEOUT' : error instanceof Error ? error.name : 'TOOL_EXECUTION_FAILED',
+        });
+        throw error;
+      }
+      this.recordExecution({
+        timestamp: Date.now(),
+        requestedTool: payload.tool,
+        canonicalId: `${action.skillId}.${action.action}`,
+        status: result.error === 'CONFIRMATION_REQUIRED' ? 'confirmation_required' : result.success ? 'success' : 'failed',
+        durationMs: Date.now() - startedAt,
+        schemaStatus: result.error === 'INVALID_ARGUMENT' ? 'invalid' : 'valid',
+        permissionStatus: result.error === 'PERMISSION_BLOCKED' ? 'blocked' :
+        result.error?.startsWith('PERMISSION') ? 'denied' : actionSkill.requiredPermissions.length ? 'checked' : 'not_required',
+        retryCount: 0,
+        errorCode: result.error,
       });
-      if (!res.success && res.error === 'CONFIRMATION_REQUIRED') {
-        return { status: 'confirmation_required', message: res.message };
+      if (result.error === 'CONFIRMATION_REQUIRED') {
+        return { status: 'confirmation_required', message: result.message, error: result.error };
       }
-      if (!res.success) throw new Error(res.message);
-      return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: 'success', message: res.message };
+      return {
+        ...(result.data && typeof result.data === 'object' ? result.data : {}),
+        status: result.success ? 'success' : 'failed',
+        message: result.message,
+        error: result.error,
+      };
     }
 
-    if (skillMapping[payload.tool]) {
-      const mapping = skillMapping[payload.tool];
-      const res = await SkillRegistry.getInstance().executeSkill(mapping.skillId, mapping.action, cleanParams, context);
-      return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: res.success ? 'success' : 'failed', message: res.message };
-    }
-
-    const tool = this.tools.get(payload.tool);
+    const tool = resolveNativeTool(payload.tool, this.getAllTools()) || this.getTool(payload.tool);
     if (!tool) {
-      throw new Error(`Tool not found: ${payload.tool}`);
+      this.recordUnknownToolRequest(payload.tool);
+      console.warn('[ToolRegistry] Unknown tool request:', payload.tool);
+      throw new Error(`I couldn't access the requested tool (${payload.tool}). No action was performed.`);
     }
 
     // Enforce DOC-SEC-004 Tier 3 Confirmation Policy
@@ -156,9 +371,58 @@ export class ToolRegistry {
       const humanMessage = issue
         ? `Invalid ${fieldPath}: expected ${issue.code === 'invalid_type' ? (issue as any).expected : 'valid value'}, received ${issue.code === 'invalid_type' ? (issue as any).received : typeof cleanParams[fieldPath]}`
         : 'Invalid tool parameters';
+      this.recordExecution({
+        timestamp: Date.now(),
+        requestedTool: payload.tool,
+        canonicalId: `native.${tool.name}`,
+        status: 'failed',
+        durationMs: 0,
+        schemaStatus: 'invalid',
+        permissionStatus: 'not_checked',
+        retryCount: 0,
+        errorCode: 'INVALID_ARGUMENT',
+      });
       throw new Error(humanMessage);
     }
 
-    return await tool.execute(parseResult.data, context);
+    const startedAt = Date.now();
+    try {
+      const nativeManifest = getNativeToolManifest(this.getAllTools()).find((entry) => entry.name === tool.name);
+      const result = await this.runWithTimeout(
+        `native.${tool.name}`,
+        nativeManifest?.timeoutMs || 10000,
+        context,
+        (signal) => tool.execute(parseResult.data, { ...context, signal }),
+      );
+      const failed = !!result && typeof result === 'object' &&
+        ('status' in result && ['failed', 'error', 'permission_required'].includes(String(result.status)) ||
+         'success' in result && result.success === false);
+      this.recordExecution({
+        timestamp: Date.now(),
+        requestedTool: payload.tool,
+        canonicalId: `native.${tool.name}`,
+        status: failed ? 'failed' : 'success',
+        durationMs: Date.now() - startedAt,
+        schemaStatus: 'valid',
+        permissionStatus: failed && typeof result === 'object' && 'status' in result && String(result.status).includes('permission')
+          ? 'denied' : 'checked',
+        retryCount: 0,
+        errorCode: failed && typeof result === 'object' && 'code' in result ? String(result.code) : undefined,
+      });
+      return result;
+    } catch (error) {
+      this.recordExecution({
+        timestamp: Date.now(),
+        requestedTool: payload.tool,
+        canonicalId: `native.${tool.name}`,
+        status: 'failed',
+        durationMs: Date.now() - startedAt,
+        schemaStatus: 'valid',
+        permissionStatus: 'unknown',
+        retryCount: 0,
+        errorCode: error instanceof Error ? error.name : 'TOOL_EXECUTION_FAILED',
+      });
+      throw error;
+    }
   }
 }

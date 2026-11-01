@@ -2,6 +2,9 @@ import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import { useNotesStore } from '../../state/useNotesStore';
 import { z } from 'zod';
+import { RuntimeFactory } from '../ai/RuntimeFactory';
+import { ContentRefinementEngine } from '../content/ContentRefinementEngine';
+import type { ContentOperation } from '../content/ContentRefinementTypes';
 
 const NotesParamsSchema = z.object({
   title: z.coerce.string().optional(),
@@ -10,6 +13,8 @@ const NotesParamsSchema = z.object({
   id: z.coerce.string().optional(),
   tags: z.array(z.string()).optional(),
   patch: z.record(z.any()).optional(),
+  operation: z.enum(['REWRITE', 'REPHRASE', 'SUMMARIZE', 'TRANSLATE', 'GRAMMAR_FIX', 'PROFESSIONALIZE', 'SIMPLIFY', 'EXPAND', 'SHORTEN']).optional(),
+  instruction: z.string().optional(),
 });
 
 export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
@@ -17,12 +22,57 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
   name = 'Notes';
   description = 'Create, view, edit, search, pin, and delete personal notes stored securely on-device.';
   category = 'productivity' as const;
-  supportedActions = ['create', 'view', 'edit', 'search', 'pin', 'delete', 'list'];
+  supportedActions = ['create', 'view', 'edit', 'search', 'pin', 'delete', 'list', 'rewrite', 'summarize'];
   requiredPermissions = [];
   securityTier = 2 as const;
   schema = NotesParamsSchema;
 
-  protected async handleAction(action: string, params: z.infer<typeof NotesParamsSchema>): Promise<SkillActionResult> {
+  parseIntent(utterance: string) {
+    const attachment = utterance.match(/\n\nExtracted text from [^:\n]+:\n([\s\S]*)$/);
+    const request = attachment ? utterance.slice(0, attachment.index).trim() : utterance;
+    if (!/\bnote\b/i.test(request)) return null;
+    const contentMatch = request.match(/:\s*([\s\S]+)$/);
+    const directive = contentMatch ? request.slice(0, contentMatch.index).trim() : request;
+    const operationMatch = directive.match(/\b(?:rewrite|rephrase|improve|professionalize|simplify|shorten|shorter|summarize|proofread|correct grammar|fix grammar|trim whitespace|remove extra spaces|normalize line endings|capitalize first letter|normalize punctuation)\b/i);
+    if (!operationMatch) return null;
+
+    const operation: ContentOperation = /\b(?:summarize)\b/i.test(operationMatch[0])
+      ? 'SUMMARIZE'
+      : /\b(?:shorten|shorter|concise)\b/i.test(directive)
+        ? 'SHORTEN'
+        : /\bsimplify\b/i.test(directive)
+          ? 'SIMPLIFY'
+          : /\b(?:proofread|correct grammar|fix grammar|trim whitespace|remove extra spaces|normalize line endings|capitalize first letter|normalize punctuation)\b/i.test(directive)
+            ? 'GRAMMAR_FIX'
+            : /\b(?:professionalize|professionally|professional)\b/i.test(utterance)
+              ? 'PROFESSIONALIZE'
+              : /\brephrase\b/i.test(operationMatch[0]) ? 'REPHRASE' : 'REWRITE';
+    const action = operation === 'SUMMARIZE' ? 'summarize' : 'rewrite';
+    const explicitContent = contentMatch?.[1]?.trim() || attachment?.[1]?.trim();
+    const instruction = directive;
+    const title = directive.match(/\bnote\s+["“]([^"”]+)["”]/i)?.[1];
+    const notes = useNotesStore.getState().searchNotes(title || '');
+    const params = {
+      operation,
+      instruction,
+      content: explicitContent || undefined,
+      id: !explicitContent && notes.length === 1 ? notes[0].id : undefined,
+      query: !explicitContent && notes.length > 1 ? title || '' : undefined,
+    };
+    return {
+      skill: this.id,
+      action,
+      params,
+      confidence: 1,
+      requiresConfirmation: false,
+    };
+  }
+
+  protected async handleAction(
+    action: string,
+    params: z.infer<typeof NotesParamsSchema>,
+    context?: import('../../types/tools').ToolContext,
+  ): Promise<SkillActionResult> {
     const store = useNotesStore.getState();
 
     switch (action) {
@@ -77,6 +127,56 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
         return {
           success: ok,
           message: ok ? 'Note updated successfully.' : 'Note not found.',
+        };
+      }
+      case 'rewrite':
+      case 'summarize': {
+        const matches = params.id
+          ? store.notes.filter((note) => note.id === params.id)
+          : params.content
+            ? []
+            : store.searchNotes(params.query || '');
+        if (!params.content && matches.length !== 1) {
+          return {
+            success: false,
+            message: matches.length > 1
+              ? 'I found several notes. Please name the note you want me to refine.'
+              : 'Please provide the note text or identify one saved note. No note was changed.',
+            error: matches.length > 1 ? 'AMBIGUOUS_NOTE' : 'NOTE_NOT_FOUND',
+          };
+        }
+        const source = params.content || matches[0]?.content || '';
+        const operation: ContentOperation = action === 'summarize'
+          ? 'SUMMARIZE'
+          : params.operation || 'REWRITE';
+        const result = await ContentRefinementEngine.getInstance().refine({
+          skillId: this.id,
+          action,
+          operation,
+          content: source,
+          instruction: params.instruction || `${action} the note without changing its meaning.`,
+          userRequested: context?.contentRefinementAllowed ?? true,
+        }, RuntimeFactory.getRuntime(), context?.signal);
+        if (!result.decision.required) {
+          return {
+            success: false,
+            message: 'No note transformation was explicitly requested. The saved original was not changed.',
+            error: 'REFINEMENT_NOT_REQUESTED',
+            data: result.transformation,
+          };
+        }
+        if (result.status === 'fallback') {
+          return {
+            success: false,
+            message: `I couldn't safely refine that note. Its original content was not changed. ${result.error || ''}`.trim(),
+            error: 'REFINEMENT_FALLBACK',
+            data: result.transformation,
+          };
+        }
+        return {
+          success: true,
+          message: `**Original note:**\n${source}\n\n**AI refined preview:**\n${result.transformation.transformed}\n\nThe saved note was not changed.`,
+          data: result.transformation,
         };
       }
       default:

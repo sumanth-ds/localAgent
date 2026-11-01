@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeWorkflow, type WorkflowSkillAdapter } from '../src/engine/skills/WorkflowExecutor';
+import { containsToolCallSyntax, normalizeToolCallOutput } from '../src/engine/orchestrator/ToolCallNormalizer';
+import { classifyAttachmentType, formatAttachmentSize } from '../src/engine/documents/AttachmentMetadata';
 
 function adapter(options: {
   failActions?: string[];
@@ -112,4 +114,40 @@ test('workflow cancellation prevents starting the next step', async () => {
   assert.equal(result.success, false);
   assert.equal(executed.length, 1);
   assert.match(result.message, /cancelled/);
+});
+
+test('tool call normalizer accepts JSON, markdown, function-call, and XML forms', () => {
+  assert.deepEqual(normalizeToolCallOutput('{"tool":"create_reminder","params":{"title":"Call"}}'), {
+    tool: 'create_reminder',
+    params: { title: 'Call' },
+  });
+
+  test('attachment metadata recognizes supported media types and displays file size', () => {
+    assert.equal(classifyAttachmentType('scan.pdf', 'application/octet-stream'), 'pdf');
+    assert.equal(classifyAttachmentType('photo.jpg', 'image/jpeg'), 'image');
+    assert.equal(classifyAttachmentType('report.xlsx', ''), 'spreadsheet');
+    assert.equal(classifyAttachmentType('voice.m4a', ''), 'audio');
+    assert.equal(classifyAttachmentType('clip.mp4', ''), 'video');
+    assert.equal(classifyAttachmentType('notes.txt', 'text/plain'), 'text');
+    assert.equal(classifyAttachmentType('archive.bin', ''), 'unknown');
+    assert.equal(formatAttachmentSize(128), '128 B');
+    assert.equal(formatAttachmentSize(1536), '1.5 KB');
+    assert.equal(formatAttachmentSize(2 * 1024 * 1024), '2.0 MB');
+  });
+  assert.deepEqual(normalizeToolCallOutput('```json\n{"toolName":"email.compose","arguments":"{\\"to\\":\\"a@example.com\\"}"}\n```'), {
+    tool: 'email.compose',
+    params: { to: 'a@example.com' },
+  });
+  assert.deepEqual(normalizeToolCallOutput('{"function_call":{"name":"reminders.list","arguments":"{}"}}'), {
+    tool: 'reminders.list',
+    params: {},
+  });
+  assert.deepEqual(normalizeToolCallOutput('<tool_call><name>compose_email</name><arguments>{"to":"a@example.com"}</arguments></tool_call>'), {
+    tool: 'compose_email',
+    params: { to: 'a@example.com' },
+  });
+  assert.equal(normalizeToolCallOutput('{"tool":"x","params":[]}'), null);
+  assert.equal(normalizeToolCallOutput('{"tool_calls":[{"function":{"name":"a","arguments":"{}"}},{"function":{"name":"b","arguments":"{}"}}]}'), null);
+  assert.equal(containsToolCallSyntax('{"tool_calls":[{"function":{}},{"function":{}}]}'), true);
+  assert.equal(containsToolCallSyntax('The tool is unavailable.'), false);
 });

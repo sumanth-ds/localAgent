@@ -17,6 +17,7 @@ import { useConversationStore } from '../../state/useConversationStore';
 import { useTheme } from '../../constants/DesignTokens';
 import type { MemoryRecord, MemoryScope } from '../../types/memory';
 import { CURRENT_PROJECT_ID } from '../../engine/memory/ContextManager';
+import { diagnosticsEnabled } from '../../config/featureFlags';
 
 export const MemoryScreen: React.FC = () => {
   const theme = useTheme();
@@ -25,6 +26,7 @@ export const MemoryScreen: React.FC = () => {
     memoryEnabled,
     hydrated,
     storageError,
+    lastRequestDiagnostics,
     setMemoryEnabled,
     deleteMemory,
     deleteMemories,
@@ -126,6 +128,29 @@ export const MemoryScreen: React.FC = () => {
             last
           />
         </SettingsSection>
+
+        {diagnosticsEnabled && (
+          <SettingsSection title="Memory diagnostics · development">
+            <SettingsRow
+              icon="info"
+              title="Current request"
+              description={`Conversation: ${lastRequestDiagnostics.conversationId || 'none'} · Messages available: ${lastRequestDiagnostics.messagesAvailable}`}
+            />
+            <SettingsRow
+              title="Retrieval"
+              description={`Retrieved ${lastRequestDiagnostics.memoriesRetrieved} · injected ${lastRequestDiagnostics.memoriesInjected} · ignored ${lastRequestDiagnostics.memoriesIgnored} · ${lastRequestDiagnostics.retrievalLatencyMs} ms`}
+            />
+            <SettingsRow
+              title="Automatic memory"
+              description={`Candidates ${lastRequestDiagnostics.candidatesConsidered} · saved ${lastRequestDiagnostics.memoriesSaved}`}
+            />
+            <SettingsRow
+              title="Context injected"
+              description={`${lastRequestDiagnostics.contextItemsInjected} items including recent conversation messages`}
+              last
+            />
+          </SettingsSection>
+        )}
 
         {/* Scope Filter */}
         <SettingsSection title="Scope filter">

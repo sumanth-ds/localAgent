@@ -27,6 +27,9 @@ import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
 import type { ToolCallPayload } from '../../types/tools';
 import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
+import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNormalizer';
+import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
+import { resolveSkillAction } from '../tools/ToolManifest';
 
 function didToolExecutionSucceed(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
@@ -37,8 +40,25 @@ function didToolExecutionSucceed(result: unknown): boolean {
   return true;
 }
 
+function redactToolParameters(params: Record<string, any>): Record<string, any> {
+  const sensitiveKey = /password|token|secret|credential|content|body|message|fact|transcript|text|query|email|recipient|phone|contact|title|name/i;
+  return Object.fromEntries(Object.entries(params).map(([key, value]) => {
+    if (sensitiveKey.test(key)) return [key, '[redacted]'];
+    if (Array.isArray(value)) return [key, value.map((item) => item && typeof item === 'object' ? redactToolParameters(item) : item)];
+    if (value && typeof value === 'object') {
+      return [key, redactToolParameters(value)];
+    }
+    return [key, value];
+  }));
+}
+
+function redactToolResult(result: unknown): Record<string, any> {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return { status: 'completed' };
+  return redactToolParameters(result as Record<string, any>);
+}
+
 export class AIOrchestrator {
-  private toolRegistry = new ToolRegistry();
+  private toolRegistry = ToolRegistry.getInstance();
   private runtime = RuntimeFactory.getRuntime();
   private tts = new LocalTTSEngine();
   private turnVersion = 0;
@@ -51,6 +71,12 @@ export class AIOrchestrator {
     this.toolRegistry.registerTool(NotesTool);
     this.toolRegistry.registerTool(CalendarTool);
     this.toolRegistry.registerTool(DeleteEventTool);
+    const registryIssues = this.toolRegistry.validate();
+    if (registryIssues.length > 0) {
+      console.error('[ToolRegistry] Startup validation failed:', registryIssues);
+    } else {
+      console.info(`[ToolRegistry] Startup validation passed (${this.toolRegistry.getAllTools().length} native tools, ${SkillRegistry.getInstance().getAllSkills().length} skills).`);
+    }
   }
 
   getRegistry(): ToolRegistry {
@@ -254,6 +280,7 @@ export class AIOrchestrator {
     // Automatically retain durable statements from user chat and voice.
     const autoMemories = MemoryEngine.extractAutoMemoryCandidates(sanitized);
     const autoMemoryConversationId = useConversationStore.getState().activeConversationId || undefined;
+    let autoMemoriesSaved = 0;
     if (autoMemories.length > 0 && memory.memoryEnabled && memory.hydrated && !memory.storageError) {
       for (const autoMemory of autoMemories) {
         if (autoMemory.scope === 'conversation' && !autoMemoryConversationId) continue;
@@ -267,9 +294,13 @@ export class AIOrchestrator {
           source: 'conversation_inference',
           lifetime: 'long_term',
         });
-        if (saved) audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was automatically saved from conversation`);
+        if (saved) {
+          autoMemoriesSaved += 1;
+          audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was automatically saved from conversation`);
+        }
       }
     }
+    memory.recordAutomaticMemoryOutcome(autoMemories.length, autoMemoriesSaved);
 
     const statedName = MemoryEngine.extractPersonalName(sanitized);
     if (statedName) {
@@ -370,6 +401,7 @@ export class AIOrchestrator {
         sessionId: `skill-${Date.now()}`,
         timestamp: Date.now(),
         isConfirmedByUser,
+        contentRefinementAllowed: isExplicitContentRefinementRequest(sanitized, intent.skillId, intent.action),
         signal,
       });
       if (signal.aborted) return '';
@@ -515,7 +547,39 @@ export class AIOrchestrator {
     }
 
     // 6. Inspect if output contains a structured JSON tool call
-    const toolCall = this.extractToolCall(fullText);
+    let toolCall = this.extractToolCall(fullText);
+    if (!toolCall && containsToolCallSyntax(fullText)) {
+      const message = 'I couldn’t safely interpret that tool request. No action was performed.';
+      session.resetStreamingResponse();
+      session.setError(message);
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      return `Error: ${message}`;
+    }
+    if (toolCall && this.toolRegistry.dryRun(toolCall).canonicalId === 'unknown') {
+      this.toolRegistry.recordUnknownToolRequest(toolCall.tool);
+      try {
+        const retryPrompt = `<|im_start|>system\nSelect one action only from the registered local tools below. Use its canonical ID or listed alias and the required JSON parameters. Never invent a tool name. If no registered tool can perform the request, reply with plain text and do not claim an action occurred.\n${this.toolRegistry.getSchemasDescription(sanitized)}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
+        const retryOutput = await this.runtime.generate(retryPrompt, {});
+        const retryCall = this.extractToolCall(retryOutput);
+        if (retryCall && this.toolRegistry.dryRun(retryCall).canonicalId !== 'unknown') {
+          toolCall = retryCall;
+        } else {
+          toolCall = null;
+        }
+      } catch (error) {
+        console.warn('[AIOrchestrator] Tool reselection failed after an unknown tool request:', error);
+        toolCall = null;
+      }
+      if (!toolCall) {
+        const message = 'I couldn’t access a matching tool after one retry. No action was performed.';
+        session.resetStreamingResponse();
+        session.setError(message);
+        session.appendStreamingResponse(message);
+        this.speakIfVoice(message, isVoiceInput, session);
+        return `Error: ${message}`;
+      }
+    }
 
     if (toolCall) {
       if (streamSpeech) this.tts.cancelStreamingSpeech();
@@ -549,15 +613,25 @@ export class AIOrchestrator {
       }
       session.setStatus('EXECUTING_TOOL');
       session.setActiveTool(toolCall.tool);
+      const preflightTool = this.toolRegistry.getTool(toolCall.tool);
+      const preflightSkillId = toolCall.tool === 'run_skill' ? toolCall.params?.skillId : undefined;
+      const preflightSkill = typeof preflightSkillId === 'string'
+        ? SkillRegistry.getInstance().getAllSkills().find((skill) => skill.id === preflightSkillId)
+        : undefined;
+      const securityTier = preflightTool?.securityTier ?? preflightSkill?.securityTier ?? 2;
+      const refinementAction = resolveSkillAction(
+        toolCall.tool,
+        toolCall.params,
+        SkillRegistry.getInstance().getAllSkills(),
+      );
+      const contentRefinementAllowed = !!refinementAction &&
+        isExplicitContentRefinementRequest(sanitized, refinementAction.skillId, refinementAction.action);
 
       try {
-        const targetTool = this.toolRegistry.getTool(toolCall.tool);
         const requestedSkillId = toolCall.tool === 'run_skill' ? toolCall.params?.skillId : undefined;
         const requestedSkill = typeof requestedSkillId === 'string'
           ? SkillRegistry.getInstance().getAllSkills().find((skill) => skill.id === requestedSkillId)
           : undefined;
-        const securityTier = targetTool?.securityTier ?? requestedSkill?.securityTier ?? 2;
-
         if (securityTier === 3 && !requestedSkill && !isConfirmedByUser) {
           const actionPayload = this.createToolConfirmationAction(toolCall, requestedSkill, 'This action requires your explicit confirmation.');
           return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
@@ -565,6 +639,7 @@ export class AIOrchestrator {
               sessionId: `confirm-${actionPayload.id}`,
               timestamp: Date.now(),
               isConfirmedByUser: true,
+              contentRefinementAllowed,
             });
             const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
@@ -575,6 +650,7 @@ export class AIOrchestrator {
           sessionId: `sess-${Date.now()}`,
           timestamp: Date.now(),
           isConfirmedByUser,
+          contentRefinementAllowed,
           signal,
         });
         if (signal.aborted) return '';
@@ -589,6 +665,7 @@ export class AIOrchestrator {
               sessionId: `confirm-${actionPayload.id}`,
               timestamp: Date.now(),
               isConfirmedByUser: true,
+              contentRefinementAllowed,
             });
             const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
@@ -602,8 +679,8 @@ export class AIOrchestrator {
           session.addToolInvocation({
             id: `inv-${Date.now()}`,
             toolName: toolCall.tool,
-            parameters: toolCall.params,
-            result,
+            parameters: redactToolParameters(toolCall.params),
+            result: redactToolResult(result),
             status: 'failed',
             securityTier,
             executedAt: Date.now(),
@@ -618,8 +695,8 @@ export class AIOrchestrator {
         session.addToolInvocation({
           id: `inv-${Date.now()}`,
           toolName: toolCall.tool,
-          parameters: toolCall.params,
-          result,
+          parameters: redactToolParameters(toolCall.params),
+          result: redactToolResult(result),
           status: 'success',
           securityTier,
           executedAt: Date.now(),
@@ -674,15 +751,26 @@ export class AIOrchestrator {
               sessionId: `confirm-${actionPayload.id}`,
               timestamp: Date.now(),
               isConfirmedByUser: true,
+              contentRefinementAllowed,
             });
             const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
           });
         }
-        const toolErr = `Tool execution failed: ${err.message}`;
-        session.setError(toolErr);
-        audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${err.message}`);
-        return toolErr;
+        const errorMessage = err instanceof Error ? err.message : 'The requested action failed unexpectedly.';
+        const failureMessage = `I couldn't complete that action. ${errorMessage}`;
+        session.addToolInvocation({
+          id: `inv-${Date.now()}`,
+          toolName: toolCall.tool,
+          parameters: {},
+          result: { status: 'failed', error: errorMessage },
+          status: 'failed',
+          securityTier,
+          executedAt: Date.now(),
+        });
+        session.setError(failureMessage);
+        audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${errorMessage}`);
+        return `Error: ${failureMessage}`;
       }
     } else {
       if (streamSpeech) this.tts.finishStreamingSpeech();
@@ -752,28 +840,6 @@ export class AIOrchestrator {
   }
 
   private extractToolCall(text: string): ToolCallPayload | null {
-    const start = text.indexOf('{');
-    if (start < 0) return null;
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let index = start; index < text.length; index++) {
-      const char = text[index];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (char === '\\') escaped = true;
-        else if (char === '"') inString = false;
-        continue;
-      }
-      if (char === '"') inString = true;
-      else if (char === '{') depth++;
-      else if (char === '}' && --depth === 0) {
-        try {
-          const candidate = JSON.parse(text.slice(start, index + 1));
-          if (candidate && typeof candidate.tool === 'string' && candidate.params && typeof candidate.params === 'object') return candidate;
-        } catch { return null; }
-      }
-    }
-    return null;
+    return normalizeToolCallOutput(text);
   }
 }

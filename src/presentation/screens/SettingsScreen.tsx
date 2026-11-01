@@ -12,8 +12,10 @@ import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
 import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
+import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useTheme } from '../../constants/DesignTokens';
+import { diagnosticsEnabled } from '../../config/featureFlags';
 
 interface SettingsScreenProps {
   initialCategory?: SettingsCategoryKey | null;
@@ -69,6 +71,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
         );
       case 'audit-log':
         return <AuditLogSettingsScreen onBack={handleBack} />;
+      case 'debug-tools':
+        return diagnosticsEnabled ? <ToolDiagnosticsScreen onBack={handleBack} /> : <SettingsLandingScreen onSelectCategory={pushCategory} />;
       case 'app-permissions':
         return <AppPermissionsSettingsScreen onBack={handleBack} />;
       case 'storage':

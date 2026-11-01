@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
 import { AppIcon } from './AppIcon';
+import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
 
 interface ChatMessageProps {
   message: ChatMessageItem;
@@ -59,6 +60,29 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
           </View>
         )}
 
+        {message.attachments?.map((attachment) => (
+          <View key={attachment.id} style={[styles.attachmentCard, {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+          }]}>
+            {attachment.type === 'image' ? (
+              <ImageAttachmentPreview uri={attachment.thumbnailUri || attachment.localUri} name={attachment.originalName} />
+            ) : (
+              <View style={[styles.attachmentFileIcon, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon name="file-text" size={20} color={theme.accentPrimary} />
+              </View>
+            )}
+            <View style={styles.attachmentDetails}>
+              <Text style={[styles.attachmentName, { color: theme.textPrimary }]} numberOfLines={1}>
+                {attachment.originalName}
+              </Text>
+              <Text style={[styles.attachmentMeta, { color: theme.textSecondary }]}>
+                {attachment.type.toUpperCase()} · {formatAttachmentSize(attachment.size)}
+              </Text>
+            </View>
+          </View>
+        ))}
+
         {/* 3. Message Text Bubble */}
         {(message.text.trim().length > 0 || message.isStreaming) && (
           <View
@@ -89,6 +113,29 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
         )}
       </View>
     </View>
+  );
+};
+
+const ImageAttachmentPreview: React.FC<{ uri: string; name: string }> = ({ uri, name }) => {
+  const [failed, setFailed] = useState(false);
+  const theme = useTheme();
+  if (failed) {
+    return (
+      <View style={[styles.attachmentImageFallback, { backgroundColor: theme.surfaceElevated }]}>
+        <AppIcon name="file-text" size={20} color={theme.textSecondary} />
+        <Text style={{ color: theme.textSecondary, fontSize: 9 }}>Preview unavailable</Text>
+      </View>
+    );
+  }
+  return (
+    <Image
+      source={{ uri }}
+      style={styles.attachmentImage}
+      resizeMode="cover"
+      resizeMethod="resize"
+      onError={() => setFailed(true)}
+      accessibilityLabel={`Image attachment ${name}`}
+    />
   );
 };
 
@@ -204,6 +251,22 @@ const styles = StyleSheet.create({
     width: '100%',
     marginBottom: 6,
   },
+  attachmentCard: {
+    maxWidth: 260,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    marginBottom: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  attachmentImage: { width: 96, height: 76, borderRadius: 9, backgroundColor: '#17191F' },
+  attachmentImageFallback: { width: 96, height: 76, borderRadius: 9, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  attachmentFileIcon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  attachmentDetails: { flex: 1, minWidth: 0 },
+  attachmentName: { fontSize: 12, fontWeight: '600' },
+  attachmentMeta: { fontSize: 10, marginTop: 3 },
   bubble: {
     paddingHorizontal: 16,
     paddingVertical: 12,

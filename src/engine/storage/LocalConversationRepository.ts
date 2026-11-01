@@ -130,6 +130,7 @@ export class LocalConversationRepository {
       await FileSystem.deleteAsync(CONVERSATION_FILE, { idempotent: true });
       await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
       await FileSystem.deleteAsync(`${CONVERSATION_FILE}.tmp`, { idempotent: true });
+      await FileSystem.deleteAsync(`${FileSystem.documentDirectory}chat-attachments/`, { idempotent: true });
       await SecureStore.deleteItemAsync(LEGACY_KEY_ID);
     });
     return writeQueue;

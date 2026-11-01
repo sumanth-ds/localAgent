@@ -16,6 +16,15 @@
         "buildType": "apk"
       }
     },
+    "qa": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_QA_DIAGNOSTICS": "true"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "android": {
         "buildType": "app-bundle"
