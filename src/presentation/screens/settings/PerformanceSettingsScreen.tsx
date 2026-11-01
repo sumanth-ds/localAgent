@@ -5,18 +5,39 @@ import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { AppIcon } from '../../components/AppIcon';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
 import type { RuntimeExecutionConditions } from '../../../engine/ai/RuntimeWorkloadPolicy';
+import {
+  HardwareAccelerationDetector,
+  type HardwareDetectionResult,
+} from '../../../engine/ai/HardwareAccelerationDetector';
+import { BackendDownloadManager, type BackendType } from '../../../engine/ai/BackendDownloadManager';
+import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
+  onOpenHardwareBackends?: () => void;
 }
 
-export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps> = ({ onBack }) => {
+export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps> = ({
+  onBack,
+  onOpenHardwareBackends,
+}) => {
   const theme = useTheme();
   const [runtimeConditions, setRuntimeConditions] = useState<RuntimeExecutionConditions | null>(null);
-  const { agentTurnP50Ms, agentTurnP95Ms, agentTurnCount } = useInferenceTelemetryStore();
+  const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
+  const [installedBackends, setInstalledBackends] = useState<BackendType[]>(['CPU']);
+  const {
+    agentTurnP50Ms,
+    agentTurnP95Ms,
+    agentTurnCount,
+    userPreference,
+    setUserPreference,
+    activeBackend,
+    backendName,
+  } = useInferenceTelemetryStore();
   const {
     hardwareTier,
     setHardwareTier,
@@ -37,11 +58,35 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
     };
     refreshConditions();
     const refreshTimer = setInterval(refreshConditions, 30_000);
+
+    HardwareAccelerationDetector.detectCapabilities()
+      .then((info) => {
+        if (active) setHwInfo(info);
+      })
+      .catch(() => {});
+
+    BackendDownloadManager.getInstalledBackends()
+      .then((installed) => {
+        if (active) setInstalledBackends(installed);
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
       clearInterval(refreshTimer);
     };
   }, []);
+
+  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? false;
+  const hasNpu = hwInfo?.availableBackends?.some((b) => b.type === 'NPU' && b.isAvailable) ?? false;
+
+  const compatibleModesText = [
+    'CPU (NEON)',
+    hasGpu ? 'GPU (OpenCL)' : null,
+    hasNpu ? 'NPU (Hexagon)' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -52,10 +97,75 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <SettingsSection title="Device performance">
-          <SettingsRow icon="cpu" title="Performance" description="Higher uses more power for faster replies" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier === 'MID' ? 'Balanced' : tier === 'LOW' ? 'Saver' : 'Fast'}</Text></TouchableOpacity>)}</View>} last />
+        {/* Hardware Acceleration & Backends */}
+        <SettingsSection title="Hardware Acceleration">
+          <SettingsRow
+            icon="cpu"
+            title="Hardware Backends"
+            description={`Device compatible: ${compatibleModesText}`}
+            value={`Mode: ${userPreference === 'AUTO' ? 'Auto' : userPreference}`}
+            onPress={onOpenHardwareBackends}
+            last
+          />
         </SettingsSection>
-        <SettingsSection title="Battery">
+
+        <SettingsSection title="Device performance">
+          <View style={[styles.tierCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+            <View style={styles.tierHeader}>
+              <View style={[styles.tierIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
+                <AppIcon name="cpu" size={20} color={theme.accentPrimary} />
+              </View>
+              <View style={styles.tierHeaderInfo}>
+                <Text style={[styles.tierTitle, { color: theme.textPrimary }]}>Performance Tier</Text>
+                <Text style={[styles.tierSubtitle, { color: theme.textSecondary }]}>
+                  {hardwareTier === 'LOW'
+                    ? 'Battery Saver · Uses fewer threads to preserve power'
+                    : hardwareTier === 'MID'
+                    ? 'Balanced · Optimal balance of speed and battery'
+                    : 'Maximum Speed · Allocates high-performance threads'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Segmented Tier Selector */}
+            <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+              {([
+                { key: 'LOW', label: 'Saver' },
+                { key: 'MID', label: 'Balanced' },
+                { key: 'HIGH', label: 'Fast' },
+              ] as const).map((item) => {
+                const isSelected = hardwareTier === item.key;
+                return (
+                  <TouchableOpacity
+                    key={item.key}
+                    onPress={() => setHardwareTier(item.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    style={[
+                      styles.segmentedButton,
+                      isSelected && [
+                        styles.segmentedButtonActive,
+                        { backgroundColor: theme.accentPrimary },
+                      ],
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentedButtonText,
+                        { color: isSelected ? theme.primaryActionText : theme.textSecondary },
+                        isSelected && { fontWeight: '700' },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </SettingsSection>
+
+        <SettingsSection title="Battery & Thermals">
           <SettingsRow
             icon="activity"
             title="Device thermal status"
@@ -81,11 +191,35 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
                     : 'Power status unavailable'
             }
           />
-          <SettingsRow icon="battery" title="Reduce model workload" description="Use fewer CPU threads and conservative generation sampling" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+          <SettingsRow
+            icon="battery"
+            title="Reduce model workload"
+            description="Use fewer CPU threads and conservative generation sampling"
+            right={
+              <Switch
+                value={batterySaverThrottling}
+                onValueChange={setBatterySaverThrottling}
+                thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'}
+                trackColor={{ false: '#333', true: theme.activeTabBg }}
+              />
+            }
+            last
+          />
         </SettingsSection>
+
         <SettingsSection title="Measured response time">
-          <SettingsRow icon="clock" title="Request latency p50" value={agentTurnP50Ms === null ? 'Not measured' : `${agentTurnP50Ms} ms`} />
-          <SettingsRow icon="clock" title="Request latency p95" value={agentTurnP95Ms === null ? 'Not measured' : `${agentTurnP95Ms} ms`} description={`Based on the latest ${Math.min(agentTurnCount, 200)} assistant requests in this app session.`} last />
+          <SettingsRow
+            icon="clock"
+            title="Request latency p50"
+            value={agentTurnP50Ms === null ? 'Not measured' : `${agentTurnP50Ms} ms`}
+          />
+          <SettingsRow
+            icon="clock"
+            title="Request latency p95"
+            value={agentTurnP95Ms === null ? 'Not measured' : `${agentTurnP95Ms} ms`}
+            description={`Based on the latest ${Math.min(agentTurnCount, 200)} assistant requests in this app session.`}
+            last
+          />
         </SettingsSection>
       </ScrollView>
     </View>
@@ -100,96 +234,71 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 100,
   },
-  inlineChoices: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  choiceText: { fontSize: 12, fontWeight: '700', paddingHorizontal: 2 },
-  card: {
-    borderRadius: 14,
+  inlineChoices: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  choiceText: {
+    fontSize: 12,
+    fontWeight: '700',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  tierCard: {
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
-    marginBottom: 16,
+    padding: 14,
+    marginBottom: 4,
   },
-  cardHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-  },
-  cardExplainer: {
-    fontSize: 12,
-    lineHeight: 17,
+  tierHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginBottom: 12,
   },
-  tierRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  tierBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+  tierIconBox: {
+    width: 36,
+    height: 36,
     borderRadius: 10,
-    borderWidth: 1.5,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  tierHeaderInfo: {
+    flex: 1,
   },
   tierTitle: {
     fontSize: 14,
-    fontWeight: '800',
-  },
-  tierSub: {
-    fontSize: 11,
-    marginTop: 4,
-  },
-  threadSelector: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 8,
-  },
-  threadCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  threadText: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  threadFootnote: {
-    fontSize: 12,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowTitle: {
-    fontSize: 14,
     fontWeight: '700',
+    marginBottom: 2,
   },
-  rowSubtitle: {
+  tierSubtitle: {
     fontSize: 12,
-    marginTop: 3,
     lineHeight: 16,
   },
-  divider: {
-    height: 1,
-    marginVertical: 12,
-  },
-  infoRow: {
+  segmentedContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  segmentedButton: {
+    flex: 1,
+    paddingVertical: 7,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
   },
-  infoLabel: {
-    fontSize: 13,
+  segmentedButtonActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
   },
-  infoValue: {
-    fontSize: 13,
-    fontWeight: '700',
+  segmentedButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

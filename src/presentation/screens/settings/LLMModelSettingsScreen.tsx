@@ -1,5 +1,6 @@
+import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableOpacity, Linking } from 'react-native';
 import { SettingsScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
@@ -13,6 +14,7 @@ import { useTheme } from '../../../constants/DesignTokens';
 import {
   AvailableModels,
   getRecommendedModelForDevice,
+  isModelSupportedByDevice,
   type ModelInfo,
   type BackendSuitability,
 } from '../../../constants/ModelCatalog';
@@ -80,7 +82,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     runHealthCheck,
   } = useLLMHealthStore();
 
-  const { activeBackend, backendName } = useInferenceTelemetryStore();
+  const { activeBackend, backendName, userPreference, setUserPreference } = useInferenceTelemetryStore();
   const generationConfig = useSettingsStore((state) => state.config);
   const updateConfig = useSettingsStore((state) => state.updateConfig);
   const batterySaverThrottling = useSettingsStore((state) => state.batterySaverThrottling);
@@ -97,6 +99,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 
   const hwProfile = DeviceCapabilityService.getHardwareProfile();
   const hasGpuBackend = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? false;
+  const hasNpuBackend = hwInfo?.availableBackends?.some((b) => b.type === 'NPU' && b.isAvailable) ?? false;
   const recommended = getRecommendedModelForDevice(
     hwProfile.totalRamMb,
     hasGpuBackend,
@@ -121,17 +124,23 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
   }, [refreshModels]);
 
-  const countAll = AvailableModels.length;
-  const countRecommended = AvailableModels.filter((m) => m.isRecommended).length;
-  const countGpu = AvailableModels.filter(
+  // Only show models supported by this device hardware; hide unsupported NPU/GPU/high-RAM models
+  const supportedModels = AvailableModels.filter((model) => {
+    if (installedModels[model.id]) return true;
+    return isModelSupportedByDevice(model, hwProfile.totalRamMb, hasGpuBackend, hasNpuBackend);
+  });
+
+  const countAll = supportedModels.length;
+  const countRecommended = supportedModels.filter((m) => m.isRecommended).length;
+  const countGpu = supportedModels.filter(
     (m) => m.preferredHardware === 'GPU' || m.preferredHardware === 'BALANCED'
   ).length;
-  const countCpu = AvailableModels.filter((m) => m.preferredHardware === 'CPU').length;
-  const countNpu = AvailableModels.filter((m) => m.preferredHardware === 'NPU').length;
+  const countCpu = supportedModels.filter((m) => m.preferredHardware === 'CPU').length;
+  const countNpu = supportedModels.filter((m) => m.preferredHardware === 'NPU').length;
   const installedCount = Object.values(installedModels).filter(Boolean).length;
 
   // Filter models according to selected category
-  const filteredModels = AvailableModels.filter((model) => {
+  const filteredModels = supportedModels.filter((model) => {
     if (selectedFilter === 'RECOMMENDED') return model.isRecommended;
     if (selectedFilter === 'GPU') return model.preferredHardware === 'GPU' || model.preferredHardware === 'BALANCED';
     if (selectedFilter === 'CPU') return model.preferredHardware === 'CPU';
@@ -372,6 +381,22 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     const isInspectedDownloading =
       downloadProgress?.modelId === inspectedModel.id &&
       ['downloading', 'verifying'].includes(downloadProgress.status);
+    const isInspectedVerifying =
+      isInspectedDownloading && downloadProgress?.status === 'verifying';
+    const verificationPercent =
+      isInspectedVerifying &&
+      downloadProgress?.verificationTotalBytes &&
+      downloadProgress.verificationTotalBytes > 0
+        ? Math.min(
+            100,
+            Math.floor(
+              ((downloadProgress.verificationBytes ?? 0) / downloadProgress.verificationTotalBytes) * 100
+            )
+          )
+        : null;
+    const displayedPercent = isInspectedVerifying
+      ? verificationPercent ?? 0
+      : downloadProgress?.percentage ?? 0;
 
     return (
       <KeyboardAvoidingView
@@ -426,40 +451,127 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             />
           </SettingsSection>
 
-          <SettingsSection title="Generation settings">
-            <SettingsRow
-              title="Reasoning mode"
-              description="Controls when the model reasons internally. Private reasoning is never shown in chat."
-              value={generationConfig.reasoningMode}
-              right={
-                <View style={{ flexDirection: 'row', gap: 5 }}>
-                  {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
-                    const selected = generationConfig.reasoningMode === mode;
-                    return (
-                      <TouchableOpacity
-                        key={mode}
-                        onPress={() => updateConfig({ reasoningMode: mode })}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Set reasoning mode to ${mode.toLowerCase()}`}
-                        accessibilityState={{ selected }}
-                        style={{
-                          paddingHorizontal: 7,
-                          paddingVertical: 6,
-                          borderRadius: 6,
-                          borderWidth: 1,
-                          borderColor: selected ? theme.accentPrimary : theme.border,
-                          backgroundColor: selected ? `${theme.accentPrimary}20` : 'transparent',
-                        }}
-                      >
-                        <Text style={{ color: selected ? theme.accentPrimary : theme.textSecondary, fontSize: 11 }}>
-                          {mode}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+          {/* Hardware Backend Information */}
+          <SettingsSection title="Hardware Acceleration">
+            <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+              <View style={styles.controlHeader}>
+                <View style={[styles.controlIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
+                  <AppIcon name="zap" size={20} color={theme.accentPrimary} />
                 </View>
-              }
-            />
+                <View style={styles.controlHeaderInfo}>
+                  <Text style={[styles.controlTitle, { color: theme.textPrimary }]}>Active acceleration</Text>
+                  <View style={[styles.infoBadge, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+                    <Text style={[styles.infoBadgeText, { color: theme.textSecondary }]}>
+                      Active: <Text style={[styles.infoBadgeValue, { color: theme.accentPrimary }]}>{backendName}</Text>
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Segmented Selector for Acceleration */}
+              <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+                {(['AUTO', 'GPU', 'NPU', 'CPU'] as const).map((pref) => {
+                  const isSelected = userPreference === pref;
+                  return (
+                    <TouchableOpacity
+                      key={pref}
+                      onPress={() => {
+                        setUserPreference(pref);
+                        void RuntimeFactory.getRuntime().unload?.().catch(() => {});
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      style={[
+                        styles.segmentedButton,
+                        isSelected && [
+                          styles.segmentedButtonActive,
+                          { backgroundColor: theme.accentPrimary },
+                        ],
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentedButtonText,
+                          { color: isSelected ? theme.primaryActionText : theme.textSecondary },
+                          isSelected && { fontWeight: '700' },
+                        ]}
+                      >
+                        {pref}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+            {userPreference !== 'GPU' && !hasGpuBackend && hwInfo?.physicalGpuName && (
+              <View style={[styles.infoCard, { backgroundColor: theme.isDark ? '#1E3A8A' : '#DBEAFE', borderColor: theme.isDark ? '#3B82F6' : '#60A5FA' }]}>
+                <Text style={[styles.infoTitle, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
+                  💡 GPU Detected: {hwInfo.physicalGpuName}
+                </Text>
+                <Text style={[styles.infoText, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
+                  Your device has a GPU, but this app build doesn't include GPU acceleration yet.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => Linking.openURL('https://github.com/llama-cpp/llama.rn')}
+                  style={[styles.infoLink, { borderColor: theme.isDark ? '#3B82F6' : '#60A5FA' }]}
+                >
+                  <Text style={[styles.infoLinkText, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
+                    Download GPU-enabled build →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {!hasGpuBackend && !hwInfo?.physicalGpuName && (
+              <SettingsRow
+                title="Get GPU support"
+                description="Build with llama.rn GPU backend"
+                onPress={() => Linking.openURL('https://github.com/llama-cpp/llama.rn')}
+              />
+            )}
+          </SettingsSection>
+
+          <SettingsSection title="Generation settings">
+            <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder, marginBottom: 12 }]}>
+              <View style={styles.controlHeaderInfoOnly}>
+                <Text style={[styles.controlTitle, { color: theme.textPrimary }]}>Reasoning mode</Text>
+                <Text style={[styles.controlSubtitle, { color: theme.textSecondary }]}>
+                  Controls when the model reasons internally. Private reasoning is never shown in chat.
+                </Text>
+              </View>
+
+              {/* Segmented Selector for Reasoning */}
+              <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+                {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
+                  const isSelected = generationConfig.reasoningMode === mode;
+                  return (
+                    <TouchableOpacity
+                      key={mode}
+                      onPress={() => updateConfig({ reasoningMode: mode })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set reasoning mode to ${mode.toLowerCase()}`}
+                      accessibilityState={{ selected: isSelected }}
+                      style={[
+                        styles.segmentedButton,
+                        isSelected && [
+                          styles.segmentedButtonActive,
+                          { backgroundColor: theme.accentPrimary },
+                        ],
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentedButtonText,
+                          { color: isSelected ? theme.primaryActionText : theme.textSecondary },
+                          isSelected && { fontWeight: '700' },
+                        ]}
+                      >
+                        {mode}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
             <SettingsRow
               title="Maximum output tokens"
               description={`Limit generated response length (up to ${Math.min(2048, inspectedModel.contextWindow)} tokens).`}
@@ -576,8 +688,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             {isInspectedDownloading ? (
               <SettingsRow
                 title={
-                  downloadProgress?.status === 'verifying'
-                    ? 'Verifying GGUF format and SHA-256…'
+                  isInspectedVerifying
+                    ? `Verifying GGUF format and SHA-256${verificationPercent !== null ? ` · ${verificationPercent}%` : '…'}`
                     : `Downloading · ${downloadProgress?.percentage ?? 0}%`
                 }
                 footer={
@@ -586,7 +698,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                       style={[
                         styles.progressFill,
                         {
-                          width: `${downloadProgress?.percentage ?? 0}%`,
+                          width: `${displayedPercent}%`,
                           backgroundColor: theme.accentPrimary,
                         },
                       ]}
@@ -897,11 +1009,23 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           />
         </SettingsSection>
 
+        {/* Suggested Model Based on Hardware */}
+        <SettingsSection title="Suggested for your device">
+          <SettingsRow
+            icon="zap"
+            title={recommended.model.name}
+            description={`${recommended.model.hardwareTag} · ${recommended.reason}`}
+            value={recommended.model.id === activeModelId ? 'Active' : installedModels[recommended.model.id] ? 'Installed' : 'Optimal'}
+            onPress={() => setSelectedModelId(recommended.model.id)}
+            last
+          />
+        </SettingsSection>
+
         {/* Filter by hardware */}
         <SettingsSection title="Filter by hardware">
           <SettingsRow
-            title="All models"
-            description={`Browse all ${countAll} on-device mobile models`}
+            title="Supported models"
+            description={`Browse ${countAll} models supported on this device`}
             value={`${countAll} models`}
             onPress={() => setSelectedFilter('ALL')}
           />
@@ -911,25 +1035,30 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             value={`${countRecommended} models`}
             onPress={() => setSelectedFilter('RECOMMENDED')}
           />
-          <SettingsRow
-            title="GPU acceleration"
-            description="Supported model layers can use the GPU; the CPU still coordinates inference."
-            value={`${countGpu} models`}
-            onPress={() => setSelectedFilter('GPU')}
-          />
+          {hasGpuBackend && (
+            <SettingsRow
+              title="GPU acceleration"
+              description="GPU-accelerated models (OpenCL)"
+              value={`${countGpu} models`}
+              onPress={() => setSelectedFilter('GPU')}
+            />
+          )}
           <SettingsRow
             title="CPU low power"
             description="Lightweight models with lowest battery drain"
             value={`${countCpu} models`}
             onPress={() => setSelectedFilter('CPU')}
+            last={!hasNpuBackend}
           />
-          <SettingsRow
-            title="NPU / Hexagon"
-            description="Quantized INT8 models for neural processing"
-            value={`${countNpu} models`}
-            onPress={() => setSelectedFilter('NPU')}
-            last
-          />
+          {hasNpuBackend && (
+            <SettingsRow
+              title="NPU / Hexagon"
+              description="Quantized INT8 models for neural processing"
+              value={`${countNpu} models`}
+              onPress={() => setSelectedFilter('NPU')}
+              last
+            />
+          )}
         </SettingsSection>
       </SettingsScrollView>
       {renderModals()}
@@ -992,8 +1121,112 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
+  infoCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  infoTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  infoText: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: 8,
+  },
+  infoLink: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  infoLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   replaceChoiceBtn: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  controlCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 8,
+  },
+  controlHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  controlIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  controlHeaderInfo: {
+    flex: 1,
+  },
+  controlHeaderInfoOnly: {
+    marginBottom: 12,
+  },
+  controlTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  controlSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  infoBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+  },
+  infoBadgeText: {
+    fontSize: 11,
+    fontWeight: '500',
+    lineHeight: 16,
+  },
+  infoBadgeValue: {
+    fontWeight: '700',
+  },
+  segmentedContainer: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  segmentedButton: {
+    flex: 1,
+    paddingVertical: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  segmentedButtonActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  segmentedButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

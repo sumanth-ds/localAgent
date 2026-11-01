@@ -11,7 +11,6 @@ on:
       - "scripts/audit_android_bundle.py"
       - ".github/workflows/android-size.yml"
   push:
-    branches: [main]
     paths:
       - "android/**"
       - "modules/**"

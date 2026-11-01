@@ -1,10 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState, useMemo } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useModelStore } from '../../state/useModelStore';
 import { ModelDownloader, type DownloadProgress } from '../../engine/ai/ModelDownloader';
 import { DesignTokens, useTheme, Typography } from '../../constants/DesignTokens';
-import type { ModelInfo } from '../../constants/ModelCatalog';
+import {
+  type ModelInfo,
+  isModelSupportedByDevice,
+  getRecommendedModelForDevice,
+} from '../../constants/ModelCatalog';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { CustomPopupModal, type PopupAction } from '../components/CustomPopupModal';
+import {
+  HardwareAccelerationDetector,
+  type HardwareDetectionResult,
+} from '../../engine/ai/HardwareAccelerationDetector';
+import { DeviceCapabilityService } from '../../engine/ai/DeviceCapabilityService';
 
 const downloader = new ModelDownloader();
 
@@ -13,6 +23,34 @@ export const ModelManagerScreen: React.FC = () => {
   const { models, activeModelId, setActiveModel } = useModelStore();
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadProgress>>({});
   const [installedModels, setInstalledModels] = useState<Record<string, boolean>>({});
+  const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
+
+  const [popupModal, setPopupModal] = useState<{
+    visible: boolean;
+    title: string;
+    message?: string;
+    icon?: 'alert' | 'check' | 'info';
+    iconColor?: string;
+    actions: PopupAction[];
+  }>({
+    visible: false,
+    title: '',
+    actions: [],
+  });
+
+  const closePopup = () => {
+    setPopupModal((prev) => ({ ...prev, visible: false }));
+  };
+
+  const hwProfile = DeviceCapabilityService.getHardwareProfile();
+  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? false;
+  const hasNpu = hwInfo?.availableBackends?.some((b) => b.type === 'NPU' && b.isAvailable) ?? false;
+
+  const recommended = getRecommendedModelForDevice(
+    hwProfile.totalRamMb,
+    hasGpu,
+    hwProfile.availableRamMb
+  );
 
   useEffect(() => {
     let active = true;
@@ -22,12 +60,26 @@ export const ModelManagerScreen: React.FC = () => {
       if (active) setInstalledModels(Object.fromEntries(statuses));
     }).catch((error) => {
       console.warn('[ModelManagerScreen] Could not inspect installed models:', error);
-      Alert.alert('Model status unavailable', 'Could not check which models are installed.');
     });
+
+    HardwareAccelerationDetector.detectCapabilities()
+      .then((info) => {
+        if (active) setHwInfo(info);
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
   }, [models]);
+
+  // Filter models: Hide unsupported models, only show models supported by device hardware
+  const supportedModels = useMemo(() => {
+    return models.filter((model) => {
+      if (installedModels[model.id]) return true; // keep installed models accessible
+      return isModelSupportedByDevice(model, hwProfile.totalRamMb, hasGpu, hasNpu);
+    });
+  }, [models, installedModels, hwProfile.totalRamMb, hasGpu, hasNpu]);
 
   const handleDownload = async (modelId: string) => {
     downloader.setProgressCallback((prog) => {
@@ -38,17 +90,79 @@ export const ModelManagerScreen: React.FC = () => {
       await downloader.downloadModel(modelId);
       setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
       setActiveModel(modelId);
+      setPopupModal({
+        visible: true,
+        title: 'Model Ready',
+        message: 'The model has been downloaded and verified successfully. It is now active.',
+        icon: 'check',
+        iconColor: theme.accentSecondary,
+        actions: [{ text: 'OK', style: 'primary', onPress: closePopup }],
+      });
     } catch (e: any) {
       console.warn('[ModelManagerScreen] Model download failed:', e);
-      Alert.alert('Model download failed', e instanceof Error ? e.message : 'Could not download the model.');
+      const errorMsg = e instanceof Error ? e.message : 'Could not download the model.';
+      const is404 = errorMsg.includes('404') || errorMsg.includes('Not Found');
+      setPopupModal({
+        visible: true,
+        title: is404 ? 'Download Failed (HTTP 404)' : 'Download Failed',
+        message: is404
+          ? 'The model file was not found on the download mirror (HTTP 404). Please try a different model or check your network.'
+          : errorMsg,
+        icon: 'alert',
+        iconColor: theme.accentDanger,
+        actions: [{ text: 'OK', style: 'primary', onPress: closePopup }],
+      });
     }
   };
+
+  const renderHeader = () => (
+    <View style={styles.recommendationBanner}>
+      <View
+        style={[
+          styles.recommendationCard,
+          { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder },
+        ]}
+      >
+        <View style={styles.recHeaderRow}>
+          <Text style={[styles.recTag, { color: theme.accentPrimary }]}>
+            HARDWARE COMPATIBILITY
+          </Text>
+          <Text style={[styles.recHwSummary, { color: theme.textMuted }]}>
+            {hwProfile.totalRamMb ? `${Math.round(hwProfile.totalRamMb / 1024)} GB RAM` : '4 GB RAM'} · {hasGpu ? 'GPU' : 'CPU SIMD'}
+          </Text>
+        </View>
+        <Text style={[styles.recTitle, { color: theme.textPrimary }]}>
+          Recommended: {recommended.model.name}
+        </Text>
+        <Text style={[styles.recReason, { color: theme.textSecondary }]}>
+          {recommended.reason}
+        </Text>
+      </View>
+      <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+        Supported Models for this Device ({supportedModels.length})
+      </Text>
+    </View>
+  );
 
   const renderItem = ({ item }: { item: ModelInfo }) => {
     const isActive = item.id === activeModelId;
     const isInstalled = !!installedModels[item.id];
+    const isRecommended = item.id === recommended.model.id;
     const progress = downloadStates[item.id];
     const isDownloading = progress?.status === 'downloading' || progress?.status === 'verifying';
+    const verificationPercent =
+      progress?.status === 'verifying' &&
+      progress.verificationTotalBytes &&
+      progress.verificationTotalBytes > 0
+        ? Math.min(
+            100,
+            Math.floor(
+              ((progress.verificationBytes ?? 0) / progress.verificationTotalBytes) * 100
+            )
+          )
+        : null;
+    const displayedPercent =
+      progress?.status === 'verifying' ? verificationPercent ?? 0 : progress?.percentage ?? 0;
     const status = isDownloading
       ? progress.status === 'verifying'
         ? 'VERIFYING'
@@ -57,7 +171,9 @@ export const ModelManagerScreen: React.FC = () => {
         ? 'ACTIVE'
         : isInstalled
           ? 'INSTALLED'
-          : 'NOT INSTALLED';
+          : isRecommended
+            ? 'RECOMMENDED'
+            : 'SUPPORTED';
 
     return (
       <View style={[styles.card, { backgroundColor: theme.card, borderColor: isActive ? theme.accentPrimary : theme.cardBorder }]}>
@@ -79,12 +195,14 @@ export const ModelManagerScreen: React.FC = () => {
           <View style={styles.progressContainer}>
             <View style={styles.progressHeader}>
               <Text style={[styles.progressLabel, { color: theme.accentPrimary }]}>
-                {progress.status === 'verifying' ? 'Verifying model checksum…' : `Downloading (${progress.percentage}%)`}
+                {progress.status === 'verifying'
+                  ? `Verifying model checksum${verificationPercent !== null ? ` (${verificationPercent}%)` : '…'}`
+                  : `Downloading (${progress.percentage}%)`}
               </Text>
               <ActivityIndicator size="small" color={theme.accentPrimary} />
             </View>
             <View style={[styles.progressBar, { backgroundColor: theme.surfaceElevated }]}>
-              <View style={[styles.progressFill, { width: `${progress.percentage}%`, backgroundColor: theme.accentPrimary }]} />
+              <View style={[styles.progressFill, { width: `${displayedPercent}%`, backgroundColor: theme.accentPrimary }]} />
             </View>
           </View>
         )}
@@ -113,10 +231,21 @@ export const ModelManagerScreen: React.FC = () => {
       <ScreenHeader title="AI models" subtitle="Choose a model running on this device" showPrivacyBadge />
 
       <FlatList
-        data={models}
+        data={supportedModels}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        ListHeaderComponent={renderHeader}
         contentContainerStyle={styles.list}
+      />
+
+      <CustomPopupModal
+        visible={popupModal.visible}
+        title={popupModal.title}
+        message={popupModal.message}
+        icon={popupModal.icon as any}
+        iconColor={popupModal.iconColor}
+        actions={popupModal.actions}
+        onDismiss={closePopup}
       />
     </View>
   );
@@ -126,26 +255,57 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  title: {
-    ...Typography.screenTitle,
-  },
-  subtitle: {
-    ...Typography.secondary,
-  },
   list: {
     paddingHorizontal: DesignTokens.spacing.lg,
     paddingTop: DesignTokens.spacing.md,
     paddingBottom: 110,
+  },
+  recommendationBanner: {
+    marginBottom: 12,
+  },
+  recommendationCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 14,
+  },
+  recHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  recTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  recHwSummary: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  recTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  recReason: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  sectionHeading: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+    marginLeft: 2,
   },
   card: {
     borderWidth: 1,
     borderRadius: 18,
     padding: 17,
     marginBottom: 12,
-  },
-  cardActive: {
-    borderColor: DesignTokens.colors.accentPrimary,
-    borderWidth: 1.5,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -164,12 +324,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 8,
   },
-  badgeActive: {
-    color: '#FFF',
-  },
-  badgeInactive: {
-    color: DesignTokens.colors.textMuted,
-  },
   description: {
     color: DesignTokens.colors.textSecondary,
     fontSize: 13,
@@ -178,17 +332,15 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopColor: DesignTokens.colors.borderDark,
-    borderTopWidth: 1,
-    paddingTop: 8,
+    gap: 12,
+    marginBottom: 12,
   },
   meta: {
-    color: DesignTokens.colors.textMuted,
-    fontSize: 11,
+    fontSize: 12,
   },
   progressContainer: {
-    marginTop: 10,
+    marginTop: 4,
+    marginBottom: 12,
   },
   progressHeader: {
     flexDirection: 'row',
@@ -197,48 +349,39 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   progressLabel: {
-    color: DesignTokens.colors.accentPrimary,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   progressBar: {
     height: 6,
-    backgroundColor: DesignTokens.colors.surfaceElevated,
     borderRadius: 3,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: DesignTokens.colors.accentPrimary,
+    borderRadius: 3,
   },
   btnRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
+    justifyContent: 'flex-end',
   },
   switchBtn: {
-    flex: 1,
-    backgroundColor: DesignTokens.colors.accentPrimary,
     paddingVertical: 8,
-    borderRadius: 12,
-    alignItems: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 10,
   },
   switchBtnText: {
-    color: '#FFF',
     fontSize: 12,
     fontWeight: '700',
   },
   downloadBtn: {
-    flex: 1,
-    backgroundColor: DesignTokens.colors.surfaceElevated,
-    borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
     paddingVertical: 8,
-    borderRadius: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
     alignItems: 'center',
   },
   downloadBtnText: {
-    color: DesignTokens.colors.textSecondary,
     fontSize: 12,
     fontWeight: '600',
   },

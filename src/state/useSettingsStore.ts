@@ -18,7 +18,10 @@ export interface AppPermissionsConfig {
   browser: AppPermissionLevel;
 }
 
+export type ThemeId = 'white_blue' | 'navy_silver' | 'teal_silver' | 'dark' | 'light';
+
 interface SettingsStore {
+  themeId: ThemeId;
   config: typeof DefaultConfig;
   hardwareTier: 'LOW' | 'MID' | 'HIGH';
   isDarkMode: boolean;
@@ -31,6 +34,7 @@ interface SettingsStore {
 
   updateConfig: (patch: Partial<typeof DefaultConfig>) => void;
   setOnboarded: (isOnboarded: boolean) => void;
+  setThemeId: (themeId: ThemeId) => void;
   setDarkMode: (isDark: boolean) => void;
   setHardwareTier: (tier: 'LOW' | 'MID' | 'HIGH') => void;
   setAudioFeedback: (enabled: boolean) => void;
@@ -46,6 +50,7 @@ let settingsHydrated = false;
 export const useSettingsStore = create<SettingsStore>((set) => ({
   config: DefaultConfig,
   hardwareTier: 'MID',
+  themeId: 'dark',
   isDarkMode: true,
   isOnboarded: true,
   audioFeedbackEnabled: true,
@@ -68,7 +73,8 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   updateConfig: (patch) =>
     set((state) => ({ config: { ...state.config, ...patch } })),
   setOnboarded: (isOnboarded) => set({ isOnboarded }),
-  setDarkMode: (isDarkMode) => set({ isDarkMode }),
+  setThemeId: (themeId) => set({ themeId, isDarkMode: themeId !== 'white_blue' && themeId !== 'light' }),
+  setDarkMode: (isDarkMode) => set({ isDarkMode, themeId: isDarkMode ? 'dark' : 'white_blue' }),
   setHardwareTier: (hardwareTier) => set({ hardwareTier }),
   setAudioFeedback: (audioFeedbackEnabled) => set({ audioFeedbackEnabled }),
   setCpuThreads: (cpuThreads) => set({ cpuThreads }),
@@ -90,6 +96,7 @@ useSettingsStore.subscribe((state) => {
   const snapshot = {
     config: state.config,
     hardwareTier: state.hardwareTier,
+    themeId: state.themeId,
     isDarkMode: state.isDarkMode,
     isOnboarded: state.isOnboarded,
     audioFeedbackEnabled: state.audioFeedbackEnabled,
@@ -110,6 +117,7 @@ export const settingsHydration = SecureStore.getItemAsync(SETTINGS_KEY).then((st
       useSettingsStore.setState((current) => ({
         ...current,
         ...parsed,
+        themeId: parsed.themeId || (parsed.isDarkMode === false ? 'light' : 'dark'),
         config: { ...current.config, ...parsed.config },
         appPermissions: { ...current.appPermissions, ...parsed.appPermissions },
       }));

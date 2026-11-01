@@ -23,6 +23,8 @@ export function finishSha256(hasher: ReturnType<typeof createSha256Hasher>): str
 
 export interface ModelChecksum {
   fileSizeBytes: number;
+  /** File modification time (ms) captured when the digest was recorded. */
+  modificationTime?: number;
   sha256: string;
 }
 
@@ -31,11 +33,31 @@ export function matchesExpectedSha256(expected: string, actual: string): boolean
 }
 
 export function parseModelChecksum(value: string): ModelChecksum | null {
-  const match = value.trim().match(/^(\d+):([a-f\d]{64})$/i);
-  if (!match) return null;
-  return { fileSizeBytes: Number(match[1]), sha256: match[2].toLowerCase() };
+  const trimmed = value.trim();
+
+  // Current format: "<size>:<mtime>:<sha256>"
+  const withModificationTime = trimmed.match(/^(\d+):(\d+(?:\.\d+)?):([a-f\d]{64})$/i);
+  if (withModificationTime) {
+    return {
+      fileSizeBytes: Number(withModificationTime[1]),
+      modificationTime: Number(withModificationTime[2]),
+      sha256: withModificationTime[3].toLowerCase(),
+    };
+  }
+
+  // Legacy format written by earlier app versions: "<size>:<sha256>"
+  const legacy = trimmed.match(/^(\d+):([a-f\d]{64})$/i);
+  if (!legacy) return null;
+  return { fileSizeBytes: Number(legacy[1]), sha256: legacy[2].toLowerCase() };
 }
 
-export function formatModelChecksum(fileSizeBytes: number, sha256: string): string {
-  return `${fileSizeBytes}:${sha256.toLowerCase()}`;
+export function formatModelChecksum(
+  fileSizeBytes: number,
+  sha256: string,
+  modificationTime?: number
+): string {
+  const digest = sha256.toLowerCase();
+  return modificationTime && modificationTime > 0
+    ? `${fileSizeBytes}:${modificationTime}:${digest}`
+    : `${fileSizeBytes}:${digest}`;
 }

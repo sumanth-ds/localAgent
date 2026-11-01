@@ -12,6 +12,7 @@ export class MockSimulationRuntime implements IModelRuntime {
   }
 
   async cancel(): Promise<void> {}
+  async unload(): Promise<void> {}
   isReady(): boolean { return false; }
   getRuntimeName(): string { return 'Local model unavailable'; }
   getLastError(): string | null {

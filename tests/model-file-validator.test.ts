@@ -37,6 +37,21 @@ test('model checksums are parsed and compared without accepting malformed hashes
   assert.equal(parseModelChecksum('4:invalid'), null);
 });
 
+test('model checksums persist the file modification time for fast verification', () => {
+  const sha256 = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+  const parsed = parseModelChecksum(formatModelChecksum(4, sha256, 1_700_000_000_123));
+  assert.equal(parsed?.fileSizeBytes, 4);
+  assert.equal(parsed?.modificationTime, 1_700_000_000_123);
+  assert.equal(parsed?.sha256, sha256);
+
+  // Legacy records without a modification time still parse and are upgraded
+  // with the current timestamp when the file size matches.
+  const legacy = parseModelChecksum(`4:${sha256}`);
+  assert.equal(legacy?.fileSizeBytes, 4);
+  assert.equal(legacy?.modificationTime, undefined);
+  assert.equal(legacy?.sha256, sha256);
+});
+
 test('incremental Base64 SHA-256 matches a known digest across chunk boundaries', () => {
   const hasher = createSha256Hasher();
   assert.equal(updateSha256FromBase64(hasher, 'dGU='), 2);

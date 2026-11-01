@@ -530,3 +530,45 @@ export function getRecommendedModelForDevice(
       : 'Smallest model that fits the current available-memory estimate.',
   };
 }
+
+/**
+ * Checks whether a model is supported by the device hardware:
+ * 1. Required RAM must not exceed total device RAM
+ * 2. NPU-specific models require NPU hardware availability
+ * 3. GPU-specific models require GPU hardware availability
+ */
+export function isModelSupportedByDevice(
+  model: ModelInfo,
+  totalRamMb: number | null,
+  hasGpu: boolean,
+  hasNpu: boolean
+): boolean {
+  if (totalRamMb !== null && totalRamMb > 0) {
+    if (model.minRamRequirementMb > totalRamMb) {
+      return false;
+    }
+  }
+
+  if (model.preferredHardware === 'NPU' && !hasNpu) {
+    return false;
+  }
+
+  if (model.preferredHardware === 'GPU' && !hasGpu) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Returns only models supported by the current hardware configuration
+ */
+export function getSupportedModelsForDevice(
+  totalRamMb: number | null,
+  hasGpu: boolean,
+  hasNpu: boolean
+): ModelInfo[] {
+  return AvailableModels.filter((model) =>
+    isModelSupportedByDevice(model, totalRamMb, hasGpu, hasNpu)
+  );
+}

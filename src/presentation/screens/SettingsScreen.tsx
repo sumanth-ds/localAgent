@@ -14,6 +14,8 @@ import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
 import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
 import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
+import { BackendDownloadScreen } from './settings/BackendDownloadScreen';
+import { NetworkActivityHistoryScreen } from './settings/NetworkActivityHistoryScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { useTheme } from '../../constants/DesignTokens';
 import { diagnosticsEnabled } from '../../config/featureFlags';
@@ -53,12 +55,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
         return <GeneralSettingsScreen onBack={handleBack} />;
       case 'llm-model':
         return <LLMModelSettingsScreen onBack={handleBack} />;
+      case 'backend-download':
+        return <BackendDownloadScreen onBack={handleBack} />;
       case 'skills-hub':
         return <SkillsHubScreen onBack={handleBack} />;
       case 'model-health':
         return <ModelHealthScreen onBack={handleBack} />;
       case 'performance':
-        return <PerformanceSettingsScreen onBack={handleBack} />;
+        return (
+          <PerformanceSettingsScreen
+            onBack={handleBack}
+            onOpenHardwareBackends={() => pushCategory('backend-download')}
+          />
+        );
       case 'appearance':
         return <AppearanceSettingsScreen onBack={handleBack} />;
       case 'privacy-security':
@@ -69,8 +78,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
             onOpenActionPermissions={() => pushCategory('app-permissions')}
             onOpenMemory={() => pushCategory('memory')}
             onOpenAuditLog={() => pushCategory('audit-log')}
+            onOpenNetworkActivity={() => pushCategory('network-activity-history')}
           />
         );
+      case 'network-activity-history':
+        return <NetworkActivityHistoryScreen onBack={handleBack} />;
       case 'app-lock':
         return <AppLockSettingsScreen onBack={handleBack} />;
       case 'audit-log':

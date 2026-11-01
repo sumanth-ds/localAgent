@@ -7,4 +7,5 @@ export interface IModelRuntime {
   isReady(): boolean;
   getRuntimeName(): string;
   getLastError(): string | null;
+  unload?(): Promise<void>;
 }

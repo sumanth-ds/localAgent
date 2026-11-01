@@ -13,6 +13,8 @@ def category_for(name):
         return "nativeLibraries"
     if name.startswith("base/dex/"):
         return "dex"
+    if "/components/" in name.lower() or "/optional/" in name.lower():
+        return "optionalComponents"
     if name.startswith("base/assets/"):
         return "assets"
     if name.startswith("base/res/") or name in {
@@ -20,8 +22,6 @@ def category_for(name):
         "base/manifest/AndroidManifest.xml",
     }:
         return "resources"
-    if "/components/" in name.lower() or "/optional/" in name.lower():
-        return "optionalComponents"
     return "other"
 
 
@@ -47,6 +47,7 @@ def measure_bundle(bundle_path):
             measurements[category]["compressedBytes"] += entry.compress_size
             measurements[category]["uncompressedBytes"] += entry.file_size
             measurements[category]["files"] += 1
+            measurements[category].setdefault("fileNames", []).append(entry.filename)
 
     return {
         "bundleBytes": Path(bundle_path).stat().st_size,
@@ -85,6 +86,14 @@ def main():
         previous_size = previous.get("compressedBytes", 0)
         category_budget = baseline["categoryMaxGrowthPercent"].get(category, budget_percent)
         allowed_size = int(previous_size * (1 + category_budget / 100))
+        if category in ("nativeLibraries", "optionalComponents"):
+            approved_files = set(previous.get("fileNames", []))
+            new_files = sorted(set(current.get("fileNames", [])) - approved_files)
+            if new_files:
+                failures.append(
+                    f"{category} contains files absent from the approved baseline: "
+                    + ", ".join(new_files)
+                )
         if category == "models" and current["files"] > 0:
             failures.append(
                 f"Release bundle must not package downloadable GGUF models "

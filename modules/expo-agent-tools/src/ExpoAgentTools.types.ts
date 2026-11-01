@@ -63,4 +63,5 @@ export interface ExpoAgentToolsModuleContract {
   resetKeystoreKey(): void;
   encryptWithKeystore(plaintext: string): string;
   decryptWithKeystore(ivBase64: string, ciphertextBase64: string): string;
+  restartApp(): boolean;
 }

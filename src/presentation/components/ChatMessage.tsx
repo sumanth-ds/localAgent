@@ -10,12 +10,12 @@ import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata'
 
 interface ChatMessageProps {
   message: ChatMessageItem;
-  onRetry?: () => void;
-  onConfirmAction?: (action: AgentActionPayload) => Promise<void>;
-  onCancelAction?: (action: AgentActionPayload) => void;
+  onRetry?: (retryPrompt: string) => void;
+  onConfirmAction?: (messageId: string, action: AgentActionPayload) => Promise<void>;
+  onCancelAction?: (messageId: string, action: AgentActionPayload) => void;
 }
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({
+const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   message,
   onRetry,
   onConfirmAction,
@@ -57,8 +57,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
           <View style={styles.inlineActionContainer}>
             <AgentActionCard
               action={message.actionPayload}
-              onConfirm={onConfirmAction ? () => onConfirmAction(message.actionPayload!) : undefined}
-              onCancel={onCancelAction ? () => onCancelAction(message.actionPayload!) : undefined}
+              onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
+              onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
             />
           </View>
         )}
@@ -108,8 +108,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
           </View>
         )}
         {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
-        {message.isError && onRetry && (
-          <TouchableOpacity onPress={onRetry} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
+        {message.isError && message.retryPrompt && onRetry && (
+          <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
             <AppIcon name="refresh" size={15} color={theme.textSecondary} />
             <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
           </TouchableOpacity>
@@ -118,6 +118,10 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
     </View>
   );
 };
+
+// Streaming updates replace only the last message object, so memoization keeps
+// already-rendered messages from re-parsing their markdown on every token.
+export const ChatMessage = React.memo(ChatMessageComponent);
 
 const ImageAttachmentPreview: React.FC<{ uri: string; name: string }> = ({ uri, name }) => {
   const [failed, setFailed] = useState(false);

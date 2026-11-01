@@ -8,5 +8,6 @@ scratch/
 .cxx/
 **/build/
 android/.gradle/
+android/.kotlin/
 android/keystore.properties
 android/app/kvoice-release.keystore

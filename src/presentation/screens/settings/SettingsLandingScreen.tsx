@@ -10,6 +10,7 @@ import { diagnosticsEnabled } from '../../../config/featureFlags';
 export type SettingsCategoryKey =
   | 'general'
   | 'llm-model'
+  | 'backend-download'
   | 'model-health'
   | 'skills-hub'
   | 'performance'
@@ -21,7 +22,8 @@ export type SettingsCategoryKey =
   | 'about'
   | 'memory'
   | 'audit-log'
-  | 'debug-tools';
+  | 'debug-tools'
+  | 'network-activity-history';
 
 interface SettingsLandingScreenProps {
   onSelectCategory: (category: SettingsCategoryKey) => void;
@@ -55,10 +57,10 @@ const GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    title: 'Preferences',
+    title: 'Performance & hardware',
     items: [
+      { key: 'performance', icon: 'zap', title: 'Performance', description: 'Adjust speed, accelerators, and device resource use' },
       { key: 'appearance', icon: 'palette', title: 'Appearance', description: 'Choose light or dark mode' },
-      { key: 'performance', icon: 'zap', title: 'Performance', description: 'Adjust speed and device resource use' },
       { key: 'about', icon: 'info', title: 'About', description: 'App version and licenses' },
     ],
   },

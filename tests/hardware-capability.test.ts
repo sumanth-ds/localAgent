@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getRecommendedModelForDevice } from '../src/constants/ModelCatalog';
+import { getRecommendedModelForDevice, isModelSupportedByDevice, AvailableModels } from '../src/constants/ModelCatalog';
 import { detectCpuVectorExtensions } from '../src/engine/ai/CpuFeatureDetector';
 import { getGpuAvailabilityStatus } from '../src/engine/ai/GpuAvailabilityStatus';
 import { selectPreferredBackend } from '../src/engine/ai/BackendSelector';
@@ -151,4 +151,48 @@ test('streamed reasoning markers split across tokens are withheld while the answ
   assert.equal(stream.push('</thi'), '');
   assert.equal(stream.push('nk>The answer is 42.'), 'The answer is 42.');
   assert.equal(stream.finish(), '');
+});
+
+
+test('isModelSupportedByDevice filters out models that exceed RAM or lack GPU/NPU', () => {
+  const dummyGpuModel = {
+    id: 'test-gpu',
+    name: 'Test GPU',
+    minRamRequirementMb: 3000,
+    preferredHardware: 'GPU',
+  };
+  const dummyNpuModel = {
+    id: 'test-npu',
+    name: 'Test NPU',
+    minRamRequirementMb: 3000,
+    preferredHardware: 'NPU',
+  };
+  const dummyCpuModel = {
+    id: 'test-cpu',
+    name: 'Test CPU',
+    minRamRequirementMb: 3000,
+    preferredHardware: 'CPU',
+  };
+  const dummyHeavyModel = {
+    id: 'test-heavy',
+    name: 'Test Heavy',
+    minRamRequirementMb: 8000,
+    preferredHardware: 'CPU',
+  };
+
+  // GPU not available -> GPU model should NOT show
+  assert.equal(isModelSupportedByDevice(dummyGpuModel, 4096, false, false), false);
+  // GPU available -> GPU model should show
+  assert.equal(isModelSupportedByDevice(dummyGpuModel, 4096, true, false), true);
+
+  // NPU not available -> NPU model should NOT show
+  assert.equal(isModelSupportedByDevice(dummyNpuModel, 4096, false, false), false);
+  // NPU available -> NPU model should show
+  assert.equal(isModelSupportedByDevice(dummyNpuModel, 4096, false, true), true);
+
+  // CPU model on 4GB device -> should show
+  assert.equal(isModelSupportedByDevice(dummyCpuModel, 4096, false, false), true);
+
+  // Heavy model requiring 8GB on 4GB device -> should NOT show
+  assert.equal(isModelSupportedByDevice(dummyHeavyModel, 4096, false, false), false);
 });

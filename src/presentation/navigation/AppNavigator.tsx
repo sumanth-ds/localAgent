@@ -325,6 +325,7 @@ export const AppNavigator: React.FC = () => {
             </View>
             <View style={[styles.tabScreen, { width: screenWidth }]}>
               <HomeScreen
+                active={activeTab === 'voice'}
                 assistantInvocationKey={assistantInvocationKey}
                 assistantTranscript={assistantTranscript}
                 onAssistantInvocationHandled={clearAssistantInvocation}

@@ -131,6 +131,9 @@ export class InferenceBenchmarkEngine {
     fastestBackend: HardwareAccelerationType;
   }> {
     const store = useInferenceTelemetryStore.getState();
+    if (store.isBenchmarking) {
+      throw new Error('A backend benchmark is already running.');
+    }
     store.setBenchmarking(true);
     store.setBenchmarkResults({}, null, null);
 

@@ -15,11 +15,13 @@ import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens
 
 const orchestrator = new AIOrchestrator();
 
-export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void; wakeInvocationKey?: number; wakeDetectorActive?: boolean; onArmWakeDetector?: () => Promise<boolean>; onPauseWakeDetector?: () => Promise<void> }> = ({ assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled, wakeInvocationKey = 0, wakeDetectorActive = false, onArmWakeDetector, onPauseWakeDetector }) => {
+export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void; wakeInvocationKey?: number; wakeDetectorActive?: boolean; onArmWakeDetector?: () => Promise<boolean>; onPauseWakeDetector?: () => Promise<void> }> = ({ active = true, assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled, wakeInvocationKey = 0, wakeDetectorActive = false, onArmWakeDetector, onPauseWakeDetector }) => {
   const theme = useTheme();
 
   const status = useVoiceSessionStore((s) => s.status);
-  const streamingResponse = useVoiceSessionStore((s) => s.streamingResponse);
+  // While the tab is off-screen, skip per-token streaming updates so chat
+  // inference does not re-render this whole screen on every token.
+  const streamingResponse = useVoiceSessionStore((s) => (active ? s.streamingResponse : ''));
   const error = useVoiceSessionStore((s) => s.error);
 
   const activeAction = useAgentActionStore((s) => s.activeAction);

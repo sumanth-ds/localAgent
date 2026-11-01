@@ -20,7 +20,10 @@ import {
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
-import { retryConversationStorage, useConversationStore } from '../../state/useConversationStore';
+import { useModelStore } from '../../state/useModelStore';
+import { AvailableModels, type ModelInfo } from '../../constants/ModelCatalog';
+import { ModelDownloader } from '../../engine/ai/ModelDownloader';
+import { retryConversationStorage, useConversationStore, type ChatMessageItem } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
@@ -42,6 +45,7 @@ import { persistPickedAttachment, removePersistedAttachment } from '../../engine
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
 import type { HardwareAccelerationType } from '../../engine/ai/HardwareAccelerationDetector';
 import type { ChatAttachment } from '../../types/attachments';
+import type { AgentActionPayload } from '../../types/agentControl';
 
 const orchestrator = new AIOrchestrator();
 const speechEngine = NativeSpeechEngine.getInstance();
@@ -58,6 +62,11 @@ function formatInferenceBackend(backend: HardwareAccelerationType, backendName: 
   return deviceName ? `${backend} · ${deviceName}` : backend;
 }
 
+function formatModelInfo(modelName: string, backend?: string): string {
+  if (!backend) return modelName;
+  return `${modelName} · ${backend}`;
+}
+
 export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
   keyboardHeight?: number;
@@ -65,9 +74,6 @@ export const ChatScreen: React.FC<{
   wakeInvocationKey?: number;
 }> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange, wakeInvocationKey = 0 }) => {
   const theme = useTheme();
-  const { width: viewportWidth } = useWindowDimensions();
-  const expandedComposerHeight = Math.min(196, Math.max(120, Math.round(viewportWidth * 0.28)));
-  const expandedInputHeight = expandedComposerHeight - 60;
 
   const {
     activeMessages,
@@ -79,6 +85,7 @@ export const ChatScreen: React.FC<{
   } = useConversationStore();
 
   const [inputText, setInputText] = useState('');
+  const [inputHeight, setInputHeight] = useState(38);
   const [sttState, setSttState] = useState<STTState>('IDLE');
   const [isGenerating, setIsGenerating] = useState(false);
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
@@ -187,13 +194,37 @@ export const ChatScreen: React.FC<{
     };
   }, []);
 
-  const scrollToBottom = useCallback(() => {
-    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
+  const scrollToBottom = useCallback((animated = true) => {
+    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated }));
+  }, []);
+
+  // Streaming grows the list on every token. Animating each growth queues a new
+  // scroll animation per token, so follow the content without animation.
+  const followStreamingContent = useCallback(() => {
+    flatListRef.current?.scrollToEnd({ animated: false });
   }, []);
 
   useEffect(() => {
-    if (keyboardVisible) scrollToBottom();
+    if (!keyboardVisible) return;
+    scrollToBottom(true);
+    const t1 = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
+    const t2 = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 250);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [keyboardVisible, scrollToBottom]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => {
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 220);
+      }
+    );
+    return () => showSub.remove();
+  }, []);
 
   // â”€â”€â”€ Send handler with streaming local inference â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleSend = useCallback(
@@ -209,6 +240,35 @@ export const ChatScreen: React.FC<{
         ? `${typedPrompt || 'Analyze the attached file'}${attachmentContext}`
         : typedPrompt;
       if (!prompt || isGenerating) return;
+
+      // Preflight check: ensure active model is ready or fallback to installed model
+      const modelStore = useModelStore.getState();
+      let targetModelId = modelStore.activeModelId;
+      const downloader = new ModelDownloader();
+      let isReady = await downloader.isModelInstalled(targetModelId);
+
+      if (!isReady) {
+        for (const candidate of AvailableModels) {
+          if (await downloader.isModelInstalled(candidate.id)) {
+            console.log('[ChatScreen] Auto-switching to installed model candidate: ' + candidate.id);
+            modelStore.setActiveModel(candidate.id);
+            targetModelId = candidate.id;
+            isReady = true;
+            break;
+          }
+        }
+      }
+
+      if (!isReady) {
+        finalizeStreamingMessage(
+          "No AI model is installed on your device yet. Please open Settings → AI models to download a model to chat offline.",
+          undefined,
+          undefined,
+          true,
+          prompt
+        );
+        return;
+      }
 
       // 1. Add user message
       addMessage({
@@ -248,9 +308,13 @@ export const ChatScreen: React.FC<{
           }
         );
         const telemetry = useInferenceTelemetryStore.getState();
+        const activeModel = useModelStore.getState().activeModelId;
+        const modelInfo = AvailableModels.find((m: ModelInfo) => m.id === activeModel);
+        const modelName = modelInfo?.name || activeModel || 'AI Assistant';
         const inferenceBackend = telemetry.totalInferenceCount > inferenceCountBefore
           ? formatInferenceBackend(telemetry.activeBackend, telemetry.backendName)
           : undefined;
+        const modelLabel = formatModelInfo(modelName, inferenceBackend);
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
         const currentAction = useAgentActionStore.getState().activeAction;
@@ -276,7 +340,8 @@ export const ChatScreen: React.FC<{
           currentAction || undefined,
           false,
           undefined,
-          inferenceBackend
+          inferenceBackend,
+          modelLabel
         );
       } catch (err: any) {
         console.warn('[ChatScreen] Message generation failed:', err);
@@ -301,6 +366,46 @@ export const ChatScreen: React.FC<{
     },
     [inputText, selectedDocument, isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, scrollToBottom],
   );
+
+  const handleRetryMessage = useCallback((retryPrompt: string) => {
+    void handleSend(retryPrompt);
+  }, [handleSend]);
+
+  const handleConfirmMessageAction = useCallback(async (messageId: string, action: AgentActionPayload) => {
+    const succeeded = await executePendingAction(action.id);
+    const result = useAgentActionStore.getState().activeAction;
+    useConversationStore.getState().updateMessageActionState(
+      messageId,
+      succeeded ? 'SUCCESS' : 'FAILED',
+      succeeded ? undefined : result?.errorMessage || 'Action execution failed.',
+    );
+  }, [executePendingAction]);
+
+  const handleCancelMessageAction = useCallback((messageId: string, action: AgentActionPayload) => {
+    cancelPendingAction(action.id);
+    useConversationStore.getState().updateMessageActionState(messageId, 'FAILED', 'Action cancelled by user');
+  }, [cancelPendingAction]);
+
+  const renderMessage = useCallback(({ item }: { item: ChatMessageItem }) => {
+    const resolvedAction = item.actionPayload
+      ? activeAction?.id === item.actionPayload.id
+        ? activeAction
+        : actionHistory.find((action) => action.id === item.actionPayload?.id) || item.actionPayload
+      : undefined;
+    // Keep the message reference stable unless its action state actually changed,
+    // so memoized rows do not re-render while another message is streaming.
+    const message = resolvedAction && resolvedAction !== item.actionPayload
+      ? { ...item, actionPayload: resolvedAction }
+      : item;
+    return (
+      <ChatMessage
+        message={message}
+        onRetry={handleRetryMessage}
+        onConfirmAction={handleConfirmMessageAction}
+        onCancelAction={handleCancelMessageAction}
+      />
+    );
+  }, [activeAction, actionHistory, handleRetryMessage, handleConfirmMessageAction, handleCancelMessageAction]);
 
   // â”€â”€â”€ Mic toggle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
@@ -370,24 +475,35 @@ export const ChatScreen: React.FC<{
     <TextInput
       style={[
         styles.input,
-        keyboardVisible ? styles.inputExpanded : styles.inputCollapsed,
-        keyboardVisible && { height: expandedInputHeight },
         {
+          height: Math.max(38, Math.min(130, inputHeight)),
           color: theme.textPrimary,
           fontFamily: Typography.body.fontFamily,
         },
       ]}
       value={inputText}
-      onChangeText={setInputText}
+      onChangeText={(text) => {
+        setInputText(text);
+        if (!text) setInputHeight(38);
+      }}
       showSoftInputOnFocus
-      placeholder={isMicActive ? 'Listeningâ€¦' : 'Ask or type / for skills'}
+      placeholder={isMicActive ? 'Listening...' : 'Ask or type / for skills'}
       placeholderTextColor={theme.textMuted}
       multiline
       maxLength={1000}
       returnKeyType="send"
       onSubmitEditing={() => canSend && handleSend()}
       blurOnSubmit={false}
-      onFocus={() => onKeyboardVisibilityChange?.(true)}
+      onContentSizeChange={(e) => {
+        const h = e.nativeEvent.contentSize.height;
+        if (h) {
+          setInputHeight(Math.max(38, Math.min(130, Math.ceil(h))));
+        }
+      }}
+      onFocus={() => {
+        onKeyboardVisibilityChange?.(true);
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);
+      }}
       accessibilityLabel="Message input"
     />
   );
@@ -400,7 +516,11 @@ export const ChatScreen: React.FC<{
       accessibilityLabel="Attach a document"
       accessibilityHint={`Supported formats: ${SUPPORTED_DOCUMENT_FORMATS}`}
     >
-      {isReadingDocument ? <ActivityIndicator size="small" color={theme.accentPrimary} /> : <AppIcon name="paperclip" size={19} color={theme.textSecondary} />}
+      {isReadingDocument ? (
+        <ActivityIndicator size="small" color={theme.accentPrimary} />
+      ) : (
+        <AppIcon name="paperclip" size={20} color={theme.textSecondary} />
+      )}
     </TouchableOpacity>
   );
   const trailingActions = (
@@ -498,37 +618,12 @@ export const ChatScreen: React.FC<{
           ref={flatListRef}
           data={activeMessages}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => {
-            const messageAction = item.actionPayload
-              ? activeAction?.id === item.actionPayload.id
-                ? activeAction
-                : actionHistory.find((action) => action.id === item.actionPayload?.id) || item.actionPayload
-              : undefined;
-            return (
-              <ChatMessage
-                message={messageAction ? { ...item, actionPayload: messageAction } : item}
-                onRetry={item.isError && item.retryPrompt ? () => handleSend(item.retryPrompt!) : undefined}
-                onConfirmAction={async (action) => {
-                  const succeeded = await executePendingAction(action.id);
-                  const result = useAgentActionStore.getState().activeAction;
-                  useConversationStore.getState().updateMessageActionState(
-                    item.id,
-                    succeeded ? 'SUCCESS' : 'FAILED',
-                    succeeded ? undefined : result?.errorMessage || 'Action execution failed.',
-                  );
-                }}
-                onCancelAction={(action) => {
-                  cancelPendingAction(action.id);
-                  useConversationStore.getState().updateMessageActionState(item.id, 'FAILED', 'Action cancelled by user');
-                }}
-              />
-            );
-          }}
+          renderItem={renderMessage}
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
-              paddingBottom: keyboardHeight + expandedComposerHeight + DesignTokens.spacing.xl + DesignTokens.spacing.md,
+              paddingBottom: keyboardHeight + inputHeight + 48,
             },
           ]}
           ListEmptyComponent={
@@ -541,8 +636,14 @@ export const ChatScreen: React.FC<{
             />
           }
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={scrollToBottom}
-          keyboardDismissMode="on-drag"
+          onContentSizeChange={followStreamingContent}
+          onLayout={() => {
+            if (keyboardVisible) {
+              flatListRef.current?.scrollToEnd({ animated: false });
+            }
+          }}
+          keyboardDismissMode="none"
+          keyboardShouldPersistTaps="handled"
         />
 
 
@@ -551,9 +652,10 @@ export const ChatScreen: React.FC<{
         <View
           style={[
             styles.composerContainer,
+            keyboardVisible && styles.composerContainerKeyboard,
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && [
-              styles.composerContainerKeyboard,
-              { bottom: keyboardHeight + DesignTokens.spacing.md },
+              styles.composerContainerFloating,
+              { bottom: keyboardHeight + DesignTokens.spacing.sm },
             ],
             {
               backgroundColor: theme.background,
@@ -641,23 +743,15 @@ export const ChatScreen: React.FC<{
           <View
             style={[
               styles.inputWrapper,
-              keyboardVisible && [styles.inputWrapperExpanded, { height: expandedComposerHeight }],
               {
                 backgroundColor: theme.inputBg,
                 borderColor: isMicActive ? theme.accentSecondary : theme.inputBorder,
               },
             ]}
           >
+            {attachmentAction}
             {messageInput}
-            <View
-              style={[
-                styles.composerActions,
-                keyboardVisible ? styles.composerActionsExpanded : styles.composerActionsCompact,
-              ]}
-            >
-              {attachmentAction}
-              {trailingActions}
-            </View>
+            {trailingActions}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -736,10 +830,13 @@ const styles = StyleSheet.create({
   },
   composerContainer: {
     paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: DesignTokens.spacing.sm,
+    paddingTop: DesignTokens.spacing.xs,
     paddingBottom: DesignTokens.spacing.xs,
   },
   composerContainerKeyboard: {
+    paddingBottom: Platform.OS === 'android' ? 14 : 10,
+  },
+  composerContainerFloating: {
     position: 'absolute',
     left: 0,
     right: 0,
@@ -814,79 +911,33 @@ const styles = StyleSheet.create({
   documentSub: { fontSize: 11, marginTop: 2 },
   inputWrapper: {
     flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
-    borderRadius: 22,
+    alignItems: 'flex-end',
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 0,
-    minHeight: 58,
-  },
-  inputWrapperExpanded: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    minHeight: 0,
-    borderRadius: 26,
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: DesignTokens.spacing.sm,
-    paddingBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    minHeight: 48,
   },
   input: {
     flex: 1,
     fontSize: 15,
     lineHeight: 20,
-    maxHeight: 100,
-    paddingVertical: 8,
-    marginRight: DesignTokens.spacing.xs,
-  },
-  inputExpanded: {
-    width: '100%',
-    minHeight: 48,
-    flex: 1,
-    marginRight: 0,
-    paddingHorizontal: DesignTokens.spacing.xs,
-    paddingTop: DesignTokens.spacing.xs,
-    textAlignVertical: 'top',
-  },
-  inputCollapsed: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 58,
-    right: 104,
-    maxHeight: 48,
-    marginRight: 0,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingTop: Platform.OS === 'ios' ? 8 : 6,
+    paddingBottom: Platform.OS === 'ios' ? 8 : 6,
     textAlignVertical: 'center',
-  },
-  composerActions: {
-    alignItems: 'center',
-  },
-  composerActionsCompact: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 4,
-    right: 4,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  composerActionsExpanded: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    alignSelf: 'stretch',
   },
   composerTrailingActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
   },
   composerAction: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 4,
   },
   composerHint: { fontSize: 10, lineHeight: 14, paddingHorizontal: 8, paddingTop: 5 },
 });

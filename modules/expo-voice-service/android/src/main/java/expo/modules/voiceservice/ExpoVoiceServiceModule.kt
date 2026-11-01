@@ -1,11 +1,13 @@
 package expo.modules.voiceservice
 
 import android.app.ActivityManager
+import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
 import android.os.Build
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -32,11 +34,16 @@ import expo.modules.kotlin.functions.Queues
 import java.util.Locale
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executor
 import java.util.UUID
 
 class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     companion object {
+        private const val HASH_BUFFER_BYTES = 1024 * 1024
+        private const val HASH_PROGRESS_INTERVAL_MS = 250L
+
         private var instance: ExpoVoiceServiceModule? = null
 
         fun dispatchOverlayQuery(query: String) {
@@ -159,7 +166,8 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onSpeechModelDownload",
             "onTtsStart",
             "onTtsDone",
-            "onTtsError"
+            "onTtsError",
+            "onModelHashProgress"
         )
 
         OnCreate {
@@ -627,6 +635,80 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 "peak" to if (isMuted) 0.0 else 0.78,
                 "isMuted" to isMuted
             )
+        }
+
+        // ─── Native file integrity hashing ───────────────────────────────────────
+        // Hashing hundreds of megabytes with CryptoJS on Hermes blocks the JS
+        // thread for minutes. Run it on a dedicated thread so neither the JS
+        // thread nor the shared modules queue is held while the digest is computed.
+        AsyncFunction("hashFileSha256") { uriStr: String, promise: expo.modules.kotlin.Promise ->
+            Thread({
+                try {
+                    promise.resolve(hashFileSha256(uriStr))
+                } catch (error: Exception) {
+                    try {
+                        promise.reject(
+                            "ERR_MODEL_HASH",
+                            error.message ?: "Could not hash the model file.",
+                            error
+                        )
+                    } catch (_: Exception) {
+                        // The JS runtime may already be torn down.
+                    }
+                }
+            }, "expo-model-sha256").start()
+        }
+    }
+
+    private fun openFileStream(uriStr: String): Pair<InputStream, Long> {
+        val uri = Uri.parse(uriStr)
+        if (uri.scheme == null || uri.scheme == "file") {
+            val file = File(uri.path ?: uriStr)
+            return file.inputStream() to file.length()
+        }
+        val resolver = appContext.reactContext?.contentResolver
+            ?: throw IOException("App context is unavailable.")
+        val stream = resolver.openInputStream(uri)
+            ?: throw IOException("Could not open $uriStr for reading.")
+        return stream to 0L
+    }
+
+    private fun hashFileSha256(uriStr: String): String {
+        val (stream, totalBytes) = openFileStream(uriStr)
+        stream.use { input ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(HASH_BUFFER_BYTES)
+            var bytesHashed = 0L
+            var lastReportedAt = 0L
+
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+                bytesHashed += read
+
+                val now = SystemClock.elapsedRealtime()
+                val shouldReport =
+                    totalBytes > 0 &&
+                        (bytesHashed >= totalBytes || now - lastReportedAt >= HASH_PROGRESS_INTERVAL_MS)
+                if (shouldReport) {
+                    lastReportedAt = now
+                    try {
+                        sendEvent(
+                            "onModelHashProgress",
+                            mapOf(
+                                "path" to uriStr,
+                                "bytesHashed" to bytesHashed,
+                                "totalBytes" to totalBytes
+                            )
+                        )
+                    } catch (_: Exception) {
+                        // The JS runtime may be tearing down; the digest still completes.
+                    }
+                }
+            }
+
+            return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
         }
     }
 

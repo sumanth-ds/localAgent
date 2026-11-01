@@ -14,5 +14,16 @@ try {
   eventEmitter = null;
 }
 
+/**
+ * Hashes a file with the native SHA-256 implementation.
+ *
+ * Returns `null` when the native module is unavailable (Expo Go, iOS, web) so
+ * callers can fall back to the JavaScript implementation.
+ */
+export async function hashFileSha256(path: string): Promise<string | null> {
+  if (!NativeModule?.hashFileSha256) return null;
+  return NativeModule.hashFileSha256(path);
+}
+
 export { eventEmitter };
 export default NativeModule;

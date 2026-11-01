@@ -781,17 +781,26 @@ class ExpoAgentToolsModule : Module() {
                     put("supported", false)
                     put("scope", "unavailable")
                 }.toString()
-            val uid = context.applicationInfo.uid
-            val rxBytes = android.net.TrafficStats.getUidRxBytes(uid)
-            val txBytes = android.net.TrafficStats.getUidTxBytes(uid)
-            val supported = rxBytes >= 0L && txBytes >= 0L
-            JSONObject().apply {
-                put("supported", supported)
-                put("rxBytes", if (supported) rxBytes else JSONObject.NULL)
-                put("txBytes", if (supported) txBytes else JSONObject.NULL)
-                put("totalBytes", if (supported) rxBytes + txBytes else JSONObject.NULL)
-                put("scope", if (supported) "app_uid_since_boot" else "unavailable")
-            }.toString()
+            try {
+                val uid = context.applicationInfo.uid
+                val rxBytes = android.net.TrafficStats.getUidRxBytes(uid)
+                val txBytes = android.net.TrafficStats.getUidTxBytes(uid)
+                // TrafficStats returns -1 when not supported by kernel or permissions
+                val supported = rxBytes != android.net.TrafficStats.UNSUPPORTED.toLong() && 
+                              txBytes != android.net.TrafficStats.UNSUPPORTED.toLong()
+                JSONObject().apply {
+                    put("supported", supported)
+                    put("rxBytes", if (supported && rxBytes >= 0) rxBytes else JSONObject.NULL)
+                    put("txBytes", if (supported && txBytes >= 0) txBytes else JSONObject.NULL)
+                    put("totalBytes", if (supported && txBytes >= 0 && rxBytes >= 0) rxBytes + txBytes else JSONObject.NULL)
+                    put("scope", if (supported) "app_uid_since_boot" else "unavailable")
+                }.toString()
+            } catch (e: Exception) {
+                JSONObject().apply {
+                    put("supported", false)
+                    put("scope", "error: ${e.message}")
+                }.toString()
+            }
         }
 
         AsyncFunction("canAuthenticate") {
@@ -842,6 +851,21 @@ class ExpoAgentToolsModule : Module() {
 
         Function("decryptWithKeystore") { ivBase64: String, ciphertextBase64: String ->
             BiometricSecurityManager.decryptData(ivBase64, ciphertextBase64)
+        }
+
+        Function("restartApp") {
+            val context = appContext.reactContext ?: return@Function false
+            val packageManager = context.packageManager
+            val intent = packageManager.getLaunchIntentForPackage(context.packageName)
+            val componentName = intent?.component
+            if (componentName != null) {
+                val restartIntent = Intent.makeRestartActivityTask(componentName)
+                context.startActivity(restartIntent)
+                Runtime.getRuntime().exit(0)
+                true
+            } else {
+                false
+            }
         }
     }
 }

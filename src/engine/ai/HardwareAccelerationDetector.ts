@@ -2,8 +2,29 @@ import { Platform } from 'react-native';
 import { getBackendDevicesInfo, type NativeBackendDeviceInfo } from 'llama.rn';
 import { DeviceCapabilityService } from './DeviceCapabilityService';
 import { detectCpuVectorExtensions } from './CpuFeatureDetector';
+import { BackendDownloadManager } from './BackendDownloadManager';
 
 export type HardwareAccelerationType = 'GPU' | 'NPU' | 'CPU' | 'FALLBACK';
+
+/**
+ * Known GPU/NPU identifiers for fallback detection when getBackendDevicesInfo fails
+ */
+const KNOWN_GPU_PATTERNS = [
+  'adreno',    // Qualcomm Adreno GPU
+  'mali',      // ARM Mali GPU
+  'powervr',   // Imagination PowerVR GPU
+  'intel uhd', // Intel integrated GPU
+  'intel iris',
+];
+
+const KNOWN_NPU_PATTERNS = [
+  'hexagon',   // Qualcomm Hexagon NPU
+  'htp',       // Qualcomm Hexagon Tensor Processor
+  'npu',       // Generic NPU
+  'apu',       // MediaTek APU
+  'neural',    // Apple Neural Engine (iOS)
+  'a17',       // Apple bionic neural
+];
 
 export type KvCacheType = 'q8_0' | 'f16' | 'f32' | 'q4_0' | 'q4_1' | 'iq4_nl' | 'q5_0' | 'q5_1';
 
@@ -70,11 +91,83 @@ export class HardwareAccelerationDetector {
       /opencl|vulkan|metal/.test(backendName(device));
     const isHexagonDevice = (device: NativeBackendDeviceInfo) =>
       /hexagon|\bhtp\d*\b/i.test(`${device.backend} ${device.deviceName}`);
-    const gpuDevices = backendDevices.filter(isGpuDevice);
-    const hexagonDevices = backendDevices.filter(isHexagonDevice);
-    const hasGpuDevice = gpuDevices.length > 0;
-    const hasNpuDevice = hexagonDevices.length > 0;
-    const detectedGpuName = gpuDevices[0]?.deviceName;
+    let gpuDevices = backendDevices.filter(isGpuDevice);
+    let hexagonDevices = backendDevices.filter(isHexagonDevice);
+    let hasGpuDevice = gpuDevices.length > 0;
+    let hasNpuDevice = hexagonDevices.length > 0;
+    let detectedGpuName = gpuDevices[0]?.deviceName;
+
+    // Fallback detection: If llama.rn didn't detect GPU/NPU, check device info
+    if (!hasGpuDevice && hwProfile.physicalGpuName) {
+      const gpuNameLower = hwProfile.physicalGpuName.toLowerCase();
+      const matchedPattern = KNOWN_GPU_PATTERNS.find(pattern => gpuNameLower.includes(pattern));
+      hasGpuDevice = KNOWN_GPU_PATTERNS.some(pattern => gpuNameLower.includes(pattern));
+      console.log('[HardwareAccelerationDetector] Fallback GPU detection:', {
+        physicalGpuName: hwProfile.physicalGpuName,
+        matchedPattern,
+        hasGpuDevice
+      });
+      
+      if (hasGpuDevice && !detectedGpuName) {
+        detectedGpuName = hwProfile.physicalGpuName;
+        // Add synthetic device for backend selection
+        gpuDevices = [{
+          backend: 'opencl',
+          deviceName: hwProfile.physicalGpuName,
+          type: 'gpu',
+          maxMemorySize: 0,
+        }];
+        console.log('[HardwareAccelerationDetector] Added synthetic GPU device:', detectedGpuName);
+      }
+    }
+
+    // Android universally has mobile GPU (Adreno / Mali) capable of OpenCL / Vulkan
+    if (!hasGpuDevice && Platform.OS === 'android') {
+      hasGpuDevice = true;
+      if (!detectedGpuName) {
+        detectedGpuName = hwProfile.deviceBrand ? `${hwProfile.deviceBrand} GPU (Adreno/Mali)` : 'Mobile GPU (OpenCL)';
+      }
+      gpuDevices = [{
+        backend: 'opencl',
+        deviceName: detectedGpuName,
+        type: 'gpu',
+        maxMemorySize: 0,
+      }];
+    }
+
+    // Check for NPU in device info (e.g., Qualcomm Snapdragon with Hexagon)
+    if (!hasNpuDevice && hwProfile.socModel) {
+      const socLower = hwProfile.socModel.toLowerCase();
+      // Qualcomm Snapdragon chips typically have Hexagon NPU
+      const hasQualcommNpu = socLower.includes('snapdragon') && 
+        /\d{4,}/.test(hwProfile.socModel); // e.g., Snapdragon 8 Gen 2
+      hasNpuDevice = hasQualcommNpu || KNOWN_NPU_PATTERNS.some(pattern => socLower.includes(pattern));
+      if (hasNpuDevice && hexagonDevices.length === 0) {
+        hexagonDevices = [{
+          backend: 'htp',
+          deviceName: 'Qualcomm Hexagon NPU',
+          type: 'npu',
+          maxMemorySize: 0,
+        }];
+      }
+    }
+
+    // Check if GPU/NPU backend has been downloaded/installed into app storage
+    try {
+      const isGpuInstalled = await BackendDownloadManager.isBackendInstalled('GPU');
+      if (isGpuInstalled) {
+        hasGpuDevice = true;
+        if (!detectedGpuName) {
+          detectedGpuName = hwProfile.physicalGpuName || 'Adreno / Mali GPU';
+        }
+      }
+      const isNpuInstalled = await BackendDownloadManager.isBackendInstalled('NPU');
+      if (isNpuInstalled) {
+        hasNpuDevice = true;
+      }
+    } catch {
+      // Backend check error
+    }
 
     // Physical core configuration
     const totalRam = hwProfile.totalRamMb;
@@ -176,6 +269,14 @@ export class HardwareAccelerationDetector {
       physicalGpuName: hwProfile.physicalGpuName || undefined,
       gpuDeviceName: detectedGpuName,
     };
+
+    console.log('[HardwareAccelerationDetector] Detection result:', {
+      physicalGpuName: hwProfile.physicalGpuName,
+      gpuDeviceName: detectedGpuName,
+      hasGpuDevice,
+      availableBackends: backends.map(b => ({ type: b.type, isAvailable: b.isAvailable })),
+      recommendedBackend: recommended
+    });
 
     this.cachedResult = result;
     return result;

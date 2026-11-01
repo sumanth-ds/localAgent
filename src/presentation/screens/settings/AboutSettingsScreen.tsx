@@ -60,7 +60,11 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
   const freeRamGb = profile.availableRamMb !== null ? (profile.availableRamMb / 1024).toFixed(1) : null;
   const totalStorageGb = profile.storageTotalMb !== null ? Math.round(profile.storageTotalMb / 1024) : null;
   const freeStorageGb = profile.storageAvailableMb !== null ? Math.round(profile.storageAvailableMb / 1024) : null;
-  const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, Boolean(hwInfo?.gpuDeviceName));
+  
+  // Check GPU availability more accurately
+  const hasGpuBackend = hwInfo?.availableBackends?.some(b => b.type === 'GPU' && b.isAvailable) ?? false;
+  const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, hasGpuBackend || Boolean(hwInfo?.gpuDeviceName));
+  
   const deviceDisplayName = profile.deviceModel
     ? `${profile.deviceBrand ? `${profile.deviceBrand.toUpperCase()} ` : ''}${profile.deviceModel}`
     : '-';
@@ -108,6 +112,17 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
             description={gpuStatus.description}
             value={hwInfo?.physicalGpuName || 'Not identified'}
           />
+          {hwInfo?.physicalGpuName && !hasGpuBackend && (
+            <SettingsRow
+              icon="info"
+              title="GPU Backend Help"
+              description="Learn how to get GPU acceleration"
+              onPress={() => {
+                // Will be connected later
+                console.log('Open GPU help screen');
+              }}
+            />
+          )}
           <SettingsRow
             icon="activity"
             title="NPU Subsystem"

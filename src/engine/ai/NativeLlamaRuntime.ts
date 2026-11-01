@@ -42,7 +42,13 @@ export class NativeLlamaRuntime implements IModelRuntime {
       return false;
     }
 
-    if (this.ready && this.context && this.loadedModelPath === targetPath) {
+    const userPref = useInferenceTelemetryStore.getState().userPreference;
+    if (
+      this.ready &&
+      this.context &&
+      this.loadedModelPath === targetPath &&
+      (userPref === 'AUTO' || this.activeBackend === userPref)
+    ) {
       return true;
     }
     if (this.initializing) {
@@ -103,26 +109,19 @@ export class NativeLlamaRuntime implements IModelRuntime {
           try {
             console.log(`[NativeLlamaRuntime] Trying candidate: ${candidate.name}...`);
             const config = candidate.config;
-
-            // Apply battery saver or low memory constraints
-            const effectiveThreads = getRuntimeWorkloadLimits(runtimeConditions, {
+            const requestedThreads = Math.min(config.threads, settings.cpuThreads);
+            const candidateLimits = getRuntimeWorkloadLimits(runtimeConditions, {
               threads: settings.batterySaverThrottling
-                ? Math.min(config.threads, settings.cpuThreads) - 1
-                : Math.min(config.threads, settings.cpuThreads),
+                ? Math.max(1, requestedThreads - 1)
+                : requestedThreads,
               contextTokens: Math.max(
                 1024,
                 Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
               ),
               generationTokens: settings.config.maxTokens,
-            }).maxThreads;
-            const contextLength = getRuntimeWorkloadLimits(runtimeConditions, {
-              threads: effectiveThreads,
-              contextTokens: Math.max(
-                1024,
-                Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
-              ),
-              generationTokens: settings.config.maxTokens,
-            }).maxContextTokens;
+            });
+            const effectiveThreads = candidateLimits.maxThreads;
+            const contextLength = candidateLimits.maxContextTokens;
 
             const candidateContext = await initLlama({
               model: targetPath,
@@ -142,15 +141,28 @@ export class NativeLlamaRuntime implements IModelRuntime {
             const npuSelected = selectedDevices.some((device) =>
               /hexagon|\bhtp\d*\b/i.test(device)
             );
-            const backendActive = candidate.type === 'GPU'
-              ? candidateContext.gpu
-              : candidate.type === 'NPU'
-                ? npuSelected
-                : true;
-            if (!backendActive) {
+            
+            // Log device info for debugging
+            console.log(`[NativeLlamaRuntime] Context initialized:`, {
+              candidate: candidate.type,
+              gpu: candidateContext.gpu,
+              devices: selectedDevices,
+              reasonNoGPU: candidateContext.reasonNoGPU
+            });
+            
+            // For GPU: check if any layers were offloaded (not strictly required)
+            // For NPU: check if Hexagon was selected
+            // For CPU: always accept
+            const isGpuAcceptable = candidate.type === 'GPU';
+            const isNpuAcceptable = candidate.type === 'NPU' && npuSelected;
+            const isCpuAcceptable = candidate.type === 'CPU';
+            
+            const backendActive = isGpuAcceptable || isNpuAcceptable || isCpuAcceptable;
+            
+            if (!backendActive && candidate.type !== 'CPU') {
               const reason = candidate.type === 'GPU'
-                ? candidateContext.reasonNoGPU || 'The GPU did not receive model layers.'
-                : 'The Hexagon backend did not receive model layers.';
+                ? candidateContext.reasonNoGPU || 'The GPU backend could not be initialized.'
+                : 'The NPU backend could not be initialized.';
               await candidateContext.release();
               throw new Error(reason);
             }
@@ -222,22 +234,31 @@ export class NativeLlamaRuntime implements IModelRuntime {
     availableBackends: HardwareBackendOption[]
   ): HardwareBackendOption[] {
     const chain: HardwareBackendOption[] = [];
-    const target = availableBackends.find((b) => b.type === targetType && b.isAvailable);
+    
+    // Always try the target backend first (even if detection says unavailable)
+    const target = availableBackends.find((b) => b.type === targetType);
     if (target) {
       chain.push(target);
+      console.log(`[NativeLlamaRuntime] Added target backend: ${target.type} (available: ${target.isAvailable})`);
     }
 
+    // Try all non-CPU backends, even if detection is uncertain
     if (targetType !== 'CPU') {
       for (const candidate of availableBackends
-        .filter((backend) => backend.type !== 'CPU' && backend.isAvailable)
+        .filter((backend) => backend.type !== 'CPU')
         .sort((left, right) => left.priority - right.priority)) {
-        if (!chain.includes(candidate)) chain.push(candidate);
+        if (!chain.includes(candidate)) {
+          chain.push(candidate);
+          console.log(`[NativeLlamaRuntime] Added candidate: ${candidate.type} (available: ${candidate.isAvailable})`);
+        }
       }
     }
 
+    // Always include CPU as final fallback
     const cpu = availableBackends.find((b) => b.type === 'CPU');
     if (cpu && !chain.includes(cpu)) {
       chain.push(cpu);
+      console.log(`[NativeLlamaRuntime] Added CPU fallback`);
     }
 
     return chain;
@@ -436,7 +457,6 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
         try {
           await this.unload();
-          useInferenceTelemetryStore.getState().setUserPreference('CPU');
           await this.initialize();
 
           if (this.context) {

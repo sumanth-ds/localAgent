@@ -7,10 +7,16 @@ import { useModelStore } from './src/state/useModelStore';
 import { useLLMHealthStore } from './src/state/useLLMHealthStore';
 import { settingsHydration } from './src/state/useSettingsStore';
 import { useTheme } from './src/constants/DesignTokens';
+import { initializeNetworkActivityTracking } from './src/engine/ai/NetworkActivityTracker';
 
 export default function App() {
   const theme = useTheme();
   useEffect(() => {
+    // Initialize network activity tracking
+    initializeNetworkActivityTracking().catch((err) => {
+      console.warn('[App] Network activity tracking init error:', err);
+    });
+
     // Restore the selected model first, then load it only if its file exists.
     settingsHydration.then(() => useModelStore.getState().hydrateActiveModel()).then(async (modelId) => {
       const model = AvailableModels.find((item) => item.id === modelId) || AvailableModels[0];

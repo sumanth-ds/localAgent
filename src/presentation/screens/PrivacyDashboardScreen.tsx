@@ -97,7 +97,7 @@ export const PrivacyDashboardScreen: React.FC = () => {
       <View style={[styles.meterCard, { backgroundColor: theme.isDark ? '#064E3B' : '#EAF7F0', borderColor: theme.isDark ? '#059669' : '#B6E4C9' }]}>
         <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>APP NETWORK EGRESS</Text>
         <Text style={[styles.meterValue, { color: theme.textPrimary }]}>
-          {egressMeasurementStatus === 'unavailable' || totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress.toLocaleString()} Bytes`}
+          {egressMeasurementStatus === 'unavailable' || totalBytesEgress === null ? 'Not measured' : `${(totalBytesEgress / (1024 * 1024)).toFixed(2)} MB`}
         </Text>
         <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>
           {egressMeasurementScope === 'app_uid_since_boot'

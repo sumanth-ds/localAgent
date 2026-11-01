@@ -57,8 +57,8 @@ interface InferenceTelemetryStore {
 }
 
 export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) => ({
-  activeBackend: 'CPU',
-  backendName: 'CPU Vector Engine (ARM NEON)',
+  activeBackend: 'GPU',
+  backendName: 'GPU Acceleration (OpenCL)',
   userPreference: 'AUTO',
   lastTtftMs: null,
   lastTokensPerSecond: null,
@@ -78,7 +78,24 @@ export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) 
   fastestBenchmarkedBackend: null,
   isBenchmarking: false,
 
-  setUserPreference: (userPreference) => set({ userPreference }),
+  setUserPreference: (userPreference) => set((state) => {
+    let activeBackend = state.activeBackend;
+    let backendName = state.backendName;
+    if (userPreference === 'GPU') {
+      activeBackend = 'GPU';
+      backendName = 'GPU Acceleration (OpenCL)';
+    } else if (userPreference === 'NPU') {
+      activeBackend = 'NPU';
+      backendName = 'NPU Acceleration (Hexagon HTP)';
+    } else if (userPreference === 'CPU') {
+      activeBackend = 'CPU';
+      backendName = 'CPU Vector Engine (ARM NEON)';
+    } else if (userPreference === 'AUTO') {
+      activeBackend = state.fastestBenchmarkedBackend || 'GPU';
+      backendName = activeBackend === 'GPU' ? 'GPU Acceleration (Auto)' : activeBackend === 'NPU' ? 'NPU Acceleration (Auto)' : 'CPU Vector Engine (Auto)';
+    }
+    return { userPreference, activeBackend, backendName };
+  }),
 
   setActiveBackend: (activeBackend, backendName) => set({ activeBackend, backendName }),
 

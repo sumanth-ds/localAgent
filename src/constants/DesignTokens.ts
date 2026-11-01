@@ -1,10 +1,11 @@
 import { Platform } from 'react-native';
-import { useSettingsStore } from '../state/useSettingsStore';
+import { useSettingsStore, type ThemeId } from '../state/useSettingsStore';
+export type { ThemeId };
 
 export const FontFamily = Platform.select({
   ios: 'System',
-  android: 'sans-serif',
-  default: 'sans-serif',
+  android: 'Roboto',
+  default: 'System',
 });
 
 export const Typography = {
@@ -23,6 +24,27 @@ export const Typography = {
     letterSpacing: -0.3,
   },
   sectionTitle: {
+    fontFamily: FontFamily,
+    fontSize: 18,
+    fontWeight: '600' as const,
+    lineHeight: 24,
+    letterSpacing: -0.2,
+  },
+  h1: {
+    fontFamily: FontFamily,
+    fontSize: 28,
+    fontWeight: '700' as const,
+    lineHeight: 34,
+    letterSpacing: -0.5,
+  },
+  h2: {
+    fontFamily: FontFamily,
+    fontSize: 22,
+    fontWeight: '700' as const,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+  },
+  h3: {
     fontFamily: FontFamily,
     fontSize: 18,
     fontWeight: '600' as const,
@@ -83,40 +105,113 @@ export const DarkTheme = {
   isDark: true,
 };
 
-export const LightTheme = {
-  background: '#F5F6FA',
+export const WhiteBlueTheme = {
+  background: '#F8FAFC',
   surface: '#FFFFFF',
-  surfaceElevated: '#F0F2F7',
+  surfaceElevated: '#EFF6FF',
   card: '#FFFFFF',
-  cardBorder: '#E3E7EF',
+  cardBorder: '#DBEAFE',
   textPrimary: '#0F172A',
   textSecondary: '#475467',
-  textMuted: '#667085',
-  border: '#E3E7EF',
-  accentPrimary: '#5145CD',
+  textMuted: '#64748B',
+  border: '#DBEAFE',
+  accentPrimary: '#2563EB',
   primaryActionText: '#FFFFFF',
   accentSecondary: '#059669',
   accentWarning: '#D97706',
   accentDanger: '#DC2626',
-  inputBg: '#F7F8FB',
-  inputBorder: '#D7DCE6',
-  chipBg: '#F0F2F7',
-  chipBorder: '#DDE2EB',
+  inputBg: '#F0F7FF',
+  inputBorder: '#BFDBFE',
+  chipBg: '#EFF6FF',
+  chipBorder: '#BFDBFE',
   navBg: 'rgba(255, 255, 255, 0.98)',
   navBorder: '#E2E8F0',
-  activeTabBg: 'rgba(81, 69, 205, 0.09)',
-  activeTabText: '#5145CD',
-  shadowColor: '#667085',
+  activeTabBg: 'rgba(37, 99, 235, 0.12)',
+  activeTabText: '#2563EB',
+  shadowColor: '#64748B',
   isDark: false,
 };
 
-export function getTheme(isDarkMode: boolean) {
-  return isDarkMode ? DarkTheme : LightTheme;
+export const LightTheme = WhiteBlueTheme;
+
+export const NavySilverTheme = {
+  background: '#131D33',
+  surface: '#1A2744',
+  surfaceElevated: '#223356',
+  card: '#192642',
+  cardBorder: '#2C3E63',
+  textPrimary: '#F8FAFC',
+  textSecondary: '#94A3B8',
+  textMuted: '#64748B',
+  border: '#2C3E63',
+  accentPrimary: '#C2CBD8',
+  primaryActionText: '#0F172A',
+  accentSecondary: '#38BDF8',
+  accentWarning: '#FBBF24',
+  accentDanger: '#F87171',
+  inputBg: '#15223A',
+  inputBorder: '#2D4168',
+  chipBg: '#1E2D4A',
+  chipBorder: '#33476E',
+  navBg: 'rgba(19, 29, 51, 0.98)',
+  navBorder: '#253554',
+  activeTabBg: 'rgba(194, 203, 216, 0.16)',
+  activeTabText: '#C2CBD8',
+  shadowColor: '#000000',
+  isDark: true,
+};
+
+export const TealSilverTheme = {
+  background: '#10272D',
+  surface: '#17373F',
+  surfaceElevated: '#1E444E',
+  card: '#15343B',
+  cardBorder: '#27545E',
+  textPrimary: '#F8FAFC',
+  textSecondary: '#94A3B8',
+  textMuted: '#64748B',
+  border: '#27545E',
+  accentPrimary: '#C2CBD8',
+  primaryActionText: '#081D22',
+  accentSecondary: '#2DD4BF',
+  accentWarning: '#FBBF24',
+  accentDanger: '#F87171',
+  inputBg: '#122E35',
+  inputBorder: '#27545E',
+  chipBg: '#1B3E46',
+  chipBorder: '#2E636F',
+  navBg: 'rgba(16, 39, 45, 0.98)',
+  navBorder: '#204750',
+  activeTabBg: 'rgba(194, 203, 216, 0.16)',
+  activeTabText: '#C2CBD8',
+  shadowColor: '#000000',
+  isDark: true,
+};
+
+export type AppTheme = typeof DarkTheme;
+
+export function getTheme(themeOrDark: ThemeId | boolean): AppTheme {
+  if (typeof themeOrDark === 'boolean') {
+    return themeOrDark ? DarkTheme : WhiteBlueTheme;
+  }
+  switch (themeOrDark) {
+    case 'navy_silver':
+      return NavySilverTheme;
+    case 'teal_silver':
+      return TealSilverTheme;
+    case 'white_blue':
+    case 'light':
+      return WhiteBlueTheme;
+    case 'dark':
+    default:
+      return DarkTheme;
+  }
 }
 
-export function useTheme() {
+export function useTheme(): AppTheme {
+  const themeId = useSettingsStore((s) => s.themeId);
   const isDarkMode = useSettingsStore((s) => s.isDarkMode);
-  return getTheme(isDarkMode);
+  return getTheme(themeId || (isDarkMode ? 'dark' : 'white_blue'));
 }
 
 export const DesignTokens = {
