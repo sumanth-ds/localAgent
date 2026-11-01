@@ -15,6 +15,7 @@ export type SettingsCategoryKey =
   | 'performance'
   | 'appearance'
   | 'privacy-security'
+  | 'app-lock'
   | 'app-permissions'
   | 'storage'
   | 'about'

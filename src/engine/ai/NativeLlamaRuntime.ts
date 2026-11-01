@@ -1,52 +1,90 @@
-import * as FileSystem from 'expo-file-system/legacy';
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { initLlama, type LlamaContext } from 'llama.rn';
 import { ModelDownloader } from './ModelDownloader';
+import { ChatResponseStream, cleanChatResponse } from './ChatResponse';
+import { AvailableModels } from '../../constants/ModelCatalog';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { useModelStore } from '../../state/useModelStore';
 import {
   HardwareAccelerationDetector,
   type HardwareAccelerationType,
   type HardwareBackendOption,
 } from './HardwareAccelerationDetector';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
+import { selectPreferredBackend } from './BackendSelector';
+import { DeviceCapabilityService } from './DeviceCapabilityService';
+import { getRuntimeWorkloadLimits } from './RuntimeWorkloadPolicy';
 
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
   private initializing: Promise<boolean> | null = null;
   private context: LlamaContext | null = null;
+  private loadedModelId: string | null = null;
+  private loadedModelPath: string | null = null;
+  private initializationTargetPath: string | null = null;
+  private lastInitializationError: string | null = null;
   private modelAvailable = false;
   private activeBackend: HardwareAccelerationType = 'CPU';
   private activeBackendName = 'CPU Vector Engine (ARM NEON)';
+  private activeThreads = 1;
   private isGenerating = false;
 
   async initialize(modelPath?: string): Promise<boolean> {
-    if (this.ready && this.context) {
+    const activeModelId = await useModelStore.getState().hydrateActiveModel();
+    let targetPath: string;
+    try {
+      targetPath = modelPath || (await this.resolveModelPath(activeModelId));
+    } catch (error) {
+      this.lastInitializationError = error instanceof Error ? error.message : String(error);
+      this.modelAvailable = false;
+      if (this.context) await this.unload();
+      return false;
+    }
+
+    if (this.ready && this.context && this.loadedModelPath === targetPath) {
       return true;
     }
     if (this.initializing) {
-      return this.initializing;
+      if (this.initializationTargetPath === targetPath) {
+        return this.initializing;
+      }
+      await this.initializing;
+      if (this.ready && this.context && this.loadedModelPath === targetPath) {
+        return true;
+      }
+      return this.initialize(targetPath);
     }
+    if (this.context) await this.unload();
 
-    const targetPath = modelPath || (await this.resolveModelPath());
+    this.lastInitializationError = null;
     const settings = useSettingsStore.getState();
     const telemetryStore = useInferenceTelemetryStore.getState();
+    this.initializationTargetPath = targetPath;
 
     this.initializing = (async () => {
       try {
         console.log('[NativeLlamaRuntime] Detecting hardware acceleration capabilities...');
         const hwInfo = await HardwareAccelerationDetector.detectCapabilities();
+        const runtimeConditions = await DeviceCapabilityService.fetchRuntimeConditions();
+        const initialLimits = getRuntimeWorkloadLimits(runtimeConditions, {
+          threads: settings.cpuThreads,
+          contextTokens: settings.contextLength,
+          generationTokens: settings.config.maxTokens,
+        });
+        if (initialLimits.shouldStopInference) {
+          throw new Error(`Model loading paused because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`);
+        }
 
         // 1. Determine preferred backend: User Override -> Benchmark Winner -> Hardware Detector
-        let targetBackendType: HardwareAccelerationType = hwInfo.recommendedBackend;
-        const userPref = telemetryStore.userPreference;
-        const benchmarkWinner = telemetryStore.fastestBenchmarkedBackend;
-
-        if (userPref !== 'AUTO') {
-          targetBackendType = userPref;
-        } else if (benchmarkWinner) {
-          targetBackendType = benchmarkWinner;
-        }
+        const targetBackendType = selectPreferredBackend({
+          modelId: activeModelId,
+          recommendedBackend: hwInfo.recommendedBackend,
+          availableBackends: hwInfo.availableBackends,
+          userPreference: telemetryStore.userPreference,
+          benchmarkModelId: telemetryStore.benchmarkModelId,
+          benchmarkWinner: telemetryStore.fastestBenchmarkedBackend,
+        });
 
         console.log(
           `[NativeLlamaRuntime] Attempting initialization with target backend: ${targetBackendType}`
@@ -58,6 +96,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
         let initializedContext: LlamaContext | null = null;
         let successfulBackend: HardwareBackendOption | null = null;
+        let successfulThreads = 1;
         let lastInitError: string | null = null;
 
         for (const candidate of candidateBackends) {
@@ -66,19 +105,30 @@ export class NativeLlamaRuntime implements IModelRuntime {
             const config = candidate.config;
 
             // Apply battery saver or low memory constraints
-            const effectiveThreads = settings.batterySaverThrottling
-              ? Math.max(1, config.threads - 1)
-              : config.threads;
-            const contextLength = Math.max(
-              1024,
-              Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
-            );
+            const effectiveThreads = getRuntimeWorkloadLimits(runtimeConditions, {
+              threads: settings.batterySaverThrottling
+                ? Math.min(config.threads, settings.cpuThreads) - 1
+                : Math.min(config.threads, settings.cpuThreads),
+              contextTokens: Math.max(
+                1024,
+                Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
+              ),
+              generationTokens: settings.config.maxTokens,
+            }).maxThreads;
+            const contextLength = getRuntimeWorkloadLimits(runtimeConditions, {
+              threads: effectiveThreads,
+              contextTokens: Math.max(
+                1024,
+                Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
+              ),
+              generationTokens: settings.config.maxTokens,
+            }).maxContextTokens;
 
-            initializedContext = await initLlama({
+            const candidateContext = await initLlama({
               model: targetPath,
               n_ctx: contextLength,
               n_threads: effectiveThreads,
-              n_gpu_layers: candidate.type === 'GPU' ? (config.nGpuLayers ?? 99) : 0,
+              n_gpu_layers: config.nGpuLayers ?? 0,
               devices: candidate.config.devices,
               n_batch: config.batchSize,
               n_ubatch: config.uBatchSize,
@@ -88,10 +138,33 @@ export class NativeLlamaRuntime implements IModelRuntime {
               cache_type_v: config.cacheTypeV,
             });
 
+            const selectedDevices = candidateContext.devices || [];
+            const npuSelected = selectedDevices.some((device) =>
+              /hexagon|\bhtp\d*\b/i.test(device)
+            );
+            const backendActive = candidate.type === 'GPU'
+              ? candidateContext.gpu
+              : candidate.type === 'NPU'
+                ? npuSelected
+                : true;
+            if (!backendActive) {
+              const reason = candidate.type === 'GPU'
+                ? candidateContext.reasonNoGPU || 'The GPU did not receive model layers.'
+                : 'The Hexagon backend did not receive model layers.';
+              await candidateContext.release();
+              throw new Error(reason);
+            }
+
+            initializedContext = candidateContext;
             successfulBackend = candidate;
-            console.log(`[NativeLlamaRuntime] Successfully initialized on ${candidate.name}!`);
+            successfulThreads = effectiveThreads;
+            console.log(
+              `[NativeLlamaRuntime] Initialized ${candidate.name}; accelerated devices: ${selectedDevices.join(', ') || 'CPU'}.`
+            );
             break;
           } catch (initErr: any) {
+            initializedContext = null;
+            successfulBackend = null;
             lastInitError = initErr?.message || String(initErr);
             console.warn(
               `[NativeLlamaRuntime] ${candidate.name} unavailable (${lastInitError}), testing fallback...`
@@ -113,27 +186,27 @@ export class NativeLlamaRuntime implements IModelRuntime {
         this.context = initializedContext;
         this.activeBackend = successfulBackend.type;
         this.activeBackendName = successfulBackend.name;
+        this.activeThreads = successfulThreads;
         this.ready = true;
         this.modelAvailable = true;
-
-        telemetryStore.recordInferenceMetrics(
-          this.activeBackend,
-          this.activeBackendName,
-          0,
-          0,
-          0,
-          0
-        );
+        this.loadedModelId = activeModelId;
+        this.loadedModelPath = targetPath;
+        this.lastInitializationError = null;
+        telemetryStore.setActiveBackend(this.activeBackend, this.activeBackendName);
 
         return true;
       } catch (e: any) {
-        console.warn('[NativeLlamaRuntime] Model init failed completely:', e.message);
+        this.lastInitializationError = e instanceof Error ? e.message : String(e);
+        console.warn('[NativeLlamaRuntime] Model init failed completely:', this.lastInitializationError);
         this.ready = false;
         this.context = null;
+        this.loadedModelId = null;
+        this.loadedModelPath = null;
         this.modelAvailable = false;
         return false;
       } finally {
         this.initializing = null;
+        this.initializationTargetPath = null;
       }
     })();
 
@@ -154,51 +227,34 @@ export class NativeLlamaRuntime implements IModelRuntime {
       chain.push(target);
     }
 
-    // Always include CPU as the guaranteed fallback
+    if (targetType !== 'CPU') {
+      for (const candidate of availableBackends
+        .filter((backend) => backend.type !== 'CPU' && backend.isAvailable)
+        .sort((left, right) => left.priority - right.priority)) {
+        if (!chain.includes(candidate)) chain.push(candidate);
+      }
+    }
+
     const cpu = availableBackends.find((b) => b.type === 'CPU');
     if (cpu && !chain.includes(cpu)) {
       chain.push(cpu);
     }
 
-    return chain.length > 0 ? chain : availableBackends;
+    return chain;
   }
 
-  private async resolveModelPath(): Promise<string> {
-    const defaultPath = ModelDownloader.getModelPath();
-    const candidates = [
-      defaultPath,
-      '/data/local/tmp/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-      '/sdcard/Download/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-      '/data/user/0/com.localagent/files/models/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    ];
-
-    for (const path of candidates) {
-      try {
-        const info = await FileSystem.getInfoAsync(path);
-        if (info.exists && (info.size || 0) > 300_000_000) {
-          this.modelAvailable = true;
-          // If found in a temporary location, try to copy it to the permanent directory
-          if (path !== defaultPath) {
-            try {
-              const destDir = defaultPath.substring(0, defaultPath.lastIndexOf('/') + 1);
-              await FileSystem.makeDirectoryAsync(destDir, { intermediates: true });
-              await FileSystem.copyAsync({ from: path, to: defaultPath });
-              console.log(`[NativeLlamaRuntime] Mirrored model from ${path} to ${defaultPath}`);
-              return defaultPath;
-            } catch (copyErr) {
-              console.log(`[NativeLlamaRuntime] Using direct model path: ${path}`);
-              return path;
-            }
-          }
-          return path;
-        }
-      } catch {}
+  private async resolveModelPath(modelId: string): Promise<string> {
+    const model = AvailableModels.find((item) => item.id === modelId);
+    if (!model) {
+      throw new Error(`The selected local model "${modelId}" is not supported.`);
     }
-
-    this.modelAvailable = false;
-    throw new Error(
-      'The local GGUF model is not installed. Download it in Settings → AI model or push to device.'
-    );
+    const resolvedPath = await new ModelDownloader().resolveInstalledModelPath(modelId);
+    if (!resolvedPath) {
+      throw new Error(
+        `${model.name} is not installed or its model file is incomplete. Open Settings → AI model to download it again.`
+      );
+    }
+    return resolvedPath;
   }
 
   isModelAvailable(): boolean {
@@ -207,12 +263,20 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
     if (options.signal?.aborted) throw new Error('Inference cancelled.');
-    if (!this.ready || !this.context) {
-      console.log('[NativeLlamaRuntime] Runtime not ready, auto-initializing...');
+    while (
+      this.isGenerating ||
+      useInferenceTelemetryStore.getState().isBenchmarking
+    ) {
+      if (options.signal?.aborted) throw new Error('Inference cancelled.');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const selectedModelId = await useModelStore.getState().hydrateActiveModel();
+    if (!this.ready || !this.context || this.loadedModelId !== selectedModelId) {
+      console.log('[NativeLlamaRuntime] Runtime not ready for the selected model, initializing...');
       const initialized = await this.initialize();
       if (!initialized || !this.context) {
         throw new Error(
-          'Local AI model could not be loaded. Download the model in Settings → AI model, then try again.'
+          `Local AI model could not be loaded: ${this.lastInitializationError || 'initialization failed without a reported reason.'}`
         );
       }
     }
@@ -229,6 +293,11 @@ export class NativeLlamaRuntime implements IModelRuntime {
     let ttftMs = 0;
     let tokensGenerated = 0;
     let firstTokenSeen = false;
+    let thermalInterrupted = false;
+    let thermalPollInProgress = false;
+    let thermalMonitor: ReturnType<typeof setInterval> | null = null;
+    const responseStream = new ChatResponseStream();
+    let emittedOutput = '';
     const abortCompletion = () => {
       if (!this.context) return;
       void this.context.stopCompletion().catch((error: unknown) => {
@@ -239,19 +308,61 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
     try {
       const settings = useSettingsStore.getState();
+      const runtimeConditions = await DeviceCapabilityService.fetchRuntimeConditions();
+      const configuredTokens = options.maxTokens ?? settings.config.maxTokens;
+      const workloadLimits = getRuntimeWorkloadLimits(runtimeConditions, {
+        threads: this.activeThreads,
+        contextTokens: settings.contextLength,
+        generationTokens: configuredTokens,
+      });
+      if (workloadLimits.shouldStopInference) {
+        throw new Error(`Inference stopped because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`);
+      }
+
+      thermalMonitor = setInterval(() => {
+        if (thermalPollInProgress || thermalInterrupted) return;
+        thermalPollInProgress = true;
+        void DeviceCapabilityService.fetchRuntimeConditions()
+          .then((conditions) => {
+            const limits = getRuntimeWorkloadLimits(conditions, {
+              threads: this.activeThreads,
+              contextTokens: settings.contextLength,
+              generationTokens: configuredTokens,
+            });
+            if (limits.shouldStopInference) {
+              thermalInterrupted = true;
+              console.warn(
+                `[NativeLlamaRuntime] Stopping inference at thermal status ${conditions.thermalStatus}.`
+              );
+              return this.context?.stopCompletion().catch((error: unknown) => {
+                console.warn('[NativeLlamaRuntime] Could not stop thermally interrupted inference:', error);
+              });
+            }
+          })
+          .finally(() => {
+            thermalPollInProgress = false;
+          });
+      }, 10_000);
+
+      const reasoningMode = settings.config.reasoningMode ?? 'AUTO';
       const tierTokens =
         settings.hardwareTier === 'LOW' ? 192 : settings.hardwareTier === 'HIGH' ? 512 : 320;
-      const configuredTokens = options.maxTokens ?? settings.config.maxTokens ?? tierTokens;
-      const maxTokens = settings.batterySaverThrottling
-        ? Math.min(configuredTokens, 160)
-        : configuredTokens;
+      const maxTokens = Math.min(configuredTokens ?? tierTokens, workloadLimits.maxGenerationTokens);
 
       const completion = await this.context.completion(
         {
           prompt,
           n_predict: maxTokens,
-          temperature: options.temperature ?? settings.config.temperature,
+          temperature: settings.batterySaverThrottling
+            ? Math.min(options.temperature ?? settings.config.temperature, 0.4)
+            : options.temperature ?? settings.config.temperature,
           top_p: options.topP ?? settings.config.topP,
+          stop: ['<|im_end|>', '<|im_start|>'],
+          penalty_repeat: 1.1,
+          penalty_last_n: 64,
+          penalty_freq: 0.1,
+          enable_thinking: reasoningMode !== 'OFF',
+          reasoning_format: reasoningMode === 'OFF' ? 'none' : 'auto',
         },
         (data) => {
           if (options.signal?.aborted) return;
@@ -261,15 +372,31 @@ export class NativeLlamaRuntime implements IModelRuntime {
           }
           if (data.token) {
             tokensGenerated += 1;
-            if (options.onToken) {
-              options.onToken(data.token);
+          }
+          if (options.onToken) {
+            const fallbackChunk = responseStream.push(data.token || '');
+            const output = cleanChatResponse(typeof data.content === 'string'
+              ? data.content
+              : `${emittedOutput}${fallbackChunk}`);
+            if (output.startsWith(emittedOutput)) {
+              const delta = output.slice(emittedOutput.length);
+              if (delta) options.onToken(delta);
+              emittedOutput = output;
             }
           }
         }
       );
 
+      if (thermalInterrupted) {
+        throw new Error('Inference stopped because the device reached a critical thermal status. Let the device cool and try again.');
+      }
+
       const totalDuration = Date.now() - startTime;
-      const text = completion.text || '';
+      const text = cleanChatResponse(completion.content || completion.text || '');
+      if (options.onToken && text.startsWith(emittedOutput)) {
+        const remainingOutput = text.slice(emittedOutput.length);
+        if (remainingOutput) options.onToken(remainingOutput);
+      }
       const tps =
         completion.timings?.predicted_per_second ||
         (tokensGenerated > 0 && totalDuration > 0
@@ -293,6 +420,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
       }
       return text;
     } catch (e: any) {
+      if (thermalInterrupted) {
+        throw new Error('Inference stopped because the device reached a critical thermal status. Let the device cool and try again.');
+      }
       if (options.signal?.aborted) throw new Error('Inference cancelled.');
       console.warn(`[NativeLlamaRuntime] Inference error on ${this.activeBackend}:`, e.message);
 
@@ -321,6 +451,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
       throw new Error(`On-device inference failed: ${e.message}`);
     } finally {
+      if (thermalMonitor) clearInterval(thermalMonitor);
       options.signal?.removeEventListener('abort', abortCompletion);
       this.isGenerating = false;
     }
@@ -330,7 +461,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
     if (this.context) {
       try {
         await this.context.stopCompletion();
-      } catch {}
+      } catch (error) {
+        console.warn('[NativeLlamaRuntime] Could not stop inference:', error);
+        throw error;
+      }
     }
     this.isGenerating = false;
   }
@@ -346,8 +480,16 @@ export class NativeLlamaRuntime implements IModelRuntime {
     return 'Local model unavailable';
   }
 
+  getLastError(): string | null {
+    return this.lastInitializationError;
+  }
+
   getActiveBackend(): HardwareAccelerationType {
     return this.activeBackend;
+  }
+
+  isInferenceInProgress(): boolean {
+    return this.isGenerating || this.initializing !== null;
   }
 
   async unload(): Promise<void> {
@@ -361,5 +503,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
     this.ready = false;
     this.isGenerating = false;
+    this.loadedModelId = null;
+    this.loadedModelPath = null;
   }
 }

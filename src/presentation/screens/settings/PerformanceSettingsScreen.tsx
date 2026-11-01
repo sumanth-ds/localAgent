@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Switch } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
@@ -6,6 +6,8 @@ import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
+import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
+import type { RuntimeExecutionConditions } from '../../../engine/ai/RuntimeWorkloadPolicy';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
@@ -13,6 +15,7 @@ interface PerformanceSettingsScreenProps {
 
 export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
+  const [runtimeConditions, setRuntimeConditions] = useState<RuntimeExecutionConditions | null>(null);
   const { agentTurnP50Ms, agentTurnP95Ms, agentTurnCount } = useInferenceTelemetryStore();
   const {
     hardwareTier,
@@ -21,6 +24,24 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
     setBatterySaverThrottling,
   } = useSettingsStore();
 
+  useEffect(() => {
+    let active = true;
+    const refreshConditions = () => {
+      void DeviceCapabilityService.fetchRuntimeConditions()
+        .then((conditions) => {
+          if (active) setRuntimeConditions(conditions);
+        })
+        .catch((error) => {
+          console.warn('[PerformanceSettingsScreen] Could not refresh device conditions:', error);
+        });
+    };
+    refreshConditions();
+    const refreshTimer = setInterval(refreshConditions, 30_000);
+    return () => {
+      active = false;
+      clearInterval(refreshTimer);
+    };
+  }, []);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -35,7 +56,32 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
           <SettingsRow icon="cpu" title="Performance" description="Higher uses more power for faster replies" right={<View style={styles.inlineChoices}>{(['LOW', 'MID', 'HIGH'] as const).map((tier) => <TouchableOpacity key={tier} onPress={() => setHardwareTier(tier)} accessibilityRole="button" accessibilityState={{ selected: hardwareTier === tier }}><Text style={[styles.choiceText, { color: hardwareTier === tier ? theme.accentPrimary : theme.textSecondary }]}>{tier === 'MID' ? 'Balanced' : tier === 'LOW' ? 'Saver' : 'Fast'}</Text></TouchableOpacity>)}</View>} last />
         </SettingsSection>
         <SettingsSection title="Battery">
-          <SettingsRow icon="battery" title="Reduce model workload" description="Use fewer CPU threads and shorter responses" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+          <SettingsRow
+            icon="activity"
+            title="Device thermal status"
+            value={runtimeConditions?.thermalStatus ?? 'Checking'}
+            description="Inference workload is reduced as the device heats up."
+          />
+          <SettingsRow
+            icon="battery"
+            title="Battery status"
+            value={
+              runtimeConditions?.batteryPercent === null ||
+              runtimeConditions?.batteryPercent === undefined
+                ? 'Unavailable'
+                : `${runtimeConditions.batteryPercent}%`
+            }
+            description={
+              runtimeConditions?.isCharging === true
+                ? 'Charging'
+                : runtimeConditions?.isPowerSaveMode === true
+                  ? 'Battery saver is on'
+                  : runtimeConditions?.isCharging === false
+                    ? 'On battery'
+                    : 'Power status unavailable'
+            }
+          />
+          <SettingsRow icon="battery" title="Reduce model workload" description="Use fewer CPU threads and conservative generation sampling" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
         </SettingsSection>
         <SettingsSection title="Measured response time">
           <SettingsRow icon="clock" title="Request latency p50" value={agentTurnP50Ms === null ? 'Not measured' : `${agentTurnP50Ms} ms`} />

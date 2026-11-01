@@ -1,13 +1,17 @@
 import { Platform } from 'react-native';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
+import type { NativeRuntimeConditions } from '../../../modules/expo-voice-service/src/ExpoVoiceService.types';
+import type { RuntimeExecutionConditions } from './RuntimeWorkloadPolicy';
 
 export interface DeviceHardwareProfile {
   osVersion: string;
   cpuArchitecture: string;
+  cpuFeatures: string[];
   cpuCores: number | null;
   socModel: string | null;
   deviceBrand: string | null;
   deviceModel: string | null;
+  physicalGpuName: string | null;
   totalRamMb: number | null;
   availableRamMb: number | null;
   storageTotalMb: number | null;
@@ -21,6 +25,53 @@ export interface DeviceHardwareProfile {
 export class DeviceCapabilityService {
   private static cachedProfile: DeviceHardwareProfile | null = null;
   private static initPromise: Promise<DeviceHardwareProfile> | null = null;
+
+  static async fetchRuntimeConditions(): Promise<RuntimeExecutionConditions> {
+    if (!ExpoVoiceService?.getRuntimeConditions) {
+      return {
+        thermalStatus: 'UNKNOWN',
+        batteryPercent: null,
+        isCharging: null,
+        isPowerSaveMode: null,
+      };
+    }
+
+    try {
+      const info: NativeRuntimeConditions = await ExpoVoiceService.getRuntimeConditions();
+      const validThermalStatuses = [
+        'UNKNOWN',
+        'NORMAL',
+        'LIGHT',
+        'MODERATE',
+        'SEVERE',
+        'CRITICAL',
+        'EMERGENCY',
+        'SHUTDOWN',
+      ] as const;
+      return {
+        thermalStatus: validThermalStatuses.includes(info.thermalStatus ?? 'UNKNOWN')
+          ? info.thermalStatus ?? 'UNKNOWN'
+          : 'UNKNOWN',
+        batteryPercent:
+          typeof info.batteryPercent === 'number' &&
+          info.batteryPercent >= 0 &&
+          info.batteryPercent <= 100
+            ? info.batteryPercent
+            : null,
+        isCharging: typeof info.isCharging === 'boolean' ? info.isCharging : null,
+        isPowerSaveMode:
+          typeof info.isPowerSaveMode === 'boolean' ? info.isPowerSaveMode : null,
+      };
+    } catch (error) {
+      console.warn('[DeviceCapabilityService] Could not query runtime power conditions:', error);
+      return {
+        thermalStatus: 'UNKNOWN',
+        batteryPercent: null,
+        isCharging: null,
+        isPowerSaveMode: null,
+      };
+    }
+  }
 
   /**
    * Fetches real, dynamic system hardware metrics directly from native Android APIs.
@@ -61,6 +112,9 @@ export class DeviceCapabilityService {
           ? realInfo.cpuCores
           : null;
       const cpuArch = realInfo?.cpuArchitecture || null;
+      const cpuFeatures = Array.isArray(realInfo?.cpuFeatures)
+        ? realInfo.cpuFeatures.filter((feature: unknown): feature is string => typeof feature === 'string')
+        : [];
 
       let soc: string | null = null;
       if (realInfo?.socModel && realInfo.socModel !== 'unknown' && realInfo.socModel !== '') {
@@ -74,6 +128,10 @@ export class DeviceCapabilityService {
       const model =
         realInfo?.deviceModel && realInfo.deviceModel !== 'unknown'
           ? realInfo.deviceModel
+          : null;
+      const physicalGpuName =
+        typeof realInfo?.physicalGpuName === 'string' && realInfo.physicalGpuName.trim()
+          ? realInfo.physicalGpuName.trim()
           : null;
       const osVersion =
         realInfo?.osVersion ||
@@ -97,10 +155,12 @@ export class DeviceCapabilityService {
       const profile: DeviceHardwareProfile = {
         osVersion,
         cpuArchitecture: cpuArch || '-',
+        cpuFeatures,
         cpuCores,
         socModel: soc,
         deviceBrand: brand,
         deviceModel: model,
+        physicalGpuName,
         totalRamMb: totalRam,
         availableRamMb: availRam,
         storageTotalMb: totalStorage,
@@ -127,10 +187,12 @@ export class DeviceCapabilityService {
     return {
       osVersion: Platform.OS === 'android' ? `Android ${Platform.Version}` : `${Platform.OS}`,
       cpuArchitecture: '-',
+      cpuFeatures: [],
       cpuCores: null,
       socModel: null,
       deviceBrand: null,
       deviceModel: null,
+      physicalGpuName: null,
       totalRamMb: null,
       availableRamMb: null,
       storageTotalMb: null,

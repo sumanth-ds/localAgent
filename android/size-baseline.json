@@ -1,0 +1,22 @@
+{
+  "baselineDate": "2026-11-01",
+  "measurement": "Locally measured release AAB after removing bundled GGUF model files",
+  "bundleBytes": 107684454,
+  "maxGrowthPercent": 15,
+  "categoryMaxGrowthPercent": {
+    "nativeLibraries": 15,
+    "resources": 20,
+    "dex": 20,
+    "assets": 20,
+    "optionalComponents": 20
+  },
+  "categories": {
+    "nativeLibraries": { "compressedBytes": 59554318 },
+    "resources": { "compressedBytes": 1813256 },
+    "dex": { "compressedBytes": 3536295 },
+    "assets": { "compressedBytes": 19140844 },
+    "models": { "compressedBytes": 0 },
+    "optionalComponents": { "compressedBytes": 0 },
+    "other": { "compressedBytes": 23369803 }
+  }
+}

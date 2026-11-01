@@ -22,6 +22,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { retryConversationStorage, useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { SkillRegistry } from '../../engine/skills/SkillRegistry';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
@@ -39,6 +40,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { extractDocumentText, SUPPORTED_DOCUMENT_FORMATS } from '../../engine/documents/DocumentTextExtractor';
 import { persistPickedAttachment, removePersistedAttachment } from '../../engine/documents/ChatAttachmentStorage';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
+import type { HardwareAccelerationType } from '../../engine/ai/HardwareAccelerationDetector';
 import type { ChatAttachment } from '../../types/attachments';
 
 const orchestrator = new AIOrchestrator();
@@ -50,6 +52,11 @@ const PROMPT_SUGGESTIONS = [
   'Write a short polite meeting reminder.',
   'What is artificial intelligence?',
 ];
+
+function formatInferenceBackend(backend: HardwareAccelerationType, backendName: string): string {
+  const deviceName = backendName.match(/\(([^)]+)\)/)?.[1];
+  return deviceName ? `${backend} · ${deviceName}` : backend;
+}
 
 export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
@@ -226,6 +233,7 @@ export const ChatScreen: React.FC<{
       scrollToBottom();
 
       const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
+      const inferenceCountBefore = useInferenceTelemetryStore.getState().totalInferenceCount;
       useAgentActionStore.getState().setActiveAction(null);
 
       try {
@@ -239,17 +247,25 @@ export const ChatScreen: React.FC<{
             triggerResponseWritingHaptic();
           }
         );
+        const telemetry = useInferenceTelemetryStore.getState();
+        const inferenceBackend = telemetry.totalInferenceCount > inferenceCountBefore
+          ? formatInferenceBackend(telemetry.activeBackend, telemetry.backendName)
+          : undefined;
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
         const currentAction = useAgentActionStore.getState().activeAction;
 
         if (reply.startsWith('Error:')) {
+          const errorMessage = reply.slice('Error:'.length).trim();
           finalizeStreamingMessage(
-            'I couldnâ€™t generate a reply. Check that your on-device model is ready, then try again.',
+            errorMessage
+              ? `I couldn't generate a reply: ${errorMessage}`
+              : "I couldn't generate a reply. Check Model status in Settings and try again.",
             undefined,
             undefined,
             true,
-            prompt
+            prompt,
+            inferenceBackend
           );
           return;
         }
@@ -257,16 +273,26 @@ export const ChatScreen: React.FC<{
         finalizeStreamingMessage(
           reply || 'Action completed offline.',
           newTools.length > 0 ? newTools : undefined,
-          currentAction || undefined
+          currentAction || undefined,
+          false,
+          undefined,
+          inferenceBackend
         );
       } catch (err: any) {
         console.warn('[ChatScreen] Message generation failed:', err);
+        const errorMessage = err instanceof Error ? err.message : 'Unknown inference error.';
         finalizeStreamingMessage(
-          'I couldnâ€™t generate a reply. Check that your on-device model is ready, then try again.',
+          `I couldn't generate a reply: ${errorMessage}`,
           undefined,
           undefined,
           true,
-          prompt
+          prompt,
+          useInferenceTelemetryStore.getState().totalInferenceCount > inferenceCountBefore
+            ? formatInferenceBackend(
+              useInferenceTelemetryStore.getState().activeBackend,
+              useInferenceTelemetryStore.getState().backendName
+            )
+            : undefined
         );
       } finally {
         setIsGenerating(false);

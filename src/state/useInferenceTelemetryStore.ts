@@ -32,10 +32,12 @@ interface InferenceTelemetryStore {
   fallbackCount: number;
   lastFallbackReason: string | null;
   benchmarks: Record<string, BackendBenchmarkRecord>;
+  benchmarkModelId: string | null;
   fastestBenchmarkedBackend: HardwareAccelerationType | null;
   isBenchmarking: boolean;
 
   setUserPreference: (preference: 'AUTO' | 'GPU' | 'NPU' | 'CPU') => void;
+  setActiveBackend: (backend: HardwareAccelerationType, name: string) => void;
   recordInferenceMetrics: (
     backend: HardwareAccelerationType,
     name: string,
@@ -48,7 +50,8 @@ interface InferenceTelemetryStore {
   recordAgentTurnDuration: (durationMs: number) => void;
   setBenchmarkResults: (
     results: Record<string, BackendBenchmarkRecord>,
-    fastest: HardwareAccelerationType
+    fastest: HardwareAccelerationType | null,
+    modelId: string | null
   ) => void;
   setBenchmarking: (isBenchmarking: boolean) => void;
 }
@@ -71,10 +74,13 @@ export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) 
   fallbackCount: 0,
   lastFallbackReason: null,
   benchmarks: {},
+  benchmarkModelId: null,
   fastestBenchmarkedBackend: null,
   isBenchmarking: false,
 
   setUserPreference: (userPreference) => set({ userPreference }),
+
+  setActiveBackend: (activeBackend, backendName) => set({ activeBackend, backendName }),
 
   recordInferenceMetrics: (backend, name, ttftMs, tps, durationMs, tokensCount) =>
     set((state) => ({
@@ -106,11 +112,11 @@ export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) 
       };
     }),
 
-  setBenchmarkResults: (benchmarks, fastest) =>
+  setBenchmarkResults: (benchmarks, fastest, benchmarkModelId) =>
     set({
       benchmarks,
+      benchmarkModelId,
       fastestBenchmarkedBackend: fastest,
-      isBenchmarking: false,
     }),
 
   setBenchmarking: (isBenchmarking) => set({ isBenchmarking }),

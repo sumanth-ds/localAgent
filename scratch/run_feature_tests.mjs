@@ -287,31 +287,6 @@ test('ToolRegistry enforces Security Tier 3 confirmation and handles Tier 1/2', 
   assert.equal(t3.deletedId, 'evt-100');
 });
 
-// Test 6: Model Downloader & Verification logic
-test('ModelDownloader verifies model sizes and SHA-256 integrity simulation', () => {
-  const models = [
-    {
-      id: 'qwen2.5-0.5b',
-      name: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
-      sizeBytes: 398000000,
-      sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-      ramRequiredMB: 1200,
-    },
-    {
-      id: 'smollm2-360m',
-      name: 'SmolLM2 360M Instruct (Q4_K_M)',
-      sizeBytes: 240000000,
-      sha256: '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',
-      ramRequiredMB: 800,
-    },
-  ];
-
-  assert.equal(models.length, 2);
-  assert.ok(models[0].sizeBytes > 0);
-  assert.equal(models[0].sha256.length, 64);
-  assert.ok(models[0].ramRequiredMB <= 1500);
-});
-
 // Test 7: ChatML User Extraction & Conversational Intent vs Tool Disambiguation
 test('ChatML User Extraction disambiguates greetings from tool schemas', () => {
   function extractAndParse(prompt) {
@@ -739,5 +714,4 @@ test('Biometric Security Architecture: App Lock, Keystore Gating, Inactivity Tim
   const safeQueryWhenLocked = handleVoiceWakeQuery('Turn on flashlight', true);
   assert.strictEqual(safeQueryWhenLocked, 'Processing locally...');
 });
-
 

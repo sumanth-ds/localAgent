@@ -44,7 +44,35 @@ $$\text{WAKE} \longrightarrow \text{LISTEN} \longrightarrow \text{TRANSCRIBE} \l
 ```
 
 1. **Expo Development Build (`expo-dev-client`) — Mandatory Production Target:**
-   Running on-device LLMs (`llama.cpp`), local STT (`whisper.cpp`), local VAD (`silero-vad`), and continuous microphone foreground services requires custom native C++ libraries compiled with Android NDK and Android OS-level service declarations. These capabilities are packaged into modular **Expo Modules** (`modules/expo-local-ai`, `modules/expo-voice-service`, `modules/expo-agent-tools`) and injected via **Expo Config Plugins** (`plugins/withVoiceAgentService.js`, `plugins/withLlamaCpp.js`).
+   Running on-device LLMs (`llama.cpp`) and continuous microphone foreground services requires a custom development build with Android OS-level service declarations. The app uses `llama.rn` as its single LLM integration and the shared **Expo Modules** (`modules/expo-voice-service`, `modules/expo-agent-tools`) for native device capabilities.
+
+### Android GPU/NPU backend selection
+
+The GGUF runtime uses the CPU backend and any GPU/Hexagon backends supplied by the selected `llama.rn` build; it does not integrate Qualcomm QNN / AI Engine Direct. The app reads CPU vector features from Android and only reports an accelerator active after the native runtime confirms model-layer offload. Unsupported devices, model/backend incompatibility, and allocation failures fall back to CPU. Ordinary Android builds reuse published native binaries so application/UI changes do not force a full llama.cpp source build.
+
+The Realme RMX3312's Adreno 660 is below llama.rn's currently documented/tested Adreno 700+ range. Its current app build does not provide a verified GPU backend for LLM inference, so it must continue to report CPU unless a later native build confirms actual layer offload. A physical GPU is not evidence that the bundled runtime can use it.
+
+Hexagon HTP acceleration is experimental and depends on a supported Snapdragon SoC and packaged HTP runtime libraries. A build message that the Hexagon SDK is missing means an SDK-based source build cannot compile HTP support in that environment; it does not by itself prove whether a prebuilt GPU/HTP backend was packaged or activated. Check the reported active backend after model initialization rather than inferring acceleration from the phone's chipset.
+
+Model generation settings include Auto/On/Off reasoning modes. Reasoning-capable runtimes may use internal reasoning, but `<think>` content and other control-token artifacts are filtered from streamed and saved chat replies.
+
+### Local AI runtime boundaries
+
+`LocalAIRuntime` is the architectural boundary for independent on-device capabilities, not a single runtime that makes every modality share one accelerator:
+
+```text
+LocalAIRuntime
+├── LLMRuntime       NativeLlamaRuntime → detected GPU/NPU, then CPU fallback
+├── SpeechRuntime    NativeSpeechEngine / ExpoVoiceService
+├── VisionRuntime    DocumentTextExtractor / local OCR
+├── EmbeddingRuntime Not currently backed by a dedicated embedding model
+├── TTSRuntime       LocalTTSEngine / NativeSpeechEngine
+└── KWSRuntime       WakeWordEngine / native voice service
+```
+
+Only the LLM backend is currently reported in chat, and it is recorded after a successful model inference. Speech, OCR, TTS, and wake-word capability or acceleration must be detected and displayed independently; an LLM GPU result does not imply that another modality uses the GPU. Conversation memory currently uses local relevance matching rather than a dedicated embedding runtime. Qualcomm QNN / AI Engine Direct is not integrated into the GGUF runtime. Each offered model has a pinned SHA-256 checksum; downloaded GGUFs are checked for format, minimum size, and checksum before installation and again before loading. GGUF model files are downloaded on demand to private app storage and are not copied from the repository's `models/` or `scratch/` folders into Android assets.
+
+Android reports thermal state, battery level, charging, and power-saver state to the runtime. Warm devices, low battery, and power-saver conditions reduce thread/context/output limits; critical thermal states stop inference. Backend benchmarks pause during inference, moderate-or-higher thermal states, battery saver, or low battery. Native runtime code is packaged with the signed application; the app does not download or execute arbitrary native components. The Android release workflow audits the measured AAB baseline by native libraries, resources, DEX, assets, models, optional components, and other bundle contents, and fails on unapproved model or component additions and size regressions.
 2. **Expo Go Client (v58.0.5) — UI Simulation & Rapid Prototyping:**
    Expo Go does not permit arbitrary native C++ shared libraries or custom foreground microphone services. When opened in Expo Go v58.0.5, the application automatically detects `Constants.appOwnership === AppOwnership.Expo` and engages **Mock Simulation Mode**, enabling designers and frontend engineers to test screens, animations, and state stores without compiling native C++ binaries.
 

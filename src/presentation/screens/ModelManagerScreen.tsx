@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useModelStore } from '../../state/useModelStore';
 import { ModelDownloader, type DownloadProgress } from '../../engine/ai/ModelDownloader';
 import { DesignTokens, useTheme, Typography } from '../../constants/DesignTokens';
@@ -12,31 +12,59 @@ export const ModelManagerScreen: React.FC = () => {
   const theme = useTheme();
   const { models, activeModelId, setActiveModel } = useModelStore();
   const [downloadStates, setDownloadStates] = useState<Record<string, DownloadProgress>>({});
+  const [installedModels, setInstalledModels] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all(
+      models.map(async (model) => [model.id, await downloader.isModelInstalled(model.id)] as const)
+    ).then((statuses) => {
+      if (active) setInstalledModels(Object.fromEntries(statuses));
+    }).catch((error) => {
+      console.warn('[ModelManagerScreen] Could not inspect installed models:', error);
+      Alert.alert('Model status unavailable', 'Could not check which models are installed.');
+    });
+    return () => {
+      active = false;
+    };
+  }, [models]);
 
   const handleDownload = async (modelId: string) => {
     downloader.setProgressCallback((prog) => {
-      setDownloadStates((prev) => ({ ...prev, [modelId]: prog }));
+      setDownloadStates((prev) => ({ ...prev, [prog.modelId]: prog }));
     });
 
     try {
       await downloader.downloadModel(modelId);
+      setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
       setActiveModel(modelId);
     } catch (e: any) {
-      console.error(e);
+      console.warn('[ModelManagerScreen] Model download failed:', e);
+      Alert.alert('Model download failed', e instanceof Error ? e.message : 'Could not download the model.');
     }
   };
 
   const renderItem = ({ item }: { item: ModelInfo }) => {
     const isActive = item.id === activeModelId;
+    const isInstalled = !!installedModels[item.id];
     const progress = downloadStates[item.id];
     const isDownloading = progress?.status === 'downloading' || progress?.status === 'verifying';
+    const status = isDownloading
+      ? progress.status === 'verifying'
+        ? 'VERIFYING'
+        : 'DOWNLOADING'
+      : isActive && isInstalled
+        ? 'ACTIVE'
+        : isInstalled
+          ? 'INSTALLED'
+          : 'NOT INSTALLED';
 
     return (
       <View style={[styles.card, { backgroundColor: theme.card, borderColor: isActive ? theme.accentPrimary : theme.cardBorder }]}>
         <View style={styles.cardHeader}>
           <Text style={[styles.modelName, { color: theme.textPrimary }]}>{item.name}</Text>
           <Text style={[styles.badge, { backgroundColor: isActive ? theme.activeTabBg : theme.surfaceElevated, color: isActive ? theme.accentPrimary : theme.textMuted }]}>
-            {isActive ? 'ACTIVE' : 'READY'}
+            {status}
           </Text>
         </View>
         <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
@@ -51,7 +79,7 @@ export const ModelManagerScreen: React.FC = () => {
           <View style={styles.progressContainer}>
             <View style={styles.progressHeader}>
               <Text style={[styles.progressLabel, { color: theme.accentPrimary }]}>
-                {progress.status === 'verifying' ? 'Verifying SHA-256 Checksum...' : `Downloading (${progress.percentage}%)`}
+                {progress.status === 'verifying' ? 'Verifying model checksum…' : `Downloading (${progress.percentage}%)`}
               </Text>
               <ActivityIndicator size="small" color={theme.accentPrimary} />
             </View>
@@ -61,16 +89,20 @@ export const ModelManagerScreen: React.FC = () => {
           </View>
         )}
 
-        {!isActive && !isDownloading && (
+        {!isActive && isInstalled && !isDownloading && (
           <View style={styles.btnRow}>
             <TouchableOpacity style={[styles.switchBtn, { backgroundColor: theme.accentPrimary }]} onPress={() => setActiveModel(item.id)}>
               <Text style={[styles.switchBtnText, { color: theme.primaryActionText }]}>Set as Active</Text>
             </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]} onPress={() => handleDownload(item.id)}>
-              <Text style={[styles.downloadBtnText, { color: theme.textSecondary }]}>Verify / Re-download</Text>
-            </TouchableOpacity>
           </View>
+        )}
+        {!isInstalled && !isDownloading && (
+          <TouchableOpacity
+            style={[styles.downloadBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]}
+            onPress={() => handleDownload(item.id)}
+          >
+            <Text style={[styles.downloadBtnText, { color: theme.textSecondary }]}>Download model</Text>
+          </TouchableOpacity>
         )}
       </View>
     );

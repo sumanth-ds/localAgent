@@ -26,6 +26,7 @@ class FakeRuntime implements IModelRuntime {
   async cancel(): Promise<void> {}
   isReady(): boolean { return true; }
   getRuntimeName(): string { return 'Test local model'; }
+  getLastError(): string | null { return null; }
 }
 
 test('refinement policies skip operational actions and preserve optional defaults', () => {

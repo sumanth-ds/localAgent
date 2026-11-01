@@ -1,5 +1,14 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { AvailableModels, type ModelInfo } from '../../constants/ModelCatalog';
+import {
+  createSha256Hasher,
+  finishSha256,
+  formatModelChecksum,
+  hasValidGgufMagic,
+  matchesExpectedSha256,
+  parseModelChecksum,
+  updateSha256FromBase64,
+} from './ModelFileValidator';
 
 export interface DownloadProgress {
   modelId: string;
@@ -13,12 +22,15 @@ export interface DownloadProgress {
 
 export const PRIMARY_MODEL_ID = 'qwen2.5-0.5b-instruct-q4_k_m';
 export const PRIMARY_MODEL_FILENAME = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+export const MODEL_STORAGE_LIMIT = 2;
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory || ''}models/`;
+const MODEL_HASH_CHUNK_BYTES = 4 * 1024 * 1024;
 
-/** Downloads supported GGUF models into app-private storage with multi-path discovery and cancellation. */
+/** Downloads supported GGUF models into app-private storage and verifies their SHA-256 integrity. */
 export class ModelDownloader {
   private activeDownloads = new Map<string, DownloadProgress>();
   private activeTasks = new Map<string, FileSystem.DownloadResumable>();
+  private verifiedFiles = new Map<string, { statKey: string; sha256: string }>();
   private onProgressCallback: ((progress: DownloadProgress) => void) | null = null;
   private lastProgressTime = 0;
   private lastProgressBytes = 0;
@@ -32,52 +44,148 @@ export class ModelDownloader {
     this.onProgressCallback = cb;
   }
 
-  async isModelInstalled(modelId = PRIMARY_MODEL_ID): Promise<boolean> {
+  async resolveInstalledModelPath(modelId = PRIMARY_MODEL_ID): Promise<string | null> {
     const model = AvailableModels.find((item) => item.id === modelId);
-    if (!model) return false;
+    if (!model) return null;
 
-    // 1. Check primary app directory
     const defaultPath = ModelDownloader.getModelPath(modelId);
-    try {
-      const info = await FileSystem.getInfoAsync(defaultPath);
-      if (info.exists && (info.size || 0) >= model.minimumValidBytes) {
-        return true;
-      }
-    } catch {}
-
-    // 2. Check alternative device paths (e.g. pushed via ADB, downloaded in storage)
     const altPaths = [
       `/data/local/tmp/${model.fileName}`,
       `/sdcard/Download/${model.fileName}`,
       `${FileSystem.documentDirectory || ''}${model.fileName}`,
     ];
 
-    for (const alt of altPaths) {
+    for (const path of [defaultPath, ...altPaths]) {
+      let info: FileSystem.FileInfo;
       try {
-        const altInfo = await FileSystem.getInfoAsync(alt);
-        if (altInfo.exists && (altInfo.size || 0) >= model.minimumValidBytes) {
-          // Mirror to app-private directory so the app retains persistent ownership
-          try {
-            await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
-            await FileSystem.copyAsync({ from: alt, to: defaultPath });
-            console.log(`[ModelDownloader] Mirrored model from ${alt} to ${defaultPath}`);
-          } catch (mirrorErr) {
-            console.log(`[ModelDownloader] Using existing path at ${alt}`);
-          }
-          return true;
+        info = await FileSystem.getInfoAsync(path);
+      } catch (error) {
+        console.warn(`[ModelDownloader] Could not inspect model candidate ${path}:`, error);
+        continue;
+      }
+
+      if (!info.exists) continue;
+      try {
+        const verification = await this.verifyModelFile(path, model, path === defaultPath);
+        if (!verification) {
+          console.warn(`[ModelDownloader] Ignoring incomplete or invalid GGUF model at ${path}.`);
+          continue;
         }
-      } catch {}
+      } catch (error) {
+        console.warn(`[ModelDownloader] Could not validate model candidate ${path}:`, error);
+        continue;
+      }
+      if (path === defaultPath) return defaultPath;
+
+      try {
+        await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
+        await FileSystem.deleteAsync(defaultPath, { idempotent: true });
+        await FileSystem.deleteAsync(`${defaultPath}.sha256`, { idempotent: true });
+        this.verifiedFiles.delete(defaultPath);
+        await FileSystem.copyAsync({ from: path, to: defaultPath });
+        if (!(await this.verifyModelFile(defaultPath, model, true))) {
+          await FileSystem.deleteAsync(defaultPath, { idempotent: true });
+          await FileSystem.deleteAsync(`${defaultPath}.sha256`, { idempotent: true });
+          throw new Error('The copied model failed GGUF validation.');
+        }
+        console.log(`[ModelDownloader] Mirrored model from ${path} to ${defaultPath}`);
+        return defaultPath;
+      } catch (error) {
+        console.warn(`[ModelDownloader] Could not copy model into private app storage from ${path}:`, error);
+        try {
+          await FileSystem.deleteAsync(defaultPath, { idempotent: true });
+          await FileSystem.deleteAsync(`${defaultPath}.sha256`, { idempotent: true });
+        } catch (cleanupError) {
+          console.warn('[ModelDownloader] Could not remove an incomplete private model copy:', cleanupError);
+        }
+        this.verifiedFiles.delete(defaultPath);
+      }
     }
 
-    return false;
+    return null;
+  }
+
+  private async verifyModelFile(
+    path: string,
+    model: ModelInfo,
+    verifyStoredChecksum: boolean
+  ): Promise<{ fileSizeBytes: number; sha256: string } | null> {
+    const info = await FileSystem.getInfoAsync(path);
+    if (!info.exists || info.size < model.minimumValidBytes) return null;
+    const header = await FileSystem.readAsStringAsync(path, {
+      encoding: 'utf8',
+      position: 0,
+      length: 4,
+    });
+    if (!hasValidGgufMagic(header)) return null;
+
+    const statKey =
+      typeof info.modificationTime === 'number' && info.modificationTime > 0
+        ? `${info.size}:${info.modificationTime}`
+        : null;
+    const cached = verifyStoredChecksum && statKey ? this.verifiedFiles.get(path) : undefined;
+    if (cached?.statKey === statKey) {
+      if (!matchesExpectedSha256(model.sha256, cached.sha256)) {
+        throw new Error(`The trusted SHA-256 checksum for ${model.name} does not match.`);
+      }
+      return { fileSizeBytes: info.size, sha256: cached.sha256 };
+    }
+
+    const sha256 = await this.computeSha256(path, info.size);
+    if (!matchesExpectedSha256(model.sha256, sha256)) {
+      throw new Error(`The trusted SHA-256 checksum for ${model.name} does not match.`);
+    }
+
+    if (verifyStoredChecksum) {
+      const checksumPath = `${path}.sha256`;
+      const checksumInfo = await FileSystem.getInfoAsync(checksumPath);
+      if (checksumInfo.exists) {
+        const stored = parseModelChecksum(await FileSystem.readAsStringAsync(checksumPath));
+        if (!stored || stored.fileSizeBytes !== info.size || stored.sha256 !== sha256) {
+          throw new Error(`The installed ${model.name} file failed its SHA-256 integrity check.`);
+        }
+      } else {
+        await FileSystem.writeAsStringAsync(
+          checksumPath,
+          formatModelChecksum(info.size, sha256)
+        );
+      }
+    }
+
+    if (verifyStoredChecksum && statKey) {
+      this.verifiedFiles.set(path, { statKey, sha256 });
+    }
+    return { fileSizeBytes: info.size, sha256 };
+  }
+
+  private async computeSha256(path: string, fileSizeBytes: number): Promise<string> {
+    const hasher = createSha256Hasher();
+    for (let position = 0; position < fileSizeBytes; position += MODEL_HASH_CHUNK_BYTES) {
+      const length = Math.min(MODEL_HASH_CHUNK_BYTES, fileSizeBytes - position);
+      const chunk = await FileSystem.readAsStringAsync(path, {
+        encoding: 'base64',
+        position,
+        length,
+      });
+      if (updateSha256FromBase64(hasher, chunk) !== length) {
+        throw new Error(`Could not read all bytes while verifying ${path}.`);
+      }
+    }
+    return finishSha256(hasher);
+  }
+
+  async isModelInstalled(modelId = PRIMARY_MODEL_ID): Promise<boolean> {
+    return (await this.resolveInstalledModelPath(modelId)) !== null;
   }
 
   async downloadModel(modelId: string): Promise<boolean> {
     const model = AvailableModels.find((item) => item.id === modelId);
     if (!model) throw new Error('Choose a supported model from the model library.');
     if (!FileSystem.documentDirectory) throw new Error('Private app storage is unavailable.');
+    if (this.activeTasks.has(modelId)) {
+      throw new Error(`${model.name} is already downloading.`);
+    }
 
-    // If already installed, return early
     if (await this.isModelInstalled(modelId)) {
       this.publish({
         modelId,
@@ -88,11 +196,17 @@ export class ModelDownloader {
       });
       return true;
     }
+    if ((await this.countInstalledModels()) >= MODEL_STORAGE_LIMIT) {
+      throw new Error(
+        `Storage limit reached. Remove one of the ${MODEL_STORAGE_LIMIT} installed models before downloading another.`
+      );
+    }
 
     await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
     const modelPath = ModelDownloader.getModelPath(modelId);
     const temporaryPath = `${modelPath}.download`;
     await FileSystem.deleteAsync(temporaryPath, { idempotent: true });
+    await FileSystem.deleteAsync(`${temporaryPath}.sha256`, { idempotent: true });
 
     this.lastProgressTime = Date.now();
     this.lastProgressBytes = 0;
@@ -105,6 +219,7 @@ export class ModelDownloader {
       status: 'downloading',
     });
 
+    let targetMoved = false;
     try {
       const task = FileSystem.createDownloadResumable(
         model.downloadUrl,
@@ -150,18 +265,37 @@ export class ModelDownloader {
         status: 'verifying',
       });
 
-      const info = await FileSystem.getInfoAsync(temporaryPath);
-      if (!info.exists || (info.size || 0) < model.minimumValidBytes) {
-        throw new Error('Downloaded model file is incomplete. Check your connection and try again.');
+      const verified = await this.verifyModelFile(temporaryPath, model, false);
+      if (!verified) {
+        throw new Error(
+          'Downloaded file is incomplete or is not a valid GGUF model. Check the source and try again.'
+        );
       }
 
       await FileSystem.deleteAsync(modelPath, { idempotent: true });
+      await FileSystem.deleteAsync(`${modelPath}.sha256`, { idempotent: true });
+      this.verifiedFiles.delete(modelPath);
       await FileSystem.moveAsync({ from: temporaryPath, to: modelPath });
+      targetMoved = true;
+      await FileSystem.writeAsStringAsync(
+        `${modelPath}.sha256`,
+        formatModelChecksum(verified.fileSizeBytes, verified.sha256)
+      );
+      const installedInfo = await FileSystem.getInfoAsync(modelPath);
+      if (!installedInfo.exists) {
+        throw new Error('The verified model file was not found after installation.');
+      }
+      if (typeof installedInfo.modificationTime === 'number' && installedInfo.modificationTime > 0) {
+        this.verifiedFiles.set(modelPath, {
+          statKey: `${installedInfo.size}:${installedInfo.modificationTime}`,
+          sha256: verified.sha256,
+        });
+      }
 
       this.publish({
         modelId,
-        bytesDownloaded: info.size || model.fileSizeBytes,
-        totalBytes: info.size || model.fileSizeBytes,
+        bytesDownloaded: verified.fileSizeBytes,
+        totalBytes: verified.fileSizeBytes,
         percentage: 100,
         status: 'completed',
       });
@@ -169,7 +303,21 @@ export class ModelDownloader {
       return true;
     } catch (error: any) {
       this.activeTasks.delete(modelId);
-      await FileSystem.deleteAsync(temporaryPath, { idempotent: true }).catch(() => {});
+      if (targetMoved) {
+        try {
+          await FileSystem.deleteAsync(modelPath, { idempotent: true });
+          await FileSystem.deleteAsync(`${modelPath}.sha256`, { idempotent: true });
+          this.verifiedFiles.delete(modelPath);
+        } catch (cleanupError) {
+          console.warn('[ModelDownloader] Could not remove model with incomplete integrity metadata:', cleanupError);
+        }
+      }
+      try {
+        await FileSystem.deleteAsync(temporaryPath, { idempotent: true });
+        await FileSystem.deleteAsync(`${temporaryPath}.sha256`, { idempotent: true });
+      } catch (cleanupError) {
+        console.warn('[ModelDownloader] Could not remove incomplete download:', cleanupError);
+      }
       const isCancelled = error?.message?.toLowerCase().includes('cancel');
       this.publish({
         modelId,
@@ -188,11 +336,16 @@ export class ModelDownloader {
     if (task) {
       try {
         await task.cancelAsync();
-      } catch {}
-      this.activeTasks.delete(modelId);
+      } catch (error) {
+        console.warn(`[ModelDownloader] Could not cancel download for ${modelId}:`, error);
+        throw error;
+      } finally {
+        this.activeTasks.delete(modelId);
+      }
     }
     const modelPath = ModelDownloader.getModelPath(modelId);
-    await FileSystem.deleteAsync(`${modelPath}.download`, { idempotent: true }).catch(() => {});
+    await FileSystem.deleteAsync(`${modelPath}.download`, { idempotent: true });
+    await FileSystem.deleteAsync(`${modelPath}.download.sha256`, { idempotent: true });
     this.publish({
       modelId,
       bytesDownloaded: 0,
@@ -207,14 +360,31 @@ export class ModelDownloader {
   }
 
   async deleteModel(modelId: string): Promise<void> {
-    if (modelId === PRIMARY_MODEL_ID) {
-      // Allow re-downloading default model if needed
-    }
     const model = AvailableModels.find((item) => item.id === modelId);
     if (!model) throw new Error('Choose a supported model from the model library.');
-    await FileSystem.deleteAsync(ModelDownloader.getModelPath(modelId), { idempotent: true });
-    // Also clean up any temporary push in /data/local/tmp
-    await FileSystem.deleteAsync(`/data/local/tmp/${model.fileName}`, { idempotent: true }).catch(() => {});
+    if (this.activeTasks.has(modelId)) await this.cancelDownload(modelId);
+    const modelPath = ModelDownloader.getModelPath(modelId);
+    await FileSystem.deleteAsync(modelPath, { idempotent: true });
+    await FileSystem.deleteAsync(`${modelPath}.sha256`, { idempotent: true });
+    await FileSystem.deleteAsync(`${ModelDownloader.getModelPath(modelId)}.download`, {
+      idempotent: true,
+    });
+    this.verifiedFiles.delete(modelPath);
+  }
+
+  async countInstalledModels(): Promise<number> {
+    const statuses = await Promise.all(
+      AvailableModels.map(async (model) => {
+        const path = ModelDownloader.getModelPath(model.id);
+        try {
+          return !!(await this.verifyModelFile(path, model, true));
+        } catch (error) {
+          console.warn(`[ModelDownloader] Could not check installed model ${model.id}:`, error);
+          return false;
+        }
+      })
+    );
+    return statuses.filter(Boolean).length;
   }
 
   private publish(progress: DownloadProgress) {

@@ -7,6 +7,7 @@ import { ModelHealthScreen } from './settings/ModelHealthScreen';
 import { PerformanceSettingsScreen } from './settings/PerformanceSettingsScreen';
 import { AppearanceSettingsScreen } from './settings/AppearanceSettingsScreen';
 import { PrivacySecuritySettingsScreen } from './settings/PrivacySecuritySettingsScreen';
+import { AppLockSettingsScreen } from './settings/AppLockSettingsScreen';
 import { AppPermissionsSettingsScreen } from './settings/AppPermissionsSettingsScreen';
 import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
@@ -64,11 +65,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
         return (
           <PrivacySecuritySettingsScreen
             onBack={handleBack}
+            onOpenAppLock={() => pushCategory('app-lock')}
             onOpenActionPermissions={() => pushCategory('app-permissions')}
             onOpenMemory={() => pushCategory('memory')}
             onOpenAuditLog={() => pushCategory('audit-log')}
           />
         );
+      case 'app-lock':
+        return <AppLockSettingsScreen onBack={handleBack} />;
       case 'audit-log':
         return <AuditLogSettingsScreen onBack={handleBack} />;
       case 'debug-tools':

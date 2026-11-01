@@ -17,14 +17,15 @@ export interface ModelInfo {
   fileName: string;
   downloadUrl: string;
   minimumValidBytes: number;
+  sha256: string;
   preferredHardware: BackendSuitability;
   hardwareTag: string;
   contextWindow: number;
 }
 
-/** 22 Verified on-device mobile GGUF models categorized by hardware backend suitability (GPU, NPU, CPU). */
+/** SHA-256-pinned on-device GGUF models categorized by hardware suitability. */
 export const AvailableModels: ModelInfo[] = [
-  // ── 1. Recommended & GPU-Accelerated ────────────────────────────────────
+  // ── 1. Recommended & accelerator-suitable ───────────────────────────────
   {
     id: 'qwen2.5-0.5b-instruct-q4_k_m',
     name: 'Qwen 2.5 · 0.5B',
@@ -36,15 +37,16 @@ export const AvailableModels: ModelInfo[] = [
     isDefault: true,
     isRecommended: true,
     preferredHardware: 'GPU',
-    hardwareTag: 'GPU / NPU Preferred',
+    hardwareTag: 'GPU / NPU Preferred (when available)',
     contextWindow: 4096,
-    description: 'Small, ultra-fast multilingual model with full 99-layer GPU offload.',
+    description: 'Small multilingual model; GPU or NPU offload depends on the native runtime available on this device.',
     bestFor: 'Lowest latency voice assistant and general everyday mobile tasks',
     languages: 'Multilingual (English, Chinese, Spanish, etc.)',
     license: 'Apache-2.0',
     fileName: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf',
     minimumValidBytes: 450_000_000,
+    sha256: '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db',
   },
   {
     id: 'smollm2-360m-instruct-q8_0',
@@ -66,6 +68,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'smollm2-360m-instruct-q8_0.gguf',
     downloadUrl: 'https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q8_0.gguf',
     minimumValidBytes: 350_000_000,
+    sha256: '48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201',
   },
   {
     id: 'llama-3.2-1b-instruct-q4_k_m',
@@ -87,6 +90,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'Llama-3.2-1B-Instruct-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf',
     minimumValidBytes: 750_000_000,
+    sha256: '6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83',
   },
   {
     id: 'qwen2.5-1.5b-instruct-q4_k_m',
@@ -108,6 +112,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
     downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
     minimumValidBytes: 1_050_000_000,
+    sha256: '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e',
   },
 
   // ── 2. CPU Ultra-Light & Low Power ──────────────────────────────────────
@@ -116,7 +121,7 @@ export const AvailableModels: ModelInfo[] = [
     name: 'SmolLM2 · 135M',
     parameterCount: '135 million',
     quantization: 'Q8_0',
-    fileSizeBytes: 145_000_000,
+    fileSizeBytes: 144_811_360,
     formattedSize: '145 MB',
     minRamRequirementMb: 1_200,
     isDefault: false,
@@ -129,16 +134,17 @@ export const AvailableModels: ModelInfo[] = [
     languages: 'English',
     license: 'Apache-2.0',
     fileName: 'smollm2-135m-instruct-q8_0.gguf',
-    downloadUrl: 'https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct-GGUF/resolve/main/smollm2-135m-instruct-q8_0.gguf',
+    downloadUrl: 'https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf',
     minimumValidBytes: 130_000_000,
+    sha256: '5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83',
   },
   {
     id: 'mobilellm-125m-instruct-q8_0',
     name: 'MobileLLM · 125M',
     parameterCount: '125 million',
     quantization: 'Q8_0',
-    fileSizeBytes: 138_000_000,
-    formattedSize: '138 MB',
+    fileSizeBytes: 152_852_384,
+    formattedSize: '153 MB',
     minRamRequirementMb: 1_200,
     isDefault: false,
     isRecommended: false,
@@ -150,8 +156,9 @@ export const AvailableModels: ModelInfo[] = [
     languages: 'English',
     license: 'Apache-2.0',
     fileName: 'mobilellm-125m-instruct-q8_0.gguf',
-    downloadUrl: 'https://huggingface.co/QuantFactory/MobileLLM-125M-GGUF/resolve/main/MobileLLM-125M.Q8_0.gguf',
-    minimumValidBytes: 125_000_000,
+    downloadUrl: 'https://huggingface.co/pjh64/MobileLLM-125M-GGUF/resolve/main/MobileLLM-143M-Q8_0.gguf',
+    minimumValidBytes: 140_000_000,
+    sha256: 'bf3dac6385e27998f51987099265ea706b51a402f7fb422c1cecf25f04e88c6c',
   },
   {
     id: 'danube3-500m-chat-q4_k_m',
@@ -173,14 +180,15 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'h2o-danube3-500m-chat-q4_k_m.gguf',
     downloadUrl: 'https://huggingface.co/h2oai/h2o-danube3-500m-chat-GGUF/resolve/main/h2o-danube3-500m-chat-Q4_K_M.gguf',
     minimumValidBytes: 300_000_000,
+    sha256: '021f78849c5670ecb2aa4cd7c5972eee0a3c9e41e33e5902c408a2ab989f0b43',
   },
   {
     id: 'mobilellm-350m-instruct-q8_0',
-    name: 'MobileLLM · 350M',
-    parameterCount: '350 million',
+    name: 'MobileLLM · 376M',
+    parameterCount: '376 million',
     quantization: 'Q8_0',
-    fileSizeBytes: 375_000_000,
-    formattedSize: '375 MB',
+    fileSizeBytes: 400_504_288,
+    formattedSize: '401 MB',
     minRamRequirementMb: 2_200,
     isDefault: false,
     isRecommended: false,
@@ -191,9 +199,10 @@ export const AvailableModels: ModelInfo[] = [
     bestFor: 'Efficient conversational turn-taking with low CPU latency',
     languages: 'English',
     license: 'Apache-2.0',
-    fileName: 'mobilellm-350m-instruct-q8_0.gguf',
-    downloadUrl: 'https://huggingface.co/QuantFactory/MobileLLM-350M-GGUF/resolve/main/MobileLLM-350M.Q8_0.gguf',
-    minimumValidBytes: 340_000_000,
+    fileName: 'mobilellm-376m-instruct-q8_0.gguf',
+    downloadUrl: 'https://huggingface.co/pjh64/MobileLLM-350M-GGUF/resolve/main/MobileLLM-376M-Q8_0.gguf',
+    minimumValidBytes: 350_000_000,
+    sha256: '1c81fc899bc1c8275f3b29d56114ade400977cbd63b0a51f7765f431469e195d',
   },
   {
     id: 'tinyllama-1.1b-chat-q4_k_m',
@@ -215,29 +224,8 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf',
     minimumValidBytes: 600_000_000,
+    sha256: '9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0',
   },
-  {
-    id: 'stablelm2-1.6b-chat-q4_k_m',
-    name: 'StableLM 2 · 1.6B',
-    parameterCount: '1.6 billion',
-    quantization: 'Q4_K_M',
-    fileSizeBytes: 990_000_000,
-    formattedSize: '990 MB',
-    minRamRequirementMb: 4_000,
-    isDefault: false,
-    isRecommended: false,
-    preferredHardware: 'CPU',
-    hardwareTag: 'CPU / Balanced',
-    contextWindow: 4096,
-    description: 'Stability AI’s compact multilingual model with high conversational clarity.',
-    bestFor: 'Multilingual chat, summarization, and creative writing',
-    languages: 'English, German, Spanish, French, Italian',
-    license: 'Stability Non-Commercial / CC BY-NC-4.0',
-    fileName: 'stablelm-2-1_6b-chat-Q4_K_M.gguf',
-    downloadUrl: 'https://huggingface.co/stabilityai/stablelm-2-1_6b-chat-GGUF/resolve/main/stablelm-2-1_6b-chat-Q4_K_M.gguf',
-    minimumValidBytes: 900_000_000,
-  },
-
   // ── 3. High Performance GPU & NPU Accelerated ──────────────────────────
   {
     id: 'deepseek-r1-distill-qwen-1.5b-q4_k_m',
@@ -259,27 +247,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf',
     minimumValidBytes: 1_000_000_000,
-  },
-  {
-    id: 'danube3-1.8b-chat-q4_k_m',
-    name: 'H2O Danube3 · 1.8B',
-    parameterCount: '1.8 billion',
-    quantization: 'Q4_K_M',
-    fileSizeBytes: 1_180_000_000,
-    formattedSize: '1.18 GB',
-    minRamRequirementMb: 4_800,
-    isDefault: false,
-    isRecommended: false,
-    preferredHardware: 'GPU',
-    hardwareTag: 'GPU Accelerated',
-    contextWindow: 4096,
-    description: 'Highly capable mobile architecture designed for edge GPU inference.',
-    bestFor: 'Contextual tasks, multi-turn conversations, and document drafting',
-    languages: 'English',
-    license: 'Apache-2.0',
-    fileName: 'h2o-danube3-1.8b-chat-Q4_K_M.gguf',
-    downloadUrl: 'https://huggingface.co/h2oai/h2o-danube3-1.8b-chat-GGUF/resolve/main/h2o-danube3-1.8b-chat-Q4_K_M.gguf',
-    minimumValidBytes: 1_050_000_000,
+    sha256: '1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f',
   },
   {
     id: 'internlm2_5-1.8b-chat-q4_k_m',
@@ -301,6 +269,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'internlm2_5-1_8b-chat-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/internlm/internlm2_5-1_8b-chat-gguf/resolve/main/internlm2_5-1_8b-chat-q4_k_m.gguf',
     minimumValidBytes: 1_100_000_000,
+    sha256: 'ceb5ea45cddf01b024f6d5d082bcac2d3fffbc62e72fcfa543cfc6f84b805873',
   },
   {
     id: 'smollm2-1.7b-instruct-q4_k_m',
@@ -322,6 +291,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'smollm2-1.7b-instruct-q4_k_m.gguf',
     downloadUrl: 'https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF/resolve/main/smollm2-1.7b-instruct-q4_k_m.gguf',
     minimumValidBytes: 980_000_000,
+    sha256: 'decd2598bc2c8ed08c19adc3c8fdd461ee19ed5708679d1c54ef54a5a30d4f33',
   },
   {
     id: 'gemma-2-2b-it-q4_k_m',
@@ -343,6 +313,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'gemma-2-2b-it-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf',
     minimumValidBytes: 1_500_000_000,
+    sha256: 'e0aee85060f168f0f2d8473d7ea41ce2f3230c1bc1374847505ea599288a7787',
   },
   {
     id: 'phi-2-2.7b-chat-q4_k_m',
@@ -364,6 +335,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'phi-2.Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/TheBloke/phi-2-GGUF/resolve/main/phi-2.Q4_K_M.gguf',
     minimumValidBytes: 1_600_000_000,
+    sha256: '324356668fa5ba9f4135de348447bb2bbe2467eaa1b8fcfb53719de62fbd2499',
   },
   {
     id: 'llama-3.2-3b-instruct-q4_k_m',
@@ -385,6 +357,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'Llama-3.2-3B-Instruct-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
     minimumValidBytes: 1_800_000_000,
+    sha256: '6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff',
   },
   {
     id: 'qwen2.5-3b-instruct-q4_k_m',
@@ -406,14 +379,15 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'qwen2.5-3b-instruct-q4_k_m.gguf',
     downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
     minimumValidBytes: 1_800_000_000,
+    sha256: '626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d',
   },
   {
     id: 'ministral-3b-instruct-q4_k_m',
     name: 'Ministral · 3B',
     parameterCount: '3.0 billion',
     quantization: 'Q4_K_M',
-    fileSizeBytes: 1_960_000_000,
-    formattedSize: '1.96 GB',
+    fileSizeBytes: 1_997_337_472,
+    formattedSize: '2.00 GB',
     minRamRequirementMb: 7_000,
     isDefault: false,
     isRecommended: false,
@@ -424,9 +398,10 @@ export const AvailableModels: ModelInfo[] = [
     bestFor: 'High-speed reasoning, function calling, and structured JSON generation',
     languages: 'English, French, German, Spanish, Italian',
     license: 'Mistral Research License',
-    fileName: 'Ministral-3b-instruct-Q4_K_M.gguf',
-    downloadUrl: 'https://huggingface.co/bartowski/Ministral-3b-instruct-GGUF/resolve/main/Ministral-3b-instruct-Q4_K_M.gguf',
+    fileName: 'ministral-3b-instruct-q4_k_m.gguf',
+    downloadUrl: 'https://huggingface.co/QuantFactory/Ministral-3b-instruct-GGUF/resolve/main/Ministral-3b-instruct.Q4_K_M.gguf',
     minimumValidBytes: 1_800_000_000,
+    sha256: '88d665cbee7f074f3b283c64d0ea5c356c5d923d635c9ab65d5c17329d41f734',
   },
   {
     id: 'phi-3.5-mini-3.8b-instruct-q4_k_m',
@@ -448,6 +423,7 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'Phi-3.5-mini-instruct-Q4_K_M.gguf',
     downloadUrl: 'https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf',
     minimumValidBytes: 2_200_000_000,
+    sha256: 'e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5',
   },
 
   // ── 4. Qualcomm Hexagon NPU & Specialized Hardware ─────────────────────
@@ -471,14 +447,15 @@ export const AvailableModels: ModelInfo[] = [
     fileName: 'qwen2.5-0.5b-instruct-q8_0.gguf',
     downloadUrl: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q8_0.gguf',
     minimumValidBytes: 500_000_000,
+    sha256: 'ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e',
   },
   {
     id: 'mobilellm-1b-instruct-q4_k_m',
     name: 'MobileLLM · 1B',
     parameterCount: '1.0 billion',
     quantization: 'Q4_K_M',
-    fileSizeBytes: 720_000_000,
-    formattedSize: '720 MB',
+    fileSizeBytes: 633_901_088,
+    formattedSize: '634 MB',
     minRamRequirementMb: 3_200,
     isDefault: false,
     isRecommended: false,
@@ -490,44 +467,66 @@ export const AvailableModels: ModelInfo[] = [
     languages: 'English',
     license: 'Apache-2.0',
     fileName: 'mobilellm-1b-instruct-q4_k_m.gguf',
-    downloadUrl: 'https://huggingface.co/QuantFactory/MobileLLM-1B-GGUF/resolve/main/MobileLLM-1B.Q4_K_M.gguf',
-    minimumValidBytes: 650_000_000,
+    downloadUrl: 'https://huggingface.co/pjh64/MobileLLM_1B-GGUF/resolve/main/MobileLLM-1B-Q4_K_M.gguf',
+    minimumValidBytes: 600_000_000,
+    sha256: 'b89d9df772f170427c48e28d298ec07fa1fff400f7e50fe88268bde2456ab657',
   },
 ];
 
-/** Suggests the best model based on physical device RAM and GPU availability. */
-export function getRecommendedModelForDevice(totalRamMb: number | null, hasGpu = true): {
+/** Suggests a model using free RAM first, and only treats a runtime GPU as usable when detected. */
+export function getRecommendedModelForDevice(
+  totalRamMb: number | null,
+  hasGpu = false,
+  availableRamMb: number | null = null
+): {
   model: ModelInfo;
   reason: string;
 } {
-  const ram = totalRamMb ?? 4000;
-  if (ram < 3000) {
+  const usableRamMb =
+    availableRamMb ?? (totalRamMb !== null ? Math.round(totalRamMb * 0.5) : null);
+  const canFit = (model: ModelInfo) =>
+    usableRamMb !== null && usableRamMb + 500 >= model.minRamRequirementMb;
+
+  if ((totalRamMb !== null && totalRamMb < 3000) || (usableRamMb !== null && usableRamMb < 1600)) {
     const model = AvailableModels.find((m) => m.id === 'smollm2-135m-instruct-q8_0') || AvailableModels[0];
     return {
       model,
-      reason: 'Optimal for low-memory devices: lightweight CPU footprint ensures zero crash risk.',
+      reason: 'Smallest-footprint option for devices with limited available memory.',
     };
   }
 
-  if (hasGpu && ram >= 6000) {
-    const model = AvailableModels.find((m) => m.id === 'qwen2.5-0.5b-instruct-q4_k_m') || AvailableModels[0];
+  const gpuModel = AvailableModels.find((m) => m.id === 'qwen2.5-0.5b-instruct-q4_k_m');
+  if (hasGpu && gpuModel && canFit(gpuModel)) {
     return {
-      model,
-      reason: 'Optimal for this device: full 99-layer GPU offload on Adreno/Mali delivers fastest TTFT.',
+      model: gpuModel,
+      reason: 'Compact model selected because an inference GPU backend is available on this build.',
     };
   }
 
-  if (ram >= 4000) {
-    const model = AvailableModels.find((m) => m.id === 'llama-3.2-1b-instruct-q4_k_m') || AvailableModels[0];
+  const llamaModel = AvailableModels.find((m) => m.id === 'llama-3.2-1b-instruct-q4_k_m');
+  if (llamaModel && canFit(llamaModel)) {
     return {
-      model,
-      reason: 'Balanced choice: high-speed instruction response with balanced memory footprint.',
+      model: llamaModel,
+      reason: 'Larger instruction model fits the currently available memory budget.',
     };
   }
 
-  const fallback = AvailableModels[0];
+  const cpuModel = AvailableModels.find((m) => m.id === 'smollm2-360m-instruct-q8_0');
+  if (cpuModel && canFit(cpuModel)) {
+    return {
+      model: cpuModel,
+      reason: 'Compact CPU-oriented model selected for the available memory budget.',
+    };
+  }
+
+  const fallback =
+    AvailableModels.filter(canFit).sort((left, right) => left.minRamRequirementMb - right.minRamRequirementMb)[0] ||
+    AvailableModels.find((m) => m.id === 'smollm2-135m-instruct-q8_0') ||
+    AvailableModels[0];
   return {
     model: fallback,
-    reason: 'Standard recommended model for offline local inference.',
+    reason: usableRamMb === null
+      ? 'Memory is unavailable; this is a conservative starting model. Check free RAM before downloading.'
+      : 'Smallest model that fits the current available-memory estimate.',
   };
 }

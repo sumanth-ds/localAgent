@@ -6,4 +6,5 @@ export interface IModelRuntime {
   cancel(): Promise<void>;
   isReady(): boolean;
   getRuntimeName(): string;
+  getLastError(): string | null;
 }

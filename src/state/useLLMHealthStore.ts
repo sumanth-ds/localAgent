@@ -4,6 +4,7 @@ import { AIOrchestrator } from '../engine/orchestrator/AIOrchestrator';
 import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
 import { ModelDownloader } from '../engine/ai/ModelDownloader';
 import { AvailableModels } from '../constants/ModelCatalog';
+import { useInferenceTelemetryStore } from './useInferenceTelemetryStore';
 
 export type ModelAvailability = 'Installed' | 'Not Installed';
 export type ModelStatus = 'Ready' | 'Loading' | 'Unavailable' | 'Error';
@@ -29,6 +30,10 @@ interface LLMHealthStore {
   healthCheckResponse: string | null;
   healthCheckPassed: boolean | null;
   isHealthChecking: boolean;
+  healthCheckBackend: string | null;
+  healthCheckLatencyMs: number | null;
+  healthCheckTimeToFirstTokenMs: number | null;
+  healthCheckTokensPerSecond: number | null;
 
   // Actions
   runHealthCheck: () => Promise<boolean>;
@@ -62,22 +67,37 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     healthCheckResponse: null,
     healthCheckPassed: null,
     isHealthChecking: false,
+    healthCheckBackend: null,
+    healthCheckLatencyMs: null,
+    healthCheckTimeToFirstTokenMs: null,
+    healthCheckTokensPerSecond: null,
 
     runHealthCheck: async () => {
       const { healthCheckPrompt } = get();
+      const inferenceCountBefore = useInferenceTelemetryStore.getState().totalInferenceCount;
       set({
         isHealthChecking: true,
         inferenceStatus: 'Processing',
         modelStatus: 'Loading',
         lastError: null,
         recoverySuggestion: null,
+        healthCheckResponse: null,
+        healthCheckPassed: null,
+        healthCheckBackend: null,
+        healthCheckLatencyMs: null,
+        healthCheckTimeToFirstTokenMs: null,
+        healthCheckTokensPerSecond: null,
       });
 
       const startTime = Date.now();
       try {
         // Execute real local inference via AIOrchestrator
         const response = await orchestrator.processUtterance(healthCheckPrompt);
-        const latency = Date.now() - startTime;
+        const telemetry = useInferenceTelemetryStore.getState();
+        const measuredInference = telemetry.totalInferenceCount > inferenceCountBefore;
+        const latency = measuredInference && telemetry.lastInferenceDurationMs !== null
+          ? telemetry.lastInferenceDurationMs
+          : Date.now() - startTime;
 
         // Verify inference output only; network egress is not measured by this app.
         const isError = response.startsWith('Error:');
@@ -92,6 +112,10 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             healthCheckResponse: response,
             lastInferenceTimestamp: Date.now(),
             lastInferenceLatencyMs: latency,
+            healthCheckBackend: measuredInference ? telemetry.backendName : null,
+            healthCheckLatencyMs: latency,
+            healthCheckTimeToFirstTokenMs: measuredInference ? telemetry.lastTtftMs : null,
+            healthCheckTokensPerSecond: measuredInference ? telemetry.lastTokensPerSecond : null,
           });
           return true;
         } else {
@@ -103,6 +127,10 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             healthCheckResponse: response,
             lastError: isError ? response : 'Local inference test failed verification criteria.',
             recoverySuggestion: 'Check GGUF weights integrity in Model Manager or re-download model.',
+            healthCheckBackend: measuredInference ? telemetry.backendName : null,
+            healthCheckLatencyMs: latency,
+            healthCheckTimeToFirstTokenMs: measuredInference ? telemetry.lastTtftMs : null,
+            healthCheckTokensPerSecond: measuredInference ? telemetry.lastTokensPerSecond : null,
           });
           return false;
         }
@@ -113,6 +141,10 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           modelStatus: 'Error',
           healthCheckPassed: false,
           healthCheckResponse: null,
+          healthCheckBackend: null,
+          healthCheckLatencyMs: null,
+          healthCheckTimeToFirstTokenMs: null,
+          healthCheckTokensPerSecond: null,
           lastError: err.message || 'Health check execution failed.',
           recoverySuggestion: 'Ensure model is loaded and sufficient RAM is available (> 500 MB).',
         });
@@ -124,8 +156,8 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
       try {
         const downloader = new ModelDownloader();
-        const installed = await downloader.isModelInstalled(modelId);
-        if (!installed) {
+        const modelPath = await downloader.resolveInstalledModelPath(modelId);
+        if (!modelPath) {
           set({
             modelAvailability: 'Not Installed',
             modelStatus: 'Unavailable',
@@ -136,7 +168,6 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-        const modelPath = ModelDownloader.getModelPath(modelId);
         const ok = await runtime.initialize(modelPath);
         if (ok) {
           set({
@@ -150,12 +181,13 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return true;
         } else {
+          const initializationError = runtime.getLastError();
           set({
             modelAvailability: 'Installed',
             modelStatus: 'Error',
             inferenceStatus: 'Failed',
-            lastError: 'Local AI model could not be initialized from storage.',
-            recoverySuggestion: 'Check free memory, then reload the model from AI model settings.',
+            lastError: initializationError || 'Local AI model could not be initialized from storage.',
+            recoverySuggestion: 'Check the model file and free memory, then reload it from AI model settings.',
             runtimeInitialized: false,
           });
           return false;
@@ -196,6 +228,10 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       set({
         healthCheckPassed: null,
         healthCheckResponse: null,
+        healthCheckBackend: null,
+        healthCheckLatencyMs: null,
+        healthCheckTimeToFirstTokenMs: null,
+        healthCheckTokensPerSecond: null,
         inferenceStatus: 'Idle',
       });
     },

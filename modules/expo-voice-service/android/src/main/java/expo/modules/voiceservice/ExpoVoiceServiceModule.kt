@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.os.Environment
 import android.os.StatFs
 import android.os.Build
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -22,11 +24,14 @@ import android.provider.Settings
 import android.content.ComponentName
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
 import java.util.Locale
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.UUID
 
@@ -43,6 +48,45 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isTtsInitialized = false
+
+    private fun readRuntimeConditions(context: Context): Map<String, Any?> {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null) {
+            when (powerManager.currentThermalStatus) {
+                PowerManager.THERMAL_STATUS_NONE -> "NORMAL"
+                PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
+                PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
+                PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "SHUTDOWN"
+                else -> "UNKNOWN"
+            }
+        } else {
+            "UNKNOWN"
+        }
+        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val batteryScale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryPercent = if (batteryLevel >= 0 && batteryScale > 0) {
+            batteryLevel * 100 / batteryScale
+        } else {
+            null
+        }
+        val batteryStatus = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val isCharging = when (batteryStatus) {
+            BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL -> true
+            BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> false
+            else -> null
+        }
+
+        return mapOf(
+            "thermalStatus" to thermalStatus,
+            "batteryPercent" to batteryPercent,
+            "isCharging" to isCharging,
+            "isPowerSaveMode" to powerManager?.isPowerSaveMode,
+        )
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isListening = false
     private var isRecognizerBusy = false
@@ -408,12 +452,42 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             // Real CPU metrics
             val cpuCores = Runtime.getRuntime().availableProcessors()
             val cpuArch = if (Build.SUPPORTED_ABIS.isNotEmpty()) Build.SUPPORTED_ABIS[0] else "arm64-v8a"
+            val cpuFeatures = try {
+                File("/proc/cpuinfo").useLines { lines ->
+                    lines
+                        .filter { it.startsWith("Features", ignoreCase = true) || it.startsWith("flags", ignoreCase = true) }
+                        .flatMap { it.substringAfter(':', "").trim().split(Regex("\\s+")) }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .toList()
+                }
+            } catch (error: IOException) {
+                Log.w("ExpoVoiceService", "Could not read CPU feature flags", error)
+                emptyList()
+            } catch (error: SecurityException) {
+                Log.w("ExpoVoiceService", "Permission denied reading CPU feature flags", error)
+                emptyList()
+            }
             val supportedAbis = Build.SUPPORTED_ABIS.toList()
             val socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else Build.HARDWARE
             val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else Build.MANUFACTURER
             val brand = Build.BRAND
             val model = Build.MODEL
             val device = Build.DEVICE
+            val physicalGpuName = listOf(
+                "/sys/class/kgsl/kgsl-3d0/gpu_model",
+                "/sys/class/kgsl/kgsl-3d0/model"
+            ).firstNotNullOfOrNull { path ->
+                try {
+                    File(path).takeIf { it.canRead() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+                } catch (error: IOException) {
+                    Log.w("ExpoVoiceService", "Could not read GPU model from $path", error)
+                    null
+                } catch (error: SecurityException) {
+                    Log.w("ExpoVoiceService", "Permission denied reading GPU model from $path", error)
+                    null
+                }
+            }?.replace(Regex("Adreno(\\d+)v?\\d*"), "Adreno $1")
 
             // OS metrics
             val osVersion = "Android " + Build.VERSION.RELEASE
@@ -428,16 +502,28 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 "availableStorageMb" to availableStorageMb,
                 "cpuCores" to cpuCores,
                 "cpuArchitecture" to cpuArch,
+                "cpuFeatures" to cpuFeatures,
                 "supportedAbis" to supportedAbis,
                 "socModel" to (socModel ?: ""),
                 "socManufacturer" to (socManufacturer ?: ""),
                 "deviceBrand" to (brand ?: ""),
                 "deviceModel" to (model ?: ""),
                 "deviceName" to (device ?: ""),
+                "physicalGpuName" to (physicalGpuName ?: ""),
                 "osVersion" to osVersion,
                 "apiLevel" to apiLevel,
                 "securityPatch" to securityPatch
+            ) + readRuntimeConditions(context)
+        }
+
+        AsyncFunction("getRuntimeConditions") {
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "thermalStatus" to "UNKNOWN",
+                "batteryPercent" to null,
+                "isCharging" to null,
+                "isPowerSaveMode" to null,
             )
+            readRuntimeConditions(context)
         }
 
 AsyncFunction("sendOverlayResponse") { response: String ->

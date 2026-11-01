@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Text, View, StyleSheet, Platform } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
+import { useModelStore } from '../../../state/useModelStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { InferenceBenchmarkEngine } from '../../../engine/ai/InferenceBenchmarkEngine';
+import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
 import {
   DeviceCapabilityService,
   type DeviceHardwareProfile,
@@ -14,6 +17,7 @@ import {
   HardwareAccelerationDetector,
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
+import { getGpuAvailabilityStatus } from '../../../engine/ai/GpuAvailabilityStatus';
 
 interface AboutSettingsScreenProps {
   onBack: () => void;
@@ -22,11 +26,30 @@ interface AboutSettingsScreenProps {
 export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
   const { runtimeName, lastInferenceLatencyMs } = useLLMHealthStore();
-  const { activeBackend, backendName, lastTokensPerSecond } = useInferenceTelemetryStore();
+  const { activeBackend, backendName, lastTokensPerSecond, benchmarks, isBenchmarking } =
+    useInferenceTelemetryStore();
+  const { activeModelId } = useModelStore();
   const [profile, setProfile] = useState<DeviceHardwareProfile>(() =>
     DeviceCapabilityService.getHardwareProfile()
   );
   const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
+  const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
+
+  const runBenchmark = useCallback(async () => {
+    setBenchmarkError(null);
+    try {
+      const modelDownloader = new ModelDownloader();
+      const modelPath = await modelDownloader.resolveInstalledModelPath(activeModelId);
+      if (!modelPath) {
+        throw new Error('Download a local model before running a benchmark.');
+      }
+      await InferenceBenchmarkEngine.runFullBenchmark(modelPath);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setBenchmarkError(message);
+      console.warn('[AboutSettingsScreen] Backend benchmark failed:', error);
+    }
+  }, [activeModelId]);
 
   useEffect(() => {
     DeviceCapabilityService.fetchHardwareProfile().then(setProfile).catch(() => {});
@@ -37,6 +60,7 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
   const freeRamGb = profile.availableRamMb !== null ? (profile.availableRamMb / 1024).toFixed(1) : null;
   const totalStorageGb = profile.storageTotalMb !== null ? Math.round(profile.storageTotalMb / 1024) : null;
   const freeStorageGb = profile.storageAvailableMb !== null ? Math.round(profile.storageAvailableMb / 1024) : null;
+  const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, Boolean(hwInfo?.gpuDeviceName));
   const deviceDisplayName = profile.deviceModel
     ? `${profile.deviceBrand ? `${profile.deviceBrand.toUpperCase()} ` : ''}${profile.deviceModel}`
     : '-';
@@ -71,19 +95,23 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
           <SettingsRow
             icon="cpu"
             title="Processor / SoC"
-            description={profile.cpuCores ? `${profile.cpuCores} Physical Cores · ${profile.cpuArchitecture}` : profile.cpuArchitecture !== '-' ? profile.cpuArchitecture : '-'}
+            description={[
+              profile.cpuCores ? `${profile.cpuCores} cores` : null,
+              profile.cpuArchitecture !== '-' ? profile.cpuArchitecture : null,
+              hwInfo?.vectorExtensions.length ? hwInfo.vectorExtensions.join(', ') : null,
+            ].filter(Boolean).join(' · ') || '-'}
             value={profile.socModel || '-'}
           />
           <SettingsRow
             icon="zap"
-            title="GPU Accelerator"
-            description={hwInfo?.gpuDeviceName ? 'OpenCL / Vulkan hardware acceleration' : '-'}
-            value={hwInfo?.gpuDeviceName || '-'}
+            title="Physical GPU"
+            description={gpuStatus.description}
+            value={hwInfo?.physicalGpuName || 'Not identified'}
           />
           <SettingsRow
             icon="activity"
             title="NPU Subsystem"
-            description={hasNpu ? 'Qualcomm Hexagon HTP / Android NNAPI' : '-'}
+            description={hasNpu ? 'Experimental Qualcomm Hexagon HTP backend detected' : '-'}
             value={hasNpu ? 'Detected' : '-'}
           />
           <SettingsRow
@@ -138,8 +166,34 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
                 : 'Ready for requests'
             }
             value={lastTokensPerSecond ? `${lastTokensPerSecond} tok/s` : 'Ready'}
-            last
           />
+          <SettingsRow
+            icon="zap"
+            title={isBenchmarking ? 'Measuring backends…' : 'Benchmark backends'}
+            description={benchmarkError || 'Measure real tokens per second on the selected local model.'}
+            onPress={isBenchmarking ? undefined : runBenchmark}
+            right={
+              isBenchmarking ? (
+                <ActivityIndicator color={theme.accentPrimary} />
+              ) : (
+                <Text style={{ color: theme.accentPrimary }}>Run</Text>
+              )
+            }
+            last={Object.keys(benchmarks).length === 0}
+          />
+          {Object.entries(benchmarks).map(([backend, result], index, results) => (
+            <SettingsRow
+              key={backend}
+              title={result.name}
+              description={
+                result.isStable
+                  ? `TTFT ${result.timeToFirstTokenMs} ms`
+                  : result.error || 'Backend could not initialize.'
+              }
+              value={result.isStable ? `${result.tokensPerSecond} tok/s` : 'Unavailable'}
+              last={index === results.length - 1}
+            />
+          ))}
         </SettingsSection>
 
         <SettingsSection title="App details">

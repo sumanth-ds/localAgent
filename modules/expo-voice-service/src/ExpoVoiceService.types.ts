@@ -25,15 +25,28 @@ export interface NativeDeviceHardwareInfo {
   availableStorageMb: number;
   cpuCores: number;
   cpuArchitecture: string;
+  cpuFeatures: string[];
   supportedAbis: string[];
   socModel: string;
   socManufacturer: string;
   deviceBrand: string;
   deviceModel: string;
   deviceName: string;
+  physicalGpuName?: string;
   osVersion: string;
   apiLevel: number;
   securityPatch: string;
+  thermalStatus?: 'UNKNOWN' | 'NORMAL' | 'LIGHT' | 'MODERATE' | 'SEVERE' | 'CRITICAL' | 'EMERGENCY' | 'SHUTDOWN';
+  batteryPercent?: number | null;
+  isCharging?: boolean | null;
+  isPowerSaveMode?: boolean | null;
+}
+
+export interface NativeRuntimeConditions {
+  thermalStatus: 'UNKNOWN' | 'NORMAL' | 'LIGHT' | 'MODERATE' | 'SEVERE' | 'CRITICAL' | 'EMERGENCY' | 'SHUTDOWN';
+  batteryPercent: number | null;
+  isCharging: boolean | null;
+  isPowerSaveMode: boolean | null;
 }
 
 export interface ExpoVoiceServiceModuleContract {
@@ -61,6 +74,7 @@ export interface ExpoVoiceServiceModuleContract {
   setMuted(muted: boolean): void;
   getAudioMetrics(): AudioMetrics;
   getDeviceHardwareInfo?(): Promise<NativeDeviceHardwareInfo>;
+  getRuntimeConditions?(): Promise<NativeRuntimeConditions>;
   sendOverlayResponse?(response: string): Promise<boolean>;
   addListener(eventName: string, listener: (event: any) => void): { remove: () => void };
 }

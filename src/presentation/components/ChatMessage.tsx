@@ -35,6 +35,9 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
           <View style={styles.assistantMetaRow}>
             <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
             <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
+            {message.inferenceBackend ? (
+              <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
+            ) : null}
             {!message.isStreaming ? <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
           </View>
         ) : null}
@@ -239,6 +242,7 @@ const styles = StyleSheet.create({
   assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 7 },
   assistantAvatar: { width: 23, height: 23, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   assistantLabel: { fontSize: 12, fontWeight: '700' },
+  inferenceBackend: { fontSize: 10, fontWeight: '600' },
   timestamp: { fontSize: 11, marginLeft: 3 },
   inlineToolGroup: {
     width: '100%',

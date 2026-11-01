@@ -8,6 +8,7 @@ import { CustomPopupModal } from '../../components/CustomPopupModal';
 import { useModelStore } from '../../../state/useModelStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
+import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import {
   AvailableModels,
@@ -17,6 +18,7 @@ import {
 } from '../../../constants/ModelCatalog';
 import {
   ModelDownloader,
+  MODEL_STORAGE_LIMIT,
   PRIMARY_MODEL_ID,
   type DownloadProgress,
 } from '../../../engine/ai/ModelDownloader';
@@ -24,6 +26,7 @@ import {
   HardwareAccelerationDetector,
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
+import { getGpuAvailabilityStatus } from '../../../engine/ai/GpuAvailabilityStatus';
 import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
 
 interface LLMModelSettingsScreenProps {
@@ -69,11 +72,18 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     recoverySuggestion,
     healthCheckResponse,
     healthCheckPassed,
+    healthCheckBackend,
+    healthCheckLatencyMs,
+    healthCheckTimeToFirstTokenMs,
+    healthCheckTokensPerSecond,
     isHealthChecking,
     runHealthCheck,
   } = useLLMHealthStore();
 
   const { activeBackend, backendName } = useInferenceTelemetryStore();
+  const generationConfig = useSettingsStore((state) => state.config);
+  const updateConfig = useSettingsStore((state) => state.updateConfig);
+  const batterySaverThrottling = useSettingsStore((state) => state.batterySaverThrottling);
 
   const [selectedFilter, setSelectedFilter] = useState<ModelFilter | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
@@ -86,8 +96,12 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   const [replaceTargetModel, setReplaceTargetModel] = useState<{ target: ModelInfo; installed: ModelInfo[] } | null>(null);
 
   const hwProfile = DeviceCapabilityService.getHardwareProfile();
-  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? true;
-  const recommended = getRecommendedModelForDevice(hwProfile.totalRamMb, hasGpu);
+  const hasGpuBackend = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? false;
+  const recommended = getRecommendedModelForDevice(
+    hwProfile.totalRamMb,
+    hasGpuBackend,
+    hwProfile.availableRamMb
+  );
 
   const activeModel =
     AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
@@ -125,15 +139,17 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     return true; // ALL
   });
 
-  const startDownload = async (model: ModelInfo) => {
+  const startDownload = async (model: ModelInfo): Promise<boolean> => {
     setActionLoading(true);
     setDownloadError(null);
+    let downloaded = false;
     try {
       modelDownloader.setProgressCallback((p) => {
         setDownloadProgress(p);
       });
       const ok = await modelDownloader.downloadModel(model.id);
       if (ok) {
+        downloaded = true;
         setInstalledModels((prev) => ({ ...prev, [model.id]: true }));
         setDownloadProgress(null);
         if (model.id === activeModelId) {
@@ -148,12 +164,13 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     } finally {
       setActionLoading(false);
     }
+    return downloaded;
   };
 
   // Enforce Max 2 downloaded models constraint
   const handleDownloadWithLimit = async (model: ModelInfo) => {
     const installedIds = Object.keys(installedModels).filter((id) => installedModels[id]);
-    if (installedIds.length >= 2 && !installedModels[model.id]) {
+    if (installedIds.length >= MODEL_STORAGE_LIMIT && !installedModels[model.id]) {
       const model1 = AvailableModels.find((m) => m.id === installedIds[0]);
       const model2 = AvailableModels.find((m) => m.id === installedIds[1]);
       const installed = [model1, model2].filter(Boolean) as ModelInfo[];
@@ -173,7 +190,13 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
       }
       await modelDownloader.deleteModel(modelToRemove.id);
       setInstalledModels((prev) => ({ ...prev, [modelToRemove.id]: false }));
-      await startDownload(modelToDownload);
+      const wasActiveModel = activeModelId === modelToRemove.id;
+      const downloaded = await startDownload(modelToDownload);
+      if (wasActiveModel && downloaded) {
+        setActiveModel(modelToDownload.id);
+        const loaded = await loadModel(modelToDownload.name, modelToDownload.id);
+        setModelLoaded(loaded);
+      }
     } catch (err: any) {
       setDownloadError(err?.message || 'Could not replace model.');
     }
@@ -183,7 +206,10 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     try {
       await modelDownloader.cancelDownload(modelId);
       setDownloadProgress(null);
-    } catch {}
+    } catch (err) {
+      console.warn('[LLMModelSettingsScreen] Could not cancel model download:', err);
+      setDownloadError(err instanceof Error ? err.message : 'Could not cancel model download.');
+    }
   };
 
   const handleSelectPrimary = async (model: ModelInfo) => {
@@ -284,7 +310,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
       {/* Storage Limit Replacement Modal */}
       <CustomPopupModal
         visible={!!replaceTargetModel}
-        title="Storage limit (max 2 models)"
+        title={`Storage limit (max ${MODEL_STORAGE_LIMIT} models)`}
         message={
           replaceTargetModel
             ? `To preserve device storage, a maximum of 2 models can be kept offline. Select which model to remove before downloading ${replaceTargetModel.target.name}:`
@@ -335,6 +361,14 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     const inspectedModel = AvailableModels.find((m) => m.id === selectedModelId) || activeModel;
     const isInspectedInstalled = !!installedModels[inspectedModel.id];
     const isInspectedCurrent = inspectedModel.id === activeModelId;
+    const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, hasGpuBackend);
+    const hasNpu = hwInfo?.availableBackends.some((backend) => backend.type === 'NPU' && backend.isAvailable) ?? false;
+    const hardwareMatch =
+      inspectedModel.preferredHardware === 'GPU'
+        ? gpuStatus.label
+        : inspectedModel.preferredHardware === 'NPU'
+          ? hasNpu ? 'Runtime available' : 'CPU fallback'
+          : 'CPU supported';
     const isInspectedDownloading =
       downloadProgress?.modelId === inspectedModel.id &&
       ['downloading', 'verifying'].includes(downloadProgress.status);
@@ -392,6 +426,97 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             />
           </SettingsSection>
 
+          <SettingsSection title="Generation settings">
+            <SettingsRow
+              title="Reasoning mode"
+              description="Controls when the model reasons internally. Private reasoning is never shown in chat."
+              value={generationConfig.reasoningMode}
+              right={
+                <View style={{ flexDirection: 'row', gap: 5 }}>
+                  {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
+                    const selected = generationConfig.reasoningMode === mode;
+                    return (
+                      <TouchableOpacity
+                        key={mode}
+                        onPress={() => updateConfig({ reasoningMode: mode })}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Set reasoning mode to ${mode.toLowerCase()}`}
+                        accessibilityState={{ selected }}
+                        style={{
+                          paddingHorizontal: 7,
+                          paddingVertical: 6,
+                          borderRadius: 6,
+                          borderWidth: 1,
+                          borderColor: selected ? theme.accentPrimary : theme.border,
+                          backgroundColor: selected ? `${theme.accentPrimary}20` : 'transparent',
+                        }}
+                      >
+                        <Text style={{ color: selected ? theme.accentPrimary : theme.textSecondary, fontSize: 11 }}>
+                          {mode}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              }
+            />
+            <SettingsRow
+              title="Maximum output tokens"
+              description={`Limit generated response length (up to ${Math.min(2048, inspectedModel.contextWindow)} tokens).`}
+              value={`${generationConfig.maxTokens}`}
+              right={
+                <View style={styles.generationStepper}>
+                  <TouchableOpacity
+                    onPress={() => updateConfig({ maxTokens: Math.max(32, generationConfig.maxTokens - 32) })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease maximum output tokens"
+                    disabled={generationConfig.maxTokens <= 32}
+                  >
+                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>−</Text>
+                  </TouchableOpacity>
+                  <Text style={[styles.stepperValue, { color: theme.textPrimary }]}>{generationConfig.maxTokens}</Text>
+                  <TouchableOpacity
+                    onPress={() => updateConfig({
+                      maxTokens: Math.min(Math.min(2048, inspectedModel.contextWindow), generationConfig.maxTokens + 32),
+                    })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase maximum output tokens"
+                    disabled={generationConfig.maxTokens >= Math.min(2048, inspectedModel.contextWindow)}
+                  >
+                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>+</Text>
+                  </TouchableOpacity>
+                </View>
+              }
+            />
+            <SettingsRow
+              title="Temperature"
+              description={`Lower values are more predictable; higher values are more varied.${batterySaverThrottling ? ' Battery saver caps temperature at 0.4.' : ''}`}
+              value={generationConfig.temperature.toFixed(1)}
+              right={
+                <View style={styles.generationStepper}>
+                  <TouchableOpacity
+                    onPress={() => updateConfig({ temperature: Math.max(0, Number((generationConfig.temperature - 0.1).toFixed(1))) })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease temperature"
+                    disabled={generationConfig.temperature <= 0}
+                  >
+                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>−</Text>
+                  </TouchableOpacity>
+                  <Text style={[styles.stepperValue, { color: theme.textPrimary }]}>{generationConfig.temperature.toFixed(1)}</Text>
+                  <TouchableOpacity
+                    onPress={() => updateConfig({ temperature: Math.min(2, Number((generationConfig.temperature + 0.1).toFixed(1))) })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase temperature"
+                    disabled={generationConfig.temperature >= 2}
+                  >
+                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>+</Text>
+                  </TouchableOpacity>
+                </View>
+              }
+              last
+            />
+          </SettingsSection>
+
           {/* Storage Limit Warning Card */}
           {installedCount >= 2 && !isInspectedInstalled ? (
             <View
@@ -413,7 +538,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               </View>
               <View style={styles.warningContent}>
                 <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
-                  Storage limit reached (max 2 models)
+                  Storage limit reached (max {MODEL_STORAGE_LIMIT} models)
                 </Text>
                 <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
                   2 models are already stored on this phone. Downloading this model will ask you to remove one existing model first.
@@ -427,7 +552,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             {!isInspectedInstalled ? (
               <SettingsRow
                 title="Download model"
-                description={`Download ${inspectedModel.formattedSize} to run offline (Max 2 models)`}
+                description={`Download ${inspectedModel.formattedSize} to run offline (Max ${MODEL_STORAGE_LIMIT} models)`}
                 onPress={() => handleDownloadWithLimit(inspectedModel)}
                 right={
                   actionLoading ? (
@@ -452,7 +577,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 title={
                   downloadProgress?.status === 'verifying'
-                    ? 'Verifying file integrity…'
+                    ? 'Verifying GGUF format and SHA-256…'
                     : `Downloading · ${downloadProgress?.percentage ?? 0}%`
                 }
                 footer={
@@ -540,7 +665,13 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             {healthCheckResponse ? (
               <SettingsRow
                 title={healthCheckPassed ? 'Test response verified' : 'Test issue'}
-                description={healthCheckResponse}
+                description={[
+                  healthCheckResponse,
+                  healthCheckBackend ? `Backend: ${healthCheckBackend}` : null,
+                  healthCheckLatencyMs !== null ? `Inference: ${healthCheckLatencyMs} ms` : null,
+                  healthCheckTimeToFirstTokenMs !== null ? `First token: ${healthCheckTimeToFirstTokenMs} ms` : null,
+                  healthCheckTokensPerSecond !== null ? `${healthCheckTokensPerSecond} tokens/sec` : null,
+                ].filter(Boolean).join('\n')}
                 danger={!healthCheckPassed}
                 last={!lastError}
               />
@@ -583,13 +714,19 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                   ? hwProfile.availableRamMb + 500 >= inspectedModel.minRamRequirementMb
                     ? 'Compatible'
                     : 'Tight Memory'
-                  : 'Compatible'
+                  : 'Unknown'
               }
             />
             <SettingsRow
               title="Hardware match"
-              description={`Optimized for ${inspectedModel.preferredHardware} inference`}
-              value="Optimal"
+              description={
+                  inspectedModel.preferredHardware === 'GPU' && !hasGpuBackend
+                    ? gpuStatus.description
+                    : inspectedModel.preferredHardware === 'NPU' && !hasNpu
+                    ? 'This app build has no active NPU inference backend; the model can still run on CPU.'
+                    : `Optimized for ${inspectedModel.preferredHardware} inference`
+              }
+              value={hardwareMatch}
               last
             />
           </SettingsSection>
@@ -683,7 +820,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     >
       <SettingsHeader
         title="AI models"
-        subtitle={`Choose from 22 local models (${installedCount}/2 downloaded)`}
+        subtitle={`Choose from ${AvailableModels.length} local models (${installedCount}/${MODEL_STORAGE_LIMIT} downloaded)`}
         onBack={onBack}
       />
       <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
@@ -707,12 +844,12 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           </View>
           <View style={styles.warningContent}>
             <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
-              Storage limit (max 2 models)
+              Storage limit (max {MODEL_STORAGE_LIMIT} models)
             </Text>
             <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
               {installedCount >= 2
-                ? 'Limit reached (2 of 2 models downloaded). You must remove an existing model to download a new one.'
-                : `${installedCount} of 2 models downloaded. You can store up to 2 models offline to preserve private storage.`}
+                ? `Limit reached (${MODEL_STORAGE_LIMIT} of ${MODEL_STORAGE_LIMIT} models downloaded). You must remove an existing model to download a new one.`
+                : `${installedCount} of ${MODEL_STORAGE_LIMIT} models downloaded. You can store up to ${MODEL_STORAGE_LIMIT} models offline to preserve private storage.`}
             </Text>
           </View>
         </View>
@@ -764,7 +901,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         <SettingsSection title="Filter by hardware">
           <SettingsRow
             title="All models"
-            description="Browse all 22 on-device mobile models"
+            description={`Browse all ${countAll} on-device mobile models`}
             value={`${countAll} models`}
             onPress={() => setSelectedFilter('ALL')}
           />
@@ -776,7 +913,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           />
           <SettingsRow
             title="GPU acceleration"
-            description="Adreno / Mali GPU offload with zero CPU load"
+            description="Supported model layers can use the GPU; the CPU still coordinates inference."
             value={`${countGpu} models`}
             onPress={() => setSelectedFilter('GPU')}
           />
@@ -803,6 +940,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   action: { fontSize: 13, fontWeight: '700' },
+  generationStepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepperButton: { fontSize: 22, fontWeight: '600', minWidth: 24, textAlign: 'center' },
+  stepperValue: { fontSize: 13, fontWeight: '700', minWidth: 38, textAlign: 'center' },
   progressTrack: { height: 7, borderRadius: 4, overflow: 'hidden', marginTop: 8 },
   progressFill: { height: '100%', borderRadius: 4 },
   warningCard: {

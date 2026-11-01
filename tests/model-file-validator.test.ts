@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import CryptoJS from 'crypto-js';
+import { AvailableModels } from '../src/constants/ModelCatalog';
+import {
+  createSha256Hasher,
+  finishSha256,
+  formatModelChecksum,
+  hasValidGgufMagic,
+  matchesExpectedSha256,
+  parseModelChecksum,
+  updateSha256FromBase64,
+} from '../src/engine/ai/ModelFileValidator';
+
+test('model file validation accepts only the GGUF file signature', () => {
+  assert.equal(hasValidGgufMagic('GGUF'), true);
+  assert.equal(hasValidGgufMagic('gguf'), false);
+  assert.equal(hasValidGgufMagic('HTML'), false);
+  assert.equal(hasValidGgufMagic(''), false);
+});
+
+test('every downloadable model has a pinned SHA-256 checksum', () => {
+  assert.equal(AvailableModels.length, 20);
+  for (const model of AvailableModels) {
+    assert.match(model.sha256, /^[a-f\d]{64}$/i, `${model.id} must have a trusted checksum`);
+  }
+});
+
+test('model checksums are parsed and compared without accepting malformed hashes', () => {
+  const sha256 = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+  assert.equal(matchesExpectedSha256(sha256, sha256.toUpperCase()), true);
+  assert.equal(matchesExpectedSha256('not-a-checksum', sha256), false);
+  assert.equal(
+    parseModelChecksum(formatModelChecksum(4, sha256))?.sha256,
+    sha256
+  );
+  assert.equal(parseModelChecksum('4:invalid'), null);
+});
+
+test('incremental Base64 SHA-256 matches a known digest across chunk boundaries', () => {
+  const hasher = createSha256Hasher();
+  assert.equal(updateSha256FromBase64(hasher, 'dGU='), 2);
+  assert.equal(updateSha256FromBase64(hasher, 'c3Q='), 2);
+  assert.equal(finishSha256(hasher), CryptoJS.SHA256('test').toString());
+});

@@ -1,14 +1,21 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import { initLlama, type LlamaContext } from 'llama.rn';
+import { AvailableModels } from '../../constants/ModelCatalog';
 import { ModelDownloader } from './ModelDownloader';
 import {
   HardwareAccelerationDetector,
   type HardwareAccelerationType,
   type HardwareBackendOption,
 } from './HardwareAccelerationDetector';
+import { useModelStore } from '../../state/useModelStore';
 import {
   useInferenceTelemetryStore,
   type BackendBenchmarkRecord,
 } from '../../state/useInferenceTelemetryStore';
+import { NativeLlamaRuntime } from './NativeLlamaRuntime';
+import { DeviceCapabilityService } from './DeviceCapabilityService';
+import { getRuntimeWorkloadLimits } from './RuntimeWorkloadPolicy';
+import { RuntimeFactory } from './RuntimeFactory';
 
 export class InferenceBenchmarkEngine {
   /**
@@ -40,6 +47,16 @@ export class InferenceBenchmarkEngine {
         cache_type_k: config.cacheTypeK,
         cache_type_v: config.cacheTypeV,
       });
+
+      const activeNpu = context.devices?.some((device) =>
+        /hexagon|\bhtp\d*\b/i.test(device)
+      ) ?? false;
+      if (backendOption.type === 'GPU' && !context.gpu) {
+        throw new Error(context.reasonNoGPU || 'GPU layer offload was not activated.');
+      }
+      if (backendOption.type === 'NPU' && !activeNpu) {
+        throw new Error('Hexagon did not receive any model layers.');
+      }
 
       const inferenceStartTime = Date.now();
       const prompt = '<|im_start|>user\nCount from 1 to 5 in words:<|im_end|>\n<|im_start|>assistant\n';
@@ -98,7 +115,9 @@ export class InferenceBenchmarkEngine {
       if (context) {
         try {
           await context.release();
-        } catch {}
+        } catch (releaseError) {
+          console.warn(`[BenchmarkEngine] Could not release ${backendOption.name} context:`, releaseError);
+        }
       }
     }
   }
@@ -113,35 +132,57 @@ export class InferenceBenchmarkEngine {
   }> {
     const store = useInferenceTelemetryStore.getState();
     store.setBenchmarking(true);
+    store.setBenchmarkResults({}, null, null);
 
     try {
-      let modelPath = modelPathOverride || ModelDownloader.getModelPath();
-      const candidates = [
-        modelPath,
-        '/data/local/tmp/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-        '/sdcard/Download/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-        '/data/user/0/com.localagent/files/models/qwen2.5-0.5b-instruct-q4_k_m.gguf',
-      ];
-      for (const p of candidates) {
-        try {
-          const info = await require('expo-file-system/legacy').getInfoAsync(p);
-          if (info.exists && (info.size || 0) > 300_000_000) {
-            modelPath = p;
-            break;
-          }
-        } catch {}
+      const runtime = RuntimeFactory.getRuntime();
+      if (runtime instanceof NativeLlamaRuntime && runtime.isInferenceInProgress()) {
+        throw new Error('Wait for the current model response to finish before benchmarking.');
+      }
+      const runtimeConditions = await DeviceCapabilityService.fetchRuntimeConditions();
+      const workloadLimits = getRuntimeWorkloadLimits(runtimeConditions, {
+        threads: 2,
+        contextTokens: 1024,
+        generationTokens: 12,
+      });
+      if (workloadLimits.shouldPauseBenchmark) {
+        throw new Error(
+          `Benchmark paused to protect the device (${runtimeConditions.thermalStatus.toLowerCase()} thermal status, battery saver, or low battery).`
+        );
+      }
+
+      const activeModelId = await useModelStore.getState().hydrateActiveModel();
+      const modelId =
+        AvailableModels.find(
+          (model) => ModelDownloader.getModelPath(model.id) === modelPathOverride
+        )?.id ?? activeModelId;
+      const modelPath = modelPathOverride || ModelDownloader.getModelPath(activeModelId);
+      const modelInfo = await FileSystem.getInfoAsync(modelPath);
+      if (!modelInfo.exists || !modelInfo.size) {
+        throw new Error('Download a local model before benchmarking inference backends.');
       }
       const hardwareInfo = await HardwareAccelerationDetector.detectCapabilities(true);
       const results: Record<string, BackendBenchmarkRecord> = {};
 
       for (const backend of hardwareInfo.availableBackends) {
         if (!backend.isAvailable) continue;
+        const currentConditions = await DeviceCapabilityService.fetchRuntimeConditions();
+        const currentLimits = getRuntimeWorkloadLimits(currentConditions, {
+          threads: 2,
+          contextTokens: 1024,
+          generationTokens: 12,
+        });
+        if (currentLimits.shouldPauseBenchmark) {
+          throw new Error(
+            `Benchmark stopped to protect the device (${currentConditions.thermalStatus.toLowerCase()} thermal status, battery saver, or low battery).`
+          );
+        }
         const record = await this.benchmarkCandidate(modelPath, backend);
         results[backend.type] = record;
       }
 
       // Find the stable candidate with the highest tokens per second (and lowest TTFT)
-      let fastest: HardwareAccelerationType = 'CPU';
+      let fastest: HardwareAccelerationType | null = null;
       let bestTps = -1;
       let lowestTtft = 99999;
 
@@ -159,8 +200,12 @@ export class InferenceBenchmarkEngine {
         }
       }
 
+      store.setBenchmarkResults(results, fastest, modelId);
+      if (!fastest) {
+        throw new Error('No available backend completed a valid inference benchmark.');
+      }
+
       console.log(`[BenchmarkEngine] Fastest measured backend: ${fastest} (${bestTps} t/s)`);
-      store.setBenchmarkResults(results, fastest);
 
       return { results, fastestBackend: fastest };
     } finally {

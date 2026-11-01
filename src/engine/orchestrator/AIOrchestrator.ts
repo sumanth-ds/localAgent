@@ -492,7 +492,8 @@ export class AIOrchestrator {
       sanitized,
       relevantMemories,
       this.toolRegistry.getSchemasDescription(sanitized),
-      context.recentMessages
+      context.recentMessages,
+      useSettingsStore.getState().config.reasoningMode
     );
 
     // 4. Start local speech as soon as a complete response sentence is ready.

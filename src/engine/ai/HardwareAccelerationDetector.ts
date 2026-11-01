@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { getBackendDevicesInfo, type NativeBackendDeviceInfo } from 'llama.rn';
 import { DeviceCapabilityService } from './DeviceCapabilityService';
+import { detectCpuVectorExtensions } from './CpuFeatureDetector';
 
 export type HardwareAccelerationType = 'GPU' | 'NPU' | 'CPU' | 'FALLBACK';
 
@@ -34,6 +35,7 @@ export interface HardwareDetectionResult {
   totalRamMb: number | null;
   availableRamMb: number | null;
   isLowMemory: boolean;
+  physicalGpuName?: string;
   gpuDeviceName?: string;
 }
 
@@ -61,34 +63,18 @@ export class HardwareAccelerationDetector {
       backendDevices = [];
     }
 
-    const hasGpuDevice = backendDevices.some(
-      (d) =>
-        d.type === 'GPU' ||
-        d.backend?.toLowerCase().includes('opencl') ||
-        d.deviceName?.toLowerCase().includes('adreno') ||
-        d.deviceName?.toLowerCase().includes('mali')
-    );
-    const hasNpuDevice = backendDevices.some(
-      (d) =>
-        d.type === 'NPU' ||
-        d.type === 'HTP' ||
-        d.backend?.toLowerCase().includes('hexagon') ||
-        d.deviceName?.toLowerCase().includes('htp')
-    );
-
-    const gpuInfo = backendDevices.find(
-      (d) =>
-        d.type === 'GPU' ||
-        d.deviceName?.toLowerCase().includes('adreno') ||
-        d.deviceName?.toLowerCase().includes('mali')
-    );
-    const detectedGpuName =
-      gpuInfo?.deviceName ||
-      (hwProfile.socModel?.includes('Snapdragon') || hwProfile.socModel?.includes('SM8350')
-        ? 'Adreno GPU'
-        : hasGpuDevice
-        ? 'OpenCL / Vulkan GPU'
-        : undefined);
+    const backendName = (device: NativeBackendDeviceInfo) =>
+      `${device.backend} ${device.deviceName}`.toLowerCase();
+    const isGpuDevice = (device: NativeBackendDeviceInfo) =>
+      ['gpu', 'igpu'].includes(device.type.toLowerCase()) ||
+      /opencl|vulkan|metal/.test(backendName(device));
+    const isHexagonDevice = (device: NativeBackendDeviceInfo) =>
+      /hexagon|\bhtp\d*\b/i.test(`${device.backend} ${device.deviceName}`);
+    const gpuDevices = backendDevices.filter(isGpuDevice);
+    const hexagonDevices = backendDevices.filter(isHexagonDevice);
+    const hasGpuDevice = gpuDevices.length > 0;
+    const hasNpuDevice = hexagonDevices.length > 0;
+    const detectedGpuName = gpuDevices[0]?.deviceName;
 
     // Physical core configuration
     const totalRam = hwProfile.totalRamMb;
@@ -96,7 +82,11 @@ export class HardwareAccelerationDetector {
     const isLowMemory = hwProfile.isLowMemoryDevice || (availableRam !== null && availableRam < 1200);
 
     // CPU thread sizing based on physical cores
-    const optimalThreads = isLowMemory ? 2 : (totalRam !== null && totalRam >= 6000) ? 4 : 3;
+    const memoryBasedThreads = isLowMemory ? 2 : (totalRam !== null && totalRam >= 6000) ? 4 : 3;
+    const optimalThreads = Math.max(
+      1,
+      Math.min(hwProfile.cpuCores ?? memoryBasedThreads, memoryBasedThreads)
+    );
 
     // Build Backend Options in priority order: GPU -> NPU -> CPU
     const backends: HardwareBackendOption[] = [];
@@ -104,15 +94,15 @@ export class HardwareAccelerationDetector {
     // 1. GPU Acceleration (OpenCL / Adreno / Mali / Metal)
     backends.push({
       type: 'GPU',
-      name: `GPU Acceleration (${detectedGpuName})`,
-      description: 'Offloads transformer layers to the device GPU with zero CPU inference load.',
-      isAvailable: Platform.OS === 'android' ? hasGpuDevice || !isLowMemory : true,
+      name: detectedGpuName ? `GPU Acceleration (${detectedGpuName})` : 'GPU Acceleration',
+      description: 'Offloads supported model layers to a detected GPU backend.',
+      isAvailable: hasGpuDevice,
       priority: 1,
       config: {
         nGpuLayers: 99,
         threads: Math.max(2, optimalThreads - 1),
-        batchSize: 512,
-        uBatchSize: 256,
+        batchSize: isLowMemory ? 256 : 512,
+        uBatchSize: isLowMemory ? 128 : 256,
         useMmap: true,
         cacheTypeK: 'q8_0',
         cacheTypeV: 'q8_0',
@@ -122,15 +112,16 @@ export class HardwareAccelerationDetector {
     // 2. NPU Acceleration (Qualcomm Hexagon HTP / MediaTek APU)
     backends.push({
       type: 'NPU',
-      name: 'Qualcomm Hexagon HTP / Android NNAPI',
-      description: 'Ultra-low-power dedicated neural coprocessor for quantized INT8 tensor ops.',
+      name: 'Qualcomm Hexagon HTP',
+      description: 'Experimental model-layer offload to a detected Hexagon HTP device.',
       isAvailable: hasNpuDevice,
       priority: 2,
       config: {
-        nGpuLayers: 0,
+        nGpuLayers: 99,
+        devices: hexagonDevices.map((device) => device.deviceName),
         threads: optimalThreads,
-        batchSize: 256,
-        uBatchSize: 128,
+        batchSize: isLowMemory ? 128 : 256,
+        uBatchSize: isLowMemory ? 64 : 128,
         useMmap: true,
         cacheTypeK: 'q8_0',
         cacheTypeV: 'q8_0',
@@ -155,15 +146,11 @@ export class HardwareAccelerationDetector {
       },
     });
 
-    // Vector extensions detected
-    const vectorExtensions = ['ARM_NEON', 'FP16_VECTOR'];
-    if (hwProfile.cpuArchitecture.includes('arm64')) {
-      vectorExtensions.push('ARM_DOTPROD', 'I8MM_MATRIX');
-    }
+    const vectorExtensions = detectCpuVectorExtensions(hwProfile.cpuFeatures);
 
-    // Recommended backend: default to GPU if available and sufficient RAM, otherwise CPU
+    // Recommend only a backend that llama.cpp reported as available on this build.
     let recommended: HardwareAccelerationType = 'CPU';
-    if (!isLowMemory && (hasGpuDevice || Platform.OS === 'android')) {
+    if (backends.find((backend) => backend.type === 'GPU')?.isAvailable) {
       recommended = 'GPU';
     } else if (hasNpuDevice) {
       recommended = 'NPU';
@@ -186,6 +173,7 @@ export class HardwareAccelerationDetector {
       totalRamMb: totalRam,
       availableRamMb: availableRam,
       isLowMemory,
+      physicalGpuName: hwProfile.physicalGpuName || undefined,
       gpuDeviceName: detectedGpuName,
     };
 
