@@ -57,7 +57,15 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({ onSelectConversati
       'This will remove all saved conversations from this device permanently.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear All', style: 'destructive', onPress: () => clearAllConversations() },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: () => {
+            void clearAllConversations().catch((error: unknown) => {
+              console.warn('[HistoryScreen] Could not securely clear conversations:', error);
+            });
+          },
+        },
       ]
     );
   };

@@ -5,6 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
@@ -12,6 +13,7 @@ interface PerformanceSettingsScreenProps {
 
 export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
+  const { agentTurnP50Ms, agentTurnP95Ms, agentTurnCount } = useInferenceTelemetryStore();
   const {
     hardwareTier,
     setHardwareTier,
@@ -34,6 +36,10 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
         </SettingsSection>
         <SettingsSection title="Battery">
           <SettingsRow icon="battery" title="Reduce model workload" description="Use fewer CPU threads and shorter responses" right={<Switch value={batterySaverThrottling} onValueChange={setBatterySaverThrottling} thumbColor={batterySaverThrottling ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
+        </SettingsSection>
+        <SettingsSection title="Measured response time">
+          <SettingsRow icon="clock" title="Request latency p50" value={agentTurnP50Ms === null ? 'Not measured' : `${agentTurnP50Ms} ms`} />
+          <SettingsRow icon="clock" title="Request latency p95" value={agentTurnP95Ms === null ? 'Not measured' : `${agentTurnP95Ms} ms`} description={`Based on the latest ${Math.min(agentTurnCount, 200)} assistant requests in this app session.`} last />
         </SettingsSection>
       </ScrollView>
     </View>

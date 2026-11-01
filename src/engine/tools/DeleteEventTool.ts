@@ -16,9 +16,9 @@ export const DeleteEventTool: AgentTool<z.infer<typeof DeleteEventSchema>> = {
       throw new Error('Action rejected: Tier 3 execution requires interactive user confirmation.');
     }
     return {
-      status: 'success',
-      deletedEventId: params.eventId,
-      reason: params.reason || 'User requested deletion',
+      status: 'failed',
+      code: 'UNSUPPORTED',
+      message: 'Calendar event deletion is not available yet. No event was deleted.',
     };
   },
 };

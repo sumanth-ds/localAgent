@@ -319,7 +319,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   if (pendingConfirmation.type === 'delete') {
                     deleteConversation(pendingConfirmation.id);
                   } else {
-                    clearAllConversations();
+                    void clearAllConversations().catch((error: unknown) => {
+                      console.warn('[ChatHistoryDrawer] Could not securely clear conversations:', error);
+                    });
                   }
                   setPendingConfirmation(null);
                 }}

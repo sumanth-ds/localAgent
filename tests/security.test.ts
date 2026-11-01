@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requiresExplicitConfirmation, shouldRequireActionConfirmation } from '../src/engine/security/ConfirmationPolicy';
+import {
+  classifyConfirmationReply,
+  requiresSkillActionConfirmation,
+  requiresExplicitConfirmation,
+  shouldRequireActionConfirmation,
+} from '../src/engine/security/ConfirmationPolicy';
+import { buildToolSchemasDescription } from '../src/engine/tools/ToolDiscovery';
+import { parseCalendarTime } from '../src/engine/skills/CalendarTime';
 import { usePrivacyAuditStore } from '../src/state/usePrivacyAuditStore';
+import { calculatePercentile } from '../src/engine/ai/LatencyMetrics';
 
 test('Tier 3 policy requires explicit user confirmation', () => {
   assert.equal(requiresExplicitConfirmation(3, false), true);
@@ -18,6 +26,63 @@ test('high-risk actions always require confirmation, including FULL app permissi
   assert.equal(shouldRequireActionConfirmation('low', false, 'CONFIRM'), true);
 });
 
+test('confirmation replies only match clear standalone approvals or cancellations', () => {
+  assert.equal(classifyConfirmationReply('Yes, please.'), 'confirm');
+  assert.equal(classifyConfirmationReply('go ahead'), 'confirm');
+  assert.equal(classifyConfirmationReply('No.'), 'cancel');
+  assert.equal(classifyConfirmationReply('never mind'), 'cancel');
+  assert.equal(classifyConfirmationReply('yes, but explain the risks first'), null);
+});
+
+test('destructive skill actions require confirmation even on lower-risk skills', () => {
+  assert.equal(requiresSkillActionConfirmation('notes', 'delete', 2, false), true);
+  assert.equal(requiresSkillActionConfirmation('personal_memory', 'clear_all', 2, false), true);
+  assert.equal(requiresSkillActionConfirmation('tasks', 'delete', 2, false), true);
+  assert.equal(requiresSkillActionConfirmation('notes', 'search', 2, false), false);
+  assert.equal(requiresSkillActionConfirmation('notes', 'delete', 2, true), false);
+});
+
+test('calendar time parser resolves explicit ISO and common relative local times', () => {
+  const now = new Date(2026, 10, 1, 10, 0, 0, 0);
+  assert.equal(parseCalendarTime('not a date', now), null);
+  assert.equal(parseCalendarTime('tomorrow at 3 PM', now), new Date(2026, 10, 2, 15, 0, 0, 0).getTime());
+  assert.equal(parseCalendarTime('today at 9 AM', now), null);
+  assert.equal(parseCalendarTime('2026-11-03T10:30:00', now), new Date(2026, 10, 3, 10, 30, 0, 0).getTime());
+});
+
+test('model tool schemas only expose skills relevant to the request', () => {
+  const skills = [
+    { id: 'calculator' as const, name: 'Calculator', supportedActions: ['calculate'], description: 'Evaluates arithmetic locally.' },
+    { id: 'notes' as const, name: 'Notes', supportedActions: ['create'], description: 'Stores private notes.' },
+    { id: 'calendar' as const, name: 'Calendar', supportedActions: ['create'], description: 'Creates local events.' },
+  ];
+  const calculatorSchemas = buildToolSchemasDescription('Calculate 12 plus 5', skills);
+  const unrelatedSchemas = buildToolSchemasDescription('Explain how a rainbow forms', skills);
+
+  assert.match(calculatorSchemas, /calculator: calculate/);
+  assert.match(calculatorSchemas, /- calculate:/);
+  assert.doesNotMatch(calculatorSchemas, /notes:|create_note|delete_calendar_event/);
+  assert.doesNotMatch(unrelatedSchemas, /run_skill|Registered skills/);
+});
+
+test('email draft tool is discoverable and explicitly described as unsent pending confirmation', () => {
+  const skills = [
+    { id: 'email' as const, name: 'Email Draft', supportedActions: ['compose'], description: 'Opens an email draft.' },
+  ];
+  const schemas = buildToolSchemasDescription('Compose an email draft', skills);
+  assert.match(schemas, /compose_email/);
+  assert.match(schemas, /never sends it/);
+  assert.equal(requiresSkillActionConfirmation('email', 'compose', 3, false), true);
+  assert.equal(requiresSkillActionConfirmation('email', 'compose', 3, true), false);
+});
+
+test('end-to-end latency percentiles use bounded nearest-rank samples', () => {
+  assert.equal(calculatePercentile([], 0.5), null);
+  assert.equal(calculatePercentile([50, 10, 30, 20, 40], 0.5), 30);
+  assert.equal(calculatePercentile([50, 10, 30, 20, 40], 0.95), 50);
+  assert.equal(calculatePercentile([1, 2, 3], 2), 3);
+});
+
 test('privacy audit export does not certify unmeasured network egress', () => {
   const audit = usePrivacyAuditStore.getState();
   const exported = JSON.parse(audit.exportAuditJson());
@@ -27,4 +92,17 @@ test('privacy audit export does not certify unmeasured network egress', () => {
   assert.equal(exported.totalBytesEgress, null);
   assert.equal(exported.zeroEgressCertified, false);
   assert.equal(exported.egressMeasurementStatus, 'unavailable');
+});
+
+test('network egress status reports app UID counters without certifying zero network use', () => {
+  const audit = usePrivacyAuditStore.getState();
+  audit.updateNetworkEgress(4096, 'app_uid_since_boot');
+  const exported = JSON.parse(usePrivacyAuditStore.getState().exportAuditJson());
+  assert.equal(exported.totalBytesEgress, 4096);
+  assert.equal(exported.egressMeasurementScope, 'app_uid_since_boot');
+  assert.equal(exported.zeroEgressCertified, false);
+
+  audit.updateNetworkEgress(null, null);
+  assert.equal(usePrivacyAuditStore.getState().totalBytesEgress, null);
+  assert.equal(usePrivacyAuditStore.getState().egressMeasurementStatus, 'unavailable');
 });

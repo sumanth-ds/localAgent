@@ -78,4 +78,6 @@ test('automatic memory candidate extraction from chat and voice input', () => {
   // Sensitive items are excluded
   const sensCand = MemoryEngine.extractAutoMemoryCandidate('My password is secure123');
   assert.equal(sensCand, null);
+  assert.equal(MemoryEngine.extractAutoMemoryCandidate('I am allergic to peanuts'), null);
+  assert.equal(MemoryEngine.extractAutoMemoryCandidate('My birthday is June 15'), null);
 });

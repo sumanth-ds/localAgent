@@ -1,29 +1,36 @@
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
-import { z } from 'zod';
+import { executeWorkflow, WorkflowSchema } from './WorkflowExecutor';
+import { useSettingsStore } from '../../state/useSettingsStore';
 
-const AgentOrchestratorParamsSchema = z.object({
-  workflow: z.coerce.string(),
-  steps: z.array(z.record(z.any())).optional(),
-});
-
-export class AgentOrchestratorSkill extends BaseSkill<z.infer<typeof AgentOrchestratorParamsSchema>> {
+export class AgentOrchestratorSkill extends BaseSkill<ReturnType<typeof WorkflowSchema.parse>> {
   id = 'agent_orchestrator' as const;
   name = 'AI Agent Orchestrator';
-  description = 'Coordinates composite multi-step requests across all 14 skills, decomposing intents and maintaining workflow continuity.';
+  description = 'Executes up to eight validated local skill steps in dependency order. Destructive or confirmation-required steps must be run separately.';
   category = 'intelligence' as const;
   supportedActions = ['orchestrate', 'decompose_workflow'];
   requiredPermissions = [];
   securityTier = 2 as const;
-  schema = AgentOrchestratorParamsSchema;
+  schema = WorkflowSchema;
 
-  protected async handleAction(action: string, params: z.infer<typeof AgentOrchestratorParamsSchema>): Promise<SkillActionResult> {
-    const input = (params.workflow || '').trim();
-
-    return {
-      success: true,
-      message: `Multi-step agent orchestrator coordinated workflow: "${input}".`,
-      data: { workflow: input, stepsExecuted: params.steps?.length || 1 },
-    };
+  protected async handleAction(
+    _action: string,
+    params: ReturnType<typeof WorkflowSchema.parse>,
+    context?: import('../../types/tools').ToolContext,
+  ): Promise<SkillActionResult> {
+    const { SkillRegistry } = await import('./SkillRegistry');
+    const registry = SkillRegistry.getInstance();
+    return executeWorkflow(params, {
+      getSkill: (id) => registry.getSkill(id),
+      executeSkill: (id, action, stepParams, stepContext) =>
+        registry.executeSkill(id, action, stepParams, stepContext),
+      canRunWithoutConfirmation: (id) => {
+        const permissionKey = id === 'whatsapp' || id === 'phone' || id === 'sms' || id === 'device_commands'
+          ? id === 'device_commands' ? 'system' : id
+          : null;
+        if (!permissionKey) return true;
+        return useSettingsStore.getState().appPermissions[permissionKey] === 'FULL';
+      },
+    }, context || { sessionId: `workflow-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: false });
   }
 }

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, AppState } from 'react-native';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
+import { hydrateConversationStore, useConversationStore } from '../../state/useConversationStore';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
 
@@ -10,6 +11,7 @@ interface AppLockGateProps {
 
 export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   const theme = useTheme();
+  const conversationsHydrated = useConversationStore((state) => state.hydrated);
   const {
     isHydrated,
     isLocked,
@@ -28,6 +30,11 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   }, [initialize]);
 
   useEffect(() => {
+    if (!isHydrated || (appLockEnabled && isLocked) || conversationsHydrated) return;
+    void hydrateConversationStore();
+  }, [isHydrated, appLockEnabled, isLocked, conversationsHydrated]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       onAppStateChange(nextState);
     });
@@ -37,7 +44,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   }, [onAppStateChange]);
 
   // If not hydrated yet or app lock is disabled, render content
-  if (!isHydrated) {
+  if (!isHydrated || ((!appLockEnabled || !isLocked) && !conversationsHydrated)) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: theme.background }]}>
         <ActivityIndicator size="large" color={theme.accentPrimary} />

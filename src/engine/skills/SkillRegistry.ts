@@ -17,8 +17,11 @@ import { AgentOrchestratorSkill } from './AgentOrchestratorSkill';
 import { PhoneSkill } from './PhoneSkill';
 import { SMSSkill } from './SMSSkill';
 import { WhatsAppSkill } from './WhatsAppSkill';
+import { EmailSkill } from './EmailSkill';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
-import { requiresExplicitConfirmation } from '../security/ConfirmationPolicy';
+import { requiresSkillActionConfirmation } from '../security/ConfirmationPolicy';
+import { useSettingsStore } from '../../state/useSettingsStore';
+import { ensureAndroidPermissions } from '../security/AndroidPermissionManager';
 
 export class SkillRegistry {
   private static instance: SkillRegistry | null = null;
@@ -56,6 +59,7 @@ export class SkillRegistry {
       new PhoneSkill(),
       new SMSSkill(),
       new WhatsAppSkill(),
+      new EmailSkill(),
     ];
 
     for (const skill of list) {
@@ -105,6 +109,15 @@ export class SkillRegistry {
    */
   private classifyIntentLegacy(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
     const lower = utterance.toLowerCase().trim();
+
+    if (/\b(?:draft|compose|write|send)\s+(?:an?\s+)?e-?mail\b/.test(lower)) {
+      const recipient = utterance.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i)?.[0];
+      if (recipient) {
+        const subject = utterance.match(/\bsubject\s*[:=]?\s*(.+?)(?=\s+\b(?:saying|body|message)\b|$)/i)?.[1]?.trim() || '';
+        const body = utterance.match(/\b(?:saying|body|message)\s*[:=]?\s*(.+)$/i)?.[1]?.trim() || '';
+        return { skillId: 'email', action: 'compose', params: { to: recipient, subject, body } };
+      }
+    }
 
     // 1. Math / Calculation
     const mathMatch = lower.match(/(\d+\s*%\s*(?:of|\*)\s*\d+|[\d\s+\-*/()^.]{3,})/i);
@@ -280,16 +293,57 @@ export class SkillRegistry {
   }
 
   async executeSkill(id: SkillId, action: string, params: any, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
+    if (context?.signal?.aborted) {
+      return { success: false, message: 'Action cancelled before it started.', error: 'CANCELLED' };
+    }
     const skill = this.skills.get(id);
     if (!skill) {
       return { success: false, message: `Skill "${id}" not found.`, error: 'NOT_FOUND' };
     }
-    if (requiresExplicitConfirmation(skill.securityTier, context?.isConfirmedByUser ?? false)) {
+    if (!skill.supportedActions.includes(action)) {
+      return {
+        success: false,
+        message: `${skill.name} does not support the "${action}" action.`,
+        error: 'UNSUPPORTED',
+      };
+    }
+
+    const appPermissionKey: Partial<Record<SkillId, keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']>> = {
+      whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
+    };
+    const permissionKey = appPermissionKey[id];
+    const appPermission = permissionKey
+      ? useSettingsStore.getState().appPermissions[permissionKey]
+      : 'FULL';
+    if (appPermission === 'BLOCKED') {
+      return {
+        success: false,
+        message: `${skill.name} actions are blocked in App Permissions settings.`,
+        error: 'PERMISSION_BLOCKED',
+      };
+    }
+
+    const isConfirmedByUser = context?.isConfirmedByUser ?? false;
+    if (requiresSkillActionConfirmation(id, action, skill.securityTier, isConfirmedByUser) ||
+        (appPermission === 'CONFIRM' && !isConfirmedByUser)) {
       return {
         success: false,
         message: `Explicit user confirmation is required before ${skill.name} can run. No action was performed.`,
         error: 'CONFIRMATION_REQUIRED',
       };
+    }
+
+    const permissionResult = await ensureAndroidPermissions(skill.requiredPermissions);
+    if (!permissionResult.granted) {
+      return {
+        success: false,
+        message: permissionResult.message || `${skill.name} permission is required before this action can run.`,
+        error: permissionResult.error || 'PERMISSION_DENIED',
+      };
+    }
+
+    if (context?.signal?.aborted) {
+      return { success: false, message: 'Action cancelled before it started.', error: 'CANCELLED' };
     }
     return await skill.execute(action, params, context);
   }

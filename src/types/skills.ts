@@ -19,7 +19,8 @@ export type SkillId =
   | 'agent_orchestrator'
   | 'phone'
   | 'sms'
-  | 'whatsapp';
+  | 'whatsapp'
+  | 'email';
 
 export type SkillStatus = 'ready' | 'loading' | 'disabled' | 'error';
 

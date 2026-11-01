@@ -1,17 +1,48 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, Modal, ScrollView } from 'react-native';
 import { usePrivacyAuditStore, type AuditEventType } from '../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { DesignTokens, useTheme } from '../../constants/DesignTokens';
+import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 
 export const PrivacyDashboardScreen: React.FC = () => {
   const theme = useTheme();
-  const { totalBytesEgress, auditEvents, clearLogs, exportAuditJson } = usePrivacyAuditStore();
+  const { totalBytesEgress, egressMeasurementStatus, egressMeasurementScope, auditEvents, clearLogs, exportAuditJson, updateNetworkEgress } = usePrivacyAuditStore();
   const { clearAll } = useMemoryStore();
   const clearAllConversations = useConversationStore((state) => state.clearAllConversations);
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [exportedContent, setExportedContent] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const sample = () => {
+      try {
+        const stats = ExpoAgentTools?.getNetworkTrafficStats
+          ? JSON.parse(ExpoAgentTools.getNetworkTrafficStats()) as {
+            supported?: boolean;
+            txBytes?: number | null;
+            scope?: 'app_uid_since_boot' | 'unavailable';
+          }
+          : null;
+        if (!active) return;
+        if (stats?.supported && typeof stats.txBytes === 'number' && stats.txBytes >= 0) {
+          updateNetworkEgress(stats.txBytes, 'app_uid_since_boot');
+        } else {
+          updateNetworkEgress(null, null);
+        }
+      } catch (error) {
+        console.warn('[PrivacyDashboard] Could not read Android UID network stats:', error);
+        if (active) updateNetworkEgress(null, null);
+      }
+    };
+    sample();
+    const interval = setInterval(sample, 10_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [updateNetworkEgress]);
 
   const handlePurgeAll = () => {
     Alert.alert(
@@ -24,12 +55,12 @@ export const PrivacyDashboardScreen: React.FC = () => {
           style: 'destructive',
           onPress: async () => {
             try {
-            await clearAll();
-            clearAllConversations();
-            clearLogs();
-            Alert.alert('Data Cleared', 'Conversation history, memories and privacy logs were cleared from this device.');
+              await clearAll();
+              await clearAllConversations();
+              clearLogs();
+              Alert.alert('Data Cleared', 'Conversation history, memories and privacy logs were cleared from this device.');
             } catch {
-              Alert.alert('Memory vault unavailable', 'Data was not fully cleared. Open Memory settings to review the vault status.');
+              Alert.alert('Data could not be fully erased', 'At least one encrypted local store could not be cleared. Review storage status and try again.');
             }
           },
         },
@@ -64,11 +95,15 @@ export const PrivacyDashboardScreen: React.FC = () => {
       <Text style={[styles.subtitle, { color: theme.textSecondary }]}>On-device privacy overview</Text>
 
       <View style={[styles.meterCard, { backgroundColor: theme.isDark ? '#064E3B' : '#EAF7F0', borderColor: theme.isDark ? '#059669' : '#B6E4C9' }]}>
-        <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>NETWORK EGRESS</Text>
+        <Text style={[styles.meterLabel, { color: theme.isDark ? '#A7F3D0' : '#27734A' }]}>APP NETWORK EGRESS</Text>
         <Text style={[styles.meterValue, { color: theme.textPrimary }]}>
-          {totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress} Bytes`}
+          {egressMeasurementStatus === 'unavailable' || totalBytesEgress === null ? 'Not measured' : `${totalBytesEgress.toLocaleString()} Bytes`}
         </Text>
-        <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>This app does not currently measure all network traffic.</Text>
+        <Text style={[styles.meterSubtext, { color: theme.textSecondary }]}>
+          {egressMeasurementScope === 'app_uid_since_boot'
+            ? 'Android app-UID transmitted bytes since device boot; includes all app processes and is not per-request attribution.'
+            : 'Android app-UID traffic counters are unavailable on this device.'}
+        </Text>
       </View>
 
       <View style={styles.actionRow}>

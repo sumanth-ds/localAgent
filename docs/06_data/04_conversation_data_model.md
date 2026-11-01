@@ -43,3 +43,11 @@ export interface ChatMessage {
   };
 }
 ```
+
+## 2. On-Device Conversation Persistence
+
+The app's conversation store persists conversation metadata and messages in the app-private files directory. Before writing, it encrypts the serialized snapshot with the Android Keystore-backed AES-256-GCM key. The active conversation ID is stored with the snapshot; transient streaming state is not persisted. A reader remains for the prior AES-256-CBC plus HMAC-SHA256 file format to allow migration.
+
+Writes are debounced and serialized, and use a temporary file plus backup to reduce corruption risk. Startup hydration completes before the app's protected content is shown. Deleting all conversations removes the encrypted files and legacy conversation-only key; it does not delete the shared Android Keystore key used by other app security features. A failed read or write is surfaced in Chat rather than silently treated as a successful save.
+
+This implementation now uses AES-256-GCM for conversation content, but does not yet use the SQLCipher database format described in the broader storage architecture documents. Android Keystore and local files require an installed native Android build for read/write operations.

@@ -19,7 +19,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
-import { useConversationStore } from '../../state/useConversationStore';
+import { retryConversationStorage, useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { SkillRegistry } from '../../engine/skills/SkillRegistry';
@@ -64,6 +64,7 @@ export const ChatScreen: React.FC<{
     updateStreamingMessage,
     finalizeStreamingMessage,
     createConversation,
+    storageError: conversationStorageError,
   } = useConversationStore();
 
   const [inputText, setInputText] = useState('');
@@ -112,6 +113,7 @@ export const ChatScreen: React.FC<{
   const status = useVoiceSessionStore((s) => s.status);
   const recentToolInvocations = useVoiceSessionStore((s) => s.recentToolInvocations);
   const activeAction = useAgentActionStore((s) => s.activeAction);
+  const actionHistory = useAgentActionStore((s) => s.actionHistory);
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
@@ -285,7 +287,7 @@ export const ChatScreen: React.FC<{
     if (isReadingDocument || isGenerating) return;
     try {
       const picked = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
+        type: ['*/*', 'image/*'],
         copyToCacheDirectory: true,
         multiple: false,
       });
@@ -400,6 +402,31 @@ export const ChatScreen: React.FC<{
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
+        {conversationStorageError && (
+          <View style={{
+            marginHorizontal: 16,
+            marginTop: 8,
+            padding: 10,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.accentWarning,
+            backgroundColor: theme.surface,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+          }}>
+            <Text style={{ color: theme.textSecondary, flex: 1, fontSize: 12 }}>
+              History storage issue: {conversationStorageError}
+            </Text>
+            <TouchableOpacity onPress={() => {
+              void retryConversationStorage().catch((error: unknown) => {
+                console.warn('[ChatScreen] Conversation storage retry failed:', error);
+              });
+            }}>
+              <Text style={{ color: theme.accentPrimary, fontWeight: '700', fontSize: 12 }}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         <VoiceStatusBanner
           status={status}
           onCancel={() => {
@@ -413,20 +440,32 @@ export const ChatScreen: React.FC<{
           ref={flatListRef}
           data={activeMessages}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <ChatMessage
-              message={item}
-              onRetry={item.isError && item.retryPrompt ? () => handleSend(item.retryPrompt!) : undefined}
-              onConfirmAction={async () => {
-                await executePendingAction();
-                useConversationStore.getState().updateMessageActionState(item.id, 'SUCCESS');
-              }}
-              onCancelAction={() => {
-                cancelPendingAction();
-                useConversationStore.getState().updateMessageActionState(item.id, 'FAILED', 'Action cancelled by user');
-              }}
-            />
-          )}
+          renderItem={({ item }) => {
+            const messageAction = item.actionPayload
+              ? activeAction?.id === item.actionPayload.id
+                ? activeAction
+                : actionHistory.find((action) => action.id === item.actionPayload?.id) || item.actionPayload
+              : undefined;
+            return (
+              <ChatMessage
+                message={messageAction ? { ...item, actionPayload: messageAction } : item}
+                onRetry={item.isError && item.retryPrompt ? () => handleSend(item.retryPrompt!) : undefined}
+                onConfirmAction={async (action) => {
+                  const succeeded = await executePendingAction(action.id);
+                  const result = useAgentActionStore.getState().activeAction;
+                  useConversationStore.getState().updateMessageActionState(
+                    item.id,
+                    succeeded ? 'SUCCESS' : 'FAILED',
+                    succeeded ? undefined : result?.errorMessage || 'Action execution failed.',
+                  );
+                }}
+                onCancelAction={(action) => {
+                  cancelPendingAction(action.id);
+                  useConversationStore.getState().updateMessageActionState(item.id, 'FAILED', 'Action cancelled by user');
+                }}
+              />
+            );
+          }}
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },

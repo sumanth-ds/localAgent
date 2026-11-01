@@ -17,14 +17,19 @@ export interface AuditEvent {
 
 interface PrivacyAuditStore {
   totalBytesEgress: number | null;
+  egressMeasurementStatus: 'available' | 'unavailable';
+  egressMeasurementScope: 'app_uid_since_boot' | null;
   auditEvents: AuditEvent[];
   logEvent: (type: AuditEventType, description: string) => void;
+  updateNetworkEgress: (bytes: number | null, scope: 'app_uid_since_boot' | null) => void;
   clearLogs: () => void;
   exportAuditJson: () => string;
 }
 
 export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
   totalBytesEgress: null,
+  egressMeasurementStatus: 'unavailable',
+  egressMeasurementScope: null,
   auditEvents: [],
 
   logEvent: (type, description) => {
@@ -38,6 +43,12 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
     set((state) => ({ auditEvents: [event, ...state.auditEvents] }));
   },
 
+  updateNetworkEgress: (bytes, scope) => set({
+    totalBytesEgress: Number.isFinite(bytes) && bytes !== null && bytes >= 0 ? Math.floor(bytes) : null,
+    egressMeasurementStatus: bytes !== null && scope === 'app_uid_since_boot' ? 'available' : 'unavailable',
+    egressMeasurementScope: bytes !== null && scope === 'app_uid_since_boot' ? scope : null,
+  }),
+
   clearLogs: () => set({ auditEvents: [] }),
 
   exportAuditJson: () => {
@@ -46,7 +57,8 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
         exportedAt: new Date().toISOString(),
         totalBytesEgress: get().totalBytesEgress,
         zeroEgressCertified: false,
-        egressMeasurementStatus: 'unavailable',
+        egressMeasurementStatus: get().egressMeasurementStatus,
+        egressMeasurementScope: get().egressMeasurementScope,
         events: get().auditEvents,
       },
       null,

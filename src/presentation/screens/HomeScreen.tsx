@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
-import { ConfirmationModal } from '../components/ConfirmationModal';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppIcon } from '../components/AppIcon';
@@ -13,7 +12,6 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
-import type { ToolCallPayload } from '../../types/tools';
 
 const orchestrator = new AIOrchestrator();
 
@@ -31,8 +29,6 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   // Read wake word configuration directly from global settings store
   const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
 
-  const [confirmModalVisible, setConfirmModalVisible] = useState(false);
-  const [pendingToolCall, setPendingToolCall] = useState<ToolCallPayload | null>(null);
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
   const [bargeListening, setBargeListening] = useState(false);
@@ -71,10 +67,6 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
   // Handle Android hardware back press on Voice Screen
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (confirmModalVisible) {
-        setConfirmModalVisible(false);
-        return true;
-      }
       if (activeAction) {
         cancelPendingAction();
         return true;
@@ -82,7 +74,7 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
       return false;
     });
     return () => sub.remove();
-  }, [confirmModalVisible, activeAction]);
+  }, [activeAction]);
 
 
   // ─── Voice Input Handlers ──────────────────────────────────────────────────
@@ -321,18 +313,6 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
     }
   }, [status, startVoiceInput, stopVoiceInput]);
 
-  const handleConfirm = useCallback(async () => {
-    setConfirmModalVisible(false);
-    setPendingToolCall(null);
-    useVoiceSessionStore.getState().appendStreamingResponse('Action confirmed and executed.');
-  }, []);
-
-  const handleCancel = useCallback(() => {
-    setConfirmModalVisible(false);
-    setPendingToolCall(null);
-    useVoiceSessionStore.getState().appendStreamingResponse('Action cancelled.');
-  }, []);
-
   const handleUndo = useCallback(() => {
     setUndoVisible(false);
   }, []);
@@ -502,10 +482,10 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
               <AgentActionCard
                 action={activeAction}
                 onConfirm={async () => {
-                  await executePendingAction();
+                  await executePendingAction(activeAction.id);
                 }}
                 onCancel={() => {
-                  cancelPendingAction();
+                  cancelPendingAction(activeAction.id);
                 }}
               />
             </View>
@@ -540,13 +520,6 @@ export const HomeScreen: React.FC<{ assistantInvocationKey?: number; assistantTr
           color="#FFFFFF"
         />
       </TouchableOpacity>
-
-      <ConfirmationModal
-        visible={confirmModalVisible}
-        toolCall={pendingToolCall}
-        onConfirm={handleConfirm}
-        onCancel={handleCancel}
-      />
 
       <UndoSnackbar
         visible={undoVisible}

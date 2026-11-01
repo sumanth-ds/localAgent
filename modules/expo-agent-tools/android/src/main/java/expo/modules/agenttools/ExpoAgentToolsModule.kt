@@ -9,10 +9,13 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.CallLog
@@ -21,6 +24,9 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONArray
@@ -48,6 +54,7 @@ class ExpoAgentToolsModule : Module() {
                         putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
+
                     context.startActivity(intent)
                     "{\"status\": \"success\", \"message\": \"Alarm set for $hour:$minutes\"}"
                 }
@@ -100,7 +107,10 @@ class ExpoAgentToolsModule : Module() {
                 "create_calendar_event" -> {
                     val title = params.optString("title", "AI Scheduled Event")
                     val description = params.optString("description", "")
-                    val beginTime = params.optLong("beginTime", System.currentTimeMillis() + 3600000)
+                    val beginTime = params.optLong("beginTime", 0L)
+                    if (beginTime <= System.currentTimeMillis()) {
+                        return@AsyncFunction "{\"status\": \"error\", \"message\": \"A valid future event time is required.\"}"
+                    }
                     val endTime = params.optLong("endTime", beginTime + 3600000)
 
                     val intent = Intent(Intent.ACTION_INSERT).apply {
@@ -113,7 +123,7 @@ class ExpoAgentToolsModule : Module() {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
                     context.startActivity(intent)
-                    "{\"status\": \"success\", \"message\": \"Calendar event created: $title\"}"
+                    "{\"status\": \"success\", \"message\": \"Calendar event form opened: $title\"}"
                 }
                 "search_contacts" -> {
                     val rawQuery = params.optString("query", "").trim()
@@ -385,6 +395,35 @@ class ExpoAgentToolsModule : Module() {
                         "{\"status\": \"success\", \"message\": \"Opened SMS composer for $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
                     }
                 }
+                "compose_email" -> {
+                    val recipient = params.optString("to", "").trim()
+                    val subject = params.optString("subject", "")
+                    val body = params.optString("body", "")
+                    if (recipient.isEmpty()) {
+                        return@AsyncFunction JSONObject().apply {
+                            put("status", "error")
+                            put("message", "A recipient email address is required.")
+                        }.toString()
+                    }
+                    try {
+                        val emailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+                            putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            putExtra(Intent.EXTRA_TEXT, body)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(emailIntent)
+                        JSONObject().apply {
+                            put("status", "success")
+                            put("message", "Email draft opened in your email app. Review it before sending; nothing was sent.")
+                        }.toString()
+                    } catch (e: Exception) {
+                        JSONObject().apply {
+                            put("status", "error")
+                            put("message", "Could not open an email draft: ${e.message ?: "No compatible email app is installed."}")
+                        }.toString()
+                    }
+                }
                 "search_files" -> {
                     val query = params.optString("query", "").trim()
                     val fileType = params.optString("fileType", "").lowercase().trim()
@@ -620,6 +659,7 @@ class ExpoAgentToolsModule : Module() {
                 "search_smart_contact",
                 "direct_call_with_speaker",
                 "send_sms_direct",
+                "compose_email",
                 "search_files",
                 "open_settings",
                 "is_app_installed",
@@ -628,6 +668,130 @@ class ExpoAgentToolsModule : Module() {
                 "open_app",
                 "play_wake_chime"
             )
+        }
+
+        AsyncFunction("recognizeText") { uriString: String, promise: expo.modules.kotlin.Promise ->
+            val context = appContext.reactContext
+            if (context == null) {
+                promise.resolve(ocrFailure("Android context is unavailable.", "NO_CONTEXT"))
+                return@AsyncFunction
+            }
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            try {
+                recognizer.process(InputImage.fromFilePath(context, Uri.parse(uriString)))
+                    .addOnSuccessListener { result ->
+                        recognizer.close()
+                        promise.resolve(JSONObject().apply {
+                            put("success", true)
+                            put("text", result.text.take(12000))
+                        }.toString())
+                    }
+                    .addOnFailureListener { error ->
+                        recognizer.close()
+                        promise.resolve(ocrFailure(error.message ?: "Could not recognize text in this image."))
+                    }
+            } catch (error: Exception) {
+                recognizer.close()
+                promise.resolve(ocrFailure(error.message ?: "Could not read the selected image."))
+            }
+        }
+
+        AsyncFunction("recognizePdfText") { uriString: String, promise: expo.modules.kotlin.Promise ->
+            val context = appContext.reactContext
+            if (context == null) {
+                promise.resolve(ocrFailure("Android context is unavailable.", "NO_CONTEXT"))
+                return@AsyncFunction
+            }
+            val descriptor: ParcelFileDescriptor
+            val renderer: PdfRenderer
+            try {
+                descriptor = context.contentResolver.openFileDescriptor(Uri.parse(uriString), "r")
+                    ?: throw IllegalArgumentException("The selected PDF could not be opened.")
+                renderer = PdfRenderer(descriptor)
+            } catch (error: Exception) {
+                promise.resolve(ocrFailure(error.message ?: "Could not open this PDF.", "PDF_OPEN_FAILED"))
+                return@AsyncFunction
+            }
+
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val output = StringBuilder()
+            val totalPages = renderer.pageCount
+            val maxPages = minOf(totalPages, 10)
+            var pageIndex = 0
+            val closeResources = {
+                recognizer.close()
+                renderer.close()
+                descriptor.close()
+            }
+            val finish: (Boolean, String?) -> Unit = { success, error ->
+                closeResources()
+                promise.resolve(JSONObject().apply {
+                    put("success", success)
+                    if (success) {
+                        put("text", output.toString().take(12000))
+                        put("pagesProcessed", pageIndex)
+                        put("pageLimitReached", totalPages > maxPages)
+                    } else {
+                        put("error", "OCR_FAILED")
+                        put("message", error ?: "Could not recognize text in this PDF.")
+                    }
+                }.toString())
+            }
+            lateinit var processNextPage: () -> Unit
+            processNextPage = {
+                if (pageIndex >= maxPages || output.length >= 12000) {
+                    finish(true, null)
+                } else {
+                    var bitmap: Bitmap? = null
+                    try {
+                        val page = renderer.openPage(pageIndex)
+                        val renderedPage = try {
+                            val width = (page.width * 2).coerceAtMost(2400)
+                            val height = (page.height * 2).coerceAtMost(3200)
+                            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
+                                .also { page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                        } finally {
+                            page.close()
+                        }
+                        pageIndex += 1
+                        recognizer.process(InputImage.fromBitmap(renderedPage, 0))
+                            .addOnSuccessListener { result ->
+                                renderedPage.recycle()
+                                if (output.isNotEmpty()) output.append('\n')
+                                output.append(result.text)
+                                processNextPage()
+                            }
+                            .addOnFailureListener { error ->
+                                renderedPage.recycle()
+                                finish(false, error.message)
+                            }
+                    } catch (error: Exception) {
+                        bitmap?.recycle()
+                        finish(false, error.message)
+                    }
+                }
+
+            }
+            processNextPage()
+        }
+
+        Function("getNetworkTrafficStats") {
+            val context = appContext.reactContext
+                ?: return@Function JSONObject().apply {
+                    put("supported", false)
+                    put("scope", "unavailable")
+                }.toString()
+            val uid = context.applicationInfo.uid
+            val rxBytes = android.net.TrafficStats.getUidRxBytes(uid)
+            val txBytes = android.net.TrafficStats.getUidTxBytes(uid)
+            val supported = rxBytes >= 0L && txBytes >= 0L
+            JSONObject().apply {
+                put("supported", supported)
+                put("rxBytes", if (supported) rxBytes else JSONObject.NULL)
+                put("txBytes", if (supported) txBytes else JSONObject.NULL)
+                put("totalBytes", if (supported) rxBytes + txBytes else JSONObject.NULL)
+                put("scope", if (supported) "app_uid_since_boot" else "unavailable")
+            }.toString()
         }
 
         AsyncFunction("canAuthenticate") {
@@ -681,3 +845,10 @@ class ExpoAgentToolsModule : Module() {
         }
     }
 }
+
+private fun ocrFailure(message: String, error: String = "OCR_FAILED"): String =
+    JSONObject().apply {
+        put("success", false)
+        put("error", error)
+        put("message", message)
+    }.toString()

@@ -3,6 +3,7 @@ import { SkillRegistry } from '../skills/SkillRegistry';
 import type { SkillId } from '../../types/skills';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import type { AppTarget } from '../../types/agentControl';
+import { buildToolSchemasDescription } from './ToolDiscovery';
 
 export class ToolRegistry {
   private tools = new Map<string, AgentTool>();
@@ -19,30 +20,9 @@ export class ToolRegistry {
     return Array.from(this.tools.values());
   }
 
-  getSchemasDescription(): string {
-    const signatures: Record<string, string> = {
-      set_alarm: '- set_alarm: Sets a device alarm. Parameters: {"hour": number (0-23), "minutes": number (0-59), "label": string}',
-      toggle_torch: '- toggle_torch: Turns device flashlight on or off. Parameters: {"enabled": boolean (true/false)}',
-      create_note: '- create_note: Saves a note privately. Parameters: {"title": string, "content": string}',
-      create_task: '- create_task: Creates a prioritized to-do task. Parameters: {"title": string, "priority": "low"|"medium"|"high"|"urgent"}',
-      create_reminder: '- create_reminder: Schedules a reminder. Parameters: {"title": string, "dueTime": string}',
-      calculate: '- calculate: Evaluates a math expression accurately. Parameters: {"expression": string}',
-      create_calendar_event: '- create_calendar_event: Adds calendar event. Parameters: {"title": string, "time": string}',
-      delete_calendar_event: '- delete_calendar_event: Deletes an event (Tier 3). Parameters: {"eventId": string}',
-      search_contacts: '- search_contacts: Finds phone/email. Parameters: {"query": string}',
-      search_files: '- search_files: Searches local docs/PDFs. Parameters: {"query": string}',
-      summarize_doc: '- summarize_doc: Summarizes text or document. Parameters: {"content": string}',
-      translate_text: '- translate_text: Translates text. Parameters: {"text": string, "targetLanguage": string}',
-      rewrite_text: '- rewrite_text: Elevates text style. Parameters: {"text": string, "style": "professional"|"casual"|"concise"}',
-      meeting_notes: '- meeting_notes: Structures discussion transcript into action items. Parameters: {"transcript": string}',
-      save_memory: '- save_memory: Remembers a personal fact. Parameters: {"fact": string}',
-      get_battery: '- get_battery: Checks device battery status. Parameters: {}',
-    };
-
-    const skillActions = SkillRegistry.getInstance().getAllSkills()
-      .map((skill) => `${skill.id}: ${skill.supportedActions.join(', ')} — ${skill.description}`)
-      .join('\n');
-    return `${Object.values(signatures).join('\n')}\n- run_skill: Runs a registered local skill. Parameters: {"skillId": one listed below, "action": a supported action, "params": object matching that skill's input}. Use this for all listed skills when intent needs language understanding. Never guess missing required data.\nRegistered skills (only these IDs/actions are allowed):\n${skillActions}`;
+  getSchemasDescription(userInput?: string): string {
+    const allSkills = SkillRegistry.getInstance().getAllSkills();
+    return buildToolSchemasDescription(userInput, allSkills);
   }
 
   /**
@@ -78,6 +58,7 @@ export class ToolRegistry {
   }
 
   async execute(payload: ToolCallPayload, context: ToolContext): Promise<any> {
+    if (context.signal?.aborted) throw new Error('Tool execution cancelled before it started.');
     const cleanParams = this.normalizeParams(payload.params);
     const requestedTool = payload.tool.trim().toLowerCase();
 
@@ -144,6 +125,9 @@ export class ToolRegistry {
         ...context,
         isConfirmedByUser: context.isConfirmedByUser,
       });
+      if (!res.success && res.error === 'CONFIRMATION_REQUIRED') {
+        return { status: 'confirmation_required', message: res.message };
+      }
       if (!res.success) throw new Error(res.message);
       return { ...(res.data && typeof res.data === 'object' ? res.data : {}), status: 'success', message: res.message };
     }

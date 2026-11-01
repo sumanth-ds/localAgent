@@ -30,9 +30,29 @@ export interface KeystoreDecryptionResult {
   message?: string;
 }
 
+export interface NetworkTrafficStatsResult {
+  supported: boolean;
+  rxBytes: number | null;
+  txBytes: number | null;
+  totalBytes: number | null;
+  scope: 'app_uid_since_boot' | 'unavailable';
+}
+
+export interface TextRecognitionResult {
+  success: boolean;
+  text?: string;
+  pagesProcessed?: number;
+  pageLimitReached?: boolean;
+  error?: string;
+  message?: string;
+}
+
 export interface ExpoAgentToolsModuleContract {
   executeTool(toolName: string, paramsJson: string): Promise<string>;
   getAvailableTools(): string[];
+  recognizeText(uri: string): Promise<string>;
+  recognizePdfText(uri: string): Promise<string>;
+  getNetworkTrafficStats(): string;
 
   canAuthenticate(): Promise<string>;
   authenticate(paramsJson: string): Promise<string>;

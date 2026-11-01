@@ -35,6 +35,11 @@ export interface ActionDetails {
   enabled?: boolean;
 }
 
+export type PendingActionExecutor = () => Promise<{
+  success: boolean;
+  message: string;
+}>;
+
 export interface AgentActionPayload {
   id: string;
   app: AppTarget;

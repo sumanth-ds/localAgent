@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ToolInvocationRecord } from '../types/tools';
 import type { AgentActionPayload } from '../types/agentControl';
+import { LocalConversationRepository } from '../engine/storage/LocalConversationRepository';
 
 export interface ChatMessageItem {
   id: string;
@@ -26,6 +27,8 @@ interface ConversationStore {
   conversations: Conversation[];
   activeConversationId: string | null;
   activeMessages: ChatMessageItem[];
+  hydrated: boolean;
+  storageError: string | null;
 
   createConversation: (initialTitle?: string) => string;
   setActiveConversation: (id: string) => void;
@@ -44,7 +47,7 @@ interface ConversationStore {
     errorMessage?: string
   ) => void;
   deleteConversation: (id: string) => void;
-  clearAllConversations: () => void;
+  clearAllConversations: () => Promise<void>;
 }
 
 const DEFAULT_CONVERSATION_ID = 'conv_default';
@@ -63,6 +66,8 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
   conversations: initialConversations,
   activeConversationId: DEFAULT_CONVERSATION_ID,
   activeMessages: initialConversations[0].messages,
+  hydrated: false,
+  storageError: null,
 
   createConversation: (initialTitle = 'New Conversation') => {
     const id = `conv_${Date.now()}`;
@@ -268,11 +273,105 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     });
   },
 
-  clearAllConversations: () => {
+  clearAllConversations: async () => {
+    clearConversationSaveTimer();
+    suppressConversationPersistence = true;
     set({
       conversations: [],
       activeConversationId: null,
       activeMessages: [],
     });
+    suppressConversationPersistence = false;
+    try {
+      await LocalConversationRepository.clear();
+      set({ storageError: null });
+    } catch (error) {
+      console.warn('[Conversations] Could not securely erase conversation history:', error);
+      set({ storageError: 'Conversation history could not be securely erased.' });
+      throw error;
+    }
   },
 }));
+
+let conversationHydrationPromise: Promise<void> | null = null;
+let conversationSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let suppressConversationPersistence = false;
+let conversationLoadFailed = false;
+
+export function hydrateConversationStore(): Promise<void> {
+  if (conversationHydrationPromise) return conversationHydrationPromise;
+  if (useConversationStore.getState().hydrated && !useConversationStore.getState().storageError) {
+    return Promise.resolve();
+  }
+  conversationHydrationPromise = LocalConversationRepository.load().then(({ snapshot, error }) => {
+    if (snapshot) {
+      conversationLoadFailed = false;
+      const active = snapshot.conversations.find((conversation) => conversation.id === snapshot.activeConversationId);
+      suppressConversationPersistence = true;
+      useConversationStore.setState({
+        conversations: snapshot.conversations,
+        activeConversationId: snapshot.activeConversationId,
+        activeMessages: active?.messages ?? [],
+        hydrated: true,
+        storageError: null,
+      });
+      suppressConversationPersistence = false;
+    } else {
+      conversationLoadFailed = !!error;
+      useConversationStore.setState({
+        hydrated: true,
+        storageError: error || null,
+      });
+    }
+  }).catch((error: unknown) => {
+    conversationLoadFailed = true;
+    console.warn('[Conversations] Could not hydrate conversation history:', error);
+    useConversationStore.setState({
+      hydrated: true,
+      storageError: error instanceof Error ? error.message : 'Could not load encrypted conversation history.',
+    });
+  }).finally(() => {
+    conversationHydrationPromise = null;
+  });
+  return conversationHydrationPromise;
+}
+
+export async function retryConversationStorage(): Promise<void> {
+  const state = useConversationStore.getState();
+  if (conversationLoadFailed) {
+    await hydrateConversationStore();
+    return;
+  }
+  await LocalConversationRepository.save({
+    conversations: state.conversations,
+    activeConversationId: state.activeConversationId,
+  });
+  useConversationStore.setState({ storageError: null });
+}
+
+useConversationStore.subscribe((state, previousState) => {
+  if (suppressConversationPersistence || !state.hydrated || state.storageError) return;
+  if (state.conversations === previousState.conversations &&
+      state.activeConversationId === previousState.activeConversationId) return;
+  clearConversationSaveTimer();
+  conversationSaveTimer = setTimeout(() => {
+    conversationSaveTimer = null;
+    void LocalConversationRepository.save({
+      conversations: useConversationStore.getState().conversations,
+      activeConversationId: useConversationStore.getState().activeConversationId,
+    }).then(
+      () => useConversationStore.setState({ storageError: null }),
+      (error: unknown) => {
+        console.warn('[Conversations] Could not persist encrypted history:', error);
+        useConversationStore.setState({
+          storageError: 'Conversation history could not be securely saved on this device.',
+        });
+      },
+    );
+  }, 500);
+});
+
+function clearConversationSaveTimer() {
+  if (conversationSaveTimer) clearTimeout(conversationSaveTimer);
+  conversationSaveTimer = null;
+}

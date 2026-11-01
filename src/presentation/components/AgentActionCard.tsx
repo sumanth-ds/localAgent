@@ -49,6 +49,12 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   };
 
   const appMeta = getAppTheme(action.app);
+  const actionLabel = action.action.toLowerCase();
+  const confirmLabel = actionLabel.includes('call')
+    ? 'Call'
+    : actionLabel.includes('send') || actionLabel.includes('message')
+      ? 'Send'
+      : actionLabel.includes('open') ? 'Open' : 'Continue';
 
   const renderStateBadge = () => {
     switch (action.state) {
@@ -119,6 +125,13 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         ) : null}
 
+        {action.details.phone ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Number:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>{action.details.phone}</Text>
+          </View>
+        ) : null}
+
         {action.details.query ? (
           <View style={styles.queryBox}>
             <Text style={[styles.queryText, { color: theme.textPrimary }]}>"{action.details.query}"</Text>
@@ -162,7 +175,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             onPress={onConfirm}
             activeOpacity={0.8}
           >
-            <Text style={styles.confirmBtnText}>Send / Open</Text>
+            <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
           </TouchableOpacity>
         </View>
       )}

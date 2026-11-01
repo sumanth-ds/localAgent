@@ -16,6 +16,7 @@ import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
+import { classifyConfirmationReply } from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
@@ -23,13 +24,25 @@ import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
+import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
 import type { ToolCallPayload } from '../../types/tools';
+import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
+
+function didToolExecutionSucceed(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  if ('success' in result && result.success === false) return false;
+  if ('status' in result && ['failed', 'error', 'permission_required', 'confirmation_required'].includes(String(result.status))) {
+    return false;
+  }
+  return true;
+}
 
 export class AIOrchestrator {
   private toolRegistry = new ToolRegistry();
   private runtime = RuntimeFactory.getRuntime();
   private tts = new LocalTTSEngine();
   private turnVersion = 0;
+  private activeTurnController: AbortController | null = null;
 
   constructor() {
     this.toolRegistry.registerTool(AlarmTool);
@@ -46,6 +59,7 @@ export class AIOrchestrator {
 
   async interruptForBargeIn(): Promise<void> {
     this.turnVersion += 1;
+    this.activeTurnController?.abort();
     this.tts.cancelStreamingSpeech();
     await Promise.all([this.tts.stop(), this.runtime.cancel()]);
   }
@@ -72,6 +86,25 @@ export class AIOrchestrator {
     isVoiceInput = false,
     onResponseToken?: (token: string) => void
   ): Promise<string> {
+    const startedAt = Date.now();
+    this.activeTurnController?.abort();
+    const controller = new AbortController();
+    this.activeTurnController = controller;
+    try {
+      return await this.processUtteranceInternal(userInput, isConfirmedByUser, isVoiceInput, onResponseToken, controller.signal);
+    } finally {
+      if (this.activeTurnController === controller) this.activeTurnController = null;
+      useInferenceTelemetryStore.getState().recordAgentTurnDuration(Date.now() - startedAt);
+    }
+  }
+
+  private async processUtteranceInternal(
+    userInput: string,
+    isConfirmedByUser = false,
+    isVoiceInput = false,
+    onResponseToken: ((token: string) => void) | undefined,
+    signal: AbortSignal,
+  ): Promise<string> {
     const turnVersion = ++this.turnVersion;
     const session = useVoiceSessionStore.getState();
     const audit = usePrivacyAuditStore.getState();
@@ -86,6 +119,27 @@ export class AIOrchestrator {
     }
 
     audit.logEvent('MIC_ACCESS', 'User input received for local processing; content omitted from audit log.');
+
+    const pendingActionStore = useAgentActionStore.getState();
+    const pendingAction = pendingActionStore.pendingAction;
+    const confirmationReply = classifyConfirmationReply(sanitized);
+    if (pendingAction && confirmationReply) {
+      if (confirmationReply === 'confirm') {
+        const executed = await pendingActionStore.executePendingAction(pendingAction.id);
+        const result = useAgentActionStore.getState().activeAction;
+        const message = executed
+          ? `Confirmed. ${pendingAction.title} completed.`
+          : result?.errorMessage || `I could not complete ${pendingAction.title}.`;
+        session.appendStreamingResponse(message);
+        this.speakIfVoice(message, isVoiceInput, session);
+        return message;
+      }
+      pendingActionStore.cancelPendingAction(pendingAction.id);
+      const message = 'Cancelled. No action was performed.';
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      return message;
+    }
 
     // Enforce biometric app lock on sensitive data & actions
     const isAppLocked = useBiometricAuthStore.getState().isLocked;
@@ -246,6 +300,12 @@ export class AIOrchestrator {
 
       if (appIntent.actionPayload) {
         const payload = appIntent.actionPayload;
+        if (isAppLocked && ['phone', 'sms', 'whatsapp'].includes(payload.app)) {
+          const message = 'Biometric authentication is required before using communication actions. Please unlock the app.';
+          session.appendStreamingResponse(message);
+          this.speakIfVoice(message, isVoiceInput, session);
+          return message;
+        }
         useAgentActionStore.getState().setActiveAction(payload);
         audit.logEvent('TOOL_EXEC', `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`);
 
@@ -305,22 +365,79 @@ export class AIOrchestrator {
       session.setActiveTool(intent.skillId);
       audit.logEvent('TOOL_EXEC', `Routed intent to skill [${intent.skillId}] action "${intent.action}"`);
 
-      const res = await SkillRegistry.getInstance().executeSkill(intent.skillId, intent.action, intent.params, {
+      const skillRegistry = SkillRegistry.getInstance();
+      const res = await skillRegistry.executeSkill(intent.skillId, intent.action, intent.params, {
         sessionId: `skill-${Date.now()}`,
         timestamp: Date.now(),
         isConfirmedByUser,
+        signal,
       });
+      if (signal.aborted) return '';
       let finalMessage = res.message;
 
+      if (res.error === 'CONFIRMATION_REQUIRED') {
+        const skill = skillRegistry.getSkill(intent.skillId);
+        const params = intent.params;
+        const contact = typeof params.contact === 'string' ? params.contact : undefined;
+        const emailTo = typeof params.to === 'string' ? params.to : undefined;
+        const emailSubject = typeof params.subject === 'string' ? params.subject : undefined;
+        const phone = typeof params.phoneNumber === 'string'
+          ? params.phoneNumber
+          : typeof params.phone === 'string' ? params.phone : undefined;
+        const message = typeof params.message === 'string' ? params.message : undefined;
+        const app: AppTarget = intent.skillId === 'phone'
+          ? 'phone'
+          : intent.skillId === 'sms'
+            ? 'sms'
+            : intent.skillId === 'whatsapp' ? 'whatsapp' : 'system';
+        const actionTitle = skill?.name ?? intent.skillId.replace(/_/g, ' ');
+        const promptTarget = contact || phone || 'the requested contact';
+        const confirmationPrompt = intent.skillId === 'phone'
+          ? `Call ${promptTarget}? Review and confirm before I place the call.`
+          : intent.skillId === 'sms'
+            ? `Send an SMS to ${promptTarget}${message ? `: "${message}"` : ''}? Review and confirm before sending.`
+            : intent.skillId === 'email'
+              ? `Open an email draft to ${emailTo || 'the requested recipient'}${emailSubject ? ` with subject "${emailSubject}"` : ''}? Review it in your email app before sending; nothing will be sent now.`
+              : res.message;
+        const actionPayload: AgentActionPayload = {
+          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          app,
+          action: intent.action,
+          title: `${actionTitle} · ${intent.action}`,
+          details: {
+            contact: emailTo || contact,
+            phone,
+            message,
+            query: intent.skillId === 'email' && emailSubject ? `Subject: ${emailSubject}` : undefined,
+          },
+          riskLevel: 'high',
+          state: 'CONFIRMATION_REQUIRED',
+          requiresConfirmation: true,
+          confirmationPrompt,
+          createdAt: Date.now(),
+        };
+        useAgentActionStore.getState().setActiveAction(actionPayload);
+        useAgentActionStore.getState().setPendingAction(actionPayload, async () => {
+          const confirmedResult = await skillRegistry.executeSkill(intent.skillId, intent.action, params, {
+            sessionId: `confirm-${actionPayload.id}`,
+            timestamp: Date.now(),
+            isConfirmedByUser: true,
+          });
+          return { success: confirmedResult.success, message: confirmedResult.message };
+        });
+        finalMessage = confirmationPrompt;
+      }
+
       // Handle multi-step chained workflow (e.g., "...and remind me tomorrow at 8 AM")
-      if (sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
+      if (res.success && sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
         const remMatch = sanitized.match(/and remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
         const remTitle = remMatch ? remMatch[1].trim() : 'Follow-up';
         const remTime = remMatch && remMatch[2] ? remMatch[2].trim() : 'at 8 AM tomorrow';
         const remRes = await SkillRegistry.getInstance().executeSkill('reminders', 'create', {
           title: remTitle,
           dueTime: remTime,
-        });
+        }, { sessionId: `chain-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: false, signal });
+        if (signal.aborted) return '';
         finalMessage += `\n\n⏰ ${remRes.message}`;
       }
 
@@ -342,7 +459,7 @@ export class AIOrchestrator {
     const prompt = PromptBuilder.buildPrompt(
       sanitized,
       relevantMemories,
-      this.toolRegistry.getSchemasDescription(),
+      this.toolRegistry.getSchemasDescription(sanitized),
       context.recentMessages
     );
 
@@ -441,11 +558,62 @@ export class AIOrchestrator {
           : undefined;
         const securityTier = targetTool?.securityTier ?? requestedSkill?.securityTier ?? 2;
 
+        if (securityTier === 3 && !requestedSkill && !isConfirmedByUser) {
+          const actionPayload = this.createToolConfirmationAction(toolCall, requestedSkill, 'This action requires your explicit confirmation.');
+          return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
+            const confirmedResult = await this.toolRegistry.execute(toolCall, {
+              sessionId: `confirm-${actionPayload.id}`,
+              timestamp: Date.now(),
+              isConfirmedByUser: true,
+            });
+            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            return { success: didToolExecutionSucceed(confirmedResult), message };
+          });
+        }
+
         const result = await this.toolRegistry.execute(toolCall, {
           sessionId: `sess-${Date.now()}`,
           timestamp: Date.now(),
           isConfirmedByUser,
+          signal,
         });
+        if (signal.aborted) return '';
+
+        if (result?.status === 'confirmation_required') {
+          const confirmationPrompt = typeof result.message === 'string'
+            ? result.message
+            : 'Please review this action and confirm before I continue.';
+          const actionPayload = this.createToolConfirmationAction(toolCall, requestedSkill, confirmationPrompt);
+          return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
+            const confirmedResult = await this.toolRegistry.execute(toolCall, {
+              sessionId: `confirm-${actionPayload.id}`,
+              timestamp: Date.now(),
+              isConfirmedByUser: true,
+            });
+            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            return { success: didToolExecutionSucceed(confirmedResult), message };
+          });
+        }
+
+        if (!didToolExecutionSucceed(result)) {
+          const failureMessage = typeof result?.message === 'string'
+            ? result.message
+            : 'The requested action did not complete.';
+          session.addToolInvocation({
+            id: `inv-${Date.now()}`,
+            toolName: toolCall.tool,
+            parameters: toolCall.params,
+            result,
+            status: 'failed',
+            securityTier,
+            executedAt: Date.now(),
+          });
+          audit.logEvent('TOOL_EXEC', `Tool ${toolCall.tool} did not complete successfully`);
+          session.resetStreamingResponse();
+          session.appendStreamingResponse(failureMessage);
+          this.speakIfVoice(failureMessage, isVoiceInput, session);
+          return failureMessage;
+        }
 
         session.addToolInvocation({
           id: `inv-${Date.now()}`,
@@ -495,6 +663,22 @@ export class AIOrchestrator {
         this.speakIfVoice(confirmationMsg, isVoiceInput, session);
         return confirmationMsg;
       } catch (err: any) {
+        if (!isConfirmedByUser && /confirmation required/i.test(err.message || '')) {
+          const actionPayload = this.createToolConfirmationAction(
+            toolCall,
+            undefined,
+            'This action requires your explicit confirmation.'
+          );
+          return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
+            const confirmedResult = await this.toolRegistry.execute(toolCall, {
+              sessionId: `confirm-${actionPayload.id}`,
+              timestamp: Date.now(),
+              isConfirmedByUser: true,
+            });
+            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            return { success: didToolExecutionSucceed(confirmedResult), message };
+          });
+        }
         const toolErr = `Tool execution failed: ${err.message}`;
         session.setError(toolErr);
         audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${err.message}`);
@@ -505,6 +689,66 @@ export class AIOrchestrator {
       else this.speakIfVoice(fullText, isVoiceInput, session, 1000);
       return fullText;
     }
+  }
+
+  private presentConfirmation(
+    action: AgentActionPayload,
+    isVoiceInput: boolean,
+    session: ReturnType<typeof useVoiceSessionStore.getState>,
+    executor: () => Promise<{ success: boolean; message: string }>,
+  ): string {
+    useAgentActionStore.getState().setActiveAction(action);
+    useAgentActionStore.getState().setPendingAction(action, executor);
+    session.setStatus('IDLE');
+    session.resetStreamingResponse();
+    session.appendStreamingResponse(action.confirmationPrompt || 'Please review and confirm this action.');
+    this.speakIfVoice(action.confirmationPrompt || 'Please review and confirm this action.', isVoiceInput, session);
+    return action.confirmationPrompt || 'Please review and confirm this action.';
+  }
+
+  private createToolConfirmationAction(
+    toolCall: ToolCallPayload,
+    skill: ReturnType<SkillRegistry['getSkill']>,
+    confirmationPrompt: string,
+  ): AgentActionPayload {
+    const params = toolCall.params;
+    const actionParams = params.params && typeof params.params === 'object' && !Array.isArray(params.params)
+      ? params.params as Record<string, any>
+      : params;
+    const requestedSkillId = typeof params.skillId === 'string' ? params.skillId : '';
+    const app: AppTarget = requestedSkillId === 'phone'
+      ? 'phone'
+      : requestedSkillId === 'sms'
+        ? 'sms'
+        : requestedSkillId === 'whatsapp' ? 'whatsapp' : 'system';
+    const contact = typeof actionParams.to === 'string'
+      ? actionParams.to
+      : typeof actionParams.contact === 'string' ? actionParams.contact : undefined;
+    const phone = typeof actionParams.phoneNumber === 'string'
+      ? actionParams.phoneNumber
+      : typeof actionParams.phone === 'string' ? actionParams.phone : undefined;
+    const message = typeof actionParams.body === 'string'
+      ? actionParams.body
+      : typeof actionParams.message === 'string' ? actionParams.message : undefined;
+    const detail = Object.entries(actionParams)
+      .map(([key, value]) => `${key}: ${String(value)}`)
+      .join(', ');
+    const title = skill?.name ?? (toolCall.tool === 'run_skill' && requestedSkillId
+      ? requestedSkillId.replace(/_/g, ' ')
+      : toolCall.tool.replace(/_/g, ' '));
+
+    return {
+      id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      app,
+      action: typeof params.action === 'string' ? params.action : toolCall.tool,
+      title: `${title} · ${typeof params.action === 'string' ? params.action : toolCall.tool.replace(/_/g, ' ')}`,
+      details: { contact, phone, message, query: detail || undefined },
+      riskLevel: 'high',
+      state: 'CONFIRMATION_REQUIRED',
+      requiresConfirmation: true,
+      confirmationPrompt,
+      createdAt: Date.now(),
+    };
   }
 
   private extractToolCall(text: string): ToolCallPayload | null {

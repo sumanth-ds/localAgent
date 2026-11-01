@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import * as FileSystem from 'expo-file-system/legacy';
 import { extractText as extractPdfText, isAvailable as isPdfExtractionAvailable } from '@paul_sizon/expo-pdf-text-extract';
+import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_EXTRACTED_CHARS = 12000;
@@ -76,13 +77,39 @@ function extractPlainText(bytes: Uint8Array, extension: string): string {
 }
 
 export async function extractDocumentText(uri: string, name: string, size?: number): Promise<string> {
-  if (size && size > MAX_FILE_BYTES) throw new Error('This file is over 20 MB. Choose a smaller document.');
+  const fileInfo = await FileSystem.getInfoAsync(uri);
+  if (!fileInfo.exists) throw new Error('The selected file is no longer available.');
+  const fileSize = size ?? fileInfo.size;
+  if (fileSize !== undefined && fileSize > MAX_FILE_BYTES) throw new Error('This file is over 20 MB. Choose a smaller document.');
   const extension = name.split('.').pop()?.toLowerCase() || '';
   if (extension === 'pdf') {
-    if (!isPdfExtractionAvailable()) throw new Error('PDF reading needs the installed app build. Please update or reinstall the app, then try again.');
-    const text = (await extractPdfText(uri)).trim();
-    if (!text) throw new Error('This PDF has no selectable text. Scanned or image-only PDFs need OCR, which is not enabled yet.');
+    let text = '';
+    if (isPdfExtractionAvailable()) text = (await extractPdfText(uri)).trim();
+    if (!text && ExpoAgentTools?.recognizePdfText) {
+      const result = JSON.parse(await ExpoAgentTools.recognizePdfText(uri)) as {
+        success: boolean; text?: string; message?: string; pageLimitReached?: boolean;
+      };
+      if (!result.success) throw new Error(result.message || 'Could not recognize text in this PDF.');
+      text = result.text?.trim() || '';
+      if (result.pageLimitReached) text += '\n\n[OCR stopped after the first 10 pages.]';
+    }
+    if (!text) {
+      throw new Error(isPdfExtractionAvailable()
+        ? 'This PDF contains no readable text and local OCR could not extract any.'
+        : 'PDF reading needs the installed Android app build with local OCR enabled.');
+    }
     return text.slice(0, MAX_EXTRACTED_CHARS);
+  }
+
+  if (['jpg', 'jpeg', 'png', 'webp', 'bmp', 'heic', 'heif'].includes(extension)) {
+    if (!ExpoAgentTools?.recognizeText) throw new Error('Local image OCR requires the installed Android app build.');
+    const result = JSON.parse(await ExpoAgentTools.recognizeText(uri)) as {
+      success: boolean; text?: string; message?: string;
+    };
+    if (!result.success) throw new Error(result.message || 'Could not recognize text in this image.');
+    const content = result.text?.trim() || '';
+    if (!content) throw new Error('No readable text was found in this image.');
+    return content.slice(0, MAX_EXTRACTED_CHARS);
   }
 
   const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
@@ -96,4 +123,4 @@ export async function extractDocumentText(uri: string, name: string, size?: numb
   return content.slice(0, MAX_EXTRACTED_CHARS);
 }
 
-export const SUPPORTED_DOCUMENT_FORMATS = 'PDF, Word, PowerPoint, Excel, OpenDocument, EPUB, TXT, Markdown, CSV, TSV, JSON, HTML, XML, RTF, YAML, INI, and LOG';
+export const SUPPORTED_DOCUMENT_FORMATS = 'PDF (including scanned pages), JPG, PNG, WebP, BMP, HEIC, Word, PowerPoint, Excel, OpenDocument, EPUB, TXT, Markdown, CSV, TSV, JSON, HTML, XML, RTF, YAML, INI, and LOG';

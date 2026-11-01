@@ -77,7 +77,7 @@ export class MemoryEngine {
   static extractAutoMemoryCandidates(text: string): AutoMemoryCandidate[] {
     const raw = text.trim();
     if (!raw || raw.length > 500) return [];
-    if (/\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record)\b/i.test(raw)) {
+    if (/\b(?:password|passcode|credit card|bank account|ssn|social security|diagnos(?:is|ed)|medical record|allerg(?:y|ies|ic)|medical condition|medication|prescription|my birthday|born on|years old|home address|street address|i live at|my address)\b/i.test(raw)) {
       return [];
     }
 

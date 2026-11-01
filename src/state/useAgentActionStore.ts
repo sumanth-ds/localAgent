@@ -1,25 +1,35 @@
 import { create } from 'zustand';
-import type { AgentActionPayload, ActionExecutionState } from '../types/agentControl';
+import type {
+  AgentActionPayload,
+  ActionExecutionState,
+  PendingActionExecutor,
+} from '../types/agentControl';
 import { IntentRouter } from '../engine/agent/IntentRouter';
+import { useBiometricAuthStore } from './useBiometricAuthStore';
 
 interface AgentActionState {
   pendingAction: AgentActionPayload | null;
+  pendingActionExecutor: PendingActionExecutor | null;
   activeAction: AgentActionPayload | null;
   actionHistory: AgentActionPayload[];
 
-  setPendingAction: (action: AgentActionPayload | null) => void;
+  setPendingAction: (action: AgentActionPayload | null, executor?: PendingActionExecutor) => void;
   setActiveAction: (action: AgentActionPayload | null) => void;
   updateActionState: (id: string, state: ActionExecutionState, errorMsg?: string) => void;
-  executePendingAction: () => Promise<boolean>;
-  cancelPendingAction: () => void;
+  executePendingAction: (actionId?: string) => Promise<boolean>;
+  cancelPendingAction: (actionId?: string) => void;
 }
 
 export const useAgentActionStore = create<AgentActionState>((set, get) => ({
   pendingAction: null,
+  pendingActionExecutor: null,
   activeAction: null,
   actionHistory: [],
 
-  setPendingAction: (action) => set({ pendingAction: action }),
+  setPendingAction: (action, executor) => set({
+    pendingAction: action,
+    pendingActionExecutor: action ? executor ?? null : null,
+  }),
   setActiveAction: (action) => set({ activeAction: action }),
 
   updateActionState: (id, state, errorMsg) => {
@@ -44,14 +54,36 @@ export const useAgentActionStore = create<AgentActionState>((set, get) => ({
     });
   },
 
-  executePendingAction: async () => {
+  executePendingAction: async (actionId) => {
     const action = get().pendingAction;
-    if (!action) return false;
+    if (!action || (actionId && action.id !== actionId)) return false;
+    const executor = get().pendingActionExecutor;
 
-    set({ activeAction: { ...action, state: 'EXECUTING' }, pendingAction: null });
+    set({
+      activeAction: { ...action, state: 'EXECUTING' },
+      pendingAction: null,
+      pendingActionExecutor: null,
+    });
 
-    const router = IntentRouter.getInstance();
-    const result = await router.executeAction(action, true);
+    let result: { success: boolean; message: string };
+    try {
+      if (useBiometricAuthStore.getState().isLocked &&
+          ['phone', 'sms', 'whatsapp'].includes(action.app)) {
+        result = {
+          success: false,
+          message: 'Biometric authentication is required before this action can continue.',
+        };
+      } else {
+        result = executor
+          ? await executor()
+          : await IntentRouter.getInstance().executeAction(action, true);
+      }
+    } catch (error) {
+      result = {
+        success: false,
+        message: error instanceof Error ? error.message : 'Action execution failed.',
+      };
+    }
 
     if (result.success) {
       set((s) => ({
@@ -71,11 +103,12 @@ export const useAgentActionStore = create<AgentActionState>((set, get) => ({
     }
   },
 
-  cancelPendingAction: () => {
+  cancelPendingAction: (actionId) => {
     const action = get().pendingAction;
-    if (action) {
+    if (action && (!actionId || action.id === actionId)) {
       set((s) => ({
         pendingAction: null,
+        pendingActionExecutor: null,
         activeAction: null,
         actionHistory: [{ ...action, state: 'FAILED' as const, errorMessage: 'Cancelled by user.' }, ...s.actionHistory],
       }));

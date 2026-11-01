@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Modal } from 'react-native';
 import { DesignTokens, useTheme } from '../../constants/DesignTokens';
 import type { ToolCallPayload } from '../../types/tools';
+import { AppButton } from './AppButton';
 
 interface ConfirmationModalProps {
   visible: boolean;
@@ -67,13 +68,18 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           </Text>
 
           <View style={styles.buttonRow}>
-            <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
-              <Text style={[styles.cancelText, { color: theme.textSecondary }]}>Cancel</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.confirmButton} onPress={onConfirm}>
-              <Text style={styles.confirmText}>Continue</Text>
-            </TouchableOpacity>
+            <AppButton
+              title="Cancel"
+              variant="secondary"
+              onPress={onCancel}
+              style={styles.button}
+            />
+            <AppButton
+              title="Continue"
+              variant="danger"
+              onPress={onConfirm}
+              style={styles.button}
+            />
           </View>
         </View>
       </View>
@@ -91,10 +97,8 @@ const styles = StyleSheet.create({
   },
   dialog: {
     width: '100%',
-    backgroundColor: DesignTokens.colors.surfaceElevated,
     borderRadius: 16,
     padding: 20,
-    borderColor: DesignTokens.colors.accentWarning,
     borderWidth: 1.5,
   },
   header: {
@@ -109,71 +113,41 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '800',
-    color: DesignTokens.colors.textPrimary,
   },
   description: {
     fontSize: 13,
-    color: DesignTokens.colors.textSecondary,
     lineHeight: 18,
     marginBottom: 14,
   },
   payloadBox: {
-    backgroundColor: DesignTokens.colors.surfaceDark,
     padding: 12,
     borderRadius: 8,
-    borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
     marginBottom: 14,
   },
   toolName: {
-    color: DesignTokens.colors.accentWarning,
     fontWeight: '700',
     fontSize: 13,
     marginBottom: 6,
   },
   params: {
-    color: DesignTokens.colors.textPrimary,
     fontFamily: 'monospace',
     fontSize: 11,
   },
   timerText: {
     textAlign: 'center',
     fontSize: 12,
-    color: DesignTokens.colors.textMuted,
     marginBottom: 16,
   },
   countdown: {
-    color: DesignTokens.colors.accentWarning,
     fontWeight: '700',
   },
   buttonRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  cancelButton: {
+  button: {
     flex: 1,
-    backgroundColor: DesignTokens.colors.surfaceDark,
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    borderColor: DesignTokens.colors.borderDark,
-    borderWidth: 1,
-  },
-  cancelText: {
-    color: DesignTokens.colors.textSecondary,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  confirmButton: {
-    flex: 1,
-    backgroundColor: DesignTokens.colors.accentDanger,
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  confirmText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
+    borderRadius: DesignTokens.borderRadius.md,
   },
 });

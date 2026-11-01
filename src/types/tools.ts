@@ -6,6 +6,7 @@ export interface ToolContext {
   sessionId: string;
   timestamp: number;
   isConfirmedByUser: boolean;
+  signal?: AbortSignal;
 }
 
 export interface AgentTool<TParams = any, TResult = any> {

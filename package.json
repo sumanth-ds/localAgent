@@ -12,7 +12,7 @@
     "build:preview": "eas build --profile preview --platform android",
     "build:prod": "eas build --profile production --platform android",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "test": "node --import tsx --test tests/memory.test.ts tests/security.test.ts && node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs"
+    "test": "node --import tsx --test tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts && node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs"
   },
   "dependencies": {
     "@paul_sizon/expo-pdf-text-extract": "^1.0.1",

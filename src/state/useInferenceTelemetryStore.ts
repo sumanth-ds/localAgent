@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { HardwareAccelerationType } from '../engine/ai/HardwareAccelerationDetector';
+import { calculatePercentile } from '../engine/ai/LatencyMetrics';
 
 export interface BackendBenchmarkRecord {
   backend: HardwareAccelerationType;
@@ -20,6 +21,10 @@ interface InferenceTelemetryStore {
   lastTtftMs: number | null;
   lastTokensPerSecond: number | null;
   lastInferenceDurationMs: number | null;
+  recentAgentTurnDurationsMs: number[];
+  agentTurnP50Ms: number | null;
+  agentTurnP95Ms: number | null;
+  agentTurnCount: number;
   totalTokensGenerated: number;
   totalInferenceCount: number;
   successfulInferenceCount: number;
@@ -40,6 +45,7 @@ interface InferenceTelemetryStore {
     tokensCount: number
   ) => void;
   recordFallback: (fromBackend: string, toBackend: string, reason: string) => void;
+  recordAgentTurnDuration: (durationMs: number) => void;
   setBenchmarkResults: (
     results: Record<string, BackendBenchmarkRecord>,
     fastest: HardwareAccelerationType
@@ -54,6 +60,10 @@ export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) 
   lastTtftMs: null,
   lastTokensPerSecond: null,
   lastInferenceDurationMs: null,
+  recentAgentTurnDurationsMs: [],
+  agentTurnP50Ms: null,
+  agentTurnP95Ms: null,
+  agentTurnCount: 0,
   totalTokensGenerated: 0,
   totalInferenceCount: 0,
   successfulInferenceCount: 0,
@@ -83,6 +93,18 @@ export const useInferenceTelemetryStore = create<InferenceTelemetryStore>((set) 
       fallbackCount: state.fallbackCount + 1,
       lastFallbackReason: `${fromBackend} -> ${toBackend}: ${reason}`,
     })),
+
+  recordAgentTurnDuration: (durationMs) =>
+    set((state) => {
+      if (!Number.isFinite(durationMs) || durationMs < 0) return state;
+      const recentAgentTurnDurationsMs = [...state.recentAgentTurnDurationsMs, Math.round(durationMs)].slice(-200);
+      return {
+        recentAgentTurnDurationsMs,
+        agentTurnP50Ms: calculatePercentile(recentAgentTurnDurationsMs, 0.5),
+        agentTurnP95Ms: calculatePercentile(recentAgentTurnDurationsMs, 0.95),
+        agentTurnCount: state.agentTurnCount + 1,
+      };
+    }),
 
   setBenchmarkResults: (benchmarks, fastest) =>
     set({
