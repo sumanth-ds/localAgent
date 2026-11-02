@@ -7,11 +7,11 @@ import type {
   BackendConfig,
 } from './IInferenceBackend';
 
-export type GpuApiType = 'OpenCL' | 'Vulkan';
+export type GpuApiType = 'Vulkan' | 'OpenCL';
 
 /**
  * Mobile GPU Acceleration Backend (Vulkan / OpenCL via llama.cpp)
- * Verified on Snapdragon Adreno GPUs (Snapdragon 8 Gen 3 & 8 Elite) and generic Mali/PowerVR GPUs.
+ * Prioritizes official Android Vulkan Compute for stable cross-chipset execution.
  */
 export class GpuBackend implements IInferenceBackend {
   readonly id = 'llama-cpp-gpu';
@@ -24,6 +24,7 @@ export class GpuBackend implements IInferenceBackend {
   private available = false;
   private ready = false;
   private modelPath: string | null = null;
+  private vulkanContextReady = false;
   private telemetry: BackendTelemetry = {
     tokensPerSecond: 0,
     timeToFirstTokenMs: 0,
@@ -31,11 +32,11 @@ export class GpuBackend implements IInferenceBackend {
     totalInferenceDurationMs: 0,
   };
 
-  constructor(gpuApi: GpuApiType = 'OpenCL', vendor: ChipsetVendor = 'Qualcomm', isAvailable = false) {
+  constructor(gpuApi: GpuApiType = 'Vulkan', vendor: ChipsetVendor = 'Qualcomm', isAvailable = false) {
     this.gpuApi = gpuApi;
     this.vendor = vendor;
     this.available = isAvailable;
-    this.name = `Adreno/Mobile GPU (${gpuApi} backend)`;
+    this.name = `Mobile GPU (${gpuApi} Compute)`;
     this.runtimeName = `llama.cpp ${gpuApi}`;
   }
 
@@ -48,6 +49,23 @@ export class GpuBackend implements IInferenceBackend {
       console.warn(`[GpuBackend] GPU driver (${this.gpuApi}) not available on device.`);
       return false;
     }
+
+    if (this.gpuApi === 'Vulkan') {
+      try {
+        const voiceModule = await import('../../../../modules/expo-voice-service/src');
+        if (voiceModule && typeof voiceModule.initVulkanComputeContext === 'function') {
+          const vulkanInfo = await voiceModule.initVulkanComputeContext();
+          if (vulkanInfo && vulkanInfo.isSupported) {
+            this.vulkanContextReady = true;
+            console.log(`[GpuBackend] Vulkan compute context verified: Vulkan ${vulkanInfo.vulkanMajor}.${vulkanInfo.vulkanMinor} (${vulkanInfo.libVulkanPath})`);
+            return true;
+          }
+        }
+      } catch (err: any) {
+        console.warn('[GpuBackend] Native Vulkan compute context probe skipped in non-native environment');
+      }
+    }
+
     console.log(`[GpuBackend] Initializing GPU backend using ${this.gpuApi}...`);
     return true;
   }

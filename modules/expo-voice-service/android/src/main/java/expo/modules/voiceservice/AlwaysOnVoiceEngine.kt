@@ -202,18 +202,22 @@ class AlwaysOnVoiceEngine(
         } else {
             preprocessedBuffer.copyOfRange(0, readCount)
         }
-        stream.acceptWaveform(exactWaveform, sampleRate = config.sampleRate)
 
         var keywordMatched = false
+        try {
+            stream.acceptWaveform(exactWaveform, sampleRate = config.sampleRate)
 
-        while (kws.isReady(stream)) {
-            kws.decode(stream)
-            val result = kws.getResult(stream)
-            if (result.keyword.isNotBlank()) {
-                keywordMatched = true
-                kws.reset(stream)
-                break
+            while (kws.isReady(stream)) {
+                kws.decode(stream)
+                val result = kws.getResult(stream)
+                if (result.keyword.isNotBlank()) {
+                    keywordMatched = true
+                    kws.reset(stream)
+                    break
+                }
             }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Sherpa-ONNX spotter cycle exception: ${e.message}")
         }
 
         // If in post-wake cooldown, suppress re-activation

@@ -360,7 +360,7 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
         </SettingsSection>
 
         {/* GPU Backend */}
-        <SettingsSection title="GPU Acceleration (OpenCL)">
+        <SettingsSection title="GPU Acceleration (Vulkan Compute)">
           <SettingsRow
             icon="zap"
             title="Adreno / Mali / PowerVR"

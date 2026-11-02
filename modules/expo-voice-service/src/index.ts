@@ -25,5 +25,13 @@ export async function hashFileSha256(path: string): Promise<string | null> {
   return NativeModule.hashFileSha256(path);
 }
 
+/**
+ * Initializes and validates the Android Vulkan Compute context.
+ */
+export async function initVulkanComputeContext(): Promise<VulkanComputeContextInfo | null> {
+  if (!NativeModule?.initVulkanComputeContext) return null;
+  return NativeModule.initVulkanComputeContext();
+}
+
 export { eventEmitter };
 export default NativeModule;

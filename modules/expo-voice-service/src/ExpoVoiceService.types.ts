@@ -79,6 +79,15 @@ export interface WakeModelMetadataContract {
   backend: string;
 }
 
+export interface VulkanComputeContextInfo {
+  isSupported: boolean;
+  vulkanMajor: number;
+  vulkanMinor: number;
+  vulkanComputeSupported: boolean;
+  libVulkanPath: string;
+  status: string;
+}
+
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
   isWakeWordDetectionRunning?(): Promise<boolean>;
@@ -108,6 +117,7 @@ export interface ExpoVoiceServiceModuleContract {
   getDeviceHardwareInfo?(): Promise<NativeDeviceHardwareInfo>;
   getRuntimeConditions?(): Promise<NativeRuntimeConditions>;
   sendOverlayResponse?(response: string): Promise<boolean>;
+  initVulkanComputeContext?(): Promise<VulkanComputeContextInfo>;
   /** Streams the file through the native SHA-256 implementation. */
   hashFileSha256?(uri: string): Promise<string>;
   addListener(eventName: string, listener: (event: any) => void): { remove: () => void };

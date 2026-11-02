@@ -45,7 +45,7 @@ export class BackendDownloadManager {
   private static readonly BACKEND_PACKAGES: Record<BackendType, BackendPackage> = {
     GPU: {
       type: 'GPU',
-      name: 'GPU Backend (OpenCL)',
+      name: 'GPU Backend (Vulkan Compute)',
       fileName: 'llama-rn-gpu.tar.gz',
       downloadUrl: 'https://github.com/paul-sizon/expo-local-ai/releases/download/gpu-backend/llama-rn-gpu.tar.gz',
       version: '1.0.0',

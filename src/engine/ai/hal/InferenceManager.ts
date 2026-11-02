@@ -41,7 +41,7 @@ export class InferenceManager {
   private registerDefaultBackends() {
     this.registerBackend(new QualcommNpuBackend(false));
     this.registerBackend(new MediaTekNeuroPilotBackend(false));
-    this.registerBackend(new GpuBackend('OpenCL', 'Qualcomm', false));
+    this.registerBackend(new GpuBackend('Vulkan', 'Qualcomm', false));
     this.registerBackend(new CpuBackend(false));
   }
 
@@ -61,7 +61,7 @@ export class InferenceManager {
 
     const gpu = this.getBackend('llama-cpp-gpu') as GpuBackend | undefined;
     if (gpu) {
-      gpu.setHardwareAvailable(detection.hasOpenClGpu || detection.hasVulkanGpu);
+      gpu.setHardwareAvailable(detection.hasVulkanGpu || detection.hasOpenClGpu);
     }
 
     const cpu = this.getBackend('llama-cpp-cpu') as CpuBackend | undefined;

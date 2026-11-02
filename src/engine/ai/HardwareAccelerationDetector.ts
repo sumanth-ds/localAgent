@@ -97,60 +97,14 @@ export class HardwareAccelerationDetector {
     let hasNpuDevice = hexagonDevices.length > 0;
     let detectedGpuName = gpuDevices[0]?.deviceName;
 
-    // Fallback detection: If llama.rn didn't detect GPU/NPU, check device info
-    if (!hasGpuDevice && hwProfile.physicalGpuName) {
-      const gpuNameLower = hwProfile.physicalGpuName.toLowerCase();
-      const matchedPattern = KNOWN_GPU_PATTERNS.find(pattern => gpuNameLower.includes(pattern));
-      hasGpuDevice = KNOWN_GPU_PATTERNS.some(pattern => gpuNameLower.includes(pattern));
-      console.log('[HardwareAccelerationDetector] Fallback GPU detection:', {
-        physicalGpuName: hwProfile.physicalGpuName,
-        matchedPattern,
-        hasGpuDevice
-      });
-      
-      if (hasGpuDevice && !detectedGpuName) {
-        detectedGpuName = hwProfile.physicalGpuName;
-        // Add synthetic device for backend selection
-        gpuDevices = [{
-          backend: 'opencl',
-          deviceName: hwProfile.physicalGpuName,
-          type: 'gpu',
-          maxMemorySize: 0,
-        }];
-        console.log('[HardwareAccelerationDetector] Added synthetic GPU device:', detectedGpuName);
-      }
+    // Physical GPU and NPU hardware profiling
+    if (hwProfile.physicalGpuName && !detectedGpuName) {
+      detectedGpuName = hwProfile.physicalGpuName;
     }
 
-    // Android universally has mobile GPU (Adreno / Mali) capable of OpenCL / Vulkan
-    if (!hasGpuDevice && Platform.OS === 'android') {
-      hasGpuDevice = true;
-      if (!detectedGpuName) {
-        detectedGpuName = hwProfile.deviceBrand ? `${hwProfile.deviceBrand} GPU (Adreno/Mali)` : 'Mobile GPU (OpenCL)';
-      }
-      gpuDevices = [{
-        backend: 'opencl',
-        deviceName: detectedGpuName,
-        type: 'gpu',
-        maxMemorySize: 0,
-      }];
-    }
-
-    // Check for NPU in device info (e.g., Qualcomm Snapdragon with Hexagon)
-    if (!hasNpuDevice && hwProfile.socModel) {
-      const socLower = hwProfile.socModel.toLowerCase();
-      // Qualcomm Snapdragon chips typically have Hexagon NPU
-      const hasQualcommNpu = socLower.includes('snapdragon') && 
-        /\d{4,}/.test(hwProfile.socModel); // e.g., Snapdragon 8 Gen 2
-      hasNpuDevice = hasQualcommNpu || KNOWN_NPU_PATTERNS.some(pattern => socLower.includes(pattern));
-      if (hasNpuDevice && hexagonDevices.length === 0) {
-        hexagonDevices = [{
-          backend: 'htp',
-          deviceName: 'Qualcomm Hexagon NPU',
-          type: 'npu',
-          maxMemorySize: 0,
-        }];
-      }
-    }
+    // A GPU or NPU backend is ONLY marked available if the native llama runtime
+    // actively loaded and reported the device, or if a dynamic accelerator module is installed.
+    // This prevents startup retry latency on devices without verified GPU drivers.
 
     // Check if GPU/NPU backend has been downloaded/installed into app storage
     try {

@@ -89,10 +89,10 @@ export class ChipsetHardwareDetector {
       recommendedRuntime = 'GenieX';
     } else if (hasMediaTekNeuroPilot) {
       recommendedRuntime = 'NeuroPilot';
-    } else if (hasOpenClGpu) {
-      recommendedRuntime = 'llama.cpp OpenCL';
     } else if (hasVulkanGpu) {
       recommendedRuntime = 'llama.cpp Vulkan';
+    } else if (hasOpenClGpu) {
+      recommendedRuntime = 'llama.cpp OpenCL';
     }
 
     const socSummary = profile.socModel || (isQualcomm ? 'Qualcomm Snapdragon' : isMediaTek ? 'MediaTek Dimensity' : 'Mobile SoC');

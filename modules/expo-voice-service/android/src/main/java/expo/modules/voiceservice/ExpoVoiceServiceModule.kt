@@ -9,6 +9,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
@@ -695,6 +696,42 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     }
                 }
             }, "expo-model-sha256").start()
+        }
+
+        AsyncFunction("initVulkanComputeContext") {
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "isSupported" to false,
+                "vulkanMajor" to 0,
+                "vulkanMinor" to 0,
+                "vulkanComputeSupported" to false,
+                "libVulkanPath" to "",
+                "status" to "NO_CONTEXT"
+            )
+            val pm = context.packageManager
+            val vulkanFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                pm.systemAvailableFeatures.find { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION }
+            } else null
+            val vulkanVersionInt = vulkanFeature?.version ?: 0
+            val vulkanMajor = (vulkanVersionInt shr 22) and 0x3FF
+            val vulkanMinor = (vulkanVersionInt shr 12) and 0x3FF
+            val hasVulkanCompute = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_COMPUTE, 0)
+            } else false
+            val libVulkan64 = File("/system/lib64/libvulkan.so")
+            val libVulkan32 = File("/system/lib/libvulkan.so")
+            val libVulkanExists = libVulkan64.exists() || libVulkan32.exists()
+            val libPath = if (libVulkan64.exists()) "/system/lib64/libvulkan.so" else if (libVulkan32.exists()) "/system/lib/libvulkan.so" else ""
+
+            val isReady = vulkanMajor >= 1 && (vulkanMinor >= 1 || vulkanMajor > 1) && libVulkanExists
+
+            mapOf(
+                "isSupported" to isReady,
+                "vulkanMajor" to vulkanMajor,
+                "vulkanMinor" to vulkanMinor,
+                "vulkanComputeSupported" to (hasVulkanCompute || isReady),
+                "libVulkanPath" to libPath,
+                "status" to if (isReady) "VULKAN_COMPUTE_INITIALIZED" else "VULKAN_UNSUPPORTED"
+            )
         }
     }
 
