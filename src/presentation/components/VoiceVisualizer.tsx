@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated, Easing } from 'react-native';
+import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
 import { useTheme } from '../../constants/DesignTokens';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 
@@ -315,13 +316,13 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({
         ]}
       />
 
-      {/* Central Solid AI Core Orb */}
+      {/* Central Solid AI Core Orb matching Siri aesthetic */}
       <Animated.View
         style={[
           styles.coreOrb,
           {
-            backgroundColor: colors.core,
-            shadowColor: colors.core,
+            backgroundColor: 'transparent',
+            shadowColor: '#EC4899',
             transform: [
               {
                 scale:
@@ -335,7 +336,18 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({
           },
         ]}
       >
-        <View style={styles.innerHighlight} />
+        <Svg width={96} height={96} viewBox="0 0 96 96">
+          <Defs>
+            <RadialGradient id="siriOrbGrad" cx="45%" cy="38%" rx="52%" ry="52%" fx="42%" fy="35%">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+              <Stop offset="26%" stopColor="#00E5FF" stopOpacity="0.95" />
+              <Stop offset="55%" stopColor="#EC4899" stopOpacity="0.95" />
+              <Stop offset="80%" stopColor="#8B5CF6" stopOpacity="0.9" />
+              <Stop offset="100%" stopColor="#312E81" stopOpacity="0.88" />
+            </RadialGradient>
+          </Defs>
+          <Circle cx="48" cy="48" r="48" fill="url(#siriOrbGrad)" />
+        </Svg>
       </Animated.View>
 
       {/* Audio Reactive Waveform Bars (Active when Listening) */}

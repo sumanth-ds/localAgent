@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Settings,
   ArrowLeft,
+  ArrowUp,
   Volume2,
   VolumeX,
   Play,
@@ -109,6 +110,8 @@ export type IconName =
   | 'battery-charging'
   | 'circle'
   | 'arrow-left'
+  | 'arrow-up'
+  | 'arrow-upward'
   | 'trash-2'
   | 'youtube'
   | 'music'
@@ -234,6 +237,9 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <Circle size={size} color={color} strokeWidth={strokeWidth} />;
     case 'arrow-left':
       return <ArrowLeft size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'arrow-up':
+    case 'arrow-upward':
+      return <ArrowUp size={size} color={color} strokeWidth={strokeWidth} />;
     case 'trash-2':
       return <Trash2 size={size} color={color} strokeWidth={strokeWidth} />;
     case 'youtube':

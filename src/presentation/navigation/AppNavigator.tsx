@@ -146,12 +146,16 @@ export const AppNavigator: React.FC = () => {
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', (event) => {
-      Keyboard.scheduleLayoutAnimation(event);
+      if (Platform.OS === 'ios') {
+        Keyboard.scheduleLayoutAnimation(event);
+      }
       setKeyboardHeight(event.endCoordinates.height);
       setKeyboardVisible(true);
     });
     const hide = Keyboard.addListener('keyboardDidHide', (event) => {
-      Keyboard.scheduleLayoutAnimation(event);
+      if (Platform.OS === 'ios') {
+        Keyboard.scheduleLayoutAnimation(event);
+      }
       setKeyboardHeight(0);
       setKeyboardVisible(false);
     });
@@ -321,6 +325,8 @@ export const AppNavigator: React.FC = () => {
                 keyboardHeight={keyboardHeight}
                 onKeyboardVisibilityChange={setKeyboardVisible}
                 wakeInvocationKey={wakeInvocationKey}
+                activeTab={activeTab}
+                onTabChange={handleTabChange}
               />
             </View>
             <View style={[styles.tabScreen, { width: screenWidth }]}>
@@ -333,14 +339,14 @@ export const AppNavigator: React.FC = () => {
                 wakeDetectorActive={wakeDetectorActive}
                 onArmWakeDetector={armWakeDetector}
                 onPauseWakeDetector={pauseWakeDetector}
+                onTabChange={handleTabChange}
               />
             </View>
             <View style={[styles.tabScreen, { width: screenWidth }]}>
-              <SettingsScreen />
+              <SettingsScreen onBackToChat={() => handleTabChange('chat')} />
             </View>
           </Animated.View>
         </View>
-        <ModernBottomNav activeTab={activeTab} onTabChange={handleTabChange} visible={!keyboardVisible} />
       </SafeAreaView>
     </AppLockGate>
   );

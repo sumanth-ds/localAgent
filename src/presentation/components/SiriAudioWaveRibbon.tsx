@@ -1,0 +1,132 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
+import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import type { ConversationStatus } from '../../types/voice';
+
+interface SiriAudioWaveRibbonProps {
+  status: ConversationStatus;
+}
+
+export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status }) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const width = Math.min(windowWidth - 32, 380);
+  const height = 90;
+  const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
+
+  const phaseRef = useRef(0);
+  const [, setTick] = useState(0);
+
+  const isSpeaking = status === 'SPEAKING';
+  const isListening = status === 'LISTENING';
+  const isActive = isSpeaking || isListening;
+
+  const targetAmp = isActive ? Math.min(36, Math.max(18, storeRms * 1.5)) : 14;
+
+  useEffect(() => {
+    let animId: number;
+    const animate = () => {
+      phaseRef.current += isActive ? 0.08 : 0.035;
+      setTick((t) => (t + 1) % 1000);
+      animId = requestAnimationFrame(animate);
+    };
+    animId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(animId);
+  }, [isActive]);
+
+  const generateWavePath = (
+    phaseOffset: number,
+    freq: number,
+    amp: number,
+    centerOffsetY: number = 0
+  ) => {
+    const centerY = height / 2 + centerOffsetY;
+    const points: string[] = [];
+    const steps = 40;
+    const stepSize = width / steps;
+
+    for (let i = 0; i <= steps; i++) {
+      const x = i * stepSize;
+      // Envelope to taper at ends
+      const envelope = Math.sin((i / steps) * Math.PI);
+      const y =
+        centerY +
+        Math.sin((x * freq) / width + phaseRef.current + phaseOffset) *
+          amp *
+          envelope;
+      if (i === 0) {
+        points.push(`M ${x} ${y}`);
+      } else {
+        points.push(`L ${x} ${y}`);
+      }
+    }
+
+    // Close the ribbon downwards for filled gradient ribbon
+    for (let i = steps; i >= 0; i--) {
+      const x = i * stepSize;
+      const envelope = Math.sin((i / steps) * Math.PI);
+      const y =
+        centerY -
+        Math.sin((x * freq * 1.2) / width + phaseRef.current + phaseOffset + 0.8) *
+          (amp * 0.7) *
+          envelope;
+      points.push(`L ${x} ${y}`);
+    }
+    points.push('Z');
+    return points.join(' ');
+  };
+
+  const path1 = generateWavePath(0, 14, targetAmp, -2);
+  const path2 = generateWavePath(1.5, 18, targetAmp * 0.85, 2);
+  const path3 = generateWavePath(3.2, 12, targetAmp * 0.95, 0);
+
+  return (
+    <View style={styles.container}>
+      <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        <Defs>
+          <LinearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="0%">
+            <Stop offset="0%" stopColor="#00E5FF" stopOpacity="0" />
+            <Stop offset="25%" stopColor="#00E5FF" stopOpacity="0.85" />
+            <Stop offset="60%" stopColor="#3B82F6" stopOpacity="0.9" />
+            <Stop offset="85%" stopColor="#818CF8" stopOpacity="0.8" />
+            <Stop offset="100%" stopColor="#818CF8" stopOpacity="0" />
+          </LinearGradient>
+
+          <LinearGradient id="magentaPink" x1="0%" y1="0%" x2="100%" y2="0%">
+            <Stop offset="0%" stopColor="#EC4899" stopOpacity="0" />
+            <Stop offset="20%" stopColor="#F43F5E" stopOpacity="0.8" />
+            <Stop offset="50%" stopColor="#EC4899" stopOpacity="0.95" />
+            <Stop offset="80%" stopColor="#D946EF" stopOpacity="0.85" />
+            <Stop offset="100%" stopColor="#D946EF" stopOpacity="0" />
+          </LinearGradient>
+
+          <LinearGradient id="violetTeal" x1="0%" y1="0%" x2="100%" y2="0%">
+            <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0" />
+            <Stop offset="30%" stopColor="#A855F7" stopOpacity="0.85" />
+            <Stop offset="65%" stopColor="#6366F1" stopOpacity="0.9" />
+            <Stop offset="85%" stopColor="#38BDF8" stopOpacity="0.8" />
+            <Stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+          </LinearGradient>
+        </Defs>
+
+        {/* Layer 1: Cyan/Blue wave */}
+        <Path d={path1} fill="url(#cyanBlue)" opacity={0.75} />
+
+        {/* Layer 2: Magenta/Pink wave */}
+        <Path d={path2} fill="url(#magentaPink)" opacity={0.7} />
+
+        {/* Layer 3: Violet/Teal wave */}
+        <Path d={path3} fill="url(#violetTeal)" opacity={0.85} />
+      </Svg>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 90,
+  },
+});

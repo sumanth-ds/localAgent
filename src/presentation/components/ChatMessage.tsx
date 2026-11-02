@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
@@ -31,14 +31,16 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   return (
     <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
       <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
-        {!isUser && message.text.trim().length > 0 ? (
+        {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
           <View style={styles.assistantMetaRow}>
             <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
             <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
             {message.inferenceBackend ? (
               <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
             ) : null}
-            {!message.isStreaming ? <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
+            {!message.isStreaming && message.timestamp ? (
+              <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text>
+            ) : null}
           </View>
         ) : null}
         {/* 1. Inline Tool Execution Cards (along with chat flow) */}
@@ -99,12 +101,34 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                       borderColor: theme.isDark ? '#343943' : '#C7D2FE',
                     },
                   ]
-                : [styles.assistantBubble, message.isError && { backgroundColor: theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2', borderColor: theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA' }],
+                : [
+                    styles.assistantBubble,
+                    {
+                      backgroundColor: message.isError
+                        ? (theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2')
+                        : (theme.isDark ? '#141824' : '#EEF4FB'),
+                      borderColor: message.isError
+                        ? (theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA')
+                        : (theme.isDark ? '#232A3B' : '#DBEAFE'),
+                    },
+                  ],
             ]}
           >
-            <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
-            {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
-            {isUser && !message.isStreaming ? <Text style={[styles.userTimestamp, { color: theme.textMuted }]}>{message.timestamp}</Text> : null}
+            {isUser ? (
+              <Text style={[styles.userMessageText, { color: messageColor }]}>
+                {message.text}
+              </Text>
+            ) : message.isStreaming && !message.text.trim() ? (
+              <View style={styles.thinkingContainer}>
+                <ActivityIndicator size="small" color={theme.accentPrimary} style={{ marginRight: 8 }} />
+                <Text style={[styles.thinkingText, { color: theme.textSecondary }]}>Thinking…</Text>
+              </View>
+            ) : (
+              <>
+                <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
+                {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
+              </>
+            )}
           </View>
         )}
         {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
@@ -221,25 +245,23 @@ function renderInline(text: string, color: string, theme: MessageTheme): React.R
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginVertical: DesignTokens.spacing.md,
-    paddingHorizontal: DesignTokens.spacing.lg,
-    flexDirection: 'row',
+    marginVertical: 6,
+    paddingHorizontal: DesignTokens.spacing.md,
+    width: '100%',
   },
   userWrapper: {
-    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
   },
   assistantWrapper: {
-    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
   },
   container: {
-    maxWidth: '100%',
+    maxWidth: '85%',
   },
   userContainer: {
     alignItems: 'flex-end',
-    maxWidth: '88%',
   },
   assistantContainer: {
-    flex: 1,
     width: '100%',
     alignItems: 'flex-start',
   },
@@ -276,25 +298,32 @@ const styles = StyleSheet.create({
   attachmentName: { fontSize: 12, fontWeight: '600' },
   attachmentMeta: { fontSize: 10, marginTop: 3 },
   bubble: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 20,
     borderWidth: 1,
   },
   userBubble: {
-    borderBottomRightRadius: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 4,
   },
   assistantBubble: {
-    width: '100%',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderTopLeftRadius: 5,
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-    borderWidth: 1,
+    maxWidth: '100%',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 20,
+    borderTopLeftRadius: 6,
   },
-  formattedContent: { width: '100%' },
+  thinkingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 3,
+    paddingHorizontal: 4,
+  },
+  thinkingText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  formattedContent: { maxWidth: '100%' },
   messageText: {
     ...Typography.body,
     letterSpacing: 0,
@@ -308,7 +337,16 @@ const styles = StyleSheet.create({
   codeBlock: { width: '100%', padding: 11, borderRadius: 10, borderWidth: 1, marginVertical: 5 },
   codeText: { fontSize: 12, lineHeight: 18, fontFamily: 'monospace' },
   streamingCursor: { fontSize: 16, marginTop: 2 },
-  userTimestamp: { alignSelf: 'flex-end', marginTop: 4, fontSize: 10,
+  userMessageText: {
+    ...Typography.body,
+    letterSpacing: 0,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  userTimestamp: {
+    alignSelf: 'flex-end',
+    marginTop: 4,
+    fontSize: 10,
   },
   expandButton: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
   expandText: { fontSize: 13, fontWeight: '700' },

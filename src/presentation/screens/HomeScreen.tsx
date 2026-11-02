@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { AppIcon } from '../components/AppIcon';
 import { AgentActionCard } from '../components/AgentActionCard';
+import { SiriAudioWaveRibbon } from '../components/SiriAudioWaveRibbon';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
@@ -15,7 +16,27 @@ import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens
 
 const orchestrator = new AIOrchestrator();
 
-export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: number; assistantTranscript?: string; onAssistantInvocationHandled?: () => void; wakeInvocationKey?: number; wakeDetectorActive?: boolean; onArmWakeDetector?: () => Promise<boolean>; onPauseWakeDetector?: () => Promise<void> }> = ({ active = true, assistantInvocationKey = 0, assistantTranscript = '', onAssistantInvocationHandled, wakeInvocationKey = 0, wakeDetectorActive = false, onArmWakeDetector, onPauseWakeDetector }) => {
+export const HomeScreen: React.FC<{
+  active?: boolean;
+  assistantInvocationKey?: number;
+  assistantTranscript?: string;
+  onAssistantInvocationHandled?: () => void;
+  wakeInvocationKey?: number;
+  wakeDetectorActive?: boolean;
+  onArmWakeDetector?: () => Promise<boolean>;
+  onPauseWakeDetector?: () => Promise<void>;
+  onTabChange?: (tab: 'chat' | 'voice' | 'settings') => void;
+}> = ({
+  active = true,
+  assistantInvocationKey = 0,
+  assistantTranscript = '',
+  onAssistantInvocationHandled,
+  wakeInvocationKey = 0,
+  wakeDetectorActive = false,
+  onArmWakeDetector,
+  onPauseWakeDetector,
+  onTabChange,
+}) => {
   const theme = useTheme();
 
   const status = useVoiceSessionStore((s) => s.status);
@@ -283,6 +304,16 @@ export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: n
     return () => clearTimeout(timer);
   }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled]);
 
+  const handleSuggestionPrompt = useCallback((displayLabel: string, promptText: string) => {
+    useConversationStore.getState().addMessage({ sender: 'user', text: displayLabel });
+    useVoiceSessionStore.getState().setStatus('THINKING');
+    useVoiceSessionStore.getState().setStreamingResponse('Thinking locally…');
+    void orchestrator.processUtterance(promptText, false, true).then((reply) => {
+      useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+      if (reply.startsWith('Error:')) useVoiceSessionStore.getState().setError(reply);
+    });
+  }, []);
+
   useEffect(() => {
     if (!wakeInvocationKey) return;
     useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
@@ -376,11 +407,27 @@ export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: n
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      <ScreenHeader
-        title="Voice"
-        subtitle="Hands-free private assistant"
-        showPrivacyBadge={true}
-      />
+      {/* Top Left Close ⓧ Button matching photo */}
+      <View style={styles.topHeaderBar}>
+        <TouchableOpacity
+          style={[
+            styles.closeButton,
+            {
+              backgroundColor: theme.isDark ? '#1C202C' : '#EFF2F6',
+              borderColor: theme.border,
+            },
+          ]}
+          onPress={() => onTabChange?.('chat')}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Close voice mode"
+        >
+          <Text style={[styles.closeText, { color: theme.textSecondary }]}>Close</Text>
+          <View style={[styles.closeIconCircle, { backgroundColor: theme.isDark ? '#2D3448' : '#DDE3EA' }]}>
+            <AppIcon name="close" size={10} color={theme.textPrimary} />
+          </View>
+        </TouchableOpacity>
+      </View>
 
       <ScrollView
         style={styles.scroll}
@@ -398,61 +445,58 @@ export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: n
             <VoiceOrb status={status} wakeWordEnabled={wakeWordEnabled} />
           </TouchableOpacity>
 
-          {/* Real-time Microphone Privacy Indicator */}
-          <View
-            style={[
-              styles.micPrivacyBadge,
-              {
-                backgroundColor:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' || wakeDetectorActive
-                    ? theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.10)'
-                    : theme.surfaceElevated,
-                borderColor:
-                  status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.cardBorder,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.micDot,
-                {
-                  backgroundColor:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.textMuted,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.micPrivacyText,
-                {
-                  color:
-                    status === 'LISTENING' || status === 'WAKE_DETECTED' ? theme.accentDanger : wakeDetectorActive ? theme.accentSecondary : theme.textSecondary,
-                },
-              ]}
-            >
-              {status === 'LISTENING' || status === 'WAKE_DETECTED'
-                ? '● Microphone active (Android speech service)'
-                : wakeDetectorActive ? '● Listening for Hey Agent on-device' : 'Microphone inactive'}
-            </Text>
-          </View>
-
-          <Text style={[styles.statusTitle, { color: theme.textPrimary }]}>
-            {getStatusLabel()}
+          <Text style={[styles.voiceTitle, { color: theme.textPrimary }]}>
+            Voice Assistant
           </Text>
 
-          <Text style={[styles.hintSubtitle, { color: theme.textSecondary }]}>
-            {getHintLabel()}
+          <Text style={[styles.voiceSubtitle, { color: theme.textSecondary }]}>
+            {status === 'LISTENING'
+              ? 'Listening… tap to finish'
+              : status === 'SPEAKING'
+              ? 'Speaking… tap to interrupt'
+              : status === 'THINKING'
+              ? 'Thinking…'
+              : 'Say "Hey Agent" or tap the screen to talk'}
           </Text>
 
-          {wakeWordEnabled && !wakeDetectorActive && status === 'IDLE' && (
+          {/* Prompt Suggestion Chips matching photo */}
+          <View style={styles.suggestionRow}>
             <TouchableOpacity
-              style={[styles.rearmButton, { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder }]}
-              onPress={async () => { await armWakeDetectorRef.current?.(); }}
-              accessibilityLabel="Arm Hey Agent wake phrase"
+              style={[
+                styles.suggestionChip,
+                {
+                  backgroundColor: theme.isDark ? '#161B26' : '#F1F4F9',
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => {
+                handleSuggestionPrompt('Ask about science', 'Explain an interesting fact about science in one simple sentence.');
+              }}
+              activeOpacity={0.75}
             >
-              <Text style={[styles.rearmButtonText, { color: theme.accentPrimary }]}>Arm wake phrase</Text>
+              <Text style={[styles.suggestionChipText, { color: theme.textPrimary }]}>
+                Ask about science
+              </Text>
             </TouchableOpacity>
-          )}
+
+            <TouchableOpacity
+              style={[
+                styles.suggestionChip,
+                {
+                  backgroundColor: theme.isDark ? '#161B26' : '#F1F4F9',
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => {
+                handleSuggestionPrompt('Tell me a story', 'Tell me a short two-sentence imaginative story.');
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.suggestionChipText, { color: theme.textPrimary }]}>
+                Tell me a story
+              </Text>
+            </TouchableOpacity>
+          </View>
 
           {/* Transcript / Spoken Response Area */}
           {(streamingResponse || error) && (
@@ -494,33 +538,16 @@ export const HomeScreen: React.FC<{ active?: boolean; assistantInvocationKey?: n
           )}
         </View>
 
-        {/* Privacy Assurance Footnote */}
-        <View style={styles.privacyFootnote}>
-          <AppIcon name="shield" size={14} color={theme.accentSecondary} />
-          <Text style={[styles.privacyFootnoteText, { color: theme.textMuted }]}>
-            Speech recognition is provided by your Android speech service
-          </Text>
-        </View>
       </ScrollView>
 
-      {/* Floating Mic Quick Toggle */}
+      {/* Fluid Siri Audio Wave Ribbon at bottom matching photo */}
       <TouchableOpacity
-        style={[
-          styles.floatingMic,
-          {
-            backgroundColor: status === 'LISTENING' ? theme.accentDanger : theme.accentPrimary,
-            shadowColor: theme.shadowColor,
-          },
-        ]}
+        style={styles.bottomWaveSection}
         onPress={handleMicToggle}
-        activeOpacity={0.8}
-        accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : status === 'SPEAKING' ? 'Speak to interrupt' : 'Start listening'}
+        activeOpacity={0.9}
+        accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : 'Start talking'}
       >
-        <AppIcon
-          name={status === 'LISTENING' ? 'stop' : 'mic'}
-          size={24}
-          color="#FFFFFF"
-        />
+        <SiriAudioWaveRibbon status={status} />
       </TouchableOpacity>
 
       <UndoSnackbar
@@ -537,13 +564,80 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  topHeaderBar: {
+    paddingTop: Platform.OS === 'android' ? 12 : 16,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    zIndex: 10,
+  },
+  closeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    gap: 6,
+    borderWidth: 1,
+  },
+  closeText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  closeIconCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+    marginTop: 24,
+    marginBottom: 8,
+  },
+  voiceSubtitle: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 26,
+    paddingHorizontal: 24,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginBottom: 16,
+  },
+  suggestionChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  suggestionChipText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  bottomWaveSection: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: Platform.OS === 'android' ? 18 : 28,
+  },
   scroll: {
     flex: 1,
   },
   content: {
     paddingHorizontal: DesignTokens.spacing.lg,
     paddingTop: DesignTokens.spacing.md,
-    paddingBottom: 110, // Bottom nav + floating mic clearance
+    paddingBottom: 40,
     alignItems: 'center',
   },
   centerArea: {

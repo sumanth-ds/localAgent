@@ -22,9 +22,10 @@ import { diagnosticsEnabled } from '../../config/featureFlags';
 
 interface SettingsScreenProps {
   initialCategory?: SettingsCategoryKey | null;
+  onBackToChat?: () => void;
 }
 
-export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory = null }) => {
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory = null, onBackToChat }) => {
   const [categoryStack, setCategoryStack] = useState<SettingsCategoryKey[]>(
     initialCategory ? [initialCategory] : []
   );
@@ -103,7 +104,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
       case 'memory':
         return <MemorySettingsScreen onBack={handleBack} />;
       default:
-        return <SettingsLandingScreen onSelectCategory={pushCategory} />;
+        return <SettingsLandingScreen onSelectCategory={pushCategory} onBack={onBackToChat} />;
     }
   };
 

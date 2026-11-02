@@ -27,6 +27,7 @@ export type SettingsCategoryKey =
 
 interface SettingsLandingScreenProps {
   onSelectCategory: (category: SettingsCategoryKey) => void;
+  onBack?: () => void;
 }
 
 interface CategoryItem {
@@ -66,7 +67,7 @@ const GROUPS: SettingsGroup[] = [
   },
 ];
 
-export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({ onSelectCategory }) => {
+export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({ onSelectCategory, onBack }) => {
   const theme = useTheme();
   const groups = diagnosticsEnabled
     ? [...GROUPS, {
@@ -77,7 +78,11 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({ on
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      <SettingsHeader title="Settings" subtitle="Manage your assistant, privacy, and preferences" />
+      <SettingsHeader
+        title="Settings"
+        subtitle="Manage your assistant, privacy, and preferences"
+        onBack={onBack}
+      />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {groups.map((group) => (
           <SettingsSection key={group.title} title={group.title}>

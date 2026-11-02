@@ -72,7 +72,16 @@ export const ChatScreen: React.FC<{
   keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
   wakeInvocationKey?: number;
-}> = ({ keyboardVisible = false, keyboardHeight = 0, onKeyboardVisibilityChange, wakeInvocationKey = 0 }) => {
+  activeTab?: 'chat' | 'voice' | 'settings';
+  onTabChange?: (tab: 'chat' | 'voice' | 'settings') => void;
+}> = ({
+  keyboardVisible = false,
+  keyboardHeight = 0,
+  onKeyboardVisibilityChange,
+  wakeInvocationKey = 0,
+  activeTab = 'chat',
+  onTabChange,
+}) => {
   const theme = useTheme();
 
   const {
@@ -108,25 +117,23 @@ export const ChatScreen: React.FC<{
   const flatListRef = useRef<FlatList>(null);
   const rootHeightBeforeKeyboardRef = useRef(0);
   const [windowResizesForKeyboard, setWindowResizesForKeyboard] = useState(false);
+  const lastStreamingScrollRef = useRef(0);
   const lastVibrationTimeRef = useRef(0);
 
   const triggerResponseWritingHaptic = useCallback(() => {
     const now = Date.now();
-    // Throttle vibration to provide a crisp, tactile typing rhythm as response tokens are written
-    if (now - lastVibrationTimeRef.current >= 80) {
+    // Tactile phone vibration tick every 90ms while AI is typing tokens (phone physical feel, no UI jump)
+    if (now - lastVibrationTimeRef.current >= 90) {
       lastVibrationTimeRef.current = now;
       try {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {
-          Vibration.vibrate(20);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+          Vibration.vibrate(15);
         });
       } catch {
-        Vibration.vibrate(20);
+        Vibration.vibrate(15);
       }
     }
   }, []);
-
-
-
 
   const status = useVoiceSessionStore((s) => s.status);
   const recentToolInvocations = useVoiceSessionStore((s) => s.recentToolInvocations);
@@ -156,12 +163,7 @@ export const ChatScreen: React.FC<{
   }, [skillsHubVisible, historyDrawerVisible, activeAction]);
 
   // â”€â”€â”€ STT Callbacks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  useEffect(() => {
-    setSttState('IDLE');
-    if (speechEngine.getState() !== 'IDLE') {
-      speechEngine.stopListening().catch(() => { });
-    }
-
+  const bindSpeechEngineCallbacks = useCallback(() => {
     speechEngine.setCallbacks({
       onStateChange: (newState) => setSttState(newState),
       onPartialResult: (partial) => setInputText(partial),
@@ -185,6 +187,15 @@ export const ChatScreen: React.FC<{
         setSttState('ERROR');
       },
     });
+  }, []);
+
+  useEffect(() => {
+    setSttState('IDLE');
+    if (speechEngine.getState() !== 'IDLE') {
+      speechEngine.stopListening().catch(() => { });
+    }
+
+    bindSpeechEngineCallbacks();
 
     return () => {
       if (speechEngine.getState() !== 'IDLE') {
@@ -192,11 +203,35 @@ export const ChatScreen: React.FC<{
       }
       speechEngine.stopSpeaking().catch(() => { });
     };
+  }, [bindSpeechEngineCallbacks]);
+
+  useEffect(() => {
+    if (activeTab === 'chat') {
+      bindSpeechEngineCallbacks();
+    }
+  }, [activeTab, bindSpeechEngineCallbacks]);
+
+  const scrollToBottom = useCallback((animated = false) => {
+    if (!flatListRef.current) return;
+    try {
+      flatListRef.current.scrollToOffset({ offset: 999999, animated });
+      flatListRef.current.getScrollResponder()?.scrollToEnd({ animated });
+    } catch {
+      try {
+        flatListRef.current?.scrollToEnd({ animated });
+      } catch {}
+    }
   }, []);
 
-  const scrollToBottom = useCallback((animated = true) => {
-    requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated }));
-  }, []);
+  const triggerScrollToBottomSequence = useCallback((delays: number[] = [0, 50, 100, 200, 350, 500]) => {
+    delays.forEach((delay) => {
+      if (delay === 0) {
+        requestAnimationFrame(() => scrollToBottom(false));
+      } else {
+        setTimeout(() => scrollToBottom(false), delay);
+      }
+    });
+  }, [scrollToBottom]);
 
   // Streaming grows the list on every token. Animating each growth queues a new
   // scroll animation per token, so follow the content without animation.
@@ -206,25 +241,23 @@ export const ChatScreen: React.FC<{
 
   useEffect(() => {
     if (!keyboardVisible) return;
-    scrollToBottom(true);
-    const t1 = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 80);
-    const t2 = setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 250);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [keyboardVisible, scrollToBottom]);
+    triggerScrollToBottomSequence([0, 50, 120, 250, 420]);
+  }, [keyboardVisible, triggerScrollToBottomSequence]);
+
+  useEffect(() => {
+    if (activeMessages.length === 0) return;
+    triggerScrollToBottomSequence([0, 50, 150]);
+  }, [activeMessages.length, triggerScrollToBottomSequence]);
 
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
       () => {
-        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 50);
-        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 220);
+        triggerScrollToBottomSequence([0, 50, 120, 250, 420]);
       }
     );
     return () => showSub.remove();
-  }, []);
+  }, [triggerScrollToBottomSequence]);
 
   // â”€â”€â”€ Send handler with streaming local inference â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleSend = useCallback(
@@ -307,6 +340,7 @@ export const ChatScreen: React.FC<{
             triggerResponseWritingHaptic();
           }
         );
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 40);
         const telemetry = useInferenceTelemetryStore.getState();
         const activeModel = useModelStore.getState().activeModelId;
         const modelInfo = AvailableModels.find((m: ModelInfo) => m.id === activeModel);
@@ -417,13 +451,19 @@ export const ChatScreen: React.FC<{
   }, [wakeInvocationKey, sttState, isGenerating]);
 
   const handleToggleMic = useCallback(async () => {
-    if (sttState === 'LISTENING' || sttState === 'RECORDING') {
+    bindSpeechEngineCallbacks();
+    const currentState = speechEngine.getState();
+    if (sttState === 'LISTENING' || sttState === 'RECORDING' || currentState === 'LISTENING' || currentState === 'RECORDING') {
       await speechEngine.stopListening();
+      setSttState('IDLE');
     } else {
       Keyboard.dismiss();
-      await speechEngine.startListening(useSettingsStore.getState().config.speechRecognitionLanguage || undefined);
+      const started = await speechEngine.startListening(useSettingsStore.getState().config.speechRecognitionLanguage || undefined);
+      if (!started) {
+        setSttState('IDLE');
+      }
     }
-  }, [sttState]);
+  }, [sttState, bindSpeechEngineCallbacks]);
 
   const handleChooseDocument = useCallback(async () => {
     if (isReadingDocument || isGenerating) return;
@@ -502,7 +542,7 @@ export const ChatScreen: React.FC<{
       }}
       onFocus={() => {
         onKeyboardVisibilityChange?.(true);
-        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);
+        triggerScrollToBottomSequence([0, 50, 120, 250, 420]);
       }}
       accessibilityLabel="Message input"
     />
@@ -527,17 +567,14 @@ export const ChatScreen: React.FC<{
     <View style={styles.composerTrailingActions}>
       <TouchableOpacity
         onPress={handleToggleMic}
-        style={[
-          styles.composerAction,
-          isMicActive && { backgroundColor: theme.accentSecondary },
-        ]}
+        style={styles.composerAction}
         activeOpacity={0.7}
         accessibilityLabel={isMicActive ? 'Stop listening' : 'Start voice input'}
       >
         <AppIcon
           name={isMicActive ? 'stop' : 'mic'}
           size={20}
-          color={isMicActive ? '#FFFFFF' : theme.textSecondary}
+          color={isMicActive ? theme.accentSecondary : theme.textSecondary}
         />
       </TouchableOpacity>
 
@@ -545,16 +582,24 @@ export const ChatScreen: React.FC<{
         onPress={() => handleSend()}
         disabled={!canSend}
         style={[
-          styles.composerAction,
-          { backgroundColor: canSend ? theme.accentPrimary : theme.surfaceElevated },
+          styles.sendCircleButton,
+          {
+            backgroundColor: canSend
+              ? theme.accentPrimary
+              : (theme.isDark ? '#232A3B' : '#E2E8F0'),
+          },
         ]}
         activeOpacity={0.8}
         accessibilityLabel="Send message"
       >
         {isGenerating ? (
-          <ActivityIndicator size="small" color={theme.primaryActionText} />
+          <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
-          <AppIcon name="send" size={18} color={canSend ? theme.primaryActionText : theme.textMuted} />
+          <AppIcon
+            name="arrow-up"
+            size={18}
+            color={canSend ? '#FFFFFF' : (theme.isDark ? '#64748B' : '#94A3B8')}
+          />
         )}
       </TouchableOpacity>
     </View>
@@ -576,7 +621,7 @@ export const ChatScreen: React.FC<{
       }}
     >
       <KeyboardAvoidingView
-        style={[styles.kavFlex, { paddingBottom: keyboardVisible ? 0 : 84 }]}
+        style={[styles.kavFlex, { paddingBottom: 0 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
@@ -605,13 +650,15 @@ export const ChatScreen: React.FC<{
             </TouchableOpacity>
           </View>
         )}
-        <VoiceStatusBanner
-          status={status}
-          onCancel={() => {
-            speechEngine.stopSpeaking();
-            useVoiceSessionStore.getState().setStatus('IDLE');
-          }}
-        />
+        {status !== 'IDLE' && status !== 'THINKING' && (
+          <VoiceStatusBanner
+            status={status}
+            onCancel={() => {
+              speechEngine.stopSpeaking();
+              useVoiceSessionStore.getState().setStatus('IDLE');
+            }}
+          />
+        )}
 
         {/* Message list */}
         <FlatList
@@ -619,9 +666,14 @@ export const ChatScreen: React.FC<{
           data={activeMessages}
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
+          style={styles.flatListFlex}
+          initialNumToRender={50}
+          maxToRenderPerBatch={50}
+          windowSize={21}
           contentContainerStyle={[
             styles.listContent,
             activeMessages.length === 0 && { flex: 1 },
+            { paddingBottom: 24 },
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
               paddingBottom: keyboardHeight + inputHeight + 48,
             },
@@ -636,11 +688,17 @@ export const ChatScreen: React.FC<{
             />
           }
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={followStreamingContent}
-          onLayout={() => {
-            if (keyboardVisible) {
-              flatListRef.current?.scrollToEnd({ animated: false });
+          onContentSizeChange={() => {
+            if (isGenerating) {
+              const now = Date.now();
+              if (now - lastStreamingScrollRef.current >= 180) {
+                lastStreamingScrollRef.current = now;
+                flatListRef.current?.scrollToOffset({ offset: 999999, animated: false });
+              }
             }
+          }}
+          onLayout={() => {
+            triggerScrollToBottomSequence([0, 50, 150, 300]);
           }}
           keyboardDismissMode="none"
           keyboardShouldPersistTaps="handled"
@@ -744,8 +802,8 @@ export const ChatScreen: React.FC<{
             style={[
               styles.inputWrapper,
               {
-                backgroundColor: theme.inputBg,
-                borderColor: isMicActive ? theme.accentSecondary : theme.inputBorder,
+                backgroundColor: theme.surface,
+                borderColor: isMicActive ? theme.accentSecondary : theme.border,
               },
             ]}
           >
@@ -757,15 +815,67 @@ export const ChatScreen: React.FC<{
       </KeyboardAvoidingView>
 
       {!keyboardVisible && (
-        <TouchableOpacity
-          style={[styles.sidebarButton, { backgroundColor: theme.surfaceElevated }]}
-          onPress={() => setHistoryDrawerVisible(true)}
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel="Open chat sidebar"
-        >
-          <AppIcon name="menu" size={20} color={theme.textPrimary} />
-        </TouchableOpacity>
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity
+            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => setHistoryDrawerVisible(true)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Open chat sidebar"
+          >
+            <AppIcon name="menu" size={20} color={theme.textPrimary} />
+          </TouchableOpacity>
+
+          <View style={[styles.topBarPill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+            <TouchableOpacity
+              style={[
+                styles.topBarPillTab,
+                (!activeTab || activeTab === 'chat') && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
+              ]}
+              onPress={() => onTabChange?.('chat')}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.topBarPillText,
+                  { color: (!activeTab || activeTab === 'chat') ? theme.accentPrimary : theme.textSecondary },
+                  (!activeTab || activeTab === 'chat') && { fontWeight: '700' },
+                ]}
+              >
+                Chat
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.topBarPillTab,
+                activeTab === 'voice' && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
+              ]}
+              onPress={() => onTabChange?.('voice')}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.topBarPillText,
+                  { color: activeTab === 'voice' ? theme.accentPrimary : theme.textSecondary },
+                  activeTab === 'voice' && { fontWeight: '700' },
+                ]}
+              >
+                Voice
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => onTabChange?.('settings')}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+          >
+            <AppIcon name="settings" size={20} color={theme.textPrimary} />
+          </TouchableOpacity>
+        </View>
       )}
 
       {/* Embedded Chat History Drawer */}
@@ -805,19 +915,62 @@ const styles = StyleSheet.create({
   kavFlex: {
     flex: 1,
   },
-  sidebarButton: {
+  flatListFlex: {
+    flex: 1,
+  },
+  topHeaderBar: {
     position: 'absolute',
-    top: 8,
+    top: Platform.OS === 'android' ? 8 : 12,
     left: DesignTokens.spacing.md,
+    right: DesignTokens.spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  topBarIconButton: {
     width: 42,
     height: 42,
     borderRadius: 21,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  topBarPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  topBarPillTab: {
+    paddingHorizontal: 20,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  topBarPillTabActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  topBarPillText: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   listContent: {
-    paddingTop: 56,
+    paddingTop: 68,
     paddingBottom: DesignTokens.spacing.lg,
   },
   toolTray: {
@@ -933,6 +1086,21 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   composerAction: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micCircleButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+  },
+  sendCircleButton: {
     width: 38,
     height: 38,
     borderRadius: 19,
