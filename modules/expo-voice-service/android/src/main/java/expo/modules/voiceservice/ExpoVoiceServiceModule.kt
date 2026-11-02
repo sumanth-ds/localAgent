@@ -154,6 +154,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onWakeWordDetected",
             "onWakeWordReady",
             "onWakeWordError",
+            "onWakeWordHealth",
             "onAssistantInvocation",
             "onAudioAmplitude",
             "onSpeechEndpoint",
@@ -179,7 +180,26 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     override fun onReceive(context: Context?, intent: Intent?) {
                         when (intent?.action) {
                             VoiceForegroundService.ACTION_WAKE_READY -> sendEvent("onWakeWordReady", mapOf("ready" to true))
-                            VoiceForegroundService.ACTION_WAKE_DETECTED -> sendEvent("onWakeWordDetected", mapOf("phrase" to "hey agent"))
+                            VoiceForegroundService.ACTION_WAKE_HEALTH -> {
+                                val health = intent.getStringExtra(VoiceForegroundService.EXTRA_HEALTH_STATE) ?: "UNHEALTHY"
+                                sendEvent("onWakeWordHealth", mapOf("health" to health))
+                            }
+                            VoiceForegroundService.ACTION_WAKE_DETECTED -> {
+                                val latency = intent.getLongExtra(VoiceForegroundService.EXTRA_LATENCY_MS, 0L)
+                                val noiseProfile = intent.getStringExtra(VoiceForegroundService.EXTRA_NOISE_PROFILE) ?: "NORMAL"
+                                val energyLevel = intent.getStringExtra(VoiceForegroundService.EXTRA_ENERGY_LEVEL) ?: "NORMAL"
+                                val confidence = intent.getFloatExtra(VoiceForegroundService.EXTRA_CONFIDENCE, 1.0f)
+                                sendEvent(
+                                    "onWakeWordDetected",
+                                    mapOf(
+                                        "phrase" to "hey agent",
+                                        "latencyMs" to latency,
+                                        "noiseProfile" to noiseProfile,
+                                        "energyLevel" to energyLevel,
+                                        "confidence" to confidence
+                                    )
+                                )
+                            }
                             VoiceForegroundService.ACTION_WAKE_ERROR -> sendEvent(
                                 "onWakeWordError",
                                 mapOf("message" to (intent.getStringExtra(VoiceForegroundService.EXTRA_ERROR) ?: "Wake phrase detector failed")),
@@ -189,6 +209,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 }
                 val filter = IntentFilter().apply {
                     addAction(VoiceForegroundService.ACTION_WAKE_READY)
+                    addAction(VoiceForegroundService.ACTION_WAKE_HEALTH)
                     addAction(VoiceForegroundService.ACTION_WAKE_DETECTED)
                     addAction(VoiceForegroundService.ACTION_WAKE_ERROR)
                 }

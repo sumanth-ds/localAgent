@@ -10,11 +10,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -22,14 +17,12 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process as AndroidProcess
 import androidx.core.app.NotificationCompat
-import com.k2fsa.sherpa.onnx.FeatureConfig
-import com.k2fsa.sherpa.onnx.KeywordSpotter
-import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.concurrent.atomic.AtomicLong
 
-/** On-device wake detector; each phrase hands off to voice interaction then returns to idle hotwording. */
+/**
+ * On-device production-grade Always-On Voice Foreground Service.
+ * Runs continuous low-latency wake phrase detection with auto-recovery and instant handoff.
+ */
 class VoiceForegroundService : Service() {
     companion object {
         const val CHANNEL_ID = "voice_agent_persistent_channel"
@@ -38,8 +31,16 @@ class VoiceForegroundService : Service() {
         const val ACTION_WAKE_DETECTED = "com.localagent.action.WAKE_WORD_DETECTED"
         const val ACTION_WAKE_READY = "com.localagent.action.WAKE_WORD_READY"
         const val ACTION_WAKE_ERROR = "com.localagent.action.WAKE_WORD_ERROR"
+        const val ACTION_WAKE_HEALTH = "com.localagent.action.WAKE_HEALTH"
+
         const val EXTRA_ERROR = "error"
         const val EXTRA_ACTION = "service_action"
+        const val EXTRA_HEALTH_STATE = "health_state"
+        const val EXTRA_LATENCY_MS = "latency_ms"
+        const val EXTRA_NOISE_PROFILE = "noise_profile"
+        const val EXTRA_ENERGY_LEVEL = "energy_level"
+        const val EXTRA_CONFIDENCE = "confidence"
+
         const val ACTION_START_WAKE = "start_wake_detection"
         const val ACTION_START_CAPTURE = "start_voice_capture"
         const val ACTION_PAUSE_WAKE = "pause_wake_detection"
@@ -47,15 +48,14 @@ class VoiceForegroundService : Service() {
         const val PREFS_NAME = "local_agent_voice"
         const val PREF_WAKE_ENABLED = "wake_word_enabled"
         const val PREF_SPEECH_LANGUAGE = "speech_recognition_language"
-        private const val MODEL_DIR = "sherpa-kws-mobile"
-        private const val SAMPLE_RATE = 16_000
-        private const val TAG = "LocalAgentWake"
-        @Volatile private var activeAudioRecord: AudioRecord? = null
-        @Volatile private var lastAudioReadUptimeMs = 0L
 
-        fun isWakeDetectionRunning(): Boolean =
-            activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
-                android.os.SystemClock.elapsedRealtime() - lastAudioReadUptimeMs < 15_000
+        private const val TAG = "LocalAgentWake"
+
+        @Volatile private var activeEngine: AlwaysOnVoiceEngine? = null
+
+        fun isWakeDetectionRunning(): Boolean = activeEngine?.isActive() == true
+
+        fun getHealthState(): String = activeEngine?.getHealthState()?.name ?: AudioHealthState.UNHEALTHY.name
 
         fun startWakeDetection(context: Context) {
             try {
@@ -69,10 +69,7 @@ class VoiceForegroundService : Service() {
 
     private val detectorGeneration = AtomicLong(0)
     @Volatile private var activeGeneration = 0L
-    @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var detectorThread: Thread? = null
-    @Volatile private var acousticEchoCanceler: AcousticEchoCanceler? = null
-    @Volatile private var automaticGainControl: AutomaticGainControl? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -108,7 +105,7 @@ class VoiceForegroundService : Service() {
     private fun startDetector(startId: Int) {
         val existingThread = detectorThread
         if (existingThread?.isAlive == true) {
-            if (activeAudioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            if (activeEngine?.isActive() == true) {
                 sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
             } else if (activeGeneration == 0L) {
                 Handler(mainLooper).postDelayed({
@@ -172,138 +169,78 @@ class VoiceForegroundService : Service() {
 
     private fun detectWakePhrase(serviceStartId: Int, generation: Long) {
         AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO)
-        var spotter: KeywordSpotter? = null
-        var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
-        var localAudioRecord: AudioRecord? = null
-        var localAcousticEchoCanceler: AcousticEchoCanceler? = null
-        var localAutomaticGainControl: AutomaticGainControl? = null
-        var wakeDetected = false
+        var detectedTelemetry: WakeDiagnosticTelemetry? = null
+
+        val engine = AlwaysOnVoiceEngine(
+            context = applicationContext,
+            assets = assets,
+            config = WakeConfig(),
+            onWakeDetected = { telemetry ->
+                detectedTelemetry = telemetry
+            },
+            onStateChanged = { state ->
+                android.util.Log.i(TAG, "Voice engine state: $state")
+            },
+            onHealthChanged = { health ->
+                android.util.Log.i(TAG, "Voice engine health: $health")
+                sendBroadcast(
+                    Intent(ACTION_WAKE_HEALTH)
+                        .setPackage(packageName)
+                        .putExtra(EXTRA_HEALTH_STATE, health.name)
+                )
+            },
+            onError = { err ->
+                reportError(err)
+            }
+        )
+        activeEngine = engine
+
         try {
-            val modelDir = MODEL_DIR
-            spotter = KeywordSpotter(
-                assetManager = assets,
-                config = KeywordSpotterConfig(
-                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-                    modelConfig = OnlineModelConfig(
-                        transducer = OnlineTransducerModelConfig(
-                            encoder = "$modelDir/encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                            decoder = "$modelDir/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                            joiner = "$modelDir/joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
-                        ),
-                        tokens = "$modelDir/tokens.txt",
-                        numThreads = 1,
-                        provider = "cpu",
-                        modelType = "zipformer2",
-                    ),
-                    keywordsFile = "$modelDir/keywords.txt",
-                    // High sensitivity for whisper and soft speech
-                    keywordsScore = 2.5f,
-                    keywordsThreshold = 0.015f,
-                ),
-            )
-            stream = spotter.createStream()
-
-            val minBuffer = AudioRecord.getMinBufferSize(
-                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
-            )
-            check(minBuffer > 0) { "This device could not initialize microphone audio" }
-            val recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer, SAMPLE_RATE / 2),
-            )
-            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be opened" }
-            localAudioRecord = recorder
-            audioRecord = recorder
-
-            try {
-                if (AutomaticGainControl.isAvailable()) {
-                    localAutomaticGainControl = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
-                    automaticGainControl = localAutomaticGainControl
-                }
-            } catch (_: Exception) {
-                localAutomaticGainControl = null
-                automaticGainControl = null
+            val started = engine.start()
+            if (!started) {
+                reportError("Could not initialize Always-On Voice Engine")
+                stopSelf(serviceStartId)
+                return
             }
-            try {
-                if (AcousticEchoCanceler.isAvailable()) {
-                    localAcousticEchoCanceler = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
-                    acousticEchoCanceler = localAcousticEchoCanceler
-                    android.util.Log.i(TAG, "Acoustic Echo Canceler enabled (rejecting device audio)")
-                }
-            } catch (_: Exception) {
-                localAcousticEchoCanceler = null
-                acousticEchoCanceler = null
-            }
-            recorder.startRecording()
-            activeAudioRecord = recorder
-            android.util.Log.i(TAG, "Wake detector ready; audio source=VOICE_RECOGNITION, sampleRate=$SAMPLE_RATE")
+
+            android.util.Log.i(TAG, "Always-on wake detector ready; broadcast ACTION_WAKE_READY")
             sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
 
-            val shortBuffer = ShortArray(SAMPLE_RATE / 10)
-            while (activeGeneration == generation && !Thread.currentThread().isInterrupted) {
-                val count = recorder.read(shortBuffer, 0, shortBuffer.size)
-                if (count < 0) {
-                    error("Microphone audio read failed with code $count")
-                }
-                if (count == 0) {
-                    continue
-                }
-                lastAudioReadUptimeMs = android.os.SystemClock.elapsedRealtime()
-
-                // Dynamic whisper gain: boost quiet speech while preventing clipping on loud volume
-                var maxPeak = 0f
-                for (i in 0 until count) {
-                    val absVal = kotlin.math.abs(shortBuffer[i].toFloat())
-                    if (absVal > maxPeak) maxPeak = absVal
-                }
-                val gain = if (maxPeak < 4000f) 3.5f else if (maxPeak < 12000f) 2.2f else 1.4f
-                val samples = FloatArray(count) { (shortBuffer[it] / 32768.0f * gain).coerceIn(-1.0f, 1.0f) }
-
-                stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
-                while (spotter.isReady(stream)) {
-                    spotter.decode(stream)
-                    if (spotter.getResult(stream).keyword.isNotBlank()) {
-                        android.util.Log.i(TAG, "Wake phrase matched")
-                        spotter.reset(stream)
-                        wakeDetected = activeGeneration == generation
-                        if (wakeDetected) activeGeneration = 0L
-                        break
-                    }
+            while (activeGeneration == generation && !Thread.currentThread().isInterrupted && detectedTelemetry == null) {
+                val continueLoop = engine.processCycle()
+                if (!continueLoop) {
+                    break
                 }
             }
         } catch (error: Exception) {
-            android.util.Log.e(TAG, "Wake detector failed", error)
+            android.util.Log.e(TAG, "Wake detector encountered an exception", error)
             if (activeGeneration == generation) reportError(error.message ?: "Wake phrase detector failed")
             stopSelf(serviceStartId)
         } finally {
-            try { localAudioRecord?.stop() } catch (_: Exception) {}
-            try { localAudioRecord?.release() } catch (_: Exception) {}
-            if (activeAudioRecord === localAudioRecord) {
-                activeAudioRecord = null
-                lastAudioReadUptimeMs = 0L
+            engine.stop()
+            if (activeEngine === engine) {
+                activeEngine = null
             }
-            if (audioRecord === localAudioRecord) audioRecord = null
-            try { localAutomaticGainControl?.release() } catch (_: Exception) {}
-            if (automaticGainControl === localAutomaticGainControl) automaticGainControl = null
-            try { localAcousticEchoCanceler?.release() } catch (_: Exception) {}
-            if (acousticEchoCanceler === localAcousticEchoCanceler) acousticEchoCanceler = null
-            try { stream?.release() } catch (_: Exception) {}
-            try { spotter?.release() } catch (_: Exception) {}
             if (detectorThread === Thread.currentThread()) {
                 detectorThread = null
                 if (activeGeneration == generation) activeGeneration = 0L
                 releaseWakeLock()
             }
         }
-        if (wakeDetected) {
+
+        val finalTelemetry = detectedTelemetry
+        if (finalTelemetry != null) {
             val appVisible = isAppVisible()
-            android.util.Log.i(TAG, "Wake handoff; appVisible=$appVisible")
-            sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
+            android.util.Log.i(TAG, "Wake handoff; appVisible=$appVisible, latency=${finalTelemetry.detectionLatencyMs}ms, noise=${finalTelemetry.noiseProfile}")
+            val wakeIntent = Intent(ACTION_WAKE_DETECTED).apply {
+                setPackage(packageName)
+                putExtra(EXTRA_LATENCY_MS, finalTelemetry.detectionLatencyMs)
+                putExtra(EXTRA_NOISE_PROFILE, finalTelemetry.noiseProfile)
+                putExtra(EXTRA_ENERGY_LEVEL, finalTelemetry.energyLevel)
+                putExtra(EXTRA_CONFIDENCE, finalTelemetry.verifierConfidence)
+            }
+            sendBroadcast(wakeIntent)
             if (!appVisible) {
-                // Background wake: Show the Siri-style floating overlay in-place at that place!
                 Handler(Looper.getMainLooper()).post {
                     AssistantOverlayManager.show(applicationContext)
                 }
@@ -332,7 +269,7 @@ class VoiceForegroundService : Service() {
 
     private fun stopDetector() {
         activeGeneration = 0L
-        try { audioRecord?.stop() } catch (_: Exception) {}
+        activeEngine?.stop()
         val thread = detectorThread
         thread?.interrupt()
         if (thread !== Thread.currentThread()) {

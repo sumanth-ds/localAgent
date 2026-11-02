@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ConversationStatus, VoiceSessionState } from '../types/voice';
+import type { ConversationStatus, VoiceSessionState, WakeHealthState, WakeTelemetry } from '../types/voice';
 import type { ToolInvocationRecord } from '../types/tools';
 
 interface VoiceSessionStore extends VoiceSessionState {
@@ -14,6 +14,8 @@ interface VoiceSessionStore extends VoiceSessionState {
   addToolInvocation: (inv: ToolInvocationRecord) => void;
   setError: (err: string | null) => void;
   setSimulationMode: (sim: boolean) => void;
+  setWakeHealth: (health: WakeHealthState) => void;
+  setWakeTelemetry: (telemetry: WakeTelemetry | null) => void;
   resetSession: () => void;
 }
 
@@ -23,6 +25,8 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set) => ({
   streamingResponse: '',
   activeToolName: null,
   error: null,
+  wakeHealth: 'UNHEALTHY',
+  wakeTelemetry: null,
   recentToolInvocations: [],
   isSimulationMode: false,
 
@@ -37,6 +41,8 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set) => ({
     set((state) => ({ recentToolInvocations: [inv, ...state.recentToolInvocations] })),
   setError: (error) => set({ error, status: error ? 'ERROR' : 'IDLE' }),
   setSimulationMode: (isSimulationMode) => set({ isSimulationMode }),
+  setWakeHealth: (wakeHealth) => set({ wakeHealth }),
+  setWakeTelemetry: (wakeTelemetry) => set({ wakeTelemetry }),
   resetSession: () =>
     set({
       status: 'IDLE',
@@ -44,5 +50,6 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set) => ({
       streamingResponse: '',
       activeToolName: null,
       error: null,
+      wakeTelemetry: null,
     }),
 }));

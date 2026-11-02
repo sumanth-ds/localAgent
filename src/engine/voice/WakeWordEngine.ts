@@ -1,18 +1,24 @@
 import { PermissionsAndroid, Platform } from 'react-native';
-import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
+import ExpoVoiceService, { eventEmitter, WakeModelMetadataContract } from '../../../modules/expo-voice-service/src';
+import type { WakeHealthState, WakeTelemetry } from '../../types/voice';
 
-/** Runs the configured local wake detector; voice turns re-arm it after returning to idle. */
+/**
+ * Runs the configured local wake detector; voice turns re-arm it after returning to idle.
+ * Integrates latency tracking, health status reporting, and acoustic environment telemetry.
+ */
 export class WakeWordEngine {
   private active = false;
   private subscriptions: { remove: () => void }[] = [];
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private resolveReady: ((ready: boolean) => void) | null = null;
+  private lastHealth: WakeHealthState = 'UNHEALTHY';
 
   constructor(
-    private onWake: () => void,
+    private onWake: (telemetry?: WakeTelemetry) => void,
     private onEnded: () => void = () => {},
     private onError: (message: string) => void = () => {},
     private onReady: () => void = () => {},
+    private onHealthChanged: (health: WakeHealthState) => void = () => {},
   ) {}
 
   async startListening(): Promise<boolean> {
@@ -34,9 +40,12 @@ export class WakeWordEngine {
       this.resolveReady = resolve;
       this.readyTimer = setTimeout(() => resolve(false), 12_000);
     });
+
     this.subscriptions = [
       emitter.addListener('onWakeWordReady', () => {
         if (this.active) {
+          this.lastHealth = 'AUDIO_PIPELINE_OK';
+          this.onHealthChanged(this.lastHealth);
           this.onReady();
           if (this.readyTimer) clearTimeout(this.readyTimer);
           this.readyTimer = null;
@@ -44,8 +53,30 @@ export class WakeWordEngine {
           this.resolveReady = null;
         }
       }),
-      emitter.addListener('onWakeWordDetected', () => this.finish(true)),
+      emitter.addListener('onWakeWordHealth', (data: { health?: string }) => {
+        if (data?.health) {
+          this.lastHealth = data.health as WakeHealthState;
+          this.onHealthChanged(this.lastHealth);
+        }
+      }),
+      emitter.addListener('onWakeWordDetected', (data?: {
+        phrase?: string;
+        latencyMs?: number;
+        noiseProfile?: string;
+        energyLevel?: string;
+        confidence?: number;
+      }) => {
+        const telemetry: WakeTelemetry | undefined = data ? {
+          latencyMs: data.latencyMs ?? 0,
+          noiseProfile: data.noiseProfile ?? 'NORMAL',
+          energyLevel: data.energyLevel ?? 'NORMAL',
+          confidence: data.confidence ?? 1.0,
+        } : undefined;
+        this.finish(true, undefined, telemetry);
+      }),
       emitter.addListener('onWakeWordError', ({ message }: { message?: string }) => {
+        this.lastHealth = 'UNHEALTHY';
+        this.onHealthChanged('UNHEALTHY');
         this.finish(false, message || 'The on-device wake phrase detector could not start.');
       }),
     ];
@@ -54,6 +85,8 @@ export class WakeWordEngine {
       if (await ExpoVoiceService.isWakeWordDetectionRunning?.()) {
         if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
+        this.lastHealth = 'AUDIO_PIPELINE_OK';
+        this.onHealthChanged('AUDIO_PIPELINE_OK');
         this.onReady();
         return true;
       }
@@ -65,6 +98,8 @@ export class WakeWordEngine {
       if (await ExpoVoiceService.isWakeWordDetectionRunning?.()) {
         if (this.readyTimer) clearTimeout(this.readyTimer);
         this.readyTimer = null;
+        this.lastHealth = 'AUDIO_PIPELINE_OK';
+        this.onHealthChanged('AUDIO_PIPELINE_OK');
         this.onReady();
         return true;
       }
@@ -98,7 +133,25 @@ export class WakeWordEngine {
     return this.startListening();
   }
 
-  private finish(woke: boolean, errorMessage?: string) {
+  async getHealth(): Promise<WakeHealthState> {
+    try {
+      const health = await ExpoVoiceService?.getWakeWordHealth?.();
+      if (health) {
+        this.lastHealth = health as WakeHealthState;
+      }
+    } catch {}
+    return this.lastHealth;
+  }
+
+  async getModelMetadata(): Promise<WakeModelMetadataContract | null> {
+    try {
+      return (await ExpoVoiceService?.getWakeModelMetadata?.()) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private finish(woke: boolean, errorMessage?: string, telemetry?: WakeTelemetry) {
     if (!this.active) return;
     this.active = false;
     if (this.readyTimer) clearTimeout(this.readyTimer);
@@ -108,7 +161,7 @@ export class WakeWordEngine {
     this.removeSubscriptions();
     if (!woke) ExpoVoiceService?.stopWakeWordDetection().catch(() => {});
     this.onEnded();
-    if (woke) this.onWake();
+    if (woke) this.onWake(telemetry);
     if (errorMessage) this.onError(errorMessage);
   }
 

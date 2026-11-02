@@ -11,3 +11,4 @@ android/.gradle/
 android/.kotlin/
 android/keystore.properties
 android/app/kvoice-release.keystore
+android/app/src/main/assets/models/qwen2.5-0.5b-instruct-q4_k_m.gguf

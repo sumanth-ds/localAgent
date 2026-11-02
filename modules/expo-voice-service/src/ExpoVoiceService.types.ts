@@ -55,11 +55,37 @@ export interface ModelHashProgress {
   totalBytes: number;
 }
 
+export interface WakeWordDetectionEvent {
+  phrase: string;
+  latencyMs?: number;
+  noiseProfile?: 'QUIET' | 'NORMAL' | 'NOISY' | 'VERY_NOISY' | string;
+  energyLevel?: 'NORMAL' | 'LOW_ENERGY' | 'VERY_LOW_ENERGY' | string;
+  confidence?: number;
+}
+
+export interface WakeWordHealthEvent {
+  health: 'MIC_OK' | 'AUDIO_PIPELINE_OK' | 'VAD_OK' | 'KWS_OK' | 'VERIFIER_OK' | 'UNHEALTHY' | string;
+}
+
+export interface WakeModelMetadataContract {
+  modelName: string;
+  modelVersion: string;
+  wakePhrase: string;
+  sampleRate: number;
+  modelType: string;
+  inputFormat: string;
+  thresholdProfile: string;
+  trainingProfile: string;
+  backend: string;
+}
+
 export interface ExpoVoiceServiceModuleContract {
   startWakeWordDetection(): Promise<boolean>;
   isWakeWordDetectionRunning?(): Promise<boolean>;
   stopWakeWordDetection(): Promise<void>;
   pauseWakeWordDetection?(): Promise<boolean>;
+  getWakeWordHealth?(): Promise<string>;
+  getWakeModelMetadata?(): Promise<WakeModelMetadataContract>;
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
   startSpeechRecognition(language?: string): Promise<boolean>;
