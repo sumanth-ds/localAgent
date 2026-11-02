@@ -63,8 +63,19 @@ object AssistantOverlayManager {
     private var transcriptText: TextView? = null
     private var responseText: TextView? = null
     private var dismissTimer: Runnable? = null
+    private var hostActivityRef: java.lang.ref.WeakReference<android.app.Activity>? = null
     @Volatile var isShowing = false
         private set
+
+    fun bindHostActivity(activity: android.app.Activity) {
+        hostActivityRef = java.lang.ref.WeakReference(activity)
+    }
+
+    fun unbindHostActivity(activity: android.app.Activity) {
+        if (hostActivityRef?.get() === activity) {
+            hostActivityRef = null
+        }
+    }
 
     fun show(context: Context) {
         mainHandler.post {
@@ -74,7 +85,7 @@ object AssistantOverlayManager {
                 return@post
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+            if (context !is android.app.Activity && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
                 Log.w(TAG, "Overlay permission not granted; launching MainActivity instead")
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -86,7 +97,7 @@ object AssistantOverlayManager {
             }
 
             try {
-                val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+                val wm = (if (context is android.app.Activity) context.windowManager else context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: return@post
                 windowManager = wm
 
                 val density = context.resources.displayMetrics.density
@@ -265,7 +276,9 @@ object AssistantOverlayManager {
                 container.addView(cardLayout, cardParams)
 
                 // WindowManager layout params with hardware backdrop blur support
-                val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val windowType = if (context is android.app.Activity) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 } else {
                     @Suppress("DEPRECATION")
@@ -343,12 +356,7 @@ object AssistantOverlayManager {
         mainHandler.postDelayed({
             if (!isShowing) return@postDelayed
             try {
-                val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                } else {
-                    SpeechRecognizer.createSpeechRecognizer(context)
-                }
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
                 speechRecognizer = recognizer
 
                 recognizer.setRecognitionListener(object : RecognitionListener {
@@ -725,6 +733,13 @@ object AssistantOverlayManager {
             } catch (_: Exception) {}
             pendingModelQueryTimeout?.let { mainHandler.removeCallbacks(it) }
             pendingModelQueryTimeout = null
+
+            val act = hostActivityRef?.get()
+            hostActivityRef = null
+            if (act != null && !act.isFinishing && !act.isDestroyed) {
+                try { act.finish() } catch (_: Exception) {}
+            }
+
             if (!isShowing && overlayContainer == null) return@post
             isShowing = false
             cancelDismissTimer()

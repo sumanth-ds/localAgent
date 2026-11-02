@@ -103,11 +103,15 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        android.util.Log.i(tag, "Assistant session shown -> triggering Siri floating overlay")
+        android.util.Log.i(tag, "Assistant session shown -> launching AssistantActivity")
         try {
-            AssistantOverlayManager.show(context.applicationContext)
-            handler.postDelayed({ hide() }, 300)
-        } catch (_: Exception) {
+            val intent = Intent(context, Class.forName("com.localagent.AssistantActivity")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startAssistantActivity(intent)
+            handler.postDelayed({ hide() }, 400)
+        } catch (e: Exception) {
+            android.util.Log.e(tag, "Cannot launch AssistantActivity from session", e)
             showStatus("Listening · on this device")
             handler.postDelayed({ startLocalRecognition() }, 250)
         }

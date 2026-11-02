@@ -727,7 +727,6 @@ export const ChatScreen: React.FC<{
           windowSize={21}
           contentContainerStyle={[
             styles.listContent,
-            { paddingTop: 8 },
             activeMessages.length === 0 && { flex: 1 },
             { paddingBottom: 24 },
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
