@@ -15,6 +15,8 @@ import { LocalTTSEngine } from '../voice/LocalTTSEngine';
 import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
+import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
+import { DeterministicActionParser } from '../agent/DeterministicActionParser';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { classifyConfirmationReply } from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
@@ -365,6 +367,19 @@ export class AIOrchestrator {
         this.speakIfVoice(result.message, isVoiceInput, session);
         return result.message;
       }
+    }
+
+    // 1b. Native Device & UI Automation Agent (Phase 1-6: UI Click, Type, Scroll, Navigation, Compound Chaining)
+    const isDeviceCmd = DeterministicActionParser.canHandle(sanitized) || NativeDeviceAgent.isCompoundCommand(sanitized);
+    if (isDeviceCmd) {
+      session.setStatus('EXECUTING_TOOL');
+      const devResult = await NativeDeviceAgent.getInstance().processCommand(sanitized);
+      audit.logEvent('TOOL_EXEC', `Native Device Action: [${devResult.action}] -> Success: ${devResult.success}`);
+
+      session.resetStreamingResponse();
+      session.appendStreamingResponse(devResult.message);
+      this.speakIfVoice(devResult.message, isVoiceInput, session);
+      return devResult.message;
     }
 
     // 2. High-confidence deterministic Skill & Intent Router across all 14 skills

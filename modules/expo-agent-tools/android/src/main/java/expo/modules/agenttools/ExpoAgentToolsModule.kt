@@ -964,6 +964,49 @@ class ExpoAgentToolsModule : Module() {
                 false
             }
         }
+
+        AsyncFunction("executeDeviceAction") { action: String, target: String?, paramsJson: String? ->
+            val context = appContext.reactContext ?: return@AsyncFunction "{\"success\": false, \"message\": \"No Context\"}"
+            AndroidActionExecutor.execute(context, action, target, paramsJson ?: "{}")
+        }
+
+        Function("inspectUI") {
+            val nodes = UIHierarchyInspector.inspectCurrentHierarchy(true)
+            val array = JSONArray()
+            nodes.forEach { array.put(it.toJsonObject()) }
+            JSONObject().apply {
+                put("nodes", array)
+                put("count", nodes.size)
+            }.toString()
+        }
+
+        Function("resolveApp") { query: String ->
+            val context = appContext.reactContext ?: return@Function "{}"
+            val res = AppResolver.resolveApp(context, query)
+            JSONObject().apply {
+                put("resolved", res.resolved)
+                put("packageName", res.packageName)
+                put("label", res.label)
+                put("matchType", res.matchType)
+                put("confidence", res.confidence)
+                put("candidates", JSONArray(res.candidates))
+            }.toString()
+        }
+
+        Function("getDeviceAutomationStatus") {
+            val context = appContext.reactContext ?: return@Function "{}"
+            val perms = PermissionController.checkDeviceAutomationPermissions(context)
+            JSONObject().apply {
+                put("accessibilityServiceRunning", AgentAccessibilityService.isServiceRunning)
+                put("foregroundPackage", AgentAccessibilityService.currentForegroundPackage)
+                put("canDrawOverlays", perms.optBoolean("canDrawOverlays", false))
+            }.toString()
+        }
+
+        Function("openAccessibilitySettings") {
+            val context = appContext.reactContext ?: return@Function false
+            PermissionController.openAccessibilitySettings(context)
+        }
     }
 }
 

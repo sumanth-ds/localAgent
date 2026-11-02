@@ -5,9 +5,13 @@ import assert from 'node:assert/strict';
 import { DeterministicActionParser } from '../src/engine/agent/DeterministicActionParser';
 import { DeviceContextTracker } from '../src/engine/agent/DeviceContextTracker';
 import { ActionRiskEvaluator } from '../src/engine/security/ActionRiskEvaluator';
+import { CompoundActionChainer } from '../src/engine/agent/CompoundActionChainer';
+import { DeviceTelemetry } from '../src/engine/ai/DeviceTelemetry';
+import { VoiceFeedbackFormatter } from '../src/engine/voice/VoiceFeedbackFormatter';
 
 test('Native Android Device Automation Engine', async (t) => {
   DeviceContextTracker.getInstance().clear();
+  DeviceTelemetry.getInstance().clear();
 
   await t.test('resolves natural language app launch commands to OPEN_APP without LLM', () => {
     const utterances = [
@@ -129,5 +133,65 @@ test('Native Android Device Automation Engine', async (t) => {
     const parsedApp = DeterministicActionParser.parse('open contacts');
     assert.equal(parsedApp?.action, 'OPEN_APP');
     assert.equal(parsedApp?.target?.toLowerCase(), 'contacts');
+  });
+
+  // ─── Phase 5: Voice Pipeline & Multi-Action Command Chaining ────────────
+  await t.test('Phase 5: detects compound commands for sequential chaining', () => {
+    assert.equal(CompoundActionChainer.isCompoundCommand('Open WhatsApp and tap search'), true);
+    assert.equal(CompoundActionChainer.isCompoundCommand('Open Settings then tap Wi-Fi'), true);
+    assert.equal(CompoundActionChainer.isCompoundCommand('Launch Chrome and click Downloads'), true);
+    assert.equal(CompoundActionChainer.isCompoundCommand('Go home and open Camera'), true);
+    assert.equal(CompoundActionChainer.isCompoundCommand('Open WhatsApp'), false);
+    assert.equal(CompoundActionChainer.isCompoundCommand('tap Bluetooth'), false);
+  });
+
+  await t.test('Phase 5: splits compound commands into sub-actions accurately', () => {
+    const parts1 = CompoundActionChainer.splitCompoundCommands('Open WhatsApp and tap search');
+    assert.deepEqual(parts1, ['Open WhatsApp', 'tap search']);
+
+    const parts2 = CompoundActionChainer.splitCompoundCommands('Open Settings then tap Wi-Fi');
+    assert.deepEqual(parts2, ['Open Settings', 'tap Wi-Fi']);
+
+    const parts3 = CompoundActionChainer.splitCompoundCommands('Go home and then open Camera');
+    assert.deepEqual(parts3, ['Go home', 'open Camera']);
+  });
+
+  await t.test('Phase 5: provides concise, natural voice feedback templates', () => {
+    assert.equal(VoiceFeedbackFormatter.formatFeedback('launching', 'WhatsApp'), 'Opening WhatsApp.');
+    assert.equal(VoiceFeedbackFormatter.formatFeedback('completed'), 'Done.');
+    assert.equal(VoiceFeedbackFormatter.formatFeedback('missing_app', 'Chrome'), "Chrome isn't installed.");
+    assert.equal(VoiceFeedbackFormatter.formatFeedback('missing_target', 'Search'), "Couldn't find Search.");
+    assert.equal(VoiceFeedbackFormatter.formatFeedback('security_limit'), 'Android prevents me from closing that app.');
+  });
+
+  // ─── Phase 6: Performance Optimization & Latency Benchmarks ─────────────
+  await t.test('Phase 6: tracks telemetry records and enforces SLA targets', () => {
+    const telemetry = DeviceTelemetry.getInstance();
+    telemetry.clear();
+
+    telemetry.record('OPEN_APP', 'deterministic', 12, true);
+    telemetry.record('OPEN_APP', 'deterministic', 18, true);
+    telemetry.record('UI_CLICK', 'accessibility', 85, true);
+    telemetry.record('UI_CLICK', 'vision_ocr', 420, true);
+    telemetry.record('OPEN_APP', 'local_llm', 260, true);
+
+    const summaries = telemetry.getSummary();
+    const detSummary = summaries.find((s) => s.path === 'deterministic');
+    assert.notEqual(detSummary, undefined);
+    assert.equal(detSummary?.count, 2);
+    assert.equal(detSummary?.withinTarget, true);
+    assert.ok((detSummary?.p95LatencyMs ?? 0) <= 50);
+
+    const a11ySummary = summaries.find((s) => s.path === 'accessibility');
+    assert.equal(a11ySummary?.withinTarget, true);
+    assert.ok((a11ySummary?.p95LatencyMs ?? 0) <= 150);
+
+    const llmSummary = summaries.find((s) => s.path === 'local_llm');
+    assert.equal(llmSummary?.withinTarget, true);
+    assert.ok((llmSummary?.p95LatencyMs ?? 0) <= 400);
+
+    const visionSummary = summaries.find((s) => s.path === 'vision_ocr');
+    assert.equal(visionSummary?.withinTarget, true);
+    assert.ok((visionSummary?.p95LatencyMs ?? 0) <= 600);
   });
 });

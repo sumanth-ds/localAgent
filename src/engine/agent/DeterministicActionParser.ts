@@ -236,4 +236,8 @@ export class DeterministicActionParser {
 
     return null;
   }
+
+  public static canHandle(utterance: string): boolean {
+    return DeterministicActionParser.parse(utterance) !== null;
+  }
 }

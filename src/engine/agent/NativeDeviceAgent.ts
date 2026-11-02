@@ -3,18 +3,18 @@ import { DeterministicActionParser } from './DeterministicActionParser';
 import { DeviceContextTracker } from './DeviceContextTracker';
 import { ActionRiskEvaluator } from '../security/ActionRiskEvaluator';
 import { LocalActionReasoner } from '../ai/LocalActionReasoner';
+import { DeviceTelemetry, type ExecutionPath } from '../ai/DeviceTelemetry';
+import { VoiceFeedbackFormatter } from '../voice/VoiceFeedbackFormatter';
+import { CompoundActionChainer } from './CompoundActionChainer';
 import type { DeviceActionPayload, DeviceActionResult } from '../../types/deviceAutomation';
 
 export class NativeDeviceAgent {
   private static instance: NativeDeviceAgent;
   private contextTracker = DeviceContextTracker.getInstance();
+  private telemetry = DeviceTelemetry.getInstance();
 
-  public static getInstance(): NativeDeviceAgent {
-    if (!NativeDeviceAgent.instance) {
-      NativeDeviceAgent.instance = new NativeDeviceAgent();
-    }
-    return NativeDeviceAgent.instance;
-  }
+  public static isCompoundCommand = CompoundActionChainer.isCompoundCommand;
+  public static splitCompoundCommands = CompoundActionChainer.splitCompoundCommands;
 
   /**
    * Processes an incoming user command (voice or text), resolves intent,
@@ -37,7 +37,7 @@ export class NativeDeviceAgent {
       const lower = raw.toLowerCase();
       if (lower === 'yes' || lower === 'confirm' || lower === 'proceed' || lower === 'do it' || lower === 'sure') {
         this.contextTracker.setAwaitingConfirmation(undefined);
-        return this.executeValidatedAction(pendingAction);
+        return this.executeValidatedAction(pendingAction, 'deterministic');
       } else if (lower === 'no' || lower === 'cancel' || lower === 'stop' || lower === 'abort') {
         this.contextTracker.setAwaitingConfirmation(undefined);
         return {
@@ -49,11 +49,68 @@ export class NativeDeviceAgent {
       }
     }
 
-    // ─── 1. Fast Deterministic Path (Bypasses LLM, < 15ms) ──────────────────
+    // ─── 1. Multi-Action Command Chaining (Phase 5) ────────────────────────
+    if (NativeDeviceAgent.isCompoundCommand(raw)) {
+      const subCommands = NativeDeviceAgent.splitCompoundCommands(raw);
+      if (subCommands.length > 1) {
+        return this.executeChainedCommands(subCommands);
+      }
+    }
+
+    // ─── 2. Single Action Pipeline ─────────────────────────────────────────
+    return this.executeSingleCommand(raw);
+  }
+
+  /**
+   * Executes a list of chained commands sequentially.
+   * Aborts immediately if any step fails.
+   */
+  private async executeChainedCommands(subCommands: string[]): Promise<DeviceActionResult> {
+    const messages: string[] = [];
+    let lastResult: DeviceActionResult | null = null;
+
+    for (let i = 0; i < subCommands.length; i++) {
+      const sub = subCommands[i];
+      const res = await this.executeSingleCommand(sub);
+      lastResult = res;
+
+      if (!res.success) {
+        return {
+          success: false,
+          action: res.action,
+          target: res.target,
+          message: `${res.message} (Stopped chain at step ${i + 1})`,
+        };
+      }
+
+      messages.push(res.message);
+
+      // Short 250ms debounce between chained actions to let Android UI transition settle
+      if (i < subCommands.length - 1) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+
+    return {
+      success: true,
+      action: lastResult?.action || 'OPEN_APP',
+      target: lastResult?.target,
+      packageName: lastResult?.packageName,
+      verified: true,
+      message: messages.join(' Then, '),
+    };
+  }
+
+  private async executeSingleCommand(raw: string): Promise<DeviceActionResult> {
+    const startMs = Date.now();
+    let execPath: ExecutionPath = 'deterministic';
+
+    // 1. Fast Deterministic Path (Bypasses LLM, < 15ms)
     let actionPayload = DeterministicActionParser.parse(raw);
 
-    // ─── 2. Local Small LLM Reasoning Fallback ──────────────────────────────
+    // 2. Local Small LLM Reasoning Fallback
     if (!actionPayload) {
+      execPath = 'local_llm';
       const context = this.contextTracker.getContext();
       actionPayload = await LocalActionReasoner.reason(raw, {
         activeApp: context.foregroundAppLabel,
@@ -70,7 +127,7 @@ export class NativeDeviceAgent {
       };
     }
 
-    // ─── 3. Action Validation & Risk Assessment ─────────────────────────────
+    // 3. Action Validation & Risk Assessment
     const validated = ActionRiskEvaluator.validateAndSanitize(actionPayload);
     if (!validated) {
       return {
@@ -91,11 +148,15 @@ export class NativeDeviceAgent {
       };
     }
 
-    // ─── 4. Native Execution Layer ──────────────────────────────────────────
-    return this.executeValidatedAction(validated);
+    // 4. Native Execution Layer
+    return this.executeValidatedAction(validated, execPath, startMs);
   }
 
-  private async executeValidatedAction(payload: DeviceActionPayload): Promise<DeviceActionResult> {
+  private async executeValidatedAction(
+    payload: DeviceActionPayload,
+    execPath: ExecutionPath = 'deterministic',
+    startTimeMs = Date.now()
+  ): Promise<DeviceActionResult> {
     if (!ExpoAgentTools || typeof ExpoAgentTools.executeDeviceAction !== 'function') {
       return {
         success: false,
@@ -115,6 +176,18 @@ export class NativeDeviceAgent {
 
       const parsed: DeviceActionResult = typeof rawRes === 'string' ? JSON.parse(rawRes) : rawRes;
 
+      // Determine precise execution path for telemetry
+      let actualPath = execPath;
+      if (parsed.method === 'OCR_VISION_FALLBACK') {
+        actualPath = 'vision_ocr';
+      } else if (payload.action.startsWith('UI_')) {
+        actualPath = 'accessibility';
+      }
+
+      // Record Telemetry
+      const latencyMs = Date.now() - startTimeMs;
+      this.telemetry.record(payload.action, actualPath, latencyMs, parsed.success);
+
       // Update Context Memory
       if (parsed.success) {
         if (parsed.packageName) {
@@ -131,6 +204,11 @@ export class NativeDeviceAgent {
       // Store candidates if disambiguation was needed
       if (parsed.needsDisambiguation && parsed.candidates) {
         this.contextTracker.setCandidates(parsed.candidates);
+      }
+
+      // Format feedback concisely for voice mode
+      if (parsed.success && !parsed.message) {
+        parsed.message = VoiceFeedbackFormatter.formatFeedback('completed');
       }
 
       return parsed;
