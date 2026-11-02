@@ -1,4 +1,5 @@
 import { NativeSpeechEngine } from './NativeSpeechEngine';
+import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 
 /**
  * LocalTTSEngine manages speech synthesis playback.
@@ -41,6 +42,7 @@ export class LocalTTSEngine {
     this.streamQueue = [];
     this.streamFinished = true;
     this.streamOnDone = undefined;
+    useVoiceSessionStore.getState().setCurrentSpokenSentence('');
     this.speechEngine.cancelQueuedSpeech();
   }
 
@@ -49,6 +51,7 @@ export class LocalTTSEngine {
     const next = this.streamQueue.shift();
     if (next) {
       this.streamActive = true;
+      useVoiceSessionStore.getState().setCurrentSpokenSentence(next);
       const unsubscribe = this.speechEngine.onTtsProgress(() => {
         unsubscribe();
         this.streamActive = false;
@@ -66,17 +69,20 @@ export class LocalTTSEngine {
     if (this.streamFinished) {
       const onDone = this.streamOnDone;
       this.streamOnDone = undefined;
+      useVoiceSessionStore.getState().setCurrentSpokenSentence('');
       this.speechEngine.finishQueuedSpeech();
       onDone?.();
     }
   }
 
   async speak(text: string, onDone?: () => void): Promise<void> {
+    useVoiceSessionStore.getState().setCurrentSpokenSentence(text);
     let unsubscribe: (() => void) | undefined;
     let finished = false;
     const finish = () => {
       if (finished) return;
       finished = true;
+      useVoiceSessionStore.getState().setCurrentSpokenSentence('');
       unsubscribe?.();
       onDone?.();
     };
@@ -86,6 +92,7 @@ export class LocalTTSEngine {
   }
 
   async stop(): Promise<void> {
+    useVoiceSessionStore.getState().setCurrentSpokenSentence('');
     await this.speechEngine.stopSpeaking();
   }
 

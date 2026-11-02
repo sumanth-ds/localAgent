@@ -191,15 +191,18 @@ object AssistantOverlayManager {
                 headerRow.addView(closeButton)
                 cardLayout.addView(headerRow)
 
-                // Siri Orb Animation
+                // Siri Orb Animation with tap-to-re-listen
                 val orb = SiriOrbView(context).apply {
                     layoutParams = LinearLayout.LayoutParams(
-                        (140 * density).toInt(),
-                        (68 * density).toInt()
+                        (180 * density).toInt(),
+                        (80 * density).toInt()
                     ).apply {
                         gravity = Gravity.CENTER_HORIZONTAL
-                        topMargin = (2 * density).toInt()
-                        bottomMargin = (10 * density).toInt()
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (8 * density).toInt()
+                    }
+                    setOnClickListener {
+                        startListening(context)
                     }
                 }
                 siriOrbView = orb
@@ -328,103 +331,113 @@ object AssistantOverlayManager {
         } catch (_: Exception) {}
     }
 
-    private fun startListening(context: Context) {
+    private fun startListening(context: Context, retryCount: Int = 0) {
         releaseRecognizer()
         cancelDismissTimer()
         siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
-        transcriptText?.text = "Listening…"
+        transcriptText?.text = if (retryCount > 0) "Listening…" else "Listening…"
         responseText?.visibility = View.GONE
         responseText?.text = ""
 
-        try {
-            val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(context)
-            }
-            speechRecognizer = recognizer
+        // Give previous AudioRecord HAL 300ms to cleanly release microphone hardware
+        mainHandler.postDelayed({
+            if (!isShowing) return@postDelayed
+            try {
+                val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+                speechRecognizer = recognizer
 
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    Log.i(TAG, "SpeechRecognizer ready for speech")
-                    siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
-                    // Auto-dismiss if no speech detected within 7.5 seconds
-                    dismissTimer = Runnable {
-                        transcriptText?.text = "No speech detected"
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        Log.i(TAG, "SpeechRecognizer ready for speech (attempt $retryCount)")
+                        siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
+                        // Comfortable 12-second timeout before auto-dismiss
+                        dismissTimer = Runnable {
+                            transcriptText?.text = "Tap orb to speak"
+                            siriOrbView?.setMode(SiriOrbView.MODE_IDLE)
+                            mainHandler.postDelayed({ dismiss(context) }, 2200)
+                        }.also { mainHandler.postDelayed(it, 12_000) }
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        cancelDismissTimer()
+                        siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        siriOrbView?.setAudioLevel(rmsdB)
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                    override fun onEndOfSpeech() {
+                        siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
+                    }
+
+                    override fun onError(error: Int) {
+                        Log.w(TAG, "Speech recognition error code: $error (retryCount=$retryCount)")
+                        cancelDismissTimer()
+                        releaseRecognizer()
+                        // If audio hardware was busy or not fully released, retry once after a short delay
+                        if ((error == SpeechRecognizer.ERROR_AUDIO || error == 8 /* ERROR_RECOGNIZER_BUSY */ || error == 5 /* ERROR_CLIENT */) && retryCount < 2) {
+                            Log.i(TAG, "Retrying speech recognizer after audio hardware settles...")
+                            mainHandler.postDelayed({ startListening(context, retryCount + 1) }, 450)
+                            return
+                        }
                         siriOrbView?.setMode(SiriOrbView.MODE_IDLE)
-                        mainHandler.postDelayed({ dismiss(context) }, 1000)
-                    }.also { mainHandler.postDelayed(it, 7500) }
-                }
-
-                override fun onBeginningOfSpeech() {
-                    cancelDismissTimer()
-                    siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
-                }
-
-                override fun onRmsChanged(rmsdB: Float) {
-                    siriOrbView?.setAudioLevel(rmsdB)
-                }
-
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-
-                override fun onEndOfSpeech() {
-                    siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
-                }
-
-                override fun onError(error: Int) {
-                    Log.w(TAG, "Speech recognition error code: $error")
-                    cancelDismissTimer()
-                    releaseRecognizer()
-                    siriOrbView?.setMode(SiriOrbView.MODE_IDLE)
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        transcriptText?.text = "No speech detected"
-                    } else {
-                        transcriptText?.text = "Hey Agent is ready"
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            transcriptText?.text = "Tap orb to speak"
+                        } else {
+                            transcriptText?.text = "Hey Agent is ready"
+                        }
+                        mainHandler.postDelayed({ dismiss(context) }, 2200)
                     }
-                    mainHandler.postDelayed({ dismiss(context) }, 1100)
-                }
 
-                override fun onResults(results: Bundle?) {
-                    cancelDismissTimer()
-                    releaseRecognizer()
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull()?.trim().orEmpty()
-                    if (text.isBlank()) {
-                        transcriptText?.text = "No speech detected"
-                        siriOrbView?.setMode(SiriOrbView.MODE_IDLE)
-                        mainHandler.postDelayed({ dismiss(context) }, 1000)
-                        return
+                    override fun onResults(results: Bundle?) {
+                        cancelDismissTimer()
+                        releaseRecognizer()
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val text = matches?.firstOrNull()?.trim().orEmpty()
+                        if (text.isBlank()) {
+                            transcriptText?.text = "Tap orb to speak"
+                            siriOrbView?.setMode(SiriOrbView.MODE_IDLE)
+                            mainHandler.postDelayed({ dismiss(context) }, 2000)
+                            return
+                        }
+                        transcriptText?.text = "\"$text\""
+                        handleCommand(context, text)
                     }
-                    transcriptText?.text = "\"$text\""
-                    handleCommand(context, text)
-                }
 
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!partial.isNullOrBlank()) {
-                        transcriptText?.text = "\"$partial\""
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (!partial.isNullOrBlank()) {
+                            transcriptText?.text = "\"$partial\""
+                        }
                     }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
                 }
-
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start speech recognizer", e)
+                transcriptText?.text = "Tap orb to speak"
+                mainHandler.postDelayed({ dismiss(context) }, 2000)
             }
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start speech recognizer", e)
-            transcriptText?.text = "Microphone unavailable"
-            mainHandler.postDelayed({ dismiss(context) }, 1200)
-        }
+        }, if (retryCount == 0) 300L else 100L)
     }
 
     private fun isBiometricLocked(): Boolean {
@@ -516,6 +529,27 @@ object AssistantOverlayManager {
 
         // 5. App Launchers
         if (text.startsWith("open") || text.startsWith("launch")) {
+            val appQuery = text.replaceFirst("^(open|launch)\\s+".toRegex(), "").trim().lowercase()
+            if (appQuery.isNotBlank()) {
+                try {
+                    val pm = context.packageManager
+                    val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val apps = pm.queryIntentActivities(mainIntent, 0)
+                    val matchedApp = apps.firstOrNull { ri ->
+                        val label = ri.loadLabel(pm).toString().lowercase()
+                        val pkg = ri.activityInfo.packageName.lowercase()
+                        label == appQuery || label.contains(appQuery) || pkg.contains(appQuery)
+                    }
+                    if (matchedApp != null) {
+                        val pkgName = matchedApp.activityInfo.packageName
+                        val label = matchedApp.loadLabel(pm).toString()
+                        launchExternalApp(context, pkgName, "Opening $label")
+                        return
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "App resolver error: " + e.message)
+                }
+            }
             if (text.contains("youtube")) {
                 launchExternalApp(context, "com.google.android.youtube", "Opening YouTube")
                 return
@@ -616,21 +650,28 @@ object AssistantOverlayManager {
         mainHandler.post {
             siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
             transcriptText?.text = "\"$raw\""
-            responseText?.text = "Opening assistant..."
+            responseText?.text = "Thinking locally…"
             responseText?.visibility = View.VISIBLE
 
-            try {
-                val launchIntent = Intent(context, Class.forName("com.localagent.MainActivity")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
-                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, raw)
+            // Dispatch query to the local model via the Expo voice module for background execution
+            ExpoVoiceServiceModule.dispatchOverlayQuery(raw)
+
+            // 12-second safety timeout in case local model is paused
+            pendingModelQueryTimeout?.let { mainHandler.removeCallbacks(it) }
+            pendingModelQueryTimeout = Runnable {
+                try {
+                    val launchIntent = Intent(context, Class.forName("com.localagent.MainActivity")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+                        putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, raw)
+                    }
+                    context.startActivity(launchIntent)
+                    mainHandler.postDelayed({ dismiss(context) }, 400)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Cannot launch MainActivity for query fallback", e)
+                    speakAndDismiss(context, "I am offline and ready to assist you.")
                 }
-                context.startActivity(launchIntent)
-                mainHandler.postDelayed({ dismiss(context) }, 400)
-            } catch (e: Exception) {
-                Log.e(TAG, "Cannot launch MainActivity for query", e)
-                speakAndDismiss(context, "I am opening the assistant to assist you.")
-            }
+            }.also { mainHandler.postDelayed(it, 12_000) }
         }
     }
 
@@ -667,6 +708,7 @@ object AssistantOverlayManager {
                     }
                 })
                 tts.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                startBargeInListener(context)
             } else {
                 mainHandler.postDelayed({
                     onDoneAction?.invoke()
@@ -678,6 +720,11 @@ object AssistantOverlayManager {
 
     fun dismiss(context: Context? = null) {
         mainHandler.post {
+            try {
+                textToSpeech?.stop()
+            } catch (_: Exception) {}
+            pendingModelQueryTimeout?.let { mainHandler.removeCallbacks(it) }
+            pendingModelQueryTimeout = null
             if (!isShowing && overlayContainer == null) return@post
             isShowing = false
             cancelDismissTimer()
@@ -704,15 +751,78 @@ object AssistantOverlayManager {
                     .start()
             }
 
-            // Immediately re-arm the "Hey Agent" wake detector so it is ready for the next wake word!
+            // Re-arm the "Hey Agent" wake detector only if enabled in preferences
             val ctx = context ?: return@post
-            try {
-                ContextCompat.startForegroundService(
-                    ctx,
-                    Intent(ctx, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE)
-                )
-            } catch (_: Exception) {}
+            val wakeEnabled = ctx.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
+            if (wakeEnabled) {
+                try {
+                    ContextCompat.startForegroundService(
+                        ctx,
+                        Intent(ctx, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE)
+                    )
+                } catch (_: Exception) {}
+            }
         }
+    }
+
+
+    private fun startBargeInListener(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+
+        mainHandler.postDelayed({
+            if (!isShowing || textToSpeech?.isSpeaking != true) return@postDelayed
+            try {
+                releaseRecognizer()
+                val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                speechRecognizer = recognizer
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) = Unit
+                    override fun onBeginningOfSpeech() {
+                        Log.i(TAG, "Barge-in speech detected -> interrupting TTS immediately")
+                        try { textToSpeech?.stop() } catch (_: Exception) {}
+                        siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
+                        responseText?.text = "Listening…"
+                    }
+                    override fun onRmsChanged(rmsdB: Float) {
+                        siriOrbView?.setAudioLevel((rmsdB.coerceIn(0f, 10f) / 10f).coerceIn(0.1f, 1f))
+                    }
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() {
+                        siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
+                    }
+                    override fun onError(error: Int) = Unit
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val query = matches?.firstOrNull()?.trim()
+                        if (!query.isNullOrBlank()) {
+                            transcriptText?.text = "\"" + query + "\""
+                            handleCommand(context, query)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partials = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val partialText = partials?.firstOrNull()?.trim()
+                        if (!partialText.isNullOrBlank()) {
+                            try { textToSpeech?.stop() } catch (_: Exception) {}
+                            siriOrbView?.setMode(SiriOrbView.MODE_LISTENING)
+                            transcriptText?.text = "\"" + partialText + "…\""
+                        }
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not start barge-in recognizer", e)
+            }
+        }, 400)
     }
 
     private fun releaseRecognizer() {

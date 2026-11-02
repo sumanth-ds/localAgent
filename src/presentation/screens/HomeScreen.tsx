@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import { View, StatusBar, BackHandler, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, ActivityIndicator } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { UndoSnackbar } from '../components/UndoSnackbar';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -13,6 +13,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 
 const orchestrator = new AIOrchestrator();
@@ -39,12 +40,23 @@ export const HomeScreen: React.FC<{
   onTabChange,
 }) => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 38) : insets.top;
+  const headerTopPadding = Math.max(statusBarHeight, insets.top, 36) + (Platform.OS === 'android' ? 10 : 8);
 
   const status = useVoiceSessionStore((s) => s.status);
   // While the tab is off-screen, skip per-token streaming updates so chat
   // inference does not re-render this whole screen on every token.
   const streamingResponse = useVoiceSessionStore((s) => (active ? s.streamingResponse : ''));
+  const currentSpokenSentence = useVoiceSessionStore((s) => (active ? s.currentSpokenSentence : ''));
   const error = useVoiceSessionStore((s) => s.error);
+  const responseScrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    if (streamingResponse || currentSpokenSentence) {
+      responseScrollRef.current?.scrollToEnd({ animated: true });
+    }
+  }, [streamingResponse, currentSpokenSentence]);
 
   const activeAction = useAgentActionStore((s) => s.activeAction);
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
@@ -87,6 +99,18 @@ export const HomeScreen: React.FC<{
       }
     }, 7000);
   }, []);
+
+  // Stop speech playback and listening whenever the user navigates away from Voice Mode
+  useEffect(() => {
+    if (!active) {
+      clearCaptureTimer();
+      isListeningRef.current = false;
+      assistantSpeakingRef.current = false;
+      NativeSpeechEngine.getInstance().stopSpeaking();
+      void NativeSpeechEngine.getInstance().stopListening();
+      useVoiceSessionStore.getState().setStatus('IDLE');
+    }
+  }, [active]);
 
   // Handle Android hardware back press on Voice Screen
   useEffect(() => {
@@ -449,7 +473,15 @@ export const HomeScreen: React.FC<{
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       {/* Top Left Close ⓧ Button matching photo */}
-      <View style={styles.topHeaderBar}>
+      <View
+        style={[
+          styles.topHeaderBar,
+          {
+            paddingTop: Platform.OS === 'android' ? 10 : 8,
+            backgroundColor: theme.background,
+          },
+        ]}
+      >
         <TouchableOpacity
           style={[
             styles.closeButton,
@@ -458,7 +490,15 @@ export const HomeScreen: React.FC<{
               borderColor: theme.border,
             },
           ]}
-          onPress={() => onTabChange?.('chat')}
+          onPress={() => {
+            clearCaptureTimer();
+            isListeningRef.current = false;
+            assistantSpeakingRef.current = false;
+            NativeSpeechEngine.getInstance().stopSpeaking();
+            void NativeSpeechEngine.getInstance().stopListening();
+            useVoiceSessionStore.getState().setStatus('IDLE');
+            onTabChange?.('chat');
+          }}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel="Close voice mode"
@@ -539,14 +579,75 @@ export const HomeScreen: React.FC<{
             </TouchableOpacity>
           </View>
 
-          {/* Transcript / Spoken Response Area */}
-          {(streamingResponse || error) && (
+          {/* Processing / Thinking Fallback Indicator */}
+          {(status === 'THINKING' || status === 'EXECUTING_TOOL') && !error && (
             <View
               style={[
                 styles.responseBox,
                 {
                   backgroundColor: theme.card,
-                  borderColor: error ? theme.accentDanger : theme.cardBorder,
+                  borderColor: theme.accentWarning,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingVertical: DesignTokens.spacing.md,
+                },
+              ]}
+            >
+              <ActivityIndicator size="small" color={theme.accentWarning} style={{ marginRight: 10 }} />
+              <Text style={[styles.responseText, { color: theme.accentWarning, fontWeight: '600' }]}>
+                {status === 'EXECUTING_TOOL' ? 'Executing skill locally…' : 'Thinking and processing locally…'}
+              </Text>
+            </View>
+          )}
+
+          {/* Active Speaking Sentence (Clean Voice UI: Only show the currently spoken sentence, remove all accumulated response text) */}
+          {status === 'SPEAKING' && (currentSpokenSentence || streamingResponse) && !error && (
+            <View
+              style={[
+                styles.responseBox,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.accentPrimary,
+                  paddingVertical: DesignTokens.spacing.md,
+                  paddingHorizontal: DesignTokens.spacing.lg,
+                  alignItems: 'center',
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, opacity: 0.9 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.accentPrimary, marginRight: 8 }} />
+                <Text style={{ fontSize: 12, color: theme.accentPrimary, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                  Speaking
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.responseText,
+                  {
+                    color: theme.textPrimary,
+                    fontSize: 16,
+                    lineHeight: 24,
+                    fontWeight: '500',
+                    textAlign: 'center',
+                  },
+                ]}
+              >
+                {currentSpokenSentence || streamingResponse}
+              </Text>
+            </View>
+          )}
+
+          {/* User Live Spoken Speech */}
+          {(status === 'LISTENING' || status === 'TRANSCRIBING') && streamingResponse && !error && (
+            <View
+              style={[
+                styles.responseBox,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.borderSubtle,
+                  paddingVertical: DesignTokens.spacing.sm,
+                  paddingHorizontal: DesignTokens.spacing.md,
                 },
               ]}
             >
@@ -554,11 +655,32 @@ export const HomeScreen: React.FC<{
                 style={[
                   styles.responseText,
                   {
-                    color: error ? theme.accentDanger : theme.textPrimary,
+                    color: theme.textSecondary,
+                    fontStyle: 'italic',
+                    textAlign: 'center',
                   },
                 ]}
               >
-                {error || streamingResponse}
+                "{streamingResponse}"
+              </Text>
+            </View>
+          )}
+
+          {/* Error Message */}
+          {error && (
+            <View
+              style={[
+                styles.responseBox,
+                {
+                  backgroundColor: `${theme.accentDanger}15`,
+                  borderColor: `${theme.accentDanger}40`,
+                  paddingVertical: DesignTokens.spacing.sm,
+                  paddingHorizontal: DesignTokens.spacing.md,
+                },
+              ]}
+            >
+              <Text style={[styles.responseText, { color: theme.accentDanger, textAlign: 'center' }]}>
+                {error}
               </Text>
             </View>
           )}
@@ -727,6 +849,13 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.lg,
     borderWidth: 1,
     marginTop: DesignTokens.spacing.sm,
+  },
+  responseScrollView: {
+    maxHeight: 160,
+    width: '100%',
+  },
+  responseScrollContent: {
+    paddingVertical: 2,
   },
   voiceActionCardWrap: {
     width: '100%',

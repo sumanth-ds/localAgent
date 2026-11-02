@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:sessionService="com.localagent/expo.modules.voiceservice.LocalAssistantSessionService"
-    android:recognitionService="com.localagent/expo.modules.voiceservice.LocalAssistantRecognitionService"
+    android:sessionService="expo.modules.voiceservice.LocalAssistantSessionService"
+    android:recognitionService="expo.modules.voiceservice.LocalAssistantRecognitionService"
     android:supportsAssist="true"
     android:supportsLaunchVoiceAssistFromKeyguard="true" />

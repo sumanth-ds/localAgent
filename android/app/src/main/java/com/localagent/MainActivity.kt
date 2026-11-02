@@ -15,7 +15,7 @@ class MainActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    if (intent.getBooleanExtra("com.localagent.extra.ASSISTANT_INVOCATION", false)) {
+    if (intent.action == Intent.ACTION_ASSIST || intent.action == Intent.ACTION_VOICE_COMMAND || intent.getBooleanExtra("com.localagent.extra.ASSISTANT_INVOCATION", false)) {
       expo.modules.voiceservice.ExpoVoiceServiceModule.dispatchAssistantInvocation()
     }
   }
@@ -24,8 +24,11 @@ class MainActivity : ReactActivity() {
     // Set the theme to AppTheme BEFORE onCreate to support
     // coloring the background, status bar, and navigation bar.
     // This is required for expo-splash-screen.
-    setTheme(R.style.AppTheme);
+    setTheme(R.style.AppTheme)
     super.onCreate(null)
+    if (intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_VOICE_COMMAND || intent?.getBooleanExtra("com.localagent.extra.ASSISTANT_INVOCATION", false) == true) {
+      expo.modules.voiceservice.ExpoVoiceServiceModule.dispatchAssistantInvocation()
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)

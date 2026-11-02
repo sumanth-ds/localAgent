@@ -160,6 +160,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onWakeWordError",
             "onWakeWordHealth",
             "onAssistantInvocation",
+            "onOverlayQuery",
             "onAudioAmplitude",
             "onSpeechEndpoint",
             "onSpeechReady",

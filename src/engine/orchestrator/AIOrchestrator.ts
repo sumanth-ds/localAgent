@@ -136,7 +136,7 @@ export class AIOrchestrator {
     const audit = usePrivacyAuditStore.getState();
 
     session.setStatus('THINKING');
-    session.resetStreamingResponse();
+    session.setStreamingResponse('Thinking locally…');
 
     // 0. Neutralize adversarial prompt injection and ChatML delimiter escaping (DOC-SEC-005)
     const { sanitized, wasManipulated } = PromptSanitizer.sanitizeUserInput(userInput);
@@ -514,10 +514,15 @@ export class AIOrchestrator {
 
     // 5. Execute local AI inference
     let fullText = '';
+    let isFirstToken = true;
     try {
       fullText = await this.runtime.generate(prompt, {
         onToken: (token) => {
           if (turnVersion !== this.turnVersion) return;
+          if (isFirstToken) {
+            isFirstToken = false;
+            session.resetStreamingResponse();
+          }
           session.appendStreamingResponse(token);
           if (previewMode === 'structured') return;
           if (previewMode === 'text') {

@@ -103,9 +103,14 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        android.util.Log.i(tag, "Assistant session shown")
-        showStatus("Listening · on this device")
-        handler.postDelayed({ startLocalRecognition() }, 250)
+        android.util.Log.i(tag, "Assistant session shown -> triggering Siri floating overlay")
+        try {
+            AssistantOverlayManager.show(context.applicationContext)
+            handler.postDelayed({ hide() }, 300)
+        } catch (_: Exception) {
+            showStatus("Listening · on this device")
+            handler.postDelayed({ startLocalRecognition() }, 250)
+        }
     }
 
     private fun startLocalRecognition(
@@ -469,6 +474,9 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
 
     override fun onHide() {
         android.util.Log.i(tag, "Assistant session hidden")
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
         releaseRecognizer()
         orbView?.setStage(AssistantOrbView.STAGE_IDLE)
         rearmWakePhrase()

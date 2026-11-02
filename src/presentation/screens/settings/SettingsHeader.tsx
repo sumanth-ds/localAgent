@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, StatusBar, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
 import { Typography as DesignTypography } from '../../../constants/DesignTokens';
 import { Typography } from '../../../constants/Typography';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
@@ -24,6 +25,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
       style={[
         styles.header,
         {
+          paddingTop: Platform.OS === 'android' ? 10 : 8,
           backgroundColor: theme.surface,
           borderBottomColor: theme.border,
         },

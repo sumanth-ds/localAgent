@@ -7,9 +7,9 @@ export const DefaultConfig = {
   reasoningMode: 'AUTO' as ReasoningMode,
   wakeWordSensitivity: 0.65,
   speechRecognitionLanguage: '',
-  // User requested hands-free Hey Agent wake as the first-run default.
-  // Android still requires RECORD_AUDIO permission and shows its mic indicator.
-  wakeWordEnabled: true,
+  // Default to false: OS-level / Push-to-Talk mode.
+  // The app will not access the microphone when idle (no green dot, no background notification).
+  wakeWordEnabled: false,
   tier2AutoApprove: true,
   tier3RequireBiometric: true,
   zeroEgressStrict: true,

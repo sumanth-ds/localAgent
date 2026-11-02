@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { StatusBar as RNStatusBar, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/presentation/navigation/AppNavigator';
@@ -11,6 +12,12 @@ import { initializeNetworkActivityTracking } from './src/engine/ai/NetworkActivi
 
 export default function App() {
   const theme = useTheme();
+
+  useEffect(() => {
+    // Ensure native status bar contrast matches the theme
+    RNStatusBar.setBarStyle?.(theme.isDark ? 'light-content' : 'dark-content', true);
+  }, [theme.isDark]);
+
   useEffect(() => {
     // Initialize network activity tracking
     initializeNetworkActivityTracking().catch((err) => {
@@ -30,7 +37,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} translucent={false} backgroundColor={theme.background} />
       <AppNavigator />
     </SafeAreaProvider>
   );

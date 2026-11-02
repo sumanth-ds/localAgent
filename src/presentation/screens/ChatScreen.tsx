@@ -16,9 +16,10 @@ import {
   Modal,
   BackHandler,
   Vibration,
+  StatusBar,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useModelStore } from '../../state/useModelStore';
 import { AvailableModels, type ModelInfo } from '../../constants/ModelCatalog';
@@ -81,6 +82,7 @@ export const ChatScreen: React.FC<{
   onTabChange,
 }) => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
 
   const {
     activeMessages,
@@ -609,6 +611,70 @@ export const ChatScreen: React.FC<{
         }
       }}
     >
+      {!keyboardVisible && (
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity
+            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => setHistoryDrawerVisible(true)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Open chat sidebar"
+          >
+            <AppIcon name="menu" size={20} color={theme.textPrimary} />
+          </TouchableOpacity>
+
+          <View style={[styles.topBarPill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+            <TouchableOpacity
+              style={[
+                styles.topBarPillTab,
+                (!activeTab || activeTab === 'chat') && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
+              ]}
+              onPress={() => onTabChange?.('chat')}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.topBarPillText,
+                  { color: (!activeTab || activeTab === 'chat') ? theme.accentPrimary : theme.textSecondary },
+                  (!activeTab || activeTab === 'chat') && { fontWeight: '700' },
+                ]}
+              >
+                Chat
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.topBarPillTab,
+                activeTab === 'voice' && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
+              ]}
+              onPress={() => onTabChange?.('voice')}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.topBarPillText,
+                  { color: activeTab === 'voice' ? theme.accentPrimary : theme.textSecondary },
+                  activeTab === 'voice' && { fontWeight: '700' },
+                ]}
+              >
+                Voice
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => onTabChange?.('settings')}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+          >
+            <AppIcon name="settings" size={20} color={theme.textPrimary} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       <KeyboardAvoidingView
         style={[styles.kavFlex, { paddingBottom: 0 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -661,6 +727,7 @@ export const ChatScreen: React.FC<{
           windowSize={21}
           contentContainerStyle={[
             styles.listContent,
+            { paddingTop: 8 },
             activeMessages.length === 0 && { flex: 1 },
             { paddingBottom: 24 },
             keyboardVisible && !windowResizesForKeyboard && Platform.OS === 'android' && {
@@ -803,69 +870,7 @@ export const ChatScreen: React.FC<{
         </View>
       </KeyboardAvoidingView>
 
-      {!keyboardVisible && (
-        <View style={styles.topHeaderBar}>
-          <TouchableOpacity
-            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            onPress={() => setHistoryDrawerVisible(true)}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Open chat sidebar"
-          >
-            <AppIcon name="menu" size={20} color={theme.textPrimary} />
-          </TouchableOpacity>
 
-          <View style={[styles.topBarPill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
-            <TouchableOpacity
-              style={[
-                styles.topBarPillTab,
-                (!activeTab || activeTab === 'chat') && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
-              ]}
-              onPress={() => onTabChange?.('chat')}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.topBarPillText,
-                  { color: (!activeTab || activeTab === 'chat') ? theme.accentPrimary : theme.textSecondary },
-                  (!activeTab || activeTab === 'chat') && { fontWeight: '700' },
-                ]}
-              >
-                Chat
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.topBarPillTab,
-                activeTab === 'voice' && [styles.topBarPillTabActive, { backgroundColor: theme.surface }],
-              ]}
-              onPress={() => onTabChange?.('voice')}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.topBarPillText,
-                  { color: activeTab === 'voice' ? theme.accentPrimary : theme.textSecondary },
-                  activeTab === 'voice' && { fontWeight: '700' },
-                ]}
-              >
-                Voice
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            onPress={() => onTabChange?.('settings')}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <AppIcon name="settings" size={20} color={theme.textPrimary} />
-          </TouchableOpacity>
-        </View>
-      )}
 
       {/* Embedded Chat History Drawer */}
       <ChatHistoryDrawer
@@ -909,12 +914,13 @@ const styles = StyleSheet.create({
   },
   topHeaderBar: {
     position: 'absolute',
-    top: Platform.OS === 'android' ? 8 : 12,
+    top: Platform.OS === 'android' ? 6 : 8,
     left: DesignTokens.spacing.md,
     right: DesignTokens.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: 'transparent',
     zIndex: 10,
   },
   topBarIconButton: {
@@ -959,7 +965,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   listContent: {
-    paddingTop: 68,
+    paddingTop: 56,
     paddingBottom: DesignTokens.spacing.lg,
   },
   toolTray: {

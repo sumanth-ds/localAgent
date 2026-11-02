@@ -1,6 +1,7 @@
 package expo.modules.voiceservice
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -110,9 +111,15 @@ class VoiceForegroundService : Service() {
         if (intent?.action == ACTION_START_WAKE) prefs.edit().putBoolean(PREF_WAKE_ENABLED, true).apply()
         val wakeMode = intent?.action == ACTION_START_WAKE ||
             (intent == null && prefs.getBoolean(PREF_WAKE_ENABLED, false))
+        if (!wakeMode) {
+            stopDetector()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         startForegroundCompat(buildNotification(wakeMode))
-        if (wakeMode) startDetector(startId)
-        return if (wakeMode) START_STICKY else START_NOT_STICKY
+        startDetector(startId)
+        return START_STICKY
     }
 
     private fun startDetector(startId: Int) {
@@ -171,13 +178,14 @@ class VoiceForegroundService : Service() {
             this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (wakeMode) "Hey Agent is armed" else "Voice session active")
-            .setContentText(if (wakeMode) "On-device wake phrase detection is active. Tap Stop to turn off the microphone." else "The microphone is in use for your voice request.")
+            .setContentTitle("Voice Assistant")
+            .setContentText(if (wakeMode) "Hey Agent is active on-device" else "Voice session active")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setShowWhen(false)
             .apply { if (wakeMode) addAction(android.R.drawable.ic_media_pause, "Stop", stopPendingIntent) }
             .build()
     }
@@ -264,17 +272,21 @@ class VoiceForegroundService : Service() {
             }
             sendBroadcast(wakeIntent)
 
-            // Unified Voice Experience (Gemini/Siri style):
-            // Always bring up the primary Voice Mode UI so the user gets full STT accuracy,
-            // complete skill routing, local LLM answers, and spoken replies!
-            try {
-                val launchIntent = Intent(applicationContext, Class.forName("com.localagent.MainActivity")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+            // Unified Voice Experience:
+            // When in the background, show the floating Siri-style overlay at the screen itself!
+            // When already in the app, redirect to the primary Voice Mode screen.
+            if (!appVisible) {
+                // Ensure audio hardware is fully released by adding a 200ms settling buffer before SpeechRecognizer attaches
+                Handler(Looper.getMainLooper()).postDelayed({
+                    android.util.Log.i(TAG, "Wake detected in background -> showing Siri bottom overlay at screen itself")
+                    AssistantOverlayManager.show(applicationContext)
+                }, 200)
+            } else {
+                try {
+                    LocalAssistantVoiceInteractionService.launchMainActivity(applicationContext)
+                } catch (e: Exception) {
+                    android.util.Log.w(TAG, "Could not bring MainActivity to voice tab: ${e.message}")
                 }
-                applicationContext.startActivity(launchIntent)
-            } catch (e: Exception) {
-                android.util.Log.e(TAG, "Could not launch MainActivity for voice handoff", e)
             }
 
             // Keep foreground service ALIVE so Android OS does not kill process or block wake re-arming!
@@ -331,8 +343,12 @@ class VoiceForegroundService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Hey Agent wake phrase", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Visible while on-device wake phrase detection is armed"
+            val channel = NotificationChannel(CHANNEL_ID, "Voice Assistant", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "On-device wake phrase detection"
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }

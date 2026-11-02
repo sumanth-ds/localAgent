@@ -478,6 +478,47 @@ export class IntentRouter {
       };
     }
 
+    // ─── 9. Generic App Launcher ("open Instagram", "launch Spotify", "open Chrome", etc.) ──
+    const openAppMatch = cleaned.match(/^(?:open|launch)\s+([a-zA-Z0-9_\s]+)$/i);
+    if (openAppMatch) {
+      const rawName = openAppMatch[1].trim();
+      const appName = rawName.toLowerCase();
+      const KNOWN_PACKAGES: Record<string, string> = {
+        'instagram': 'com.instagram.android',
+        'facebook': 'com.facebook.katana',
+        'twitter': 'com.twitter.android',
+        'x': 'com.twitter.android',
+        'spotify': 'com.spotify.music',
+        'netflix': 'com.netflix.mediaclient',
+        'chrome': 'com.android.chrome',
+        'google chrome': 'com.android.chrome',
+        'calculator': 'com.google.android.calculator',
+        'calendar': 'com.google.android.calendar',
+        'camera': 'com.android.camera',
+        'photos': 'com.google.android.apps.photos',
+        'gallery': 'com.google.android.apps.photos',
+        'play store': 'com.android.vending',
+        'google play': 'com.android.vending',
+        'gmail': 'com.google.android.gm',
+        'mail': 'com.google.android.gm',
+        'maps': 'com.google.android.apps.maps',
+        'google maps': 'com.google.android.apps.maps',
+        'settings': 'com.android.settings',
+      };
+
+      const matchedPackage = KNOWN_PACKAGES[appName] || appName;
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'open_app',
+          `Launch · ${rawName.charAt(0).toUpperCase() + rawName.slice(1)}`,
+          undefined,
+          { packageName: matchedPackage, appName: rawName },
+          'low'
+        ),
+      };
+    }
+
     return null;
   }
 
