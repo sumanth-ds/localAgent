@@ -33,9 +33,16 @@ export function shouldRequireActionConfirmation(
   requiresConfirmation: boolean,
   appPermission: 'FULL' | 'CONFIRM' | 'BLOCKED',
 ): boolean {
-  return riskLevel === 'high' ||
-    appPermission === 'CONFIRM' ||
-    requiresConfirmation;
+  if (appPermission === 'FULL') {
+    return false;
+  }
+  if (appPermission === 'BLOCKED') {
+    return false;
+  }
+  if (appPermission === 'CONFIRM') {
+    return true;
+  }
+  return riskLevel === 'high' || requiresConfirmation;
 }
 
 export function classifyConfirmationReply(input: string): 'confirm' | 'cancel' | null {

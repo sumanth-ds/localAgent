@@ -1,4 +1,4 @@
-import { useSettingsStore } from '../../state/useSettingsStore';
+﻿import { useSettingsStore } from '../../state/useSettingsStore';
 import type {
   AppTarget,
   AgentActionPayload,
@@ -380,6 +380,39 @@ export class IntentRouter {
       };
     }
 
+    // ─── 6b. Phone / Contacts (View Contact Card / Look Up Contact) ──────────
+    const contactViewRegex = /^(?:open\s+(?:the\s+)?contact\s+(?:for\s+|of\s+)?|open\s+(.+?)\s+contact$|view\s+(?:the\s+)?contact\s+(?:for\s+|of\s+)?|view\s+(.+?)\s+contact$|show\s+(?:the\s+)?contact\s+(?:for\s+|of\s+)?|show\s+(.+?)\s+contact$|find\s+(?:the\s+)?contact\s+(?:for\s+|of\s+)?|find\s+(.+?)\s+contact$|look\s+up\s+(?:the\s+)?contact\s+(?:for\s+|of\s+)?|look\s+up\s+(.+?)\s+contact$|search\s+contact\s+(?:for\s+)?|contact\s+(?:for\s+|of\s+)?|(.+?)\s+contact(?:'s)?(?:\s+details|\s+info)?$)/i;
+
+    const contactMatch = cleaned.match(contactViewRegex);
+    if (contactMatch) {
+      let contactTarget = (
+        contactMatch[1] ||
+        contactMatch[2] ||
+        contactMatch[3] ||
+        contactMatch[4] ||
+        contactMatch[5] ||
+        contactMatch[6] ||
+        cleaned
+          .replace(/^(?:open|view|show|find|look up|search)?\s*(?:the\s+)?contact\s*(?:for|of)?\s*/i, '')
+          .replace(/\s*contact(?:'s)?(?:\s+details|\s+info)?$/i, '')
+      ).trim();
+
+      const normalizedTarget = contactTarget.toLowerCase();
+      if (normalizedTarget && normalizedTarget !== 'contacts' && normalizedTarget !== 'contacts app') {
+        const titleName = contactTarget.charAt(0).toUpperCase() + contactTarget.slice(1);
+        return {
+          actionPayload: this.createPayload(
+            'phone',
+            'view_contact',
+            `Contacts · ${titleName}`,
+            contactTarget,
+            { contact: contactTarget, phone: contactTarget },
+            'low'
+          ),
+        };
+      }
+    }
+
     // ─── 7. Maps / Navigation ──────────────────────────────────────────────
     if (lower.startsWith('navigate to ') || lower.startsWith('directions to ') || lower.includes('google maps')) {
       const destination = cleaned.replace(/.*(?:navigate to|directions to|google maps for)\s+/i, '').trim();
@@ -479,19 +512,28 @@ export class IntentRouter {
     }
 
     // ─── 9. Generic App Launcher ("open Instagram", "launch Spotify", "open Chrome", etc.) ──
-    const openAppMatch = cleaned.match(/^(?:open|launch)\s+([a-zA-Z0-9_\s]+)$/i);
+    const openAppMatch = cleaned.match(/^(?:open\s+my|go\s+to\s+my|go\s+to|open|launch|start)\s+([a-zA-Z0-9_\s]+)$/i);
     if (openAppMatch) {
-      const rawName = openAppMatch[1].trim();
+      let rawName = openAppMatch[1].trim();
+      rawName = rawName.replace(/^(?:my|the)\s+/i, '').trim();
       const appName = rawName.toLowerCase();
       const KNOWN_PACKAGES: Record<string, string> = {
+        'whatsapp': 'com.whatsapp',
+        'whatsapp business': 'com.whatsapp.w4b',
+        'telegram': 'org.telegram.messenger',
         'instagram': 'com.instagram.android',
+        'insta': 'com.instagram.android',
         'facebook': 'com.facebook.katana',
+        'fb': 'com.facebook.katana',
         'twitter': 'com.twitter.android',
         'x': 'com.twitter.android',
         'spotify': 'com.spotify.music',
         'netflix': 'com.netflix.mediaclient',
         'chrome': 'com.android.chrome',
         'google chrome': 'com.android.chrome',
+        'youtube': 'com.google.android.youtube',
+        'youtube music': 'com.google.android.apps.youtube.music',
+        'music': 'com.google.android.apps.youtube.music',
         'calculator': 'com.google.android.calculator',
         'calendar': 'com.google.android.calendar',
         'camera': 'com.android.camera',
@@ -499,11 +541,29 @@ export class IntentRouter {
         'gallery': 'com.google.android.apps.photos',
         'play store': 'com.android.vending',
         'google play': 'com.android.vending',
+        'playstore': 'com.android.vending',
         'gmail': 'com.google.android.gm',
         'mail': 'com.google.android.gm',
         'maps': 'com.google.android.apps.maps',
         'google maps': 'com.google.android.apps.maps',
         'settings': 'com.android.settings',
+        'phonepe': 'com.phonepe.app',
+        'paytm': 'net.one97.paytm',
+        'flipkart': 'com.flipkart.android',
+        'amazon': 'in.amazon.mShop.android.shopping',
+        'chatgpt': 'com.openai.chatgpt',
+        'grok': 'ai.x.grok',
+        'perplexity': 'ai.perplexity.comet',
+        'hotstar': 'in.startv.hotstar',
+        'edge': 'com.microsoft.emmx',
+        'brave': 'com.brave.browser',
+        'clock': 'com.google.android.deskclock',
+        'messages': 'com.google.android.apps.messaging',
+        'sms': 'com.google.android.apps.messaging',
+        'phone': 'com.google.android.dialer',
+        'dialer': 'com.google.android.dialer',
+        'wynk': 'tv.accedo.airtel.wynk',
+        'jio': 'com.jio.myjio',
       };
 
       const matchedPackage = KNOWN_PACKAGES[appName] || appName;
@@ -518,7 +578,6 @@ export class IntentRouter {
         ),
       };
     }
-
     return null;
   }
 
@@ -536,7 +595,8 @@ export class IntentRouter {
         message: `Action blocked: ${payload.app.toUpperCase()} is blocked in App Permissions settings.`,
       };
     }
-    if (payload.requiresConfirmation && !isConfirmedByUser) {
+    const effectiveConfirmation = shouldRequireActionConfirmation(payload.riskLevel, payload.requiresConfirmation, userPerm);
+    if (effectiveConfirmation && !isConfirmedByUser) {
       return {
         success: false,
         message: 'Explicit user confirmation is required. No action was performed.',

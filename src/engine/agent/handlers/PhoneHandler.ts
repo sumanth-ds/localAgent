@@ -3,7 +3,14 @@ import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
 import ExpoAgentTools from '../../../../modules/expo-agent-tools/src';
 
-type ContactMatch = { name?: string; phone?: string; matchType?: string };
+type ContactMatch = {
+  name?: string;
+  phone?: string;
+  contactId?: number;
+  lookupKey?: string;
+  matchType?: string;
+  score?: number;
+};
 
 function parseResult(result: unknown): any {
   return typeof result === 'string' ? JSON.parse(result) : result;
@@ -17,6 +24,52 @@ export class PhoneHandler extends BaseAppHandler {
   readonly app: AppTarget = 'phone';
 
   async handle(action: string, details: ActionDetails): Promise<HandlerResult> {
+    if (action === 'view_contact') {
+      const rawTarget = (details.contact || details.phone || '').trim();
+      if (!rawTarget) return { success: false, message: 'Which contact would you like to view?' };
+
+      if (Platform.OS === 'android') {
+        try {
+          const contactsPermission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.READ_CONTACTS);
+          if (contactsPermission !== PermissionsAndroid.RESULTS.GRANTED) {
+            return { success: false, message: 'Allow Contacts access to view contacts.' };
+          }
+        } catch (error) {
+          console.warn('[PhoneHandler] Permission request failed:', error);
+        }
+      }
+
+      if (!ExpoAgentTools) {
+        return { success: false, message: 'Contact service is unavailable on this device.' };
+      }
+
+      try {
+        const lookup = parseResult(await ExpoAgentTools.executeTool('search_smart_contact', JSON.stringify({ query: rawTarget })));
+        const candidates: ContactMatch[] = Array.isArray(lookup?.contacts) ? lookup.contacts : [];
+
+        if (candidates.length === 0) {
+          return { success: false, message: `I couldn’t find “${rawTarget}” in your contacts.` };
+        }
+
+        const best = candidates[0];
+        const res = parseResult(await ExpoAgentTools.executeTool('open_contact', JSON.stringify({
+          contactId: best.contactId,
+          lookupKey: best.lookupKey,
+          phone: best.phone,
+          name: best.name,
+        })));
+
+        return {
+          success: true,
+          message: `Opening ${best.name || rawTarget}'s contact.`,
+          data: res,
+        };
+      } catch (err: any) {
+        console.warn('[PhoneHandler] View contact failed:', err);
+        return { success: false, message: `Could not open contact: ${err.message}` };
+      }
+    }
+
     if (action !== 'call') {
       return { success: false, message: `Phone action “${action}” is not supported.` };
     }
@@ -49,20 +102,15 @@ export class PhoneHandler extends BaseAppHandler {
       try {
         const lookup = parseResult(await ExpoAgentTools.executeTool('search_smart_contact', JSON.stringify({ query: rawTarget })));
         const matches: ContactMatch[] = Array.isArray(lookup?.contacts) ? lookup.contacts.filter((contact: ContactMatch) => contact.phone) : [];
-        const exactMatches = matches.filter((contact) => contact.matchType === 'exact');
-        const candidates = exactMatches.length ? exactMatches : matches;
 
-        if (candidates.length > 1) {
-          const names = candidates.slice(0, 5).map((contact) => `${contact.name || 'Contact'} (${contact.phone})`).join(', ');
-          return { success: false, message: `I found more than one match for “${rawTarget}”: ${names}. Please say the full name or provide the full phone number.` };
+        if (matches.length === 0) {
+          return { success: false, message: `I couldn’t find “${rawTarget}” in your contacts. No call was started; check the name or phone number.` };
         }
 
-        if (candidates.length === 0) {
-          return { success: false, message: `I couldn’t find “${rawTarget}” in your contacts. No call was started; try the full name or phone number.` };
-        }
-
-        targetName = candidates[0].name || rawTarget;
-        phoneNumber = normalizeNumber(candidates[0].phone || '');
+        // Auto-select top-ranked candidate (smartly resolved by prefix, phonetic matching, or recent calls)
+        const selected = matches[0];
+        targetName = selected.name || rawTarget;
+        phoneNumber = normalizeNumber(selected.phone || '');
         if (!phoneNumber) return { success: false, message: `No phone number is saved for ${targetName}. No call was started.` };
       } catch (error: any) {
         console.warn('[PhoneHandler] Contact lookup failed:', error);

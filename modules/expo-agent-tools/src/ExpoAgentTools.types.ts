@@ -1,4 +1,4 @@
-export interface BiometricAvailabilityResult {
+﻿export interface BiometricAvailabilityResult {
   status: 'success' | 'no_hardware' | 'hw_unavailable' | 'none_enrolled' | 'security_update_required' | 'unknown';
   deviceCredentialAllowed: boolean;
   supportedTypes: ('fingerprint' | 'face' | 'iris')[];
@@ -64,4 +64,9 @@ export interface ExpoAgentToolsModuleContract {
   encryptWithKeystore(plaintext: string): string;
   decryptWithKeystore(ivBase64: string, ciphertextBase64: string): string;
   restartApp(): boolean;
+  executeDeviceAction(action: string, target?: string | null, paramsJson?: string): Promise<string>;
+  inspectUI(): string;
+  resolveApp(query: string): string;
+  getDeviceAutomationStatus(): string;
+  openAccessibilitySettings(): boolean;
 }

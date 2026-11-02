@@ -25,15 +25,19 @@ export class SystemAppHandler extends BaseAppHandler {
       }
 
       case 'open_app': {
-        const pkg = details.packageName || '';
+        const target = (details as any).appName || details.packageName || '';
         if (ExpoAgentTools) {
           try {
-            const res = await ExpoAgentTools.executeTool('open_app', JSON.stringify({ packageName: pkg }));
+            const res = await ExpoAgentTools.executeTool('open_app', JSON.stringify({
+              target,
+              packageName: details.packageName,
+              appName: (details as any).appName,
+            }));
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
-            if (parsed.status === 'success') {
-              return { success: true, message: `Opened application.`, data: parsed };
+            if (parsed.status === 'success' || parsed.success === true) {
+              return { success: true, message: parsed.message || `Opening ${target}.`, data: parsed };
             }
-            return { success: false, message: parsed.message || `App not installed on device.` };
+            return { success: false, message: parsed.message || `${target || 'App'} isn't installed on device.` };
           } catch (e: any) {
             return { success: false, message: `Could not launch app: ${e.message}` };
           }

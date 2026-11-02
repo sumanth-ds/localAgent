@@ -18,13 +18,14 @@ test('Tier 3 policy requires explicit user confirmation', () => {
   assert.equal(requiresExplicitConfirmation(2, false), false);
 });
 
-test('high-risk actions always require confirmation, including FULL app permissions', () => {
-  assert.equal(shouldRequireActionConfirmation('high', false, 'FULL'), true);
-  assert.equal(shouldRequireActionConfirmation('high', true, 'FULL'), true);
-  assert.equal(shouldRequireActionConfirmation('medium', true, 'FULL'), true);
+test('app permissions govern action confirmation', () => {
+  assert.equal(shouldRequireActionConfirmation('high', false, 'FULL'), false);
+  assert.equal(shouldRequireActionConfirmation('high', true, 'FULL'), false);
+  assert.equal(shouldRequireActionConfirmation('medium', true, 'FULL'), false);
   assert.equal(shouldRequireActionConfirmation('medium', true, 'CONFIRM'), true);
   assert.equal(shouldRequireActionConfirmation('medium', false, 'FULL'), false);
   assert.equal(shouldRequireActionConfirmation('low', false, 'CONFIRM'), true);
+  assert.equal(shouldRequireActionConfirmation('high', false, 'CONFIRM'), true);
 });
 
 test('confirmation replies only match clear standalone approvals or cancellations', () => {

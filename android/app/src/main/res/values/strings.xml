@@ -1,3 +1,4 @@
 <resources>
   <string name="app_name">K Voice</string>
+  <string name="agent_accessibility_service_desc">Enables local AI assistant device automation and UI interaction capabilities.</string>
 </resources>

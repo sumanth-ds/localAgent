@@ -1,7 +1,8 @@
-package expo.modules.agenttools
+﻿package expo.modules.agenttools
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -27,6 +28,11 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import expo.modules.agenttools.accessibility.AgentAccessibilityService
+import expo.modules.agenttools.accessibility.UIHierarchyInspector
+import expo.modules.agenttools.appresolver.AppResolver
+import expo.modules.agenttools.executor.AndroidActionExecutor
+import expo.modules.agenttools.executor.PermissionController
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONArray
@@ -170,68 +176,135 @@ class ExpoAgentToolsModule : Module() {
                     val candidateList = mutableListOf<JSONObject>()
                     val seenNumbers = HashSet<String>()
 
+                    val hasContactsPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.READ_CONTACTS
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (!hasContactsPerm) {
+                        return@AsyncFunction "{\"status\": \"error\", \"message\": \"Contacts permission is required.\", \"contacts\": []}"
+                    }
+
                     try {
                         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
                         val projection = arrayOf(
                             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                            ContactsContract.CommonDataKinds.Phone.NUMBER,
+                            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
                         )
 
-                        // ─── Step 1: Exact Full Name Match First ───
-                        if (rawQuery.isNotEmpty()) {
-                            val exactSelection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ? COLLATE NOCASE"
-                            val exactArgs = arrayOf(rawQuery)
-                            val exactCursor = context.contentResolver.query(uri, projection, exactSelection, exactArgs, null)
-                            exactCursor?.use {
-                                val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                                val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                while (it.moveToNext()) {
-                                    val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
-                                    val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                                    val cleanNum = phone.replace(Regex("[^0-9]"), "")
-                                    if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
-                                        seenNumbers.add(cleanNum)
-                                        val c = JSONObject().apply {
-                                            put("name", name)
-                                            put("phone", phone)
-                                            put("matchType", "exact")
+                        val cursor = context.contentResolver.query(uri, projection, null, null, null)
+                        val qNorm = normalizeContactText(rawQuery)
+                        val qPhone = phoneticContactKey(rawQuery)
+
+                        data class ScoredContact(
+                            val name: String,
+                            val phone: String,
+                            val contactId: Long,
+                            val lookupKey: String,
+                            val matchType: String,
+                            var score: Int
+                        )
+                        val scoredList = mutableListOf<ScoredContact>()
+
+                        cursor?.use {
+                            val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                            val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                            val idIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                            val keyIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
+
+                            while (it.moveToNext()) {
+                                val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
+                                val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
+                                val contactId = if (idIdx >= 0) it.getLong(idIdx) else -1L
+                                val lookupKey = if (keyIdx >= 0) it.getString(keyIdx) ?: "" else ""
+
+                                val cleanNum = phone.replace(Regex("[^0-9]"), "")
+                                if (cleanNum.isEmpty() || seenNumbers.contains(cleanNum)) {
+                                    continue
+                                }
+                                seenNumbers.add(cleanNum)
+
+                                if (rawQuery.isEmpty()) {
+                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100))
+                                    continue
+                                }
+
+                                val nameNorm = normalizeContactText(name)
+                                val namePhone = phoneticContactKey(name)
+                                val tokens = nameNorm.split(" ").filter { t -> t.isNotEmpty() }
+
+                                var score = 0
+                                var matchType = "none"
+
+                                if (nameNorm.equals(qNorm, ignoreCase = true)) {
+                                    score = 1000
+                                    matchType = "exact"
+                                } else if (namePhone.isNotEmpty() && namePhone == qPhone) {
+                                    score = 950
+                                    matchType = "phonetic"
+                                } else if (nameNorm.startsWith(qNorm)) {
+                                    score = 900
+                                    matchType = "prefix"
+                                } else if (tokens.isNotEmpty() && tokens[0].equals(qNorm, ignoreCase = true)) {
+                                    score = 880
+                                    matchType = "token"
+                                } else if (tokens.any { t -> t.equals(qNorm, ignoreCase = true) }) {
+                                    score = 820
+                                    matchType = "token"
+                                } else if (tokens.isNotEmpty() && phoneticContactKey(tokens[0]) == qPhone) {
+                                    score = 850
+                                    matchType = "phonetic_token"
+                                } else if (tokens.any { t -> phoneticContactKey(t) == qPhone }) {
+                                    score = 780
+                                    matchType = "phonetic_token"
+                                } else if (tokens.isNotEmpty() && tokens[0].startsWith(qNorm)) {
+                                    score = 800
+                                    matchType = "prefix_token"
+                                } else if (tokens.any { t -> t.startsWith(qNorm) }) {
+                                    score = 700
+                                    matchType = "prefix_token"
+                                } else if (qNorm.length >= 4) {
+                                    var minTokenDist = 99
+                                    var isFirstToken = false
+                                    for ((i, t) in tokens.withIndex()) {
+                                        val d = levenshteinDistance(t, qNorm)
+                                        if (d < minTokenDist) {
+                                            minTokenDist = d
+                                            isFirstToken = (i == 0)
                                         }
-                                        candidateList.add(c)
+                                        if (qPhone.isNotEmpty()) {
+                                            val dp = levenshteinDistance(phoneticContactKey(t), qPhone)
+                                            if (dp < minTokenDist) {
+                                                minTokenDist = dp
+                                                isFirstToken = (i == 0)
+                                            }
+                                        }
                                     }
+                                    if (minTokenDist <= 1) {
+                                        score = if (isFirstToken) 750 else 650
+                                        matchType = "fuzzy"
+                                    } else if (minTokenDist == 2 && qNorm.length >= 6) {
+                                        score = if (isFirstToken) 600 else 500
+                                        matchType = "fuzzy"
+                                    } else if (nameNorm.contains(qNorm)) {
+                                        score = 400
+                                        matchType = "partial"
+                                    }
+                                } else if (nameNorm.contains(qNorm)) {
+                                    score = 400
+                                    matchType = "partial"
+                                }
+
+                                if (score >= 350) {
+                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, matchType, score))
                                 }
                             }
                         }
 
-                        // ─── Step 2: Partial / Substring / Token Match if no exact match ───
-                        if (candidateList.isEmpty()) {
-                            val partialSelection = if (rawQuery.isNotEmpty()) {
-                                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
-                            } else null
-                            val partialArgs = if (rawQuery.isNotEmpty()) arrayOf("%$rawQuery%", "%$rawQuery%") else null
-                            val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
-                            val cursor = context.contentResolver.query(uri, projection, partialSelection, partialArgs, sortOrder)
-                            cursor?.use {
-                                val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                                val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                while (it.moveToNext() && candidateList.size < 20) {
-                                    val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
-                                    val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                                    val cleanNum = phone.replace(Regex("[^0-9]"), "")
-                                    if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
-                                        seenNumbers.add(cleanNum)
-                                        val c = JSONObject().apply {
-                                            put("name", name)
-                                            put("phone", phone)
-                                            put("matchType", "partial")
-                                        }
-                                        candidateList.add(c)
-                                    }
-                                }
-                            }
-                        }
-
-                        // ─── Step 3: Disambiguate Multiple Matches via Call History ───
-                        if (candidateList.size > 1) {
+                        // Disambiguate / Rank Multiple Matches via Call History
+                        if (scoredList.size > 1) {
                             try {
                                 val hasCallLogPerm = ContextCompat.checkSelfPermission(
                                     context,
@@ -260,19 +333,32 @@ class ExpoAgentToolsModule : Module() {
                                         }
                                     }
 
-                                    // Sort candidates by recent call ranking
-                                    candidateList.sortWith(Comparator { a, b ->
-                                        val da = a.optString("phone").replace(Regex("[^0-9]"), "")
-                                        val db = b.optString("phone").replace(Regex("[^0-9]"), "")
-                                        val rankA = callRank.entries.find { da.endsWith(it.key) || it.key.endsWith(da) }?.value ?: 9999
-                                        val rankB = callRank.entries.find { db.endsWith(it.key) || it.key.endsWith(db) }?.value ?: 9999
-                                        rankA.compareTo(rankB)
-                                    })
+                                    for (item in scoredList) {
+                                        val digits = item.phone.replace(Regex("[^0-9]"), "")
+                                        val foundRank = callRank.entries.find { digits.endsWith(it.key) || it.key.endsWith(digits) }?.value
+                                        if (foundRank != null) {
+                                            val bonus = maxOf(0, 60 - foundRank)
+                                            item.score += bonus
+                                        }
+                                    }
                                 }
                             } catch (_: Exception) {}
                         }
 
-                        candidateList.forEach { contactsList.put(it) }
+                        scoredList.sortByDescending { it.score }
+
+                        for (item in scoredList.take(20)) {
+                            val c = JSONObject().apply {
+                                put("name", item.name)
+                                put("phone", item.phone)
+                                put("contactId", item.contactId)
+                                put("lookupKey", item.lookupKey)
+                                put("matchType", item.matchType)
+                                put("score", item.score)
+                            }
+                            candidateList.add(c)
+                            contactsList.put(c)
+                        }
                     } catch (e: Exception) {
                         return@AsyncFunction "{\"status\": \"error\", \"message\": \"${e.message}\", \"contacts\": []}"
                     }
@@ -284,6 +370,51 @@ class ExpoAgentToolsModule : Module() {
                         put("contacts", contactsList)
                     }
                     resObj.toString()
+                }
+                "open_contact" -> {
+                    val contactId = params.optLong("contactId", -1L)
+                    val lookupKey = params.optString("lookupKey", "")
+                    val phone = params.optString("phone", "").trim()
+                    val name = params.optString("name", "").trim()
+
+                    var uri: Uri? = null
+                    if (contactId > 0 && lookupKey.isNotEmpty()) {
+                        uri = ContactsContract.Contacts.getLookupUri(contactId, lookupKey)
+                    } else if (contactId > 0) {
+                        uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+                    } else if (phone.isNotEmpty()) {
+                        uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phone))
+                    }
+
+                    try {
+                        if (uri != null) {
+                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            }
+                            context.startActivity(intent)
+                            JSONObject().apply {
+                                put("status", "success")
+                                put("message", "Opened contact details for ${if (name.isNotEmpty()) name else "contact"}.")
+                            }.toString()
+                        } else {
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.contacts")
+                                ?: context.packageManager.getLaunchIntentForPackage("com.android.contacts")
+                                ?: Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                            launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            context.startActivity(launchIntent)
+                            JSONObject().apply {
+                                put("status", "success")
+                                put("message", "Opened Contacts.")
+                            }.toString()
+                        }
+                    } catch (e: Exception) {
+                        JSONObject().apply {
+                            put("status", "error")
+                            put("message", "Failed to open contact: ${e.message}")
+                        }.toString()
+                    }
                 }
                 "direct_call_with_speaker" -> {
                     val phoneNumber = params.optString("phoneNumber", "").trim()
@@ -587,47 +718,12 @@ class ExpoAgentToolsModule : Module() {
                     "{\"status\": \"${if (success) "success" else "error"}\", \"message\": \"${if (success) "Replied to notification" else "Failed to reply or notification expired"}\"}"
                 }
                 "open_app" -> {
-                    val target = params.optString("target", "").trim()
-                    var launchIntent: Intent? = null
-                    val pm = context.packageManager
-
-                    if (target.contains(".")) {
-                        launchIntent = pm.getLaunchIntentForPackage(target)
-                    }
-
-                    // 1. Exact match by app label
-                    if (launchIntent == null && target.isNotEmpty()) {
-                        try {
-                            val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                            val exactApp = installedApps.find { appInfo ->
-                                pm.getApplicationLabel(appInfo).toString().equals(target, ignoreCase = true)
-                            }
-                            if (exactApp != null) {
-                                launchIntent = pm.getLaunchIntentForPackage(exactApp.packageName)
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    // 2. Partial match by app label
-                    if (launchIntent == null && target.isNotEmpty()) {
-                        try {
-                            val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                            val matchedApp = installedApps.find { appInfo ->
-                                pm.getApplicationLabel(appInfo).toString().contains(target, ignoreCase = true)
-                            }
-                            if (matchedApp != null) {
-                                launchIntent = pm.getLaunchIntentForPackage(matchedApp.packageName)
-                            }
-                        } catch (_: Exception) {}
-                    }
-
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
-                        "{\"status\": \"success\", \"message\": \"Launched $target\"}"
-                    } else {
-                        "{\"status\": \"error\", \"message\": \"App not found on device: $target\"}"
-                    }
+                    val query = params.optString("target", "").takeIf { it.isNotBlank() }
+                        ?: params.optString("packageName", "").takeIf { it.isNotBlank() }
+                        ?: params.optString("appName", "").takeIf { it.isNotBlank() }
+                        ?: params.optString("name", "").takeIf { it.isNotBlank() }
+                        ?: ""
+                    AndroidActionExecutor.execute(context, "OPEN_APP", query, paramsJson)
                 }
                 "play_wake_chime" -> {
                     try {
@@ -657,6 +753,7 @@ class ExpoAgentToolsModule : Module() {
                 "create_calendar_event",
                 "search_contacts",
                 "search_smart_contact",
+                "open_contact",
                 "direct_call_with_speaker",
                 "send_sms_direct",
                 "compose_email",
@@ -876,3 +973,47 @@ private fun ocrFailure(message: String, error: String = "OCR_FAILED"): String =
         put("error", error)
         put("message", message)
     }.toString()
+private fun normalizeContactText(str: String): String {
+    return str.lowercase()
+        .replace(Regex("[^a-z0-9\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
+private fun phoneticContactKey(str: String): String {
+    val norm = normalizeContactText(str)
+    return norm
+        .replace("ph", "f")
+        .replace(Regex("c(?=[iey])"), "s")
+        .replace("c", "k")
+        .replace("q", "k")
+        .replace("x", "ks")
+        .replace("ee", "i")
+        .replace("oo", "u")
+        .replace("ou", "u")
+        .replace("y", "i")
+        .replace("w", "v")
+        .replace(Regex("([a-z])\\1+"), "$1")
+        .replace(Regex("\\s+"), "")
+        .trim()
+}
+
+private fun levenshteinDistance(s1: String, s2: String): Int {
+    if (s1 == s2) return 0
+    if (s1.isEmpty()) return s2.length
+    if (s2.isEmpty()) return s1.length
+    val d = Array(s1.length + 1) { IntArray(s2.length + 1) }
+    for (i in 0..s1.length) d[i][0] = i
+    for (j in 0..s2.length) d[0][j] = j
+    for (i in 1..s1.length) {
+        for (j in 1..s2.length) {
+            val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
+            d[i][j] = minOf(
+                d[i - 1][j] + 1,
+                d[i][j - 1] + 1,
+                d[i - 1][j - 1] + cost
+            )
+        }
+    }
+    return d[s1.length][s2.length]
+}
