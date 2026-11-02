@@ -64,14 +64,16 @@ class TestAudioFrontend {
     const energyLevel =
       rms < 0.012 ? 'VERY_LOW_ENERGY' : rms < 0.035 ? 'LOW_ENERGY' : 'NORMAL';
 
-    // 3. Multi-band suppression
-    const suppressFactor =
-      noiseProfile === 'QUIET' ? 0.0 : noiseProfile === 'NORMAL' ? 0.15 : noiseProfile === 'NOISY' ? 0.35 : 0.50;
+    // 3. Linear pre-emphasis
+    const preEmphasisCoeff =
+      noiseProfile === 'QUIET' ? 0.0 : noiseProfile === 'NORMAL' ? 0.12 : noiseProfile === 'NOISY' ? 0.25 : 0.35;
 
-    if (suppressFactor > 0) {
+    if (preEmphasisCoeff > 0) {
+      let prev = 0;
       for (let i = 0; i < n; i++) {
-        const s = out[i];
-        out[i] = s - suppressFactor * this.smoothedNoiseFloor * (s >= 0 ? 1 : -1);
+        const current = out[i];
+        out[i] = current - preEmphasisCoeff * prev;
+        prev = current;
       }
     }
 
@@ -491,4 +493,43 @@ test('VoiceStateMachine: Full 9-state lifecycle with always-on arming and cooldo
 
   // COOLDOWN -> COOLDOWN_EXPIRED -> ALWAYS_ON
   assert.equal(machine.transition('COOLDOWN_EXPIRED'), 'ALWAYS_ON');
+});
+
+test('PrivacyAuditStore: Logs voice wake-up and voice mode conversation events', () => {
+  const { usePrivacyAuditStore } = require('../src/state/usePrivacyAuditStore');
+  const audit = usePrivacyAuditStore.getState();
+  audit.clearLogs();
+
+  // Log wake-up event
+  audit.logEvent(
+    'WAKE_WORD',
+    'Wake phrase "Hey Agent" verified locally (Latency: 142ms, Noise: NORMAL, Confidence: 98%)',
+    'Sherpa-ONNX Wake Detection'
+  );
+
+  // Log voice mode STT transcription
+  audit.logEvent(
+    'VOICE_SESSION',
+    'User speech transcribed locally: "What is my next reminder?"',
+    'Local Speech-to-Text'
+  );
+
+  // Log voice mode TTS response
+  audit.logEvent(
+    'VOICE_SESSION',
+    'Assistant speaking response locally via TTS',
+    'Local Text-to-Speech'
+  );
+
+  const events = usePrivacyAuditStore.getState().auditEvents;
+  assert.equal(events.length, 3);
+  assert.equal(events[2].type, 'WAKE_WORD');
+  assert.equal(events[1].type, 'VOICE_SESSION');
+  assert.equal(events[0].type, 'VOICE_SESSION');
+
+  const jsonString = audit.exportAuditJson();
+  const parsed = JSON.parse(jsonString);
+  assert.equal(parsed.events.length, 3);
+  assert.ok(parsed.events.some((e: any) => e.type === 'WAKE_WORD'));
+  assert.ok(parsed.events.some((e: any) => e.type === 'VOICE_SESSION'));
 });

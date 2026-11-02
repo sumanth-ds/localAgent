@@ -23,6 +23,10 @@ function getEventMeta(type: AuditEventType): { title: string; icon: IconName } {
       return { title: 'Network egress blocked', icon: 'shield' };
     case 'SECURITY_VIOLATION':
       return { title: 'Security policy check', icon: 'alert' };
+    case 'WAKE_WORD':
+      return { title: 'Voice wake-up (Hey Agent)', icon: 'zap' };
+    case 'VOICE_SESSION':
+      return { title: 'Voice mode conversation', icon: 'mic' };
     default:
       return { title: 'Privacy event', icon: 'shield' };
   }

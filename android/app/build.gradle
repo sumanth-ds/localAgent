@@ -142,7 +142,7 @@ android {
         }
         release {
             if (!releaseSigningConfigured) {
-                signingConfig null
+                signingConfig signingConfigs.debug
             } else {
                 signingConfig signingConfigs.release
             }

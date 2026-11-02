@@ -47,7 +47,7 @@ data class WakeConfig(
     val hopSize: Int = 160,   // 10ms at 16kHz
     val windowSize: Int = 24_000, // 1.5s sliding window
     val overlapSamples: Int = 8_000, // 0.5s overlap
-    val kwsThreshold: Float = 0.015f,
+    val kwsThreshold: Float = 0.25f,
     val kwsScore: Float = 2.5f,
     val vadThreshold: Float = 0.35f,
     val verifierThreshold: Float = 0.65f,

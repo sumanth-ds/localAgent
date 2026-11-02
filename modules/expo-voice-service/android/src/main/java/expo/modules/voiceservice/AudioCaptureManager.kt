@@ -16,9 +16,7 @@ import android.util.Log
  * Implements:
  * - Continuous 16kHz Mono PCM 16-bit stream using VOICE_RECOGNITION
  * - Zero repeated open/close cycles during always-on operation
- * - Audio focus loss handling
- * - Concurrency conflict / another app microphone preemption detection
- * - Automatic exponential recovery loop upon hardware read errors
+ * - Background stability without triggering SecurityException or process termination
  * - Hardware AcousticEchoCanceler (AEC) and AutomaticGainControl (AGC) lifecycle
  * - Internal health state reporting (MIC_OK, AUDIO_PIPELINE_OK, UNHEALTHY)
  */
@@ -31,13 +29,15 @@ class AudioCaptureManager(
         private const val TAG = "AudioCaptureManager"
     }
 
-    private var audioRecord: AudioRecord? = null
+    @Volatile var audioRecord: AudioRecord? = null
+        private set
+    @Volatile var lastSuccessfulReadMs: Long = 0L
+        private set
+
     private var echoCanceler: AcousticEchoCanceler? = null
     private var hardwareAgc: AutomaticGainControl? = null
     private var audioManager: AudioManager? = null
     private var hasAudioFocus = false
-    private var lastSuccessfulReadMs = 0L
-    private var consecutiveErrorCount = 0
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
@@ -62,11 +62,13 @@ class AudioCaptureManager(
     fun isRecording(): Boolean {
         val record = audioRecord ?: return false
         return record.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
-            (SystemClock.elapsedRealtime() - lastSuccessfulReadMs) < 10_000
+            (SystemClock.elapsedRealtime() - lastSuccessfulReadMs) < 15_000
     }
 
     @Synchronized
     fun start(): Boolean {
+        if (isRecording()) return true
+
         try {
             audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val minBufferSize = AudioRecord.getMinBufferSize(
@@ -81,7 +83,7 @@ class AudioCaptureManager(
             }
 
             // Allocate a rolling buffer sufficient for low-latency chunks (at least 500ms)
-            val bufferSize = maxOf(minBufferSize, sampleRate)
+            val bufferSize = maxOf(minBufferSize, sampleRate / 2)
             val record = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 sampleRate,
@@ -130,7 +132,6 @@ class AudioCaptureManager(
 
             audioRecord = record
             lastSuccessfulReadMs = SystemClock.elapsedRealtime()
-            consecutiveErrorCount = 0
             onHealthStateChanged(AudioHealthState.MIC_OK)
             return true
         } catch (e: Exception) {
@@ -143,37 +144,39 @@ class AudioCaptureManager(
 
     /**
      * Reads PCM 16-bit audio samples into [destination].
-     * Detects hardware stalls, preemption by other apps, and initiates recovery.
+     * Never destroys AudioRecord in the background to avoid SecurityExceptions and crashes.
      */
     fun read(destination: ShortArray, offset: Int, size: Int): Int {
         val record = audioRecord ?: return -1
-        val readResult = record.read(destination, offset, size)
+        try {
+            val readResult = record.read(destination, offset, size)
 
-        if (readResult > 0) {
-            lastSuccessfulReadMs = SystemClock.elapsedRealtime()
-            consecutiveErrorCount = 0
+            if (readResult > 0) {
+                lastSuccessfulReadMs = SystemClock.elapsedRealtime()
+                return readResult
+            }
+
+            if (readResult == 0) {
+                SystemClock.sleep(25)
+                return 0
+            }
+
+            // In background or transient audio focus change, resume recording if stopped
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                try {
+                    record.startRecording()
+                } catch (e: Exception) {
+                    Log.w(TAG, "AudioRecord resume attempt: ${e.message}")
+                }
+            }
+
+            SystemClock.sleep(40)
             return readResult
+        } catch (e: Exception) {
+            Log.e(TAG, "Safe read exception: ${e.message}")
+            SystemClock.sleep(40)
+            return -1
         }
-
-        // Handle error codes (AudioRecord.ERROR_INVALID_OPERATION, ERROR_BAD_VALUE, ERROR_DEAD_OBJECT)
-        consecutiveErrorCount++
-        Log.w(TAG, "AudioRecord read returned error code: $readResult (consecutive=$consecutiveErrorCount)")
-
-        if (consecutiveErrorCount >= 3) {
-            onHealthStateChanged(AudioHealthState.UNHEALTHY)
-            // Trigger automatic recovery
-            recoverAudioRecord()
-        }
-
-        return readResult
-    }
-
-    private fun recoverAudioRecord() {
-        Log.i(TAG, "Attempting automatic AudioRecord recovery...")
-        stop()
-        val backoffMs = minOf(1500L, 200L * (1 shl minOf(consecutiveErrorCount, 4)))
-        SystemClock.sleep(backoffMs)
-        start()
     }
 
     @Synchronized

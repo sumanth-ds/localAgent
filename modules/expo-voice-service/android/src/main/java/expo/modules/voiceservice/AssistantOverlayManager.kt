@@ -74,6 +74,17 @@ object AssistantOverlayManager {
                 return@post
             }
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                Log.w(TAG, "Overlay permission not granted; launching MainActivity instead")
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                if (launchIntent != null) {
+                    try { context.startActivity(launchIntent) } catch (e: Exception) { Log.e(TAG, "Cannot start activity", e) }
+                }
+                return@post
+            }
+
             try {
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
                 windowManager = wm
@@ -293,8 +304,14 @@ object AssistantOverlayManager {
                 initTts(context)
                 startListening(context)
             } catch (e: Exception) {
-                Log.e(TAG, "Error showing assistant overlay", e)
+                Log.e(TAG, "Error showing assistant overlay, launching app directly", e)
                 dismiss(context)
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                if (launchIntent != null) {
+                    try { context.startActivity(launchIntent) } catch (_: Exception) {}
+                }
             }
         }
     }

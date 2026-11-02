@@ -83,7 +83,11 @@ export const PrivacyDashboardScreen: React.FC = () => {
       case 'TOOL_EXEC':
         return DesignTokens.colors.warning;
       case 'MEMORY_READ':
-        return DesignTokens.colors.textSecondary;
+      return DesignTokens.colors.textSecondary;
+    case 'WAKE_WORD':
+      return theme.accentPrimary;
+    case 'VOICE_SESSION':
+      return theme.accentPrimary;
       default:
         return DesignTokens.colors.success;
     }

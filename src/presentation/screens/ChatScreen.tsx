@@ -71,14 +71,12 @@ export const ChatScreen: React.FC<{
   keyboardVisible?: boolean;
   keyboardHeight?: number;
   onKeyboardVisibilityChange?: (visible: boolean) => void;
-  wakeInvocationKey?: number;
   activeTab?: 'chat' | 'voice' | 'settings';
   onTabChange?: (tab: 'chat' | 'voice' | 'settings') => void;
 }> = ({
   keyboardVisible = false,
   keyboardHeight = 0,
   onKeyboardVisibilityChange,
-  wakeInvocationKey = 0,
   activeTab = 'chat',
   onTabChange,
 }) => {
@@ -440,15 +438,6 @@ export const ChatScreen: React.FC<{
       />
     );
   }, [activeAction, actionHistory, handleRetryMessage, handleConfirmMessageAction, handleCancelMessageAction]);
-
-  // â”€â”€â”€ Mic toggle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  useEffect(() => {
-    if (!wakeInvocationKey) return;
-    if (sttState !== 'LISTENING' && sttState !== 'RECORDING' && !isGenerating) {
-      Keyboard.dismiss();
-      void speechEngine.startListening(useSettingsStore.getState().config.speechRecognitionLanguage || undefined);
-    }
-  }, [wakeInvocationKey, sttState, isGenerating]);
 
   const handleToggleMic = useCallback(async () => {
     bindSpeechEngineCallbacks();

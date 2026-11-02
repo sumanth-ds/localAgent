@@ -25,6 +25,7 @@ import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { AppLockGate } from '../components/AppLockGate';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
+import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 
 const overlayOrchestrator = new AIOrchestrator();
 
@@ -227,10 +228,16 @@ export const AppNavigator: React.FC = () => {
       return;
     }
     const engine = new WakeWordEngine(
-      () => {
+      (telemetry) => {
         setWakeDetectorActive(false);
-        // Don't steal focus from the current app. A quiet notification is shown
-        // by Android when the wake phrase was heard while this app was backgrounded.
+        // Log local wake word detection event to Privacy Audit Log
+        usePrivacyAuditStore.getState().logEvent(
+          'WAKE_WORD',
+          `Wake phrase "Hey Agent" verified locally (Latency: ${telemetry?.latencyMs ?? 0}ms, Noise: ${telemetry?.noiseProfile ?? 'NORMAL'}, Confidence: ${Math.round((telemetry?.confidence ?? 1) * 100)}%)`,
+          'Sherpa-ONNX Wake Detection'
+        );
+        // Immediately switch tab to voice mode page (exclusive wake activation)
+        handleTabChange('voice');
         if (AppState.currentState === 'active') {
           setWakeInvocationKey((key) => key + 1);
         }
@@ -324,7 +331,6 @@ export const AppNavigator: React.FC = () => {
                 keyboardVisible={keyboardVisible}
                 keyboardHeight={keyboardHeight}
                 onKeyboardVisibilityChange={setKeyboardVisible}
-                wakeInvocationKey={wakeInvocationKey}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
               />

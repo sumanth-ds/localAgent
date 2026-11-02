@@ -10,18 +10,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioRecord
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process as AndroidProcess
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * On-device production-grade Always-On Voice Foreground Service.
- * Runs continuous low-latency wake phrase detection with auto-recovery and instant handoff.
+ * Runs continuous low-latency wake phrase detection with auto-recovery, background persistence, and instant handoff.
  */
 class VoiceForegroundService : Service() {
     companion object {
@@ -52,8 +54,17 @@ class VoiceForegroundService : Service() {
         private const val TAG = "LocalAgentWake"
 
         @Volatile private var activeEngine: AlwaysOnVoiceEngine? = null
+        @Volatile private var activeAudioRecord: AudioRecord? = null
+        @Volatile private var lastAudioReadUptimeMs = 0L
 
-        fun isWakeDetectionRunning(): Boolean = activeEngine?.isActive() == true
+        fun isWakeDetectionRunning(): Boolean {
+            val engine = activeEngine
+            if (engine?.isActive() == true) return true
+            val record = activeAudioRecord ?: engine?.getActiveAudioRecord()
+            val lastRead = if (lastAudioReadUptimeMs > 0L) lastAudioReadUptimeMs else (engine?.getLastReadUptimeMs() ?: 0L)
+            return record?.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
+                (SystemClock.elapsedRealtime() - lastRead) < 15_000
+        }
 
         fun getHealthState(): String = activeEngine?.getHealthState()?.name ?: AudioHealthState.UNHEALTHY.name
 
@@ -63,7 +74,9 @@ class VoiceForegroundService : Service() {
                     context,
                     Intent(context, VoiceForegroundService::class.java).setAction(ACTION_START_WAKE)
                 )
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Cannot start foreground service: ${e.message}")
+            }
         }
     }
 
@@ -105,26 +118,24 @@ class VoiceForegroundService : Service() {
     private fun startDetector(startId: Int) {
         val existingThread = detectorThread
         if (existingThread?.isAlive == true) {
-            if (activeEngine?.isActive() == true) {
+            if (activeEngine?.isActive() == true || isWakeDetectionRunning()) {
                 sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
-            } else if (activeGeneration == 0L) {
-                Handler(mainLooper).postDelayed({
-                    if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(PREF_WAKE_ENABLED, false) &&
-                        activeGeneration == 0L) {
-                        startDetector(startId)
-                    }
-                }, 250)
+                return
             }
-            return
+            try {
+                existingThread.join(400)
+            } catch (_: Exception) {}
         }
 
         val generation = detectorGeneration.incrementAndGet()
         activeGeneration = generation
         try {
-            wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "LocalAgent:WakeWord"
-            ).also { it.acquire() }
+            if (wakeLock == null) {
+                wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "LocalAgent:WakeWord"
+                ).also { it.acquire(10 * 60 * 1000L) }
+            }
             detectorThread = Thread({ detectWakePhrase(startId, generation) }, "LocalAgent-KWS").also {
                 it.priority = Thread.NORM_PRIORITY - 1
                 it.start()
@@ -132,15 +143,18 @@ class VoiceForegroundService : Service() {
         } catch (error: Exception) {
             activeGeneration = 0L
             reportError(error.message ?: "Could not start the on-device wake phrase detector")
-            stopSelf(startId)
         }
     }
 
     private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Error starting foreground service: ${e.message}", e)
         }
     }
 
@@ -183,11 +197,13 @@ class VoiceForegroundService : Service() {
             },
             onHealthChanged = { health ->
                 android.util.Log.i(TAG, "Voice engine health: $health")
-                sendBroadcast(
-                    Intent(ACTION_WAKE_HEALTH)
-                        .setPackage(packageName)
-                        .putExtra(EXTRA_HEALTH_STATE, health.name)
-                )
+                try {
+                    sendBroadcast(
+                        Intent(ACTION_WAKE_HEALTH)
+                            .setPackage(packageName)
+                            .putExtra(EXTRA_HEALTH_STATE, health.name)
+                    )
+                } catch (_: Exception) {}
             },
             onError = { err ->
                 reportError(err)
@@ -203,10 +219,14 @@ class VoiceForegroundService : Service() {
                 return
             }
 
+            activeAudioRecord = engine.getActiveAudioRecord()
+            lastAudioReadUptimeMs = SystemClock.elapsedRealtime()
+
             android.util.Log.i(TAG, "Always-on wake detector ready; broadcast ACTION_WAKE_READY")
             sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
 
             while (activeGeneration == generation && !Thread.currentThread().isInterrupted && detectedTelemetry == null) {
+                lastAudioReadUptimeMs = SystemClock.elapsedRealtime()
                 val continueLoop = engine.processCycle()
                 if (!continueLoop) {
                     break
@@ -215,12 +235,12 @@ class VoiceForegroundService : Service() {
         } catch (error: Exception) {
             android.util.Log.e(TAG, "Wake detector encountered an exception", error)
             if (activeGeneration == generation) reportError(error.message ?: "Wake phrase detector failed")
-            stopSelf(serviceStartId)
         } finally {
             engine.stop()
             if (activeEngine === engine) {
                 activeEngine = null
             }
+            activeAudioRecord = null
             if (detectorThread === Thread.currentThread()) {
                 detectorThread = null
                 if (activeGeneration == generation) activeGeneration = 0L
@@ -240,17 +260,29 @@ class VoiceForegroundService : Service() {
                 putExtra(EXTRA_CONFIDENCE, finalTelemetry.verifierConfidence)
             }
             sendBroadcast(wakeIntent)
-            if (!appVisible) {
-                Handler(Looper.getMainLooper()).post {
-                    AssistantOverlayManager.show(applicationContext)
+
+            // Unified Voice Experience (Gemini/Siri style):
+            // Always bring up the primary Voice Mode UI so the user gets full STT accuracy,
+            // complete skill routing, local LLM answers, and spoken replies!
+            try {
+                val launchIntent = Intent(applicationContext, Class.forName("com.localagent.MainActivity")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
                 }
+                applicationContext.startActivity(launchIntent)
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Could not launch MainActivity for voice handoff", e)
             }
-            stopSelf(serviceStartId)
+
+            // Keep foreground service ALIVE so Android OS does not kill process or block wake re-arming!
+            startForegroundCompat(buildNotification(wakeMode = false))
         }
     }
 
     private fun reportError(message: String) {
-        sendBroadcast(Intent(ACTION_WAKE_ERROR).setPackage(packageName).putExtra(EXTRA_ERROR, message))
+        try {
+            sendBroadcast(Intent(ACTION_WAKE_ERROR).setPackage(packageName).putExtra(EXTRA_ERROR, message))
+        } catch (_: Exception) {}
     }
 
     private fun isAppVisible(): Boolean {
@@ -270,6 +302,7 @@ class VoiceForegroundService : Service() {
     private fun stopDetector() {
         activeGeneration = 0L
         activeEngine?.stop()
+        activeAudioRecord = null
         val thread = detectorThread
         thread?.interrupt()
         if (thread !== Thread.currentThread()) {

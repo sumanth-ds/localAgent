@@ -293,7 +293,19 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("stopVoiceCapture") {
             val context = appContext.reactContext ?: return@AsyncFunction false
-            try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
+            val prefs = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
+            val wakeEnabled = prefs.getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
+            if (wakeEnabled) {
+                // Keep wake detector alive or immediately re-arm it if wake mode is enabled
+                try {
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE)
+                    )
+                } catch (_: Exception) {}
+            } else {
+                try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
+            }
             true
         }
 

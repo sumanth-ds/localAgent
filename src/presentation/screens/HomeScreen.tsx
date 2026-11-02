@@ -10,6 +10,7 @@ import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
@@ -178,16 +179,31 @@ export const HomeScreen: React.FC<{
         }
         bargeCaptureAttemptedRef.current = false;
         if (finalText && finalText.trim()) {
-          useVoiceSessionStore.getState().setStreamingResponse(finalText);
-          useConversationStore.getState().addMessage({ sender: 'user', text: finalText.trim() });
-          const reply = await orchestrator.processUtterance(finalText.trim(), false, true);
-          if (reply && !reply.startsWith('Error:')) useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
-          if (!useSettingsStore.getState().audioFeedbackEnabled && useSettingsStore.getState().config.wakeWordEnabled) {
-            void armWakeDetectorRef.current?.();
+          const userUtterance = finalText.trim();
+          useVoiceSessionStore.getState().setStreamingResponse(userUtterance);
+          useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
+          usePrivacyAuditStore.getState().logEvent(
+            'VOICE_SESSION',
+            `User speech transcribed locally: "${userUtterance}"`,
+            'Local Speech-to-Text'
+          );
+          const reply = await orchestrator.processUtterance(userUtterance, false, true);
+          if (reply && !reply.startsWith('Error:')) {
+            useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+          }
+          if (!useSettingsStore.getState().audioFeedbackEnabled) {
+            useVoiceSessionStore.getState().setStatus('IDLE');
+            useVoiceSessionStore.getState().setStreamingResponse('');
+            if (useSettingsStore.getState().config.wakeWordEnabled) {
+              void armWakeDetectorRef.current?.();
+            }
           }
         } else {
           useVoiceSessionStore.getState().setStatus('IDLE');
-          if (useSettingsStore.getState().config.wakeWordEnabled) void armWakeDetectorRef.current?.();
+          useVoiceSessionStore.getState().setStreamingResponse('');
+          if (useSettingsStore.getState().config.wakeWordEnabled) {
+            void armWakeDetectorRef.current?.();
+          }
         }
       },
       onError: (err) => {
@@ -241,7 +257,15 @@ export const HomeScreen: React.FC<{
     const speechEngine = NativeSpeechEngine.getInstance();
     await speechEngine.stopListening();
     useVoiceSessionStore.getState().setStatus('IDLE');
-
+    useVoiceSessionStore.getState().setStreamingResponse('');
+    usePrivacyAuditStore.getState().logEvent(
+      'VOICE_SESSION',
+      'Voice session stopped; microphone returned to wake word standby',
+      'Voice Mode Lifecycle'
+    );
+    if (useSettingsStore.getState().config.wakeWordEnabled) {
+      void armWakeDetectorRef.current?.();
+    }
   }, []);
 
   const startVoiceInputRef = useRef(startVoiceInput);
@@ -249,6 +273,12 @@ export const HomeScreen: React.FC<{
 
   assistantSpeechStartedRef.current = () => {
     assistantSpeakingRef.current = true;
+    useVoiceSessionStore.getState().setStatus('SPEAKING');
+    usePrivacyAuditStore.getState().logEvent(
+      'VOICE_SESSION',
+      'Assistant speaking response locally via TTS',
+      'Local Text-to-Speech'
+    );
     if (isListeningRef.current || bargeCaptureAttemptedRef.current) return;
     bargeCaptureAttemptedRef.current = true;
     void startVoiceInputRef.current(true);
@@ -256,17 +286,21 @@ export const HomeScreen: React.FC<{
   assistantSpeechEndedRef.current = () => {
     assistantSpeakingRef.current = false;
     setBargeListening(false);
+    bargeCaptureAttemptedRef.current = false;
     if (suppressSpeechEndRef.current) {
       suppressSpeechEndRef.current = false;
       return;
     }
-    bargeCaptureAttemptedRef.current = false;
-    if (isListeningRef.current) {
-      useVoiceSessionStore.getState().setStatus('LISTENING');
-      useVoiceSessionStore.getState().setStreamingResponse('Listening for your next question…');
-      finishFollowUpWindow();
+    usePrivacyAuditStore.getState().logEvent(
+      'VOICE_SESSION',
+      'Assistant finished speaking; returned to wake word standby',
+      'Voice Mode Lifecycle'
+    );
+    useVoiceSessionStore.getState().setStatus('IDLE');
+    useVoiceSessionStore.getState().setStreamingResponse('');
+    if (useSettingsStore.getState().config.wakeWordEnabled) {
+      void armWakeDetectorRef.current?.();
     }
-    else void startVoiceInputRef.current(false);
   };
 
   useEffect(() => {

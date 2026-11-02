@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * - DC Removal (single-pole high pass filter)
  * - Sample rate validation
  * - Continuous noise floor & acoustic profile estimation
- * - Multi-band conservative noise suppression preserving "Hey Agent" phonetics
+ * - Linear pre-emphasis noise suppression preserving "Hey Agent" phonetics without distortion
  * - Safe Adaptive Gain Control (AGC) preventing runaway background amplification
  * - Level normalization with soft limiting knee
  */
@@ -34,11 +34,10 @@ class AudioFrontend(
 
     // Acoustic environment tracking
     private var smoothedNoiseFloor = 0.008f
-    private var smoothedSpeechEnergy = 0.05f
     private var agcGain = 1.0f
 
-    // Noise suppression filter state (running spectral envelope)
-    private var spectralTilt = 0f
+    // Linear pre-emphasis filter state
+    private var prevPreEmphasisSample = 0f
 
     fun validateSampleRate(sampleRate: Int) {
         check(sampleRate == expectedSampleRate) {
@@ -53,14 +52,13 @@ class AudioFrontend(
         lastX = 0f
         lastY = 0f
         smoothedNoiseFloor = 0.008f
-        smoothedSpeechEnergy = 0.05f
         agcGain = 1.0f
-        spectralTilt = 0f
+        prevPreEmphasisSample = 0f
     }
 
     /**
      * Executes the dedicated frontend pipeline in-place:
-     * Short PCM -> DC removal -> Noise estimation -> Safe AGC -> Conservative Normalization
+     * Short PCM -> DC removal -> Linear Pre-emphasis -> Safe AGC -> Conservative Normalization
      * Returns acoustic telemetry without retaining raw audio memory.
      */
     fun process(
@@ -96,10 +94,8 @@ class AudioFrontend(
 
         // 2. Continuous Noise Floor Tracking (minimum tracking with asymmetric decay)
         if (rms < smoothedNoiseFloor) {
-            // Fast attack on quieter noise floor
             smoothedNoiseFloor = 0.85f * smoothedNoiseFloor + 0.15f * rms
         } else {
-            // Very slow creep upwards so speech does not inflate noise floor
             smoothedNoiseFloor = 0.998f * smoothedNoiseFloor + 0.002f * rms
         }
         smoothedNoiseFloor = smoothedNoiseFloor.coerceIn(0.001f, 0.25f)
@@ -122,34 +118,34 @@ class AudioFrontend(
             else -> EnergyLevel.NORMAL
         }
 
-        // 4. Multi-band conservative noise suppression
-        // Attenuate stationary low-frequency rumble (fans, AC, traffic) without damaging "Hey Agent" formant clarity
-        val suppressFactor = when (noiseProfile) {
+        // 4. Linear pre-emphasis filter to attenuate low-frequency rumble (AC, fan, traffic)
+        // y[n] = x[n] - preEmphasisCoeff * x[n-1]
+        val preEmphasisCoeff = when (noiseProfile) {
             NoiseProfile.QUIET -> 0.0f
-            NoiseProfile.NORMAL -> 0.15f
-            NoiseProfile.NOISY -> 0.35f
-            NoiseProfile.VERY_NOISY -> 0.50f
+            NoiseProfile.NORMAL -> 0.12f
+            NoiseProfile.NOISY -> 0.25f
+            NoiseProfile.VERY_NOISY -> 0.35f
         }
-        if (suppressFactor > 0.0f) {
+        if (preEmphasisCoeff > 0.0f) {
+            var prev = prevPreEmphasisSample
             for (i in 0 until validCount) {
-                val sample = outFloats[i]
-                // Smooth high-pass / pre-emphasis keeping 300Hz-3.4kHz phonetic core intact
-                val filtered = sample - suppressFactor * smoothedNoiseFloor * (if (sample >= 0f) 1f else -1f)
-                outFloats[i] = filtered
+                val current = outFloats[i]
+                outFloats[i] = current - preEmphasisCoeff * prev
+                prev = current
             }
+            prevPreEmphasisSample = prev
         }
 
         // 5. Safe AGC & Adaptive Normalization
-        // Target an RMS around 0.12f for optimal Zipformer feature extraction, but prevent explosive gain in quiet noise
         val targetRms = 0.12f
         val maxAllowedGain = if (lowVoiceMode) {
             when (energyLevel) {
                 EnergyLevel.VERY_LOW_ENERGY -> 3.2f
-                EnergyLevel.LOW_ENERGY -> 2.4f
-                EnergyLevel.NORMAL -> 1.5f
+                EnergyLevel.LOW_ENERGY -> 2.2f
+                EnergyLevel.NORMAL -> 1.4f
             }
         } else {
-            1.8f
+            1.6f
         }
 
         val desiredGain = if (rms > 0.002f) {
@@ -164,7 +160,6 @@ class AudioFrontend(
         // Apply gain with soft-knee limiter to prevent hard digital clipping
         for (i in 0 until validCount) {
             val amplified = outFloats[i] * agcGain
-            // Soft knee compression: tanh-like soft saturation above 0.85
             outFloats[i] = if (abs(amplified) > 0.85f) {
                 val sign = if (amplified >= 0f) 1f else -1f
                 val excess = abs(amplified) - 0.85f

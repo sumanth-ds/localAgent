@@ -6,7 +6,9 @@ export type AuditEventType =
   | 'MEMORY_READ'
   | 'NETWORK_BLOCKED'
   | 'SECURITY_VIOLATION'
-  | 'APP_NETWORK_ACTIVITY';
+  | 'APP_NETWORK_ACTIVITY'
+  | 'WAKE_WORD'
+  | 'VOICE_SESSION';
 
 export interface AuditEvent {
   id: string;

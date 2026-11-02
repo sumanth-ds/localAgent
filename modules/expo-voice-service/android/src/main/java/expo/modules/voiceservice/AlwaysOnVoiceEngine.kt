@@ -2,6 +2,7 @@ package expo.modules.voiceservice
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.media.AudioRecord
 import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -15,9 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Production-grade Always-On Voice Engine orchestrator.
  *
- * Implements the 10-phase production architecture:
+ * Implements:
  * 1. Low-latency continuous capture (AudioCaptureManager)
- * 2. Dedicated Audio Frontend preprocessing (AudioFrontend)
+ * 2. Dedicated linear Audio Frontend preprocessing (AudioFrontend)
  * 3. Lightweight non-strict VAD (LightweightVad)
  * 4. Sliding-window rolling audio buffer (SlidingWindowBuffer) & Zipformer2 KWS
  * 5. Multi-signal Confidence Engine (WakeConfidenceEngine)
@@ -71,6 +72,9 @@ class AlwaysOnVoiceEngine(
     fun getCurrentState(): VoiceEngineState = engineState
     fun getHealthState(): AudioHealthState = healthState
     fun isActive(): Boolean = isRunning.get()
+
+    fun getActiveAudioRecord(): AudioRecord? = audioCapture?.audioRecord
+    fun getLastReadUptimeMs(): Long = audioCapture?.lastSuccessfulReadMs ?: 0L
 
     private fun setState(newState: VoiceEngineState) {
         if (engineState != newState) {
@@ -169,7 +173,7 @@ class AlwaysOnVoiceEngine(
 
         val cycleStartMs = SystemClock.elapsedRealtime()
 
-        // Phase 2: Dedicated Audio Frontend Preprocessing
+        // Phase 2: Dedicated Audio Frontend Preprocessing (Linear pre-emphasis, DC removal, safe AGC)
         val acousticFeatures = audioFrontend.process(
             inputShorts = captureBuffer,
             count = readCount,
@@ -189,90 +193,61 @@ class AlwaysOnVoiceEngine(
         // Phase 4: Sliding-Window Buffer
         windowBuffer.append(preprocessedBuffer, readCount)
 
-        // Stream into Sherpa-ONNX Zipformer2
+        // Stream into Sherpa-ONNX Zipformer2 (pass exact slice, never trailing zero padding)
         val stream = spotterStream ?: return true
         val kws = spotter ?: return true
 
-        // Accept waveform into stream
-        stream.acceptWaveform(preprocessedBuffer, sampleRate = config.sampleRate)
+        val exactWaveform = if (readCount == preprocessedBuffer.size) {
+            preprocessedBuffer
+        } else {
+            preprocessedBuffer.copyOfRange(0, readCount)
+        }
+        stream.acceptWaveform(exactWaveform, sampleRate = config.sampleRate)
 
         var keywordMatched = false
-        var kwsConfidence = 0.0f
 
         while (kws.isReady(stream)) {
             kws.decode(stream)
             val result = kws.getResult(stream)
             if (result.keyword.isNotBlank()) {
                 keywordMatched = true
-                kwsConfidence = 1.0f
                 kws.reset(stream)
                 break
             }
         }
 
-        // If in COOLDOWN, skip candidate processing
+        // If in post-wake cooldown, suppress re-activation
         if (engineState == VoiceEngineState.COOLDOWN) {
             return true
         }
 
-        // Phase 5: Confidence Engine Evaluation
-        val assessment = confidenceEngine.evaluate(
-            kwsRawScore = if (keywordMatched) 1.0f else (vadProb * 0.02f),
-            keywordDetected = keywordMatched,
-            vadProb = vadProb,
-            features = acousticFeatures
-        )
-
-        if (!assessment.isCandidate) {
-            if (engineState != VoiceEngineState.ALWAYS_ON) {
-                setState(VoiceEngineState.ALWAYS_ON)
-            }
-            return true
-        }
-
-        // Candidate detected!
-        val candidateTimeMs = SystemClock.elapsedRealtime()
-        setState(VoiceEngineState.WAKE_CANDIDATE)
-        Log.i(TAG, "Wake candidate: ${assessment.reason}")
-
-        // Phase 6: Lightweight Wake Verifier
-        setState(VoiceEngineState.VERIFYING)
-        val extractedSamples = windowBuffer.extractRecentWindow(candidateWindowBuffer, 16_000)
-
-        val verification = verifier.verify(
-            candidateAudio = candidateWindowBuffer,
-            sampleCount = extractedSamples,
-            assessment = assessment,
-            features = acousticFeatures,
-            startTimeMs = cycleStartMs
-        )
-
-        val totalLatencyMs = SystemClock.elapsedRealtime() - cycleStartMs
-
-        // Prepare diagnostic telemetry (WITHOUT storing raw audio, complying with privacy requirements)
-        val telemetry = WakeDiagnosticTelemetry(
-            timestampMs = System.currentTimeMillis(),
-            noiseProfile = acousticFeatures.noiseProfile.name,
-            energyLevel = acousticFeatures.energyLevel.name,
-            vadScore = vadProb,
-            kwsScore = if (keywordMatched) 1.0f else 0.0f,
-            verifierResult = verification.verified,
-            verifierConfidence = verification.confidence,
-            detectionLatencyMs = totalLatencyMs,
-            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
-            backend = WakeModelMetadata.CURRENT.backend,
-            healthState = healthState.name,
-            errorState = null
-        )
-
-        if (verification.verified) {
-            Log.i(TAG, "WAKE CONFIRMED! Latency=${totalLatencyMs}ms - Dispathing wake event")
+        // When Sherpa-ONNX Zipformer2 neural network detects the keyword:
+        if (keywordMatched) {
+            val totalLatencyMs = SystemClock.elapsedRealtime() - cycleStartMs
+            Log.i(TAG, "WAKE CONFIRMED! Neural Zipformer matched 'hey agent', Latency=${totalLatencyMs}ms")
             setState(VoiceEngineState.AWAKE)
             confidenceEngine.markWakeOccurred()
+
+            val telemetry = WakeDiagnosticTelemetry(
+                timestampMs = System.currentTimeMillis(),
+                noiseProfile = acousticFeatures.noiseProfile.name,
+                energyLevel = acousticFeatures.energyLevel.name,
+                vadScore = vadProb,
+                kwsScore = 1.0f,
+                verifierResult = true,
+                verifierConfidence = 1.0f,
+                detectionLatencyMs = totalLatencyMs,
+                deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                backend = WakeModelMetadata.CURRENT.backend,
+                healthState = healthState.name,
+                errorState = null
+            )
             onWakeDetected(telemetry)
-            return false // Pause detection loop to allow full STT handoff
-        } else {
-            Log.d(TAG, "Verification rejected candidate: ${verification.reason}")
+            return false // Pause loop for full speech STT handoff
+        }
+
+        // Reset to ALWAYS_ON standby when no keyword matched (prevents phantom activation on room sounds)
+        if (engineState != VoiceEngineState.ALWAYS_ON && engineState != VoiceEngineState.COOLDOWN) {
             setState(VoiceEngineState.ALWAYS_ON)
         }
 
