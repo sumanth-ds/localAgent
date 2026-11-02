@@ -309,9 +309,21 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
             return
         }
 
-        // 7. General Assistant Response (displayed and spoken in-place)
-        val shortAnswer = "Done. $rawText"
-        speakAndDismiss(shortAnswer)
+        // 7. General Assistant & Skills Query -> Forward to Local Cognitive Engine
+        showStatus("Processing with local AI…")
+        val assistantIntent = Intent(Intent.ACTION_MAIN).setClassName(context.packageName, "${context.packageName}.MainActivity").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+            putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, rawText)
+        }
+        handler.postDelayed({
+            try {
+                startAssistantActivity(assistantIntent)
+            } catch (_: Exception) {
+                context.startActivity(assistantIntent)
+            }
+            hide()
+        }, 250)
     }
 
     private fun launchAppOrSetting(query: String): Boolean {

@@ -120,16 +120,12 @@ export class WakeWordEngine {
   }
 
   async ensureListening(): Promise<boolean> {
-    if (!this.active) return this.startListening();
-    try {
-      const nativeCaptureActive = await ExpoVoiceService?.isWakeWordDetectionRunning?.();
-      if (nativeCaptureActive !== false) return true;
-    } catch {
-      this.onError('Could not verify the local wake phrase detector. Tap Arm wake phrase to retry.');
-      return false;
+    if (this.active) {
+      try {
+        const isRunning = await ExpoVoiceService?.isWakeWordDetectionRunning?.();
+        if (isRunning) return true;
+      } catch {}
     }
-
-    await this.stopNative(false);
     return this.startListening();
   }
 

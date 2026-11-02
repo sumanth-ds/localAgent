@@ -414,9 +414,10 @@ object AssistantOverlayManager {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 2)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
             }
             recognizer.startListening(intent)
         } catch (e: Exception) {
@@ -614,17 +615,22 @@ object AssistantOverlayManager {
     private fun queryModel(context: Context, raw: String) {
         mainHandler.post {
             siriOrbView?.setMode(SiriOrbView.MODE_THINKING)
-            transcriptText?.text = "Thinking..."
-            responseText?.text = "Running on local AI hardware..."
+            transcriptText?.text = "\"$raw\""
+            responseText?.text = "Opening assistant..."
             responseText?.visibility = View.VISIBLE
 
-            val timeout = Runnable {
-                speakAndDismiss(context, "I am offline and ready to assist you.")
+            try {
+                val launchIntent = Intent(context, Class.forName("com.localagent.MainActivity")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, true)
+                    putExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_TRANSCRIPT, raw)
+                }
+                context.startActivity(launchIntent)
+                mainHandler.postDelayed({ dismiss(context) }, 400)
+            } catch (e: Exception) {
+                Log.e(TAG, "Cannot launch MainActivity for query", e)
+                speakAndDismiss(context, "I am opening the assistant to assist you.")
             }
-            pendingModelQueryTimeout = timeout
-            mainHandler.postDelayed(timeout, 9000)
-
-            ExpoVoiceServiceModule.dispatchOverlayQuery(raw)
         }
     }
 

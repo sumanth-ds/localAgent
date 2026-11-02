@@ -15,6 +15,9 @@ class MainActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    if (intent.getBooleanExtra("com.localagent.extra.ASSISTANT_INVOCATION", false)) {
+      expo.modules.voiceservice.ExpoVoiceServiceModule.dispatchAssistantInvocation()
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

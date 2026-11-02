@@ -49,6 +49,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         fun dispatchOverlayQuery(query: String) {
             instance?.sendEvent("onOverlayQuery", mapOf("query" to query))
         }
+
+        fun dispatchAssistantInvocation() {
+            instance?.sendEvent("onAssistantInvocation", emptyMap<String, Any>())
+        }
     }
 
     private var isMuted = false

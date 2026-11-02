@@ -56,8 +56,10 @@ class VoiceForegroundService : Service() {
         @Volatile private var activeEngine: AlwaysOnVoiceEngine? = null
         @Volatile private var activeAudioRecord: AudioRecord? = null
         @Volatile private var lastAudioReadUptimeMs = 0L
+        @Volatile private var isDetectorActive = false
 
         fun isWakeDetectionRunning(): Boolean {
+            if (isDetectorActive) return true
             val engine = activeEngine
             if (engine?.isActive() == true) return true
             val record = activeAudioRecord ?: engine?.getActiveAudioRecord()
@@ -94,9 +96,7 @@ class VoiceForegroundService : Service() {
         android.util.Log.i(TAG, "Service command: ${intent?.action ?: "restart"}")
         if (intent?.action == ACTION_PAUSE_WAKE) {
             stopDetector()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
-            return START_NOT_STICKY
+            return START_STICKY
         }
         if (intent?.getStringExtra(EXTRA_ACTION) == ACTION_STOP) {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(PREF_WAKE_ENABLED, false).apply()
@@ -129,6 +129,7 @@ class VoiceForegroundService : Service() {
 
         val generation = detectorGeneration.incrementAndGet()
         activeGeneration = generation
+        isDetectorActive = true
         try {
             if (wakeLock == null) {
                 wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(
@@ -222,16 +223,18 @@ class VoiceForegroundService : Service() {
             activeAudioRecord = engine.getActiveAudioRecord()
             lastAudioReadUptimeMs = SystemClock.elapsedRealtime()
 
-            android.util.Log.i(TAG, "Always-on wake detector ready; broadcast ACTION_WAKE_READY")
+            android.util.Log.i(TAG, "Always-on wake detector ready; broadcast ACTION_WAKE_READY (gen=$generation)")
             sendBroadcast(Intent(ACTION_WAKE_READY).setPackage(packageName))
 
             while (activeGeneration == generation && !Thread.currentThread().isInterrupted && detectedTelemetry == null) {
                 lastAudioReadUptimeMs = SystemClock.elapsedRealtime()
                 val continueLoop = engine.processCycle()
                 if (!continueLoop) {
+                    android.util.Log.i(TAG, "processCycle returned false, exiting loop (gen=$generation)")
                     break
                 }
             }
+            android.util.Log.i(TAG, "Exited wake loop: activeGen=$activeGeneration thisGen=$generation interrupted=${Thread.currentThread().isInterrupted} wake=${detectedTelemetry != null}")
         } catch (error: Exception) {
             android.util.Log.e(TAG, "Wake detector encountered an exception", error)
             if (activeGeneration == generation) reportError(error.message ?: "Wake phrase detector failed")
@@ -300,6 +303,7 @@ class VoiceForegroundService : Service() {
     } catch (_: Exception) { false }
 
     private fun stopDetector() {
+        isDetectorActive = false
         activeGeneration = 0L
         activeEngine?.stop()
         activeAudioRecord = null

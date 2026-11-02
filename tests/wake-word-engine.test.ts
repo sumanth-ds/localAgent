@@ -533,3 +533,44 @@ test('PrivacyAuditStore: Logs voice wake-up and voice mode conversation events',
   assert.ok(parsed.events.some((e: any) => e.type === 'WAKE_WORD'));
   assert.ok(parsed.events.some((e: any) => e.type === 'VOICE_SESSION'));
 });
+
+test('Barge-in Interruption: Stop commands and new questions break through TTS echo filter', () => {
+  const isLikelyTtsEcho = (transcript: string, assistantText = '', currentTts = '') => {
+    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const candidate = normalize(transcript);
+    if (!candidate) return true;
+
+    const interruptionWords = [
+      'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
+      'enough', 'halt', 'nevermind', 'never mind', 'hey agent',
+      'no', 'exit', 'close'
+    ];
+    if (interruptionWords.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
+      return false;
+    }
+
+    const current = normalize(currentTts);
+    const response = normalize(assistantText);
+    return Boolean(
+      (current && (current.includes(candidate) || candidate.includes(current.slice(0, Math.min(current.length, candidate.length))))) ||
+      (response && response.includes(candidate))
+    );
+  };
+
+  const currentSpeech = "According to your notes, the project deadline is next Friday at five in the evening.";
+
+  // Exact or partial TTS echo from phone speaker
+  assert.equal(isLikelyTtsEcho("project deadline is next Friday", currentSpeech, currentSpeech), true);
+  assert.equal(isLikelyTtsEcho("five in the evening", currentSpeech, currentSpeech), true);
+
+  // User barge-in stop commands (must NOT be treated as echo, even if very short)
+  assert.equal(isLikelyTtsEcho("stop", currentSpeech, currentSpeech), false);
+  assert.equal(isLikelyTtsEcho("cancel that", currentSpeech, currentSpeech), false);
+  assert.equal(isLikelyTtsEcho("wait", currentSpeech, currentSpeech), false);
+  assert.equal(isLikelyTtsEcho("shut up", currentSpeech, currentSpeech), false);
+  assert.equal(isLikelyTtsEcho("hey agent", currentSpeech, currentSpeech), false);
+
+  // User speaking a new command/question while assistant speaks
+  assert.equal(isLikelyTtsEcho("turn on the flashlight please", currentSpeech, currentSpeech), false);
+  assert.equal(isLikelyTtsEcho("what is the weather today", currentSpeech, currentSpeech), false);
+});

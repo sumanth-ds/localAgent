@@ -291,15 +291,22 @@ export const HomeScreen: React.FC<{
       suppressSpeechEndRef.current = false;
       return;
     }
-    usePrivacyAuditStore.getState().logEvent(
-      'VOICE_SESSION',
-      'Assistant finished speaking; returned to wake word standby',
-      'Voice Mode Lifecycle'
-    );
-    useVoiceSessionStore.getState().setStatus('IDLE');
-    useVoiceSessionStore.getState().setStreamingResponse('');
-    if (useSettingsStore.getState().config.wakeWordEnabled) {
-      void armWakeDetectorRef.current?.();
+    // Enter 5-second conversational follow-up window (Gemini/Siri style)
+    if (isListeningRef.current) {
+      useVoiceSessionStore.getState().setStatus('LISTENING');
+      useVoiceSessionStore.getState().setStreamingResponse('Listening for your next question…');
+      finishFollowUpWindow();
+    } else {
+      usePrivacyAuditStore.getState().logEvent(
+        'VOICE_SESSION',
+        'Assistant finished speaking; returned to wake word standby',
+        'Voice Mode Lifecycle'
+      );
+      useVoiceSessionStore.getState().setStatus('IDLE');
+      useVoiceSessionStore.getState().setStreamingResponse('');
+      if (useSettingsStore.getState().config.wakeWordEnabled) {
+        void armWakeDetectorRef.current?.();
+      }
     }
   };
 

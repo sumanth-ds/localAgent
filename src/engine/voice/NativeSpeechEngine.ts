@@ -328,7 +328,17 @@ export class NativeSpeechEngine {
     const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const candidate = normalize(transcript);
     if (!candidate) return true;
-    if (candidate.length < 10) return true;
+
+    // Interruption keywords should NEVER be suppressed as echo
+    const interruptionWords = [
+      'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
+      'enough', 'halt', 'nevermind', 'never mind', 'hey agent', 'next',
+      'no', 'exit', 'close'
+    ];
+    if (interruptionWords.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
+      return false;
+    }
+
     const current = normalize(this.currentTtsText);
     const response = normalize(assistantText);
     return Boolean(
