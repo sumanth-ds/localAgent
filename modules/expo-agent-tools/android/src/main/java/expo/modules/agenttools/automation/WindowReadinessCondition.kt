@@ -39,9 +39,9 @@ object WindowReadinessCondition {
                 }
 
                 // If specific element is required, inspect hierarchy
-                val hierarchy = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
-                if (hierarchy != null) {
-                    val found = hierarchy.elements.any { node ->
+                val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
+                if (nodes.isNotEmpty()) {
+                    val found = nodes.any { node ->
                         node.text.contains(condition.expectedElementText, ignoreCase = true) ||
                         node.contentDescription.contains(condition.expectedElementText, ignoreCase = true)
                     }

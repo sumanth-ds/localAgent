@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
+import expo.modules.voiceservice.speech.SpeechEngineRegistry
 import java.util.Locale
 import java.io.File
 import java.io.IOException
