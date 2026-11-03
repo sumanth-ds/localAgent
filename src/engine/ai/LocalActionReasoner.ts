@@ -34,7 +34,7 @@ Rules:
   ): Promise<DeviceActionPayload | null> {
     try {
       const runtime = RuntimeFactory.getRuntime();
-      if (!runtime.isModelLoaded()) {
+      if (!runtime.isReady()) {
         return null;
       }
 
@@ -53,13 +53,12 @@ Rules:
       }
       prompt += `<|im_end|>\n<|im_start|>user\n${utterance}<|im_end|>\n<|im_start|>assistant\n`;
 
-      const response = await runtime.generateResponse(prompt, {
+      const responseText = await runtime.generate(prompt, {
         temperature: 0.1,
         maxTokens: 120,
-        stopSequences: ['<|im_end|>', '\n\n'],
       });
 
-      const text = response.text.trim();
+      const text = responseText.trim();
       // Extract JSON
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) return null;

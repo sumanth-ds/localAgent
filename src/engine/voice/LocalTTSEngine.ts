@@ -6,6 +6,15 @@ import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
  * Connects directly to Android native TextToSpeech engine with zero cloud relay.
  */
 export class LocalTTSEngine {
+  private static instance?: LocalTTSEngine;
+
+  public static getInstance(): LocalTTSEngine {
+    if (!LocalTTSEngine.instance) {
+      LocalTTSEngine.instance = new LocalTTSEngine();
+    }
+    return LocalTTSEngine.instance;
+  }
+
   private speechEngine = NativeSpeechEngine.getInstance();
   private speechRate = 1.0;
   private streamQueue: string[] = [];

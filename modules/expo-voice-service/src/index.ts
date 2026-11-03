@@ -1,5 +1,5 @@
 import { requireNativeModule, EventEmitter } from 'expo-modules-core';
-import type { ExpoVoiceServiceModuleContract } from './ExpoVoiceService.types';
+import type { ExpoVoiceServiceModuleContract, VulkanComputeContextInfo } from './ExpoVoiceService.types';
 
 export * from './ExpoVoiceService.types';
 

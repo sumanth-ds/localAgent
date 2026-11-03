@@ -10,6 +10,13 @@ import type { DeviceActionPayload, DeviceActionResult } from '../../types/device
 
 export class NativeDeviceAgent {
   private static instance: NativeDeviceAgent;
+
+  public static getInstance(): NativeDeviceAgent {
+    if (!NativeDeviceAgent.instance) {
+      NativeDeviceAgent.instance = new NativeDeviceAgent();
+    }
+    return NativeDeviceAgent.instance;
+  }
   private contextTracker = DeviceContextTracker.getInstance();
   private telemetry = DeviceTelemetry.getInstance();
 

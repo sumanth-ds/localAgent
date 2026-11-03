@@ -37,7 +37,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={theme.isDark ? 'light' : 'dark'} translucent={false} backgroundColor={theme.background} />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AppNavigator />
     </SafeAreaProvider>
   );

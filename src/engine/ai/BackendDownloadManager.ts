@@ -42,6 +42,10 @@ export class BackendDownloadManager {
   private static readonly GPU_BACKEND_URL = 'https://github.com/paul-sizon/expo-local-ai/releases/download/gpu-backend/llama-rn-gpu.tar.gz';
   private static readonly NPU_BACKEND_URL = 'https://github.com/paul-sizon/expo-local-ai/releases/download/npu-backend/llama-rn-npu.tar.gz';
   
+  public static getBackendPackage(backendType: BackendType): BackendPackage | null {
+    return this.BACKEND_PACKAGES[backendType] || null;
+  }
+
   private static readonly BACKEND_PACKAGES: Record<BackendType, BackendPackage> = {
     GPU: {
       type: 'GPU',
