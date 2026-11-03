@@ -58,8 +58,9 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
 
       # ─────────────────────────────────────────────────────────────
       # 3. DEPENDENCY INSTALLATION & QUALITY GATES
@@ -157,7 +158,12 @@ jobs:
             exit 1
           fi
           echo "Verifying cryptographic signature with apksigner..."
-          $ANDROID_HOME/build-tools/37.0.0/apksigner verify --verbose "$APK_RAW" || apksigner verify --verbose "$APK_RAW"
+          APKSIGNER=$(find $ANDROID_HOME/build-tools/ -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_RAW"
+          else
+            apksigner verify --verbose "$APK_RAW"
+          fi
 
       # ─────────────────────────────────────────────────────────────
       # 8. PREPARE DELIVERY BUNDLE (CHECKSUMS & METADATA)

@@ -63,10 +63,11 @@ jobs:
           cache: gradle
 
       # ─────────────────────────────────────────────────────────────
-      # 4. SETUP ANDROID SDK & NDK
+      # 4. CONFIGURE ANDROID SDK & LICENSES
       # ─────────────────────────────────────────────────────────────
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
 
       # ─────────────────────────────────────────────────────────────
       # 5. INSTALL JAVASCRIPT DEPENDENCIES
@@ -193,7 +194,12 @@ jobs:
             exit 1
           fi
           echo "APK exists at $APK_PATH (size: $(du -h "$APK_PATH" | cut -f1))"
-          $ANDROID_HOME/build-tools/37.0.0/apksigner verify --verbose "$APK_PATH" || apksigner verify --verbose "$APK_PATH"
+          APKSIGNER=$(find $ANDROID_HOME/build-tools/ -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_PATH"
+          else
+            apksigner verify --verbose "$APK_PATH"
+          fi
 
       # ─────────────────────────────────────────────────────────────
       # 14. UPLOAD RELEASE APK ARTIFACT
