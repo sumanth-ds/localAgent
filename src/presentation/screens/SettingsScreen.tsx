@@ -17,6 +17,8 @@ import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
 import { BackendDownloadScreen } from './settings/BackendDownloadScreen';
 import { NetworkActivityHistoryScreen } from './settings/NetworkActivityHistoryScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
+import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
+import { ModelManagerScreen } from '../../features/voice/screens/ModelManagerScreen';
 import { useTheme } from '../../constants/DesignTokens';
 import { diagnosticsEnabled } from '../../config/featureFlags';
 
@@ -53,7 +55,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
   const renderActiveScreen = () => {
     switch (activeCategory) {
       case 'general':
-        return <GeneralSettingsScreen onBack={handleBack} />;
+        return (
+          <GeneralSettingsScreen
+            onBack={handleBack}
+            onOpenSpeechSettings={() => pushCategory('speech-settings')}
+          />
+        );
+      case 'speech-settings':
+        return (
+          <SpeechSettingsScreen
+            onBack={handleBack}
+            onOpenModelManager={() => pushCategory('speech-models')}
+          />
+        );
+      case 'speech-models':
+        return <ModelManagerScreen onBack={handleBack} />;
       case 'llm-model':
         return <LLMModelSettingsScreen onBack={handleBack} />;
       case 'backend-download':
@@ -120,3 +136,4 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
+

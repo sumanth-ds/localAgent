@@ -118,15 +118,19 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             }
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    voiceSessionManager?.onSpeakingStarted()
                     sendEvent("onTtsStart", mapOf("utteranceId" to (utteranceId ?: "")))
                 }
                 override fun onDone(utteranceId: String?) {
+                    voiceSessionManager?.onSpeakingCompleted()
                     sendEvent("onTtsDone", mapOf("utteranceId" to (utteranceId ?: "")))
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    voiceSessionManager?.onSpeakingCompleted()
                     sendEvent("onTtsDone", mapOf("utteranceId" to (utteranceId ?: ""), "interrupted" to interrupted))
                 }
                 override fun onError(utteranceId: String?) {
+                    voiceSessionManager?.onSpeakingCompleted()
                     sendEvent("onTtsError", mapOf("utteranceId" to (utteranceId ?: ""), "error" to "TTS playback failed"))
                 }
             })
@@ -195,55 +199,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                     sendEvent(eventName, payload)
                 }
             }
-            if (context != null && wakeBroadcastReceiver == null) {
-                val receiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context?, intent: Intent?) {
-                        when (intent?.action) {
-                            VoiceForegroundService.ACTION_WAKE_READY -> sendEvent("onWakeWordReady", mapOf("ready" to true))
-                            VoiceForegroundService.ACTION_WAKE_HEALTH -> {
-                                val health = intent.getStringExtra(VoiceForegroundService.EXTRA_HEALTH_STATE) ?: "UNHEALTHY"
-                                sendEvent("onWakeWordHealth", mapOf("health" to health))
-                            }
-                            VoiceForegroundService.ACTION_WAKE_DETECTED -> {
-                                val latency = intent.getLongExtra(VoiceForegroundService.EXTRA_LATENCY_MS, 0L)
-                                val noiseProfile = intent.getStringExtra(VoiceForegroundService.EXTRA_NOISE_PROFILE) ?: "NORMAL"
-                                val energyLevel = intent.getStringExtra(VoiceForegroundService.EXTRA_ENERGY_LEVEL) ?: "NORMAL"
-                                val confidence = intent.getFloatExtra(VoiceForegroundService.EXTRA_CONFIDENCE, 1.0f)
-                                sendEvent(
-                                    "onWakeWordDetected",
-                                    mapOf(
-                                        "phrase" to "hey agent",
-                                        "latencyMs" to latency,
-                                        "noiseProfile" to noiseProfile,
-                                        "energyLevel" to energyLevel,
-                                        "confidence" to confidence
-                                    )
-                                )
-                            }
-                            VoiceForegroundService.ACTION_WAKE_ERROR -> sendEvent(
-                                "onWakeWordError",
-                                mapOf("message" to (intent.getStringExtra(VoiceForegroundService.EXTRA_ERROR) ?: "Wake phrase detector failed")),
-                            )
-                        }
-                    }
-                }
-                val filter = IntentFilter().apply {
-                    addAction(VoiceForegroundService.ACTION_WAKE_READY)
-                    addAction(VoiceForegroundService.ACTION_WAKE_HEALTH)
-                    addAction(VoiceForegroundService.ACTION_WAKE_DETECTED)
-                    addAction(VoiceForegroundService.ACTION_WAKE_ERROR)
-                }
-                wakeBroadcastReceiver = receiver
-                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-            }
         }
 
         OnDestroy {
             if (instance == this@ExpoVoiceServiceModule) instance = null
-            appContext.reactContext?.let { context ->
-                try { wakeBroadcastReceiver?.let { context.unregisterReceiver(it) } } catch (_: Exception) {}
-                wakeBroadcastReceiver = null
-            }
             mainHandler.post {
                 try {
                     speechRecognizer?.cancel()
@@ -319,27 +278,16 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         AsyncFunction("startWakeWordDetection") {
-            val context = appContext.reactContext ?: return@AsyncFunction false
-            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                sendEvent("onWakeWordError", mapOf("message" to "Allow microphone access before enabling Hey Agent."))
-                return@AsyncFunction false
-            }
-            if (VoiceForegroundService.isWakeDetectionRunning()) {
-                sendEvent("onWakeWordReady", mapOf("ready" to true))
-                return@AsyncFunction true
-            }
-            try {
-                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE))
-            } catch (_: Exception) { return@AsyncFunction false }
-            true
+            // Wake word detection permanently disabled
+            false
         }
 
         AsyncFunction("isWakeWordDetectionRunning") {
-            VoiceForegroundService.isWakeDetectionRunning()
+            false
         }
 
         AsyncFunction("stopWakeWordDetection") {
-            val context = appContext.reactContext ?: return@AsyncFunction false
+            val context = appContext.reactContext ?: return@AsyncFunction true
             context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false).apply()
             try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
@@ -347,12 +295,6 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         AsyncFunction("pauseWakeWordDetection") {
-            val context = appContext.reactContext ?: return@AsyncFunction false
-            try {
-                context.startService(
-                    Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_PAUSE_WAKE),
-                )
-            } catch (_: Exception) { return@AsyncFunction false }
             true
         }
 
@@ -366,19 +308,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("stopVoiceCapture") {
             val context = appContext.reactContext ?: return@AsyncFunction false
-            val prefs = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
-            val wakeEnabled = prefs.getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
-            if (wakeEnabled) {
-                // Keep wake detector alive or immediately re-arm it if wake mode is enabled
-                try {
-                    ContextCompat.startForegroundService(
-                        context,
-                        Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE)
-                    )
-                } catch (_: Exception) {}
-            } else {
-                try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
-            }
+            try { context.stopService(Intent(context, VoiceForegroundService::class.java)) } catch (_: Exception) {}
             true
         }
 
@@ -912,6 +842,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
 
                 override fun onBeginningOfSpeech() {
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onBeginningOfSpeech")
+                    voiceSessionManager?.onSpeechDetected()
                     sendEvent("onSpeechStart", mapOf("started" to true))
                 }
 

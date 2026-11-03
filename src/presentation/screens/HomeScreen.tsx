@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   StatusBar,
@@ -22,8 +22,13 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { NativeSpeechEngine } from '../../engine/voice/NativeSpeechEngine';
+import { VoiceSessionController } from '../../engine/voice/VoiceSessionController';
+import { statePresentation, type VoiceState } from '../../types/voiceSessionState';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useSpeechPreferencesStore } from '../../state/useSpeechPreferencesStore';
+import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
+import { ModelManagerScreen } from '../../features/voice/screens/ModelManagerScreen';
 
 const orchestrator = new AIOrchestrator();
 
@@ -69,55 +74,41 @@ export const HomeScreen: React.FC<{
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
-  // Read wake word configuration directly from global settings store
-  const wakeWordEnabled = useSettingsStore((s) => s.config.wakeWordEnabled);
 
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
   const [bargeListening, setBargeListening] = useState(false);
+  const [showSpeechSettings, setShowSpeechSettings] = useState(false);
+  const [showModelManager, setShowModelManager] = useState(false);
+  const preferences = useSpeechPreferencesStore((s) => s.preferences);
 
-  const isListeningRef = useRef(false);
-  const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const assistantSpeakingRef = useRef(false);
-  const suppressSpeechEndRef = useRef(false);
-  const assistantSpeechStartedRef = useRef<() => void>(() => {});
-  const assistantSpeechEndedRef = useRef<() => void>(() => {});
-  const pauseWakeDetectorRef = useRef(onPauseWakeDetector);
-  const armWakeDetectorRef = useRef(onArmWakeDetector);
-  pauseWakeDetectorRef.current = onPauseWakeDetector;
-  armWakeDetectorRef.current = onArmWakeDetector;
+  const voiceState = useVoiceSessionStore((s) => s.voiceState);
+  const presentation = statePresentation[voiceState.status];
+  const controller = useMemo(() => VoiceSessionController.getInstance(), []);
 
-  const clearCaptureTimer = () => {
-    if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
-    captureTimerRef.current = null;
-  };
-
-  // 15-second generous silence timeout for natural, unhurried voice interaction
-  const finishFollowUpWindow = useCallback(() => {
-    clearCaptureTimer();
-    captureTimerRef.current = setTimeout(() => {
-      if (assistantSpeakingRef.current) return;
-      isListeningRef.current = false;
-      void NativeSpeechEngine.getInstance().stopListening();
-      useVoiceSessionStore.getState().setStatus('IDLE');
-      useVoiceSessionStore.getState().setStreamingResponse('');
-      if (useSettingsStore.getState().config.wakeWordEnabled) {
-        void armWakeDetectorRef.current?.();
-      }
-    }, 15000);
-  }, []);
-
-  // Stop speech playback and listening whenever navigating away from Voice Mode
+  // Connect AIOrchestrator to the authoritative VoiceSessionController
   useEffect(() => {
-    if (!active) {
-      clearCaptureTimer();
-      isListeningRef.current = false;
-      assistantSpeakingRef.current = false;
-      NativeSpeechEngine.getInstance().stopSpeaking();
-      void NativeSpeechEngine.getInstance().stopListening();
-      useVoiceSessionStore.getState().setStatus('IDLE');
+    controller.setUtteranceProcessor(async (userUtterance: string) => {
+      usePrivacyAuditStore.getState().logEvent(
+        'VOICE_SESSION',
+        `User speech transcribed locally: "${userUtterance}"`,
+        'Local Speech-to-Text'
+      );
+      useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
+      const reply = await orchestrator.processUtterance(userUtterance, false, true);
+      if (reply && !reply.startsWith('Error:')) {
+        useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+      }
+      return reply;
+    });
+  }, [controller]);
+
+  // Stop session whenever navigating away from Voice Mode
+  useEffect(() => {
+    if (!active && voiceState.status !== 'idle') {
+      void controller.endSession();
     }
-  }, [active]);
+  }, [active, controller, voiceState.status]);
 
   // Handle Android hardware back press
   useEffect(() => {
@@ -131,281 +122,33 @@ export const HomeScreen: React.FC<{
     return () => sub.remove();
   }, [activeAction, cancelPendingAction]);
 
-  // ─── Voice Input Handlers ──────────────────────────────────────────────────
-  const startVoiceInput = useCallback(async (bargeMode = false) => {
-    if (isListeningRef.current) return;
-    isListeningRef.current = true;
-    clearCaptureTimer();
-
-    // Pause wake detection before acquiring mic for STT
-    await pauseWakeDetectorRef.current?.();
-
-    useVoiceSessionStore.getState().setError(null);
-    const speechEngine = NativeSpeechEngine.getInstance();
-
-    speechEngine.setCallbacks({
-      onStateChange: (st) => {
-        if (st === 'RECORDING' || st === 'LISTENING') {
-          if (bargeMode && (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking())) {
-            setBargeListening(true);
-            return;
-          }
-          setBargeListening(false);
-          useVoiceSessionStore.getState().setStatus('LISTENING');
-        } else if (st === 'PROCESSING') {
-          useVoiceSessionStore.getState().setStatus('THINKING');
-        }
-      },
-      onSpeechStarted: () => {
-        // Keep mic open and reset watchdog while user speaks
-        clearCaptureTimer();
-        if (bargeMode && speechEngine.isCurrentlySpeaking()) {
-          useVoiceSessionStore.getState().setStatus('INTERRUPTED');
-        }
-      },
-      onSpeechEnded: () => {
-        if (!assistantSpeakingRef.current) {
-          useVoiceSessionStore.getState().setStatus('TRANSCRIBING');
-        }
-      },
-      onPartialResult: (partialText) => {
-        clearCaptureTimer();
-        if (speechEngine.isCurrentlySpeaking() && bargeMode) {
-          const assistantText = useVoiceSessionStore.getState().streamingResponse;
-          if (speechEngine.isLikelyTtsEcho(partialText, assistantText)) {
-            useVoiceSessionStore.getState().setStatus('SPEAKING');
-            return;
-          }
-          bargeMode = false;
-          setBargeListening(false);
-          assistantSpeakingRef.current = false;
-          useVoiceSessionStore.getState().setStatus('INTERRUPTED');
-          suppressSpeechEndRef.current = true;
-          void orchestrator.interruptForBargeIn().finally(() => {
-            setTimeout(() => { suppressSpeechEndRef.current = false; }, 250);
-          });
-          useVoiceSessionStore.getState().setStatus('LISTENING');
-        }
-        useVoiceSessionStore.getState().setStreamingResponse(partialText);
-      },
-      onFinalResult: async (finalText) => {
-        clearCaptureTimer();
-        isListeningRef.current = false;
-        setBargeListening(false);
-
-        const ttsStillSpeaking = speechEngine.isCurrentlySpeaking();
-        if (ttsStillSpeaking && bargeMode && speechEngine.isLikelyTtsEcho(
-          finalText,
-          useVoiceSessionStore.getState().streamingResponse,
-        )) {
-          useVoiceSessionStore.getState().setStatus('SPEAKING');
-          return;
-        }
-
-        if (ttsStillSpeaking && bargeMode) {
-          assistantSpeakingRef.current = false;
-          suppressSpeechEndRef.current = true;
-          await orchestrator.interruptForBargeIn();
-          suppressSpeechEndRef.current = false;
-        }
-
-        if (finalText && finalText.trim()) {
-          const userUtterance = finalText.trim();
-          useVoiceSessionStore.getState().setStreamingResponse(userUtterance);
-          useVoiceSessionStore.getState().setStatus('THINKING');
-          useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
-
-          usePrivacyAuditStore.getState().logEvent(
-            'VOICE_SESSION',
-            `User speech transcribed locally: "${userUtterance}"`,
-            'Local Speech-to-Text'
-          );
-
-          const reply = await orchestrator.processUtterance(userUtterance, false, true);
-          if (reply && !reply.startsWith('Error:')) {
-            useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
-          }
-
-          if (!useSettingsStore.getState().audioFeedbackEnabled) {
-            useVoiceSessionStore.getState().setStatus('IDLE');
-            useVoiceSessionStore.getState().setStreamingResponse('');
-            if (useSettingsStore.getState().config.wakeWordEnabled) {
-              void armWakeDetectorRef.current?.();
-            }
-          }
-        } else {
-          useVoiceSessionStore.getState().setStatus('IDLE');
-          useVoiceSessionStore.getState().setStreamingResponse('');
-          if (useSettingsStore.getState().config.wakeWordEnabled) {
-            void armWakeDetectorRef.current?.();
-          }
-        }
-      },
-      onError: (err) => {
-        clearCaptureTimer();
-        isListeningRef.current = false;
-        setBargeListening(false);
-        const lower = err.toLowerCase();
-        if (
-          lower.includes('no speech') ||
-          lower.includes('no match') ||
-          lower.includes('language') ||
-          lower.includes('pack')
-        ) {
-          if (assistantSpeakingRef.current || speechEngine.isCurrentlySpeaking()) {
-            useVoiceSessionStore.getState().setStatus('SPEAKING');
-          } else {
-            useVoiceSessionStore.getState().setStatus('IDLE');
-            useVoiceSessionStore.getState().setStreamingResponse('');
-            if (useSettingsStore.getState().config.wakeWordEnabled) void armWakeDetectorRef.current?.();
-          }
-        } else {
-          useVoiceSessionStore.getState().setError(err);
-        }
-      },
-      onAssistantSpeaking: () => assistantSpeechStartedRef.current(),
-      onAssistantSpeechEnded: () => assistantSpeechEndedRef.current(),
-    });
-
-    useVoiceSessionStore.getState().setStatus('LISTENING');
-    const ok = await speechEngine.startListening();
-    if (!ok) {
-      clearCaptureTimer();
-      isListeningRef.current = false;
-      setBargeListening(false);
-      useVoiceSessionStore.getState().setStatus('IDLE');
-      return;
-    }
-    finishFollowUpWindow();
-  }, [finishFollowUpWindow]);
-
-  const stopVoiceInput = useCallback(async () => {
-    clearCaptureTimer();
-    isListeningRef.current = false;
-    const speechEngine = NativeSpeechEngine.getInstance();
-    await speechEngine.stopListening();
-    useVoiceSessionStore.getState().setStatus('IDLE');
-    useVoiceSessionStore.getState().setStreamingResponse('');
-    usePrivacyAuditStore.getState().logEvent(
-      'VOICE_SESSION',
-      'Voice session stopped; microphone returned to wake word standby',
-      'Voice Mode Lifecycle'
-    );
-    if (useSettingsStore.getState().config.wakeWordEnabled) {
-      void armWakeDetectorRef.current?.();
-    }
-  }, []);
-
-  const startVoiceInputRef = useRef(startVoiceInput);
-  startVoiceInputRef.current = startVoiceInput;
-
-  // ─── Continuous Conversation Handlers ──────────────────────────────────────
-  assistantSpeechStartedRef.current = () => {
-    assistantSpeakingRef.current = true;
-    clearCaptureTimer();
-    useVoiceSessionStore.getState().setStatus('SPEAKING');
-    usePrivacyAuditStore.getState().logEvent(
-      'VOICE_SESSION',
-      'Assistant speaking response locally via TTS',
-      'Local Text-to-Speech'
-    );
-  };
-
-  assistantSpeechEndedRef.current = () => {
-    assistantSpeakingRef.current = false;
-    setBargeListening(false);
-
-    if (suppressSpeechEndRef.current) {
-      suppressSpeechEndRef.current = false;
-      return;
-    }
-
-    // Continuous voice dialogue: seamlessly open microphone for user follow-up!
-    if (active) {
-      usePrivacyAuditStore.getState().logEvent(
-        'VOICE_SESSION',
-        'Assistant finished speaking; listening for next turn',
-        'Continuous Voice Pipeline'
-      );
-      useVoiceSessionStore.getState().setStatus('LISTENING');
-      useVoiceSessionStore.getState().setStreamingResponse('');
-
-      // Small 150ms buffer to allow Android audio session to switch from speaker to mic
-      setTimeout(() => {
-        if (!assistantSpeakingRef.current) {
-          void startVoiceInputRef.current(false);
-        }
-      }, 150);
-    } else {
-      useVoiceSessionStore.getState().setStatus('IDLE');
-      useVoiceSessionStore.getState().setStreamingResponse('');
-      if (useSettingsStore.getState().config.wakeWordEnabled) {
-        void armWakeDetectorRef.current?.();
-      }
-    }
-  };
-
-  useEffect(() => {
-    const speechEngine = NativeSpeechEngine.getInstance();
-    speechEngine.setCallbacks({
-      onAssistantSpeaking: () => assistantSpeechStartedRef.current(),
-      onAssistantSpeechEnded: () => assistantSpeechEndedRef.current(),
-    });
-    return () => {
-      isListeningRef.current = false;
-      clearCaptureTimer();
-      if (speechEngine.getState() !== 'IDLE') speechEngine.stopListening().catch(() => {});
-      useVoiceSessionStore.getState().setStatus('IDLE');
-    };
-  }, []);
-
+  // Handle digital assistant system invocation
   useEffect(() => {
     if (!assistantInvocationKey) return;
     if (assistantTranscript.trim()) {
       const utterance = assistantTranscript.trim();
       useConversationStore.getState().addMessage({ sender: 'user', text: utterance });
-      useVoiceSessionStore.getState().setStatus('THINKING');
-      void orchestrator.processUtterance(utterance, false, true).then((reply) => {
-        useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
-        if (reply.startsWith('Error:')) useVoiceSessionStore.getState().setError(reply);
-      });
+      void controller.handleFinalTranscript(utterance);
       onAssistantInvocationHandled?.();
       return;
     }
-    useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
-    const timer = setTimeout(() => startVoiceInputRef.current(), 350);
+    const targetLanguage = preferences.language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
+    void controller.startSession(true, targetLanguage);
     onAssistantInvocationHandled?.();
-    return () => clearTimeout(timer);
-  }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled]);
-
-  useEffect(() => {
-    if (!wakeInvocationKey) return;
-    useVoiceSessionStore.getState().setStatus('WAKE_DETECTED');
-    const timer = setTimeout(() => startVoiceInputRef.current(), 350);
-    return () => clearTimeout(timer);
-  }, [wakeInvocationKey]);
+  }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled, controller, preferences.language]);
 
   const handleMicToggle = useCallback(async () => {
-    useVoiceSessionStore.getState().setError(null);
-    const speechEngine = NativeSpeechEngine.getInstance();
-    if (status === 'LISTENING' || (speechEngine.isCurrentlySpeaking() && isListeningRef.current)) {
-      if (speechEngine.isCurrentlySpeaking()) {
-        suppressSpeechEndRef.current = true;
-        await orchestrator.interruptForBargeIn();
-        assistantSpeakingRef.current = false;
-      }
-      await stopVoiceInput();
-    } else if (speechEngine.isCurrentlySpeaking() || status === 'SPEAKING') {
-      // Tap while speech is playing interrupts immediately and listens
-      suppressSpeechEndRef.current = true;
-      await orchestrator.interruptForBargeIn();
-      assistantSpeakingRef.current = false;
-      useVoiceSessionStore.getState().setStatus('IDLE');
-      await startVoiceInput();
+    if (voiceState.status === 'listening') {
+      await controller.endSession();
+    } else if (voiceState.status === 'speaking' || voiceState.status === 'thinking') {
+      await controller.interruptAssistant('user_action');
+    } else if (voiceState.status === 'error') {
+      await controller.retry();
     } else {
-      await startVoiceInput();
+      const targetLanguage = preferences.language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
+      await controller.startSession(true, targetLanguage);
     }
-  }, [status, startVoiceInput, stopVoiceInput]);
+  }, [voiceState.status, controller, preferences.language]);
 
   const handleUndo = useCallback(() => {
     setUndoVisible(false);
@@ -415,27 +158,7 @@ export const HomeScreen: React.FC<{
     setUndoVisible(false);
   }, []);
 
-  const getVoiceSubtitle = () => {
-    switch (status) {
-      case 'WAKE_DETECTED':
-        return 'Hey Agent detected';
-      case 'LISTENING':
-      case 'TRANSCRIBING':
-      case 'INTERRUPTED':
-        return "I'm listening...";
-      case 'THINKING':
-      case 'EXECUTING_TOOL':
-        return 'Thinking...';
-      case 'SPEAKING':
-        return 'Speaking...';
-      case 'ERROR':
-        return 'Tap orb to try again';
-      default:
-        return wakeDetectorActive
-          ? 'Say "Hey Agent" or tap orb to talk'
-          : 'Tap orb to start talking';
-    }
-  };
+  const getVoiceSubtitle = () => presentation.label;
 
   // ─── Render Clean Blended Transcription (Image 2 Aesthetic) ─────────────────
   const renderBlendedTranscription = (text: string) => {
@@ -483,6 +206,22 @@ export const HomeScreen: React.FC<{
     );
   };
 
+  if (showSpeechSettings) {
+    return (
+      <SpeechSettingsScreen
+        onBack={() => setShowSpeechSettings(false)}
+        onOpenModelManager={() => {
+          setShowSpeechSettings(false);
+          setShowModelManager(true);
+        }}
+      />
+    );
+  }
+
+  if (showModelManager) {
+    return <ModelManagerScreen onBack={() => setShowModelManager(false)} />;
+  }
+
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       {/* Top Header Bar */}
@@ -492,18 +231,16 @@ export const HomeScreen: React.FC<{
           {
             paddingTop: Platform.OS === 'android' ? 12 : 8,
             backgroundColor: theme.background,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
           },
         ]}
       >
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => {
-            clearCaptureTimer();
-            isListeningRef.current = false;
-            assistantSpeakingRef.current = false;
-            NativeSpeechEngine.getInstance().stopSpeaking();
-            void NativeSpeechEngine.getInstance().stopListening();
-            useVoiceSessionStore.getState().setStatus('IDLE');
+            void controller.endSession();
             onTabChange?.('chat');
           }}
           activeOpacity={0.7}
@@ -513,6 +250,56 @@ export const HomeScreen: React.FC<{
         >
           <AppIcon name="arrow-left" size={24} color={theme.textPrimary} />
         </TouchableOpacity>
+
+        {/* Engine and Mode Pill Header Action */}
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity
+            style={[
+              styles.speechEnginePill,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+              },
+            ]}
+            onPress={() => setShowSpeechSettings(true)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Configure speech engine"
+          >
+            <AppIcon
+              name={preferences.offlineOnly || preferences.enginePreference === 'sherpa-onnx' ? 'shield' : 'mic'}
+              size={13}
+              color={preferences.enginePreference === 'sherpa-onnx' ? theme.accentSecondary : theme.accentPrimary}
+            />
+            <Text
+              style={[
+                styles.speechEnginePillText,
+                { color: theme.textPrimary },
+              ]}
+            >
+              {preferences.enginePreference === 'sherpa-onnx'
+                ? 'Sherpa-ONNX'
+                : preferences.enginePreference === 'android'
+                ? 'Android ASR'
+                : 'Auto ASR'}
+              {preferences.language ? ` · ${preferences.language}` : ''}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.speechSettingsBtn,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => setShowSpeechSettings(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Speech recognition settings"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <AppIcon name="sliders" size={17} color={theme.textPrimary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -527,9 +314,15 @@ export const HomeScreen: React.FC<{
             style={styles.orbContainer}
             onPress={handleMicToggle}
             activeOpacity={0.88}
-            accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : status === 'SPEAKING' ? 'Speak to interrupt' : 'Start talking'}
+            accessibilityLabel={
+              voiceState.status === 'listening'
+                ? 'Stop listening'
+                : voiceState.status === 'speaking' || voiceState.status === 'thinking'
+                ? 'Tap to interrupt'
+                : 'Start talking'
+            }
           >
-            <VoiceOrb status={status} wakeWordEnabled={wakeWordEnabled} size={106} isStatic={false} />
+            <VoiceOrb status={voiceState.status} wakeWordEnabled={false} size={106} isStatic={false} />
           </TouchableOpacity>
 
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
@@ -537,21 +330,51 @@ export const HomeScreen: React.FC<{
           </Text>
 
           <Text style={[styles.heroSubtitle, { color: theme.textSecondary }]}>
-            {getVoiceSubtitle()}
+            {presentation.label}
           </Text>
 
-          {/* Clean Blended Processing / Thinking Indicator (No bounding box) */}
-          {(status === 'THINKING' || status === 'EXECUTING_TOOL') && !error && (
+          {/* Engine & Profile Indicator Badge */}
+          <TouchableOpacity
+            style={[styles.engineSubtitleBadge, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}
+            onPress={() => setShowSpeechSettings(true)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Speech Engine Settings"
+          >
+            <Text style={[styles.engineSubtitleBadgeText, { color: theme.textSecondary }]}>
+              {preferences.enginePreference === 'sherpa-onnx'
+                ? '🔒 100% On-Device Engine'
+                : preferences.offlineOnly
+                ? '🔒 Offline Preferred'
+                : '⚡ Fast System Engine'}
+              {' · '}
+              <Text style={{ color: theme.accentPrimary, fontWeight: '600' }}>
+                {preferences.performanceProfile.charAt(0).toUpperCase() + preferences.performanceProfile.slice(1)} Profile
+              </Text>
+            </Text>
+          </TouchableOpacity>
+
+          {/* Clean Blended Processing / Thinking Indicator */}
+          {voiceState.status === 'thinking' && (
             <View style={styles.blendedThinkingContainer}>
               <ActivityIndicator size="small" color={theme.accentWarning} style={{ marginRight: 8 }} />
               <Text style={[styles.blendedThinkingText, { color: theme.accentWarning }]}>
-                {status === 'EXECUTING_TOOL' ? 'Executing skill locally…' : 'Thinking locally…'}
+                Thinking locally…
               </Text>
             </View>
           )}
 
-          {/* Clean Blended Assistant Spoken Sentence (No bounding box) */}
-          {status === 'SPEAKING' && (currentSpokenSentence || streamingResponse) && !error && (
+          {/* Clean Blended Interrupted Indicator */}
+          {voiceState.status === 'interrupted' && (
+            <View style={styles.blendedThinkingContainer}>
+              <Text style={[styles.blendedThinkingText, { color: theme.accentPrimary }]}>
+                Listening to you…
+              </Text>
+            </View>
+          )}
+
+          {/* Clean Blended Assistant Spoken Response */}
+          {voiceState.status === 'speaking' && voiceState.responseText ? (
             <View style={styles.blendedTextContainer}>
               <Text
                 style={[
@@ -559,31 +382,29 @@ export const HomeScreen: React.FC<{
                   { color: theme.isDark ? '#F8FAFC' : '#0F172A' },
                 ]}
               >
-                {currentSpokenSentence || streamingResponse}
+                {voiceState.responseText}
               </Text>
             </View>
-          )}
+          ) : null}
 
-          {/* Clean Blended User Live Spoken Speech (Image 2 Aesthetic - No box) */}
-          {(status === 'LISTENING' || status === 'TRANSCRIBING' || status === 'THINKING') &&
-            streamingResponse &&
-            streamingResponse !== 'Listening...' &&
-            !error && (
-              renderBlendedTranscription(streamingResponse)
-          )}
+          {/* Clean Blended User Live Spoken Speech */}
+          {(voiceState.status === 'listening' || voiceState.status === 'thinking') &&
+            voiceState.transcript &&
+            voiceState.transcript !== 'Listening...' ? (
+              renderBlendedTranscription(voiceState.transcript)
+          ) : null}
 
-          {/* Subtle Error Message (Blends seamlessly with retry trigger) */}
-          {error && (
+          {/* Subtle Error Message with Actionable Recovery */}
+          {voiceState.status === 'error' && (
             <View style={styles.blendedErrorContainer}>
               <Text style={[styles.blendedErrorText, { color: theme.accentDanger }]}>
-                {error}
+                {voiceState.message}
               </Text>
               <TouchableOpacity
-                onPress={() => {
-                  useVoiceSessionStore.getState().setError(null);
-                  void startVoiceInput();
-                }}
+                onPress={() => void controller.retry()}
                 style={styles.retryButton}
+                accessibilityRole="button"
+                accessibilityLabel="Retry voice action"
               >
                 <Text style={[styles.retryButtonText, { color: theme.accentPrimary }]}>
                   Tap to retry
@@ -638,8 +459,42 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'space-between',
     zIndex: 10,
+  },
+  speechEnginePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  speechEnginePillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  speechSettingsBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  engineSubtitleBadge: {
+    marginTop: 8,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  engineSubtitleBadgeText: {
+    fontSize: 11,
+    letterSpacing: 0.1,
   },
   backButton: {
     padding: 6,

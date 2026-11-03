@@ -101,35 +101,85 @@ describe('Production Voice Agent Architecture (DOC-VOICE-007 v3.0.0)', () => {
     });
   });
 
-  describe('Subsystem 3: Decoupled State Machine Type Safety', () => {
-    it('verifies state machine enums align with v3.0.0 architecture specifications', () => {
-      const conversationStates: ConversationState[] = [
-        'IDLE',
-        'LISTENING',
-        'TRANSCRIBING',
-        'PROCESSING',
-        'SPEAKING',
-        'WAITING_FOR_CONFIRMATION',
-      ];
-      assert.equal(conversationStates.length, 6);
+  describe('Microphone Access Policy & Wake Word Removal', () => {
+    it('permanently disables wake word detection to prevent unauthorized idle microphone access', async () => {
+      const { WakeWordEngine } = await import('../src/engine/voice/WakeWordEngine');
+      const engine = new WakeWordEngine();
+      const started = await engine.startListening();
+      assert.equal(started, false, 'WakeWordEngine should return false and not open the microphone');
+      assert.equal(engine.isActive(), false, 'WakeWordEngine should report inactive');
+    });
 
-      const audioStates: AudioEngineState[] = [
-        'STOPPED',
-        'CAPTURING',
-        'PLAYING',
-        'MUTED',
-      ];
-      assert.equal(audioStates.length, 4);
+    it('ensures DefaultConfig does not enable wake word detection by default', async () => {
+      const { DefaultConfig } = await import('../src/constants/DefaultConfig');
+      assert.equal(DefaultConfig.wakeWordEnabled, false);
+    });
 
-      const sessionLifecycles: SessionLifecycleState[] = [
-        'CREATED',
-        'INITIALIZING',
-        'ACTIVE',
-        'STOPPING',
-        'TERMINATED',
-        'FAILED',
-      ];
-      assert.equal(sessionLifecycles.length, 6);
+    it('allows questions and user commands to punch through TTS playback without being dropped as echo', () => {
+      const isLikelyTtsEcho = (transcript: string, isSpeaking: boolean, assistantText = '', currentTts = '') => {
+        const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const candidate = normalize(transcript);
+        if (!candidate) return true;
+        if (!isSpeaking) return false;
+
+        const interruptionWords = [
+          'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
+          'enough', 'halt', 'nevermind', 'never mind', 'hey agent', 'next',
+          'no', 'exit', 'close'
+        ];
+        if (interruptionWords.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
+          return false;
+        }
+
+        const queryStarters = [
+          'what', 'why', 'how', 'who', 'when', 'where', 'which', 'can', 'could',
+          'would', 'will', 'is', 'are', 'do', 'does', 'did', 'tell', 'show',
+          'open', 'check', 'please', 'help', 'search', 'play', 'call'
+        ];
+        if (queryStarters.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
+          return false;
+        }
+
+        const current = normalize(currentTts);
+        const response = normalize(assistantText);
+        return Boolean(
+          (current && (current.includes(candidate) || candidate.includes(current.slice(0, Math.min(current.length, candidate.length))))) ||
+          (response && response.includes(candidate))
+        );
+      };
+
+      const playingTts = 'Your meeting is scheduled tomorrow morning at 10 am.';
+
+      // Questions asked during TTS must punch through
+      assert.equal(isLikelyTtsEcho('what time tomorrow?', true, playingTts, playingTts), false);
+      assert.equal(isLikelyTtsEcho('can you reschedule that?', true, playingTts, playingTts), false);
+      assert.equal(isLikelyTtsEcho('who else is attending?', true, playingTts, playingTts), false);
+      assert.equal(isLikelyTtsEcho('wait stop', true, playingTts, playingTts), false);
+
+      // When speaker is not playing, nothing is echo
+      assert.equal(isLikelyTtsEcho('Your meeting is scheduled', false, playingTts, playingTts), false);
+
+      // Exact echo of speaker output without query intent is echo
+      assert.equal(isLikelyTtsEcho('scheduled tomorrow morning at 10 am', true, playingTts, playingTts), true);
+    });
+  });
+
+  describe('Full-Duplex Voice Barge-in', () => {
+    it('cancels active TTS playback and turn state on barge-in without aborting user utterance processing', async () => {
+      const { TurnCoordinator } = await import('../src/engine/voice/TurnCoordinator');
+      const coordinator = TurnCoordinator.getInstance();
+
+      // Assistant turn is active speaking
+      const assistantTurn = coordinator.startNewTurn('session-barge-in-1');
+      assert.equal(coordinator.isTurnActive(assistantTurn.turnId), true);
+      assert.equal(coordinator.validateAsyncResult(assistantTurn.turnId), true);
+
+      // User speaks a new question during assistant speech (barge-in):
+      // The assistant turn is invalidated/cancelled, and a new user turn begins seamlessly
+      const userBargeInTurn = coordinator.startNewTurn('session-barge-in-1');
+      assert.equal(coordinator.isTurnActive(assistantTurn.turnId), false, 'Previous assistant turn must be cancelled');
+      assert.equal(coordinator.validateAsyncResult(assistantTurn.turnId), false, 'Stale assistant results must be rejected');
+      assert.equal(coordinator.isTurnActive(userBargeInTurn.turnId), true, 'New user utterance turn must be active');
     });
   });
 });

@@ -770,7 +770,7 @@ object AssistantOverlayManager {
                     .start()
             }
 
-            // Re-arm the "Hey Agent" wake detector only if enabled in preferences
+            // Wake word detection is permanently disabled to prevent unauthorized mic access
             val ctx = context ?: return@post
             val wakeEnabled = ctx.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)

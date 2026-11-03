@@ -1,9 +1,10 @@
 import React from 'react';
 import { KVoiceOrb, type KAssistantState } from './KVoiceOrb';
 import type { ConversationStatus } from '../../types/voice';
+import type { VoiceState } from '../../types/voiceSessionState';
 
 interface VoiceOrbProps {
-  status: ConversationStatus;
+  status: ConversationStatus | VoiceState['status'];
   rmsLevel?: number;
   wakeWordEnabled?: boolean;
   size?: number;
@@ -16,19 +17,21 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
   size = 106,
   isStatic = false,
 }) => {
-  const mapStatusToState = (s: ConversationStatus): KAssistantState => {
-    switch (s) {
-      case 'WAKE_DETECTED':
-      case 'LISTENING':
-      case 'TRANSCRIBING':
-      case 'INTERRUPTED':
+  const mapStatusToState = (s: ConversationStatus | VoiceState['status']): KAssistantState => {
+    const lower = (s || '').toLowerCase();
+    switch (lower) {
+      case 'listening':
+      case 'transcribing':
+      case 'interrupted':
+      case 'wake_detected':
         return 'listening';
-      case 'THINKING':
-      case 'EXECUTING_TOOL':
+      case 'thinking':
+      case 'executing_tool':
+      case 'processing':
         return 'processing';
-      case 'SPEAKING':
+      case 'speaking':
         return 'speaking';
-      case 'ERROR':
+      case 'error':
         return 'error';
       default:
         return 'idle';

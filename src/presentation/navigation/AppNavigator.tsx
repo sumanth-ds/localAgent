@@ -220,72 +220,8 @@ export const AppNavigator: React.FC = () => {
     };
   }, [handleTabChange]);
 
-  useEffect(() => {
-    if (!wakeWordEnabled || !isOnboarded) {
-      setWakeDetectorActive(false);
-      void wakeEngineRef.current?.stopListening();
-      wakeEngineRef.current = null;
-      return;
-    }
-    const engine = new WakeWordEngine(
-      (telemetry) => {
-        setWakeDetectorActive(false);
-        // Log local wake word detection event to Privacy Audit Log
-        usePrivacyAuditStore.getState().logEvent(
-          'WAKE_WORD',
-          `Wake phrase "Hey Agent" verified locally (Latency: ${telemetry?.latencyMs ?? 0}ms, Noise: ${telemetry?.noiseProfile ?? 'NORMAL'}, Confidence: ${Math.round((telemetry?.confidence ?? 1) * 100)}%)`,
-          'Sherpa-ONNX Wake Detection'
-        );
-        // Immediately switch tab to voice mode page (exclusive wake activation)
-        handleTabChange('voice');
-        if (AppState.currentState === 'active') {
-          setWakeInvocationKey((key) => key + 1);
-        }
-      },
-      () => setWakeDetectorActive(false),
-      (message) => {
-        setWakeDetectorActive(false);
-        const currentStatus = useVoiceSessionStore.getState().status;
-        if (currentStatus === 'LISTENING' || currentStatus === 'THINKING' || currentStatus === 'SPEAKING') {
-          useVoiceSessionStore.getState().setError(message);
-          useVoiceSessionStore.getState().setStreamingResponse(message);
-        }
-      },
-      () => setWakeDetectorActive(true),
-    );
-    wakeEngineRef.current = engine;
-    void engine.startListening();
-    return () => {
-      setWakeDetectorActive(false);
-      void engine.stopListening();
-      if (wakeEngineRef.current === engine) wakeEngineRef.current = null;
-    };
-  }, [wakeWordEnabled, isOnboarded]);
-
-  const armWakeDetector = useCallback(async () => {
-    const active = await wakeEngineRef.current?.ensureListening();
-    setWakeDetectorActive(Boolean(active));
-    return Boolean(active);
-  }, []);
-
-  const pauseWakeDetector = async () => {
-    await wakeEngineRef.current?.pauseListening();
-    setWakeDetectorActive(false);
-  };
-
-  useEffect(() => {
-    let lastArmTime = 0;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || !wakeWordEnabled || !isOnboarded) return;
-      const now = Date.now();
-      if (now - lastArmTime < 2500) return;
-      lastArmTime = now;
-      const status = useVoiceSessionStore.getState().status;
-      if (status !== 'IDLE' && status !== 'ERROR') return;
-      void armWakeDetector();
-    });
-    return () => subscription.remove();
-  }, [wakeWordEnabled, isOnboarded, armWakeDetector]);
+  const armWakeDetector = useCallback(async () => false, []);
+  const pauseWakeDetector = useCallback(async () => {}, []);
 
   useEffect(() => {
     const onBackPress = () => {

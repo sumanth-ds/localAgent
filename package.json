@@ -14,7 +14,7 @@
     "build:prod": "eas build --profile production --platform android",
     "postinstall": "patch-package",
     "lint": "eslint src tests",
-    "test": "node --import tsx --test tests/audit-reliability-matrix.test.ts tests/production-voice-architecture.test.ts tests/speech-recognition.test.ts tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts tests/content-refinement.test.ts tests/hardware-capability.test.ts tests/model-file-validator.test.ts tests/wake-word-engine.test.ts tests/DeviceAutomation.test.ts tests/hal-hardware-orchestration.test.ts && node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs",
+    "test": "node --import tsx --test tests/audit-reliability-matrix.test.ts tests/production-voice-architecture.test.ts tests/speech-recognition.test.ts tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts tests/content-refinement.test.ts tests/hardware-capability.test.ts tests/model-file-validator.test.ts tests/wake-word-engine.test.ts tests/DeviceAutomation.test.ts tests/hal-hardware-orchestration.test.ts tests/voice-session-state-machine.test.ts && node --test tests/run_feature_tests.mjs tests/test_skills_14.mjs tests/test_intent_router.mjs",
     "test:backend": "vitest run tests/engine/ai/BackendDownloadManager.test.ts",
     "test:backend:watch": "vitest tests/engine/ai/BackendDownloadManager.test.ts",
     "test:integration": "npm run test:backend -- --reporter=verbose",

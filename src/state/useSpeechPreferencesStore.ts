@@ -8,6 +8,7 @@ export interface SpeechPreferences {
   language: string;
   offlineOnly: boolean;
   performanceProfile: PerformanceProfile;
+  selectedModelId?: string;
 }
 
 interface SpeechPreferencesStore {

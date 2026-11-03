@@ -10,9 +10,10 @@ import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface GeneralSettingsScreenProps {
   onBack: () => void;
+  onOpenSpeechSettings?: () => void;
 }
 
-export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ onBack }) => {
+export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ onBack, onOpenSpeechSettings }) => {
   const theme = useTheme();
   const {
     config,
@@ -129,6 +130,19 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
       />
 
       <ScrollView contentContainerStyle={styles.content}>
+        {/* Speech Engine Integration */}
+        {onOpenSpeechSettings ? (
+          <SettingsSection title="Speech Recognition">
+            <SettingsRow
+              icon="sliders"
+              title="Speech Engine & Offline Config"
+              description="Configure ASR engine (Android / Sherpa-ONNX), language & offline mode"
+              onPress={onOpenSpeechSettings}
+              last
+            />
+          </SettingsSection>
+        ) : null}
+
         {/* Core System Policy */}
         <SettingsSection title="Assistant">
           <SettingsRow icon="volume" title="Read replies aloud" description="Speak the assistant’s responses" right={<Switch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} last />
@@ -198,8 +212,8 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
           </SettingsSection>
         ) : null}
 
-        <SettingsSection title="Voice wake-up">
-          <SettingsRow icon="mic" title="Wake phrase: Hey Agent" description="On-device detection while enabled" right={<Switch value={config.wakeWordEnabled} onValueChange={(val) => updateConfig({ wakeWordEnabled: val })} thumbColor={config.wakeWordEnabled ? theme.accentPrimary : '#666'} trackColor={{ false: '#333', true: theme.activeTabBg }} />} footer={<Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Stays armed for repeat wake-ups until turned off. Android shows a microphone notification when notifications are allowed. Select K Voice as your Android assistant for system-wide wake-up.</Text>} />
+        <SettingsSection title="Voice Assistant Integration">
+
           {Platform.OS === 'android' ?           <SettingsRow icon="mic" title="Android assistant" description={isDefaultAssistant ? 'Selected · cross-app wake enabled' : 'Required for system-wide wake-up'} right={<TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button"><Text style={[styles.actionText, { color: theme.accentPrimary }]}>{isDefaultAssistant ? 'Manage' : 'Choose'}</Text></TouchableOpacity>} footer={!isDefaultAssistant ? <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>Open Default apps → Digital assistant app → choose K Voice. System-wide wake will not work until K Voice is selected. Lock-screen and background behavior also depend on Android and battery settings.</Text> : undefined} last /> : null}
         </SettingsSection>
       </ScrollView>
@@ -326,3 +340,5 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 });
+
+

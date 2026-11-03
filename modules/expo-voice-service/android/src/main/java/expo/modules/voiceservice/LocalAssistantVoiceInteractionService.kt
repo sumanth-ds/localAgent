@@ -39,30 +39,6 @@ class LocalAssistantVoiceInteractionService : VoiceInteractionService() {
             }
             return false
         }
-
-        fun requestWakeSession(onFailure: () -> Unit): Boolean {
-            val service = activeService ?: return false
-            service.mainHandler.post {
-                if (!isActiveService(
-                        service,
-                        ComponentName(service, LocalAssistantVoiceInteractionService::class.java),
-                    )) {
-                    onFailure()
-                    return@post
-                }
-                try {
-                    service.showSession(
-                        Bundle().apply { putBoolean(EXTRA_ASSISTANT_INVOCATION, true) },
-                        VoiceInteractionSession.SHOW_WITH_ASSIST,
-                    )
-                    android.util.Log.i(TAG, "Assistant session requested")
-                } catch (error: Exception) {
-                    android.util.Log.e(TAG, "Could not show assistant session", error)
-                    onFailure()
-                }
-            }
-            return true
-        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -70,20 +46,9 @@ class LocalAssistantVoiceInteractionService : VoiceInteractionService() {
     override fun onCreate() {
         super.onCreate()
         activeService = this
-        val wakeEnabled = getSharedPreferences(VoiceForegroundService.PREFS_NAME, MODE_PRIVATE)
-            .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
-        android.util.Log.i(TAG, "Voice interaction service created; wakeEnabled=$wakeEnabled")
-        if (wakeEnabled) {
-            try {
-                startForegroundService(
-                    Intent(this, VoiceForegroundService::class.java)
-                        .setAction(VoiceForegroundService.ACTION_START_WAKE),
-                )
-            } catch (error: Exception) {
-                android.util.Log.e(TAG, "Could not start global wake detection", error)
-            }
-        }
+        android.util.Log.i(TAG, "Voice interaction service created")
     }
+
     override fun onDestroy() {
         if (activeService === this) activeService = null
         super.onDestroy()

@@ -1,4 +1,13 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+let PermissionsAndroid: any = null;
+let Platform: any = { OS: 'android' };
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const RN = require('react-native');
+  PermissionsAndroid = RN.PermissionsAndroid;
+  Platform = RN.Platform;
+} catch {
+  // Safe Node testing fallback
+}
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
@@ -343,6 +352,11 @@ export class NativeSpeechEngine {
     const candidate = normalize(transcript);
     if (!candidate) return true;
 
+    // Never treat as echo if TTS is not currently playing audio through speaker
+    if (!this.isCurrentlySpeaking()) {
+      return false;
+    }
+
     // Interruption keywords should NEVER be suppressed as echo
     const interruptionWords = [
       'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
@@ -350,6 +364,16 @@ export class NativeSpeechEngine {
       'no', 'exit', 'close'
     ];
     if (interruptionWords.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
+      return false;
+    }
+
+    // Questions and commands should NEVER be suppressed as echo
+    const queryStarters = [
+      'what', 'why', 'how', 'who', 'when', 'where', 'which', 'can', 'could',
+      'would', 'will', 'is', 'are', 'do', 'does', 'did', 'tell', 'show',
+      'open', 'check', 'please', 'help', 'search', 'play', 'call'
+    ];
+    if (queryStarters.some((w) => candidate === w || candidate.startsWith(w + ' '))) {
       return false;
     }
 

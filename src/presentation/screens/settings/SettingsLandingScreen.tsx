@@ -15,6 +15,8 @@ import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 
 export type SettingsCategoryKey =
   | 'general'
+  | 'speech-settings'
+  | 'speech-models'
   | 'llm-model'
   | 'backend-download'
   | 'model-health'
@@ -71,6 +73,18 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
       title: 'Model Status',
       description: 'Check model health and response speed',
       badge: isHealthy ? 'healthy' : undefined,
+    },
+    {
+      key: 'speech-settings',
+      icon: 'sliders',
+      title: 'Speech Recognition',
+      description: 'Engine (Android / Sherpa), language & offline mode',
+    },
+    {
+      key: 'speech-models',
+      icon: 'hard-drive',
+      title: 'Speech Models',
+      description: 'Download and manage local offline ASR models',
     },
     {
       key: 'general',
