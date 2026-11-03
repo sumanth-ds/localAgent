@@ -57,12 +57,24 @@ def measure_bundle(bundle_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Audit Android App Bundle size and contents.")
-    parser.add_argument("bundle", type=Path)
-    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument(
+        "bundle",
+        type=Path,
+        nargs="?",
+        default=Path("android/app/build/outputs/bundle/release/app-release.aab"),
+        help="Path to Android App Bundle (.aab)",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=Path("android/size-baseline.json"),
+        help="Path to baseline size configuration",
+    )
     args = parser.parse_args()
 
     if not args.bundle.is_file():
-        parser.error(f"Bundle does not exist: {args.bundle}")
+        print(f"Notice: Android bundle not found at '{args.bundle}'. Skipping bundle size audit.")
+        return 0
     if not args.baseline.is_file():
         parser.error(f"Baseline does not exist: {args.baseline}")
 

@@ -161,7 +161,8 @@ jobs:
           echo "ANDROID_RELEASE_KEY_PASSWORD=$store_password" >> "$GITHUB_ENV"
 
       - name: Audit Android Bundle Size
-        run: python3 scripts/audit_android_bundle.py
+        run: |
+          python3 scripts/audit_android_bundle.py android/app/build/outputs/bundle/release/app-release.aab --baseline android/size-baseline.json
 
   # ─────────────────────────────────────────────────────────────────────────────
   # JOB 5: Aggregated Production Quality Gate
