@@ -1003,6 +1003,28 @@ class ExpoAgentToolsModule : Module() {
             }.toString()
         }
 
+        Function("evaluateActionPolicy") { action: String, target: String? ->
+            val evaluation = expo.modules.agenttools.policy.ActionPolicyEngine.evaluate(action, target)
+            org.json.JSONObject().apply {
+                put("action", evaluation.action)
+                put("riskTier", evaluation.riskTier.name)
+                put("decision", evaluation.decision.name)
+                put("reason", evaluation.reason)
+            }.toString()
+        }
+
+        Function("validateConfirmation") { utterance: String, transactionId: String ->
+            expo.modules.agenttools.policy.ActionPolicyEngine.validateConfirmation(utterance, transactionId)
+        }
+
+        Function("cancelAutomationTransaction") { transactionId: String, reason: String? ->
+            expo.modules.agenttools.automation.AutomationSessionCoordinator.cancelTransaction(
+                transactionId,
+                reason ?: "User cancelled"
+            )
+            true
+        }
+
         Function("openAccessibilitySettings") {
             val context = appContext.reactContext ?: return@Function false
             PermissionController.openAccessibilitySettings(context)

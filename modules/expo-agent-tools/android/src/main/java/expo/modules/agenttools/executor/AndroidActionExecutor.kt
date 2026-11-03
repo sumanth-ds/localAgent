@@ -9,6 +9,9 @@ import expo.modules.agenttools.accessibility.UIHierarchyInspector
 import expo.modules.agenttools.accessibility.UIVisionFallback
 import expo.modules.agenttools.appresolver.AppResolver
 import expo.modules.agenttools.privilege.PrivilegeGuard
+import expo.modules.agenttools.automation.AutomationSessionCoordinator
+import expo.modules.agenttools.automation.WindowReadinessCondition
+import expo.modules.agenttools.policy.ActionPolicyEngine
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +32,30 @@ object AndroidActionExecutor {
         val resultJson = JSONObject().apply {
             put("action", upperAction)
             put("target", target ?: "")
+        }
+
+        // Subsystem 5: Deterministic Policy Engine Evaluation
+        val policyEvaluation = ActionPolicyEngine.evaluate(upperAction, target)
+        if (policyEvaluation.decision == ActionPolicyEngine.Decision.DENY) {
+            resultJson.put("status", "error")
+            resultJson.put("success", false)
+            resultJson.put("message", policyEvaluation.reason)
+            return resultJson.toString()
+        }
+        if (policyEvaluation.decision == ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION &&
+            !params.optBoolean("confirmed", false)) {
+            val tx = AutomationSessionCoordinator.startTransaction(
+                sessionId = params.optString("sessionId", "session_default"),
+                action = upperAction,
+                target = target
+            )
+            resultJson.put("status", "pending_confirmation")
+            resultJson.put("success", false)
+            resultJson.put("needsConfirmation", true)
+            resultJson.put("transactionId", tx.transactionId)
+            resultJson.put("riskTier", policyEvaluation.riskTier.name)
+            resultJson.put("message", policyEvaluation.reason)
+            return resultJson.toString()
         }
 
         when (upperAction) {
@@ -74,6 +101,7 @@ object AndroidActionExecutor {
 
                 // Verify launch
                 val verified = ActionVerifier.verifyAppLaunched(pkg, timeoutMs = 800L)
+                AutomationSessionCoordinator.recordForegroundPackage(pkg)
                 resultJson.put("status", "success")
                 resultJson.put("success", true)
                 resultJson.put("packageName", pkg)
@@ -203,6 +231,16 @@ object AndroidActionExecutor {
             // UI Automation Actions
             "UI_CLICK", "UI_TAP" -> {
                 val elementTarget = target ?: params.optString("target", "")
+                val currentPkg = AutomationSessionCoordinator.getCurrentForegroundPackage()
+                if (currentPkg.isNotBlank()) {
+                    WindowReadinessCondition.awaitReadiness(
+                        WindowReadinessCondition.Condition(
+                            expectedPackage = currentPkg,
+                            expectedElementText = elementTarget.takeIf { it.isNotBlank() },
+                            timeoutMs = 1200L
+                        )
+                    )
+                }
                 val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
                 val matches = FastUIMatcher.matchTarget(elementTarget, nodes)
 

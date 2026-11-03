@@ -1,0 +1,135 @@
+import type {
+  ConversationState,
+  AudioEngineState,
+  VoiceSessionSnapshot,
+  TriggerCapability,
+  SpeechEngineInfo,
+} from '../../types/voiceSession';
+
+let VoiceService: any = null;
+let eventEmitter: any = null;
+
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
+  VoiceService = ExpoVoiceModule.default;
+  eventEmitter = ExpoVoiceModule.eventEmitter;
+} catch {
+  VoiceService = null;
+  eventEmitter = null;
+}
+
+export interface Subscription {
+  remove: () => void;
+}
+
+export class VoiceSessionBridge {
+  private static instance: VoiceSessionBridge;
+
+  static getInstance(): VoiceSessionBridge {
+    if (!VoiceSessionBridge.instance) {
+      VoiceSessionBridge.instance = new VoiceSessionBridge();
+    }
+    return VoiceSessionBridge.instance;
+  }
+
+  async getTriggerCapabilities(): Promise<TriggerCapability[]> {
+    if (!VoiceService?.getTriggerCapabilities) {
+      return [
+        {
+          id: 'in_app_ptt',
+          name: 'In-App Push-to-Talk',
+          available: true,
+          requiresUserSetup: false,
+          description: 'Tap microphone orb in application UI.',
+        },
+      ];
+    }
+    try {
+      return await VoiceService.getTriggerCapabilities();
+    } catch {
+      return [];
+    }
+  }
+
+  async startNativeSession(continuous = true, triggerSource = 'MANUAL'): Promise<string | null> {
+    if (!VoiceService?.startNativeVoiceSession) {
+      return 'mock-session-' + Date.now();
+    }
+    try {
+      return await VoiceService.startNativeVoiceSession(continuous, triggerSource);
+    } catch {
+      return null;
+    }
+  }
+
+  async stopNativeSession(reason = 'User requested stop'): Promise<boolean> {
+    if (!VoiceService?.stopNativeVoiceSession) {
+      return true;
+    }
+    try {
+      return await VoiceService.stopNativeVoiceSession(reason);
+    } catch {
+      return false;
+    }
+  }
+
+  async getSnapshot(): Promise<VoiceSessionSnapshot | null> {
+    if (!VoiceService?.getNativeVoiceSessionSnapshot) {
+      return null;
+    }
+    try {
+      return await VoiceService.getNativeVoiceSessionSnapshot();
+    } catch {
+      return null;
+    }
+  }
+
+  async setWaitingForConfirmation(transactionId: string): Promise<boolean> {
+    if (!VoiceService?.setNativeWaitingForConfirmation) return true;
+    try {
+      return await VoiceService.setNativeWaitingForConfirmation(transactionId);
+    } catch {
+      return false;
+    }
+  }
+
+  async clearConfirmation(): Promise<boolean> {
+    if (!VoiceService?.clearNativeConfirmation) return true;
+    try {
+      return await VoiceService.clearNativeConfirmation();
+    } catch {
+      return false;
+    }
+  }
+
+  async getAvailableSpeechEngines(): Promise<SpeechEngineInfo[]> {
+    if (!VoiceService?.getAvailableSpeechEngines) return [];
+    try {
+      return await VoiceService.getAvailableSpeechEngines();
+    } catch {
+      return [];
+    }
+  }
+
+  onConversationStateChanged(
+    callback: (event: { sessionId: string; previousState: ConversationState; currentState: ConversationState; reason: string }) => void
+  ): Subscription | null {
+    if (!eventEmitter) return null;
+    return eventEmitter.addListener('onConversationStateChanged', callback);
+  }
+
+  onAudioEngineStateChanged(
+    callback: (event: { sessionId: string; previousState: AudioEngineState; currentState: AudioEngineState }) => void
+  ): Subscription | null {
+    if (!eventEmitter) return null;
+    return eventEmitter.addListener('onAudioEngineStateChanged', callback);
+  }
+
+  onBargeInTriggered(
+    callback: (event: { sessionId: string }) => void
+  ): Subscription | null {
+    if (!eventEmitter) return null;
+    return eventEmitter.addListener('onBargeInTriggered', callback);
+  }
+}

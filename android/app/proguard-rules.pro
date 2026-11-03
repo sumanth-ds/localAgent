@@ -17,3 +17,24 @@
 
 # Add any project specific keep options here:
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class com.sherpaonnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
+
+# AndroidX WorkManager, Room & Startup
+-keep class androidx.work.** { *; }
+-keep class androidx.startup.** { *; }
+-keep class androidx.room.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase {
+    void <init>();
+    <fields>;
+    <methods>;
+}
+-keep class * extends androidx.work.Worker { *; }
+-keep class * extends androidx.work.ListenableWorker { *; }
+-dontwarn androidx.work.**
+-dontwarn androidx.room.**
+
+# Expo Modules & React Native
+-keep class expo.modules.** { *; }
+-keep class com.facebook.react.** { *; }

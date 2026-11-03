@@ -60,6 +60,8 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isTtsInitialized = false
+    private var voiceSessionManager: VoiceSessionManager? = null
+    private var speechEngineRegistry: SpeechEngineRegistry? = null
 
     private fun readRuntimeConditions(context: Context): Map<String, Any?> {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -174,13 +176,24 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onTtsStart",
             "onTtsDone",
             "onTtsError",
-            "onModelHashProgress"
+            "onModelHashProgress",
+            "onSessionStarted",
+            "onSessionStopped",
+            "onConversationStateChanged",
+            "onAudioEngineStateChanged",
+            "onBargeInTriggered"
         )
 
         OnCreate {
             instance = this@ExpoVoiceServiceModule
             mainHandler.post { ensureTts() }
             val context = appContext.reactContext
+            if (context != null) {
+                speechEngineRegistry = expo.modules.voiceservice.speech.SpeechEngineRegistry(context)
+                voiceSessionManager = VoiceSessionManager(context) { eventName, payload ->
+                    sendEvent(eventName, payload)
+                }
+            }
             if (context != null && wakeBroadcastReceiver == null) {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context?, intent: Intent?) {
@@ -249,6 +262,59 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             if (intent?.getBooleanExtra(LocalAssistantVoiceInteractionService.EXTRA_ASSISTANT_INVOCATION, false) == true) {
                 sendEvent("onAssistantInvocation", emptyMap<String, Any>())
             }
+        }
+
+        AsyncFunction("getTriggerCapabilities") {
+            val context = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any?>>()
+            VoiceTriggerManager.getTriggerCapabilities(context).map {
+                mapOf(
+                    "id" to it.id,
+                    "name" to it.name,
+                    "available" to it.available,
+                    "requiresUserSetup" to it.requiresUserSetup,
+                    "description" to it.description,
+                    "setupIntentAction" to it.setupIntentAction
+                )
+            }
+        }
+
+        AsyncFunction("startNativeVoiceSession") { continuous: Boolean?, triggerSource: String? ->
+            val manager = voiceSessionManager ?: return@AsyncFunction null
+            manager.startSession(continuous ?: true, triggerSource ?: "MANUAL")
+        }
+
+        AsyncFunction("stopNativeVoiceSession") { reason: String? ->
+            voiceSessionManager?.stopSession(reason ?: "User requested stop")
+            true
+        }
+
+        AsyncFunction("getNativeVoiceSessionSnapshot") {
+            val snapshot = voiceSessionManager?.getSnapshot() ?: return@AsyncFunction null
+            mapOf(
+                "sessionId" to snapshot.sessionId,
+                "lifecycleState" to snapshot.lifecycleState.name,
+                "conversationState" to snapshot.conversationState.name,
+                "audioEngineState" to snapshot.audioEngineState.name,
+                "toolExecutionState" to snapshot.toolExecutionState.name,
+                "activeTransactionId" to snapshot.activeTransactionId,
+                "continuousMode" to snapshot.continuousMode,
+                "lastUtteranceText" to snapshot.lastUtteranceText,
+                "isBargeInActive" to snapshot.isBargeInActive
+            )
+        }
+
+        AsyncFunction("setNativeWaitingForConfirmation") { transactionId: String ->
+            voiceSessionManager?.setWaitingForConfirmation(transactionId)
+            true
+        }
+
+        AsyncFunction("clearNativeConfirmation") {
+            voiceSessionManager?.clearConfirmation()
+            true
+        }
+
+        AsyncFunction("getAvailableSpeechEngines") {
+            speechEngineRegistry?.getAvailableEngines() ?: emptyList<Map<String, Any>>()
         }
 
         AsyncFunction("startWakeWordDetection") {
@@ -352,8 +418,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         Function("isSTTAvailable") {
             val context = appContext.reactContext ?: return@Function false
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            SpeechRecognizer.isRecognitionAvailable(context)
         }
 
         AsyncFunction("getSpeechRecognitionLanguages") { promise: expo.modules.kotlin.Promise ->
@@ -803,18 +868,16 @@ AsyncFunction("sendOverlayResponse") { response: String ->
         isRecognizerBusy = true
 
         try {
-            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
-                !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                isRecognizerBusy = false
-                sendEvent("onSpeechError", mapOf(
-                    "code" to SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
-                    "message" to "On-device speech recognition is unavailable. Install an offline speech model in Android voice settings.",
-                    "soft" to false
-                ))
-                return
-            }
+            val isOnDevice = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            val recognizer = if (isOnDevice) {
+                Log.i("ExpoVoiceService", "Initializing on-device SpeechRecognizer")
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else {
+                Log.i("ExpoVoiceService", "Initializing platform SpeechRecognizer")
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
             speechRecognizer = recognizer
 
             val langTag: String = when {
@@ -842,10 +905,12 @@ AsyncFunction("sendOverlayResponse") { response: String ->
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
+                    Log.i("ExpoVoiceService", "SpeechRecognizer: onReadyForSpeech")
                     sendEvent("onSpeechReady", mapOf("ready" to true))
                 }
 
                 override fun onBeginningOfSpeech() {
+                    Log.i("ExpoVoiceService", "SpeechRecognizer: onBeginningOfSpeech")
                     sendEvent("onSpeechStart", mapOf("started" to true))
                 }
 
@@ -863,6 +928,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 override fun onError(error: Int) {
                     isListening = false
                     isRecognizerBusy = false
+                    Log.w("ExpoVoiceService", "SpeechRecognizer: onError code=$error")
 
                     // ERROR_CLIENT (5): recognizer is briefly busy — retry once after a delay
                     if (error == SpeechRecognizer.ERROR_CLIENT && clientRetryAttempt < 1) {
@@ -907,6 +973,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
                         ?.takeIf { it < (matches?.size ?: 0) }
                     val recognized = bestIndex?.let { matches?.getOrNull(it) } ?: matches?.firstOrNull() ?: ""
+                    Log.i("ExpoVoiceService", "SpeechRecognizer: onResults recognized='$recognized'")
                     sendEvent("onSpeechResults", mapOf(
                         "text" to recognized,
                         "matches" to (matches ?: emptyList<String>())

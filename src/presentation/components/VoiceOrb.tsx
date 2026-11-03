@@ -1,32 +1,33 @@
 import React from 'react';
-import { VoiceVisualizer, type VoiceVisualizerState } from './VoiceVisualizer';
+import { KVoiceOrb, type KAssistantState } from './KVoiceOrb';
 import type { ConversationStatus } from '../../types/voice';
 
 interface VoiceOrbProps {
   status: ConversationStatus;
   rmsLevel?: number;
   wakeWordEnabled?: boolean;
+  size?: number;
+  isStatic?: boolean;
 }
 
 export const VoiceOrb: React.FC<VoiceOrbProps> = ({
   status,
   rmsLevel,
-  wakeWordEnabled = true,
+  size = 106,
+  isStatic = false,
 }) => {
-  const mapStatusToState = (s: ConversationStatus): VoiceVisualizerState => {
+  const mapStatusToState = (s: ConversationStatus): KAssistantState => {
     switch (s) {
       case 'WAKE_DETECTED':
-        return 'wakeDetected';
       case 'LISTENING':
       case 'TRANSCRIBING':
+      case 'INTERRUPTED':
         return 'listening';
       case 'THINKING':
       case 'EXECUTING_TOOL':
         return 'processing';
       case 'SPEAKING':
         return 'speaking';
-      case 'INTERRUPTED':
-        return 'interrupted';
       case 'ERROR':
         return 'error';
       default:
@@ -35,10 +36,11 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
   };
 
   return (
-    <VoiceVisualizer
+    <KVoiceOrb
       state={mapStatusToState(status)}
       audioLevel={rmsLevel}
-      wakeWordEnabled={wakeWordEnabled}
+      size={size}
+      isStatic={isStatic}
     />
   );
 };

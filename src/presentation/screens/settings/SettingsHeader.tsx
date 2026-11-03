@@ -1,9 +1,7 @@
 import React from 'react';
-import { View, StatusBar, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
-import { Typography as DesignTypography } from '../../../constants/DesignTokens';
 import { Typography } from '../../../constants/Typography';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
@@ -15,40 +13,36 @@ interface SettingsHeaderProps {
 
 export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
   title,
+  subtitle,
   onBack,
   actionBadge,
 }) => {
   const theme = useTheme();
 
   return (
-    <View
-      style={[
-        styles.header,
-        {
-          paddingTop: Platform.OS === 'android' ? 10 : 8,
-          backgroundColor: theme.surface,
-          borderBottomColor: theme.border,
-        },
-      ]}
-    >
-      {onBack ? (
-        <TouchableOpacity
-          style={[styles.backButton, { backgroundColor: theme.surfaceElevated }]}
-          onPress={onBack}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
-        </TouchableOpacity>
-      ) : null}
+    <View style={styles.header}>
+      <View style={styles.topRow}>
+        <View style={styles.leftGroup}>
+          {onBack ? (
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={onBack}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
+            </TouchableOpacity>
+          ) : null}
 
-      <View style={styles.titleContainer}>
-        <View style={styles.titleRow}>
-          <Text style={[DesignTypography.screenTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+          <Text
+            style={[styles.title, { color: theme.textPrimary }]}
+            numberOfLines={1}
+          >
             {title}
           </Text>
+
           {actionBadge && (
             <View style={[styles.badge, { backgroundColor: theme.activeTabBg }]}>
               <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
@@ -58,39 +52,56 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
           )}
         </View>
       </View>
+
+      {subtitle ? (
+        <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+          {subtitle}
+        </Text>
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   header: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? 8 : 10,
+    paddingBottom: 8,
+    minHeight: 52,
+    justifyContent: 'center',
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 64,
+    flex: 1,
   },
   backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  titleContainer: {
-    flex: 1,
+  title: {
+    fontSize: 21,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  subtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 4,
+    paddingLeft: 48,
   },
   badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
   },
 });

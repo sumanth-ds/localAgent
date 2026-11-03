@@ -3,12 +3,11 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   TextInput,
-  Modal,
   FlatList,
   BackHandler,
+  Platform,
 } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
@@ -66,11 +65,21 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
           if (skill.id === 'reminders') badgeText = `${reminders.length} scheduled`;
           if (skill.id === 'personal_memory') badgeText = `${memories.length} facts`;
 
-          return <SettingsRow key={skill.id} icon={getSkillIcon(skill.id)} title={skill.name} description={skill.description} value={badgeText || undefined} onPress={() => {
-            if (skill.id === 'notes') setActiveSubView('notes');
-            else if (skill.id === 'tasks') setActiveSubView('tasks');
-            else if (onExecutePrompt) onExecutePrompt(`Help me use the ${skill.name} skill.`);
-          }} last={index === allSkills.length - 1} />;
+          return (
+            <SettingsRow
+              key={skill.id}
+              icon={getSkillIcon(skill.id)}
+              title={skill.name}
+              description={skill.description}
+              value={badgeText || undefined}
+              onPress={() => {
+                if (skill.id === 'notes') setActiveSubView('notes');
+                else if (skill.id === 'tasks') setActiveSubView('tasks');
+                else if (onExecutePrompt) onExecutePrompt(`Help me use the ${skill.name} skill.`);
+              }}
+              last={index === allSkills.length - 1}
+            />
+          );
         })}
       </SettingsSection>
     </SettingsScrollView>
@@ -79,23 +88,26 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   const renderNotesView = () => (
     <View style={styles.subViewContainer}>
       <View style={styles.subHeader}>
-        <TouchableOpacity onPress={() => setActiveSubView('hub')} style={styles.backBtn}>
-          <AppIcon name="arrow-left" size={18} color={theme.textPrimary} />
-          <Text style={[styles.backText, { color: theme.textPrimary }]}>14 Skills</Text>
+        <TouchableOpacity
+          onPress={() => setActiveSubView('hub')}
+          style={styles.backBtn}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <AppIcon name="arrow-left" size={22} color={theme.textPrimary} />
         </TouchableOpacity>
         <Text style={[styles.subTitle, { color: theme.textPrimary }]}>Local Notes</Text>
       </View>
 
       <View style={[styles.inputCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
         <TextInput
-          style={[styles.input, { color: theme.textPrimary }]}
+          style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
           placeholder="Note title..."
           placeholderTextColor={theme.textMuted}
           value={newTitle}
           onChangeText={setNewTitle}
         />
         <TextInput
-          style={[styles.inputArea, { color: theme.textPrimary }]}
+          style={[styles.inputArea, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
           placeholder="Note content..."
           placeholderTextColor={theme.textMuted}
           value={newContent}
@@ -121,16 +133,27 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <View style={[styles.itemCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-            <View style={styles.itemHeader}>
-              <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>{item.title}</Text>
-              <TouchableOpacity onPress={() => useNotesStore.getState().deleteNote(item.id)}>
-                <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
-              </TouchableOpacity>
+            <View style={styles.cardInner}>
+              <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon name="file-text" size={20} color={theme.accentPrimary} />
+              </View>
+              <View style={styles.cardDetails}>
+                <View style={styles.itemHeader}>
+                  <Text style={[styles.itemTitle, { color: theme.textPrimary }]} numberOfLines={1}>{item.title}</Text>
+                  <TouchableOpacity
+                    onPress={() => useNotesStore.getState().deleteNote(item.id)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={[styles.itemBody, { color: theme.textSecondary }]}>{item.content}</Text>
+              </View>
             </View>
-            <Text style={[styles.itemBody, { color: theme.textSecondary }]}>{item.content}</Text>
           </View>
         )}
         ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.textMuted }]}>No notes saved yet.</Text>}
+        showsVerticalScrollIndicator={false}
       />
     </View>
   );
@@ -138,16 +161,19 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   const renderTasksView = () => (
     <View style={styles.subViewContainer}>
       <View style={styles.subHeader}>
-        <TouchableOpacity onPress={() => setActiveSubView('hub')} style={styles.backBtn}>
-          <AppIcon name="arrow-left" size={18} color={theme.textPrimary} />
-          <Text style={[styles.backText, { color: theme.textPrimary }]}>14 Skills</Text>
+        <TouchableOpacity
+          onPress={() => setActiveSubView('hub')}
+          style={styles.backBtn}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <AppIcon name="arrow-left" size={22} color={theme.textPrimary} />
         </TouchableOpacity>
         <Text style={[styles.subTitle, { color: theme.textPrimary }]}>Tasks & To-Dos</Text>
       </View>
 
       <View style={[styles.inputCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
         <TextInput
-          style={[styles.input, { color: theme.textPrimary }]}
+          style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
           placeholder="New task title..."
           placeholderTextColor={theme.textMuted}
           value={newTitle}
@@ -173,36 +199,46 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
           <TouchableOpacity
             style={[styles.itemCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
             onPress={() => useTasksStore.getState().toggleComplete(item.id)}
+            activeOpacity={0.7}
           >
-            <View style={styles.taskRow}>
-              <AppIcon
-                name={item.isCompleted ? 'check-circle' : 'circle'}
-                size={20}
-                color={item.isCompleted ? theme.accentSecondary : theme.textMuted}
-              />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text
-                  style={[
-                    styles.itemTitle,
-                    {
-                      color: item.isCompleted ? theme.textMuted : theme.textPrimary,
-                      textDecorationLine: item.isCompleted ? 'line-through' : 'none',
-                    },
-                  ]}
-                >
-                  {item.title}
-                </Text>
+            <View style={styles.cardInner}>
+              <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon
+                  name={item.isCompleted ? 'check-circle' : 'circle'}
+                  size={20}
+                  color={item.isCompleted ? theme.accentSecondary : theme.accentPrimary}
+                />
+              </View>
+              <View style={styles.cardDetails}>
+                <View style={styles.itemHeader}>
+                  <Text
+                    style={[
+                      styles.itemTitle,
+                      {
+                        color: item.isCompleted ? theme.textMuted : theme.textPrimary,
+                        textDecorationLine: item.isCompleted ? 'line-through' : 'none',
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.title}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => useTasksStore.getState().deleteTask(item.id)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
+                  </TouchableOpacity>
+                </View>
                 <Text style={[styles.taskMeta, { color: theme.accentPrimary }]}>
                   {item.priority.toUpperCase()} {item.dueDate ? `• Due ${item.dueDate}` : ''}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => useTasksStore.getState().deleteTask(item.id)}>
-                <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
-              </TouchableOpacity>
             </View>
           </TouchableOpacity>
         )}
         ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.textMuted }]}>No tasks added yet.</Text>}
+        showsVerticalScrollIndicator={false}
       />
     </View>
   );
@@ -245,76 +281,82 @@ function getSkillIcon(id: SkillId): IconName {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  gridContent: { padding: DesignTokens.spacing.md, paddingBottom: 100 },
-  statBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    padding: DesignTokens.spacing.md,
-    borderRadius: DesignTokens.borderRadius.lg,
+  subViewContainer: { flex: 1, padding: 16 },
+  subHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  backBtn: { padding: 4 },
+  subTitle: { fontSize: 20, fontWeight: '700' },
+  inputCard: {
+    padding: 16,
+    borderRadius: 22,
     borderWidth: 1,
-    marginBottom: DesignTokens.spacing.md,
+    marginBottom: 14,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1,
+      },
+    }),
   },
-  statCol: { alignItems: 'center' },
-  statNum: { fontSize: 20, fontWeight: '700' },
-  statLabel: { ...Typography.smallMeta, marginTop: 2 },
-  statDivider: { width: 1, height: 28 },
-  sectionTitle: {
-    ...Typography.smallMeta,
-    letterSpacing: 0.8,
-    fontWeight: '700',
-    marginBottom: DesignTokens.spacing.sm,
-    marginLeft: 4,
-  },
-  cardGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    justifyContent: 'space-between',
-  },
-  skillCard: {
-    width: '48.5%',
-    padding: DesignTokens.spacing.md,
-    borderRadius: DesignTokens.borderRadius.lg,
+  input: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8,
     borderWidth: 1,
-    marginBottom: 4,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  skillCardHeader: {
+  inputArea: {
+    fontSize: 13,
+    minHeight: 60,
+    textAlignVertical: 'top',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  actionBtn: { padding: 12, borderRadius: 16, alignItems: 'center', marginTop: 10 },
+  actionBtnText: { fontWeight: '700', fontSize: 13 },
+  itemCard: {
+    padding: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    marginBottom: 10,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1,
+      },
+    }),
+  },
+  cardInner: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: DesignTokens.spacing.sm,
+    alignItems: 'flex-start',
   },
-  skillIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+  iconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 12,
   },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+  cardDetails: {
+    flex: 1,
   },
-  badgeText: { fontSize: 9, fontWeight: '700' },
-  skillName: { ...Typography.bodyMedium, fontWeight: '700', marginBottom: 2 },
-  skillDesc: { ...Typography.smallMeta, fontSize: 11, lineHeight: 14 },
-  subViewContainer: { flex: 1, padding: DesignTokens.spacing.md },
-  subHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  backText: { ...Typography.smallMeta, fontWeight: '600' },
-  subTitle: { ...Typography.screenTitle, fontSize: 18 },
-  inputCard: { padding: DesignTokens.spacing.md, borderRadius: 12, borderWidth: 1, marginBottom: 14 },
-  input: { fontSize: 14, fontWeight: '600', marginBottom: 8 },
-  inputArea: { fontSize: 13, height: 60, textAlignVertical: 'top' },
-  actionBtn: { padding: 10, borderRadius: 8, alignItems: 'center', marginTop: 8 },
-  actionBtnText: { color: '#FFF', fontWeight: '700', fontSize: 13 },
-  itemCard: { padding: DesignTokens.spacing.md, borderRadius: 12, borderWidth: 1, marginBottom: 8 },
   itemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  itemTitle: { ...Typography.bodyMedium, fontWeight: '600' },
-  itemBody: { ...Typography.smallMeta, fontSize: 12, lineHeight: 16 },
-  taskRow: { flexDirection: 'row', alignItems: 'center' },
-  taskMeta: { fontSize: 10, fontWeight: '700', marginTop: 2 },
-  emptyText: { textAlign: 'center', marginTop: 24, ...Typography.secondary },
+  itemTitle: { fontSize: 15, fontWeight: '600', flex: 1, marginRight: 8 },
+  itemBody: { fontSize: 13, lineHeight: 18 },
+  taskMeta: { fontSize: 11, fontWeight: '700', marginTop: 4 },
+  emptyText: { textAlign: 'center', marginTop: 32, fontSize: 13 },
 });

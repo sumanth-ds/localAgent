@@ -2,6 +2,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { SherpaSpeechEngine } from './SherpaSpeechEngine';
 
 export type STTState = 'IDLE' | 'STARTING' | 'LISTENING' | 'RECORDING' | 'PROCESSING' | 'ERROR';
 
@@ -116,6 +117,9 @@ export class NativeSpeechEngine {
             err.toLowerCase().includes('pack')
           ) {
             this.setState('IDLE');
+            if (this.callbacks.onError) {
+              this.callbacks.onError(err);
+            }
             return;
           }
 
@@ -173,7 +177,8 @@ export class NativeSpeechEngine {
   }
 
   setCallbacks(callbacks: STTCallbacks) {
-    this.callbacks = callbacks;
+    this.callbacks = { ...this.callbacks, ...callbacks };
+    SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
   }
 
   onTtsComplete(listener: () => void): () => void {
@@ -248,6 +253,15 @@ export class NativeSpeechEngine {
       return false;
     }
 
+    const sherpa = SherpaSpeechEngine.getInstance();
+    if (await sherpa.isAvailable()) {
+      const sherpaOk = await sherpa.startListening();
+      if (sherpaOk) {
+        this.setState('LISTENING');
+        return true;
+      }
+    }
+
     if (!ExpoVoiceService || typeof ExpoVoiceService.startSpeechRecognition !== 'function') {
       this.setState('ERROR');
       if (this.callbacks.onError) {
@@ -277,10 +291,10 @@ export class NativeSpeechEngine {
   }
 
   async stopListening(): Promise<boolean> {
+    await SherpaSpeechEngine.getInstance().stopListening().catch(() => {});
     if (this.state === 'IDLE') {
       return true;
     }
-    this.callbacks = {}; // Invalidate callbacks immediately to discard any trailing binder events
     this.state = 'IDLE';
     useAudioVisualizerStore.getState().setAudioMetrics(0.05);
 
@@ -357,7 +371,12 @@ export class NativeSpeechEngine {
   }
 
   isCurrentlySpeaking(): boolean {
-    if (!ExpoVoiceService || typeof ExpoVoiceService.isSpeaking !== 'function') return false;
-    return ExpoVoiceService.isSpeaking();
+    if (this.isSpeaking) return true;
+    if (!ExpoVoiceService || typeof ExpoVoiceService.isSpeaking !== 'function') return this.isSpeaking;
+    try {
+      return ExpoVoiceService.isSpeaking();
+    } catch {
+      return this.isSpeaking;
+    }
   }
 }

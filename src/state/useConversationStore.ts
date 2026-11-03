@@ -53,6 +53,7 @@ interface ConversationStore {
     state: AgentActionPayload['state'],
     errorMessage?: string
   ) => void;
+  renameConversation: (id: string, newTitle: string) => void;
   deleteConversation: (id: string) => void;
   clearAllConversations: () => Promise<void>;
 }
@@ -258,6 +259,16 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
       activeMessages: updatedMessages,
       conversations: updatedConversations,
     });
+  },
+
+  renameConversation: (id: string, newTitle: string) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    const { conversations } = get();
+    const updated = conversations.map((c) =>
+      c.id === id ? { ...c, title: trimmed, updatedAt: Date.now() } : c
+    );
+    set({ conversations: updated });
   },
 
   deleteConversation: (id: string) => {

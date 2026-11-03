@@ -1,12 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
-  FlatList,
+  SectionList,
   TextInput,
+  Animated,
+  Easing,
+  useWindowDimensions,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
@@ -21,6 +25,11 @@ interface ChatHistoryDrawerProps {
   onBrowseSkills: () => void;
 }
 
+interface ConversationGroup {
+  title: string;
+  data: Conversation[];
+}
+
 export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   visible,
   onClose,
@@ -29,37 +38,153 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const drawerWidth = Math.min(380, screenWidth * 0.86);
+
   const {
     conversations,
     activeConversationId,
     setActiveConversation,
+    renameConversation,
     deleteConversation,
     clearAllConversations,
   } = useConversationStore();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [editingConv, setEditingConv] = useState<{ id: string; title: string } | null>(null);
+  const [editTitleInput, setEditTitleInput] = useState('');
   const [pendingConfirmation, setPendingConfirmation] = useState<
     { type: 'delete'; id: string; title: string } | { type: 'clear' } | null
   >(null);
 
-  const filtered = useMemo(() => {
-    if (!searchQuery.trim()) return conversations;
-    const q = searchQuery.toLowerCase();
-    return conversations.filter(
-      (c) =>
+  // ─── Smooth Drawer Slide & Fade Animations ─────────────────────────────────
+  const slideAnim = useRef(new Animated.Value(-drawerWidth)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const [isRendered, setIsRendered] = useState(visible);
+
+  useEffect(() => {
+    if (visible) {
+      setIsRendered(true);
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 240,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          tension: 65,
+          friction: 11,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 0,
+          duration: 200,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideAnim, {
+          toValue: -drawerWidth,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setIsRendered(false);
+      });
+    }
+  }, [visible, drawerWidth, fadeAnim, slideAnim]);
+
+  const handleClose = () => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.in(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: -drawerWidth,
+        duration: 200,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onClose();
+    });
+  };
+
+  // ─── Date Grouping Logic ───────────────────────────────────────────────────
+  const groupedConversations = useMemo<ConversationGroup[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = conversations.filter((c) => {
+      if (!q) return true;
+      return (
         c.title.toLowerCase().includes(q) ||
         c.lastMessageSnippet.toLowerCase().includes(q)
-    );
+      );
+    });
+
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const yesterdayMidnight = todayMidnight - 24 * 60 * 60 * 1000;
+    const sevenDaysAgoMidnight = todayMidnight - 7 * 24 * 60 * 60 * 1000;
+
+    const today: Conversation[] = [];
+    const yesterday: Conversation[] = [];
+    const previous7Days: Conversation[] = [];
+    const older: Conversation[] = [];
+
+    // Sort descending by updated timestamp
+    const sorted = [...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
+
+    for (const conv of sorted) {
+      const ts = conv.updatedAt;
+      if (ts >= todayMidnight) {
+        today.push(conv);
+      } else if (ts >= yesterdayMidnight) {
+        yesterday.push(conv);
+      } else if (ts >= sevenDaysAgoMidnight) {
+        previous7Days.push(conv);
+      } else {
+        older.push(conv);
+      }
+    }
+
+    const groups: ConversationGroup[] = [];
+    if (today.length > 0) groups.push({ title: 'Today', data: today });
+    if (yesterday.length > 0) groups.push({ title: 'Yesterday', data: yesterday });
+    if (previous7Days.length > 0) groups.push({ title: 'Previous 7 Days', data: previous7Days });
+    if (older.length > 0) groups.push({ title: 'Older', data: older });
+
+    return groups;
   }, [conversations, searchQuery]);
 
   const handleSelect = (id: string) => {
     setActiveConversation(id);
-    onClose();
+    handleClose();
   };
 
   const handleNewChatPress = () => {
     onNewChat();
-    onClose();
+    handleClose();
+  };
+
+  const handleOpenRename = (conv: Conversation) => {
+    setEditingConv({ id: conv.id, title: conv.title });
+    setEditTitleInput(conv.title);
+  };
+
+  const handleSaveRename = () => {
+    if (editingConv && editTitleInput.trim()) {
+      renameConversation(editingConv.id, editTitleInput.trim());
+    }
+    setEditingConv(null);
+    setEditTitleInput('');
   };
 
   const handleConfirmDelete = (id: string, title: string) => {
@@ -70,147 +195,121 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
     setPendingConfirmation({ type: 'clear' });
   };
 
-  const renderItem = ({ item }: { item: Conversation }) => {
-    const isActive = item.id === activeConversationId;
-    const dateStr = new Date(item.updatedAt).toLocaleDateString([], {
-      month: 'short',
-      day: 'numeric',
-    });
+  const formatTimestamp = (timestamp: number) => {
+    const d = new Date(timestamp);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
 
-    return (
-      <TouchableOpacity
-        style={[
-          styles.itemCard,
-          {
-            backgroundColor: isActive ? theme.surfaceElevated : theme.card,
-            borderColor: isActive ? theme.accentPrimary : theme.cardBorder,
-          },
-        ]}
-        onPress={() => handleSelect(item.id)}
-        activeOpacity={0.7}
-      >
-        <View style={styles.cardHeader}>
-          <Text
-            style={[
-              styles.itemTitle,
-              { color: theme.textPrimary },
-            ]}
-            numberOfLines={1}
-          >
-            {item.title}
-          </Text>
-          <Text style={[styles.dateText, { color: theme.textMuted }]}>{dateStr}</Text>
-        </View>
-
-        <Text
-          style={[styles.snippetText, { color: theme.textSecondary }]}
-          numberOfLines={2}
-        >
-          {item.lastMessageSnippet}
-        </Text>
-
-        <View style={styles.cardFooter}>
-          <Text style={[styles.metaCount, { color: theme.textMuted }]}>
-            {item.messages.length} messages
-          </Text>
-          <TouchableOpacity
-            style={styles.deleteBtn}
-            onPress={() => handleConfirmDelete(item.id, item.title)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityLabel="Delete conversation"
-          >
-            <AppIcon name="trash" size={15} color={theme.textMuted} />
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
-    );
+    if (isToday) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    const daysDiff = Math.floor((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24));
+    if (daysDiff === 1) {
+      return 'Yesterday';
+    }
+    if (daysDiff < 7) {
+      return d.toLocaleDateString([], { weekday: 'short' });
+    }
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
+
+  if (!isRendered && !visible) {
+    return null;
+  }
 
   return (
     <Modal
       visible={visible}
-      animationType="fade"
+      animationType="none"
       transparent={true}
       onRequestClose={() => {
-        if (pendingConfirmation) setPendingConfirmation(null);
-        else onClose();
+        if (editingConv) {
+          setEditingConv(null);
+        } else if (pendingConfirmation) {
+          setPendingConfirmation(null);
+        } else {
+          handleClose();
+        }
       }}
     >
       <View style={styles.overlay}>
-        <TouchableOpacity
-          style={styles.backdrop}
-          activeOpacity={1}
-          onPress={onClose}
-        />
+        {/* Animated backdrop with fade */}
+        <Animated.View
+          style={[
+            styles.backdrop,
+            {
+              opacity: fadeAnim,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={handleClose}
+            accessibilityLabel="Close chat history"
+          />
+        </Animated.View>
 
-        <View
+        {/* Animated Slide-in Sidebar */}
+        <Animated.View
           style={[
             styles.sheetContainer,
             {
+              width: drawerWidth,
               backgroundColor: theme.background,
               borderColor: theme.cardBorder,
-              paddingTop: insets.top,
-              paddingBottom: insets.bottom,
+              paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
+              paddingBottom: insets.bottom + 12,
+              transform: [{ translateX: slideAnim }],
             },
           ]}
         >
           {/* Header Row */}
           <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
             <View style={styles.headerLeft}>
+              <View style={[styles.headerIconCircle, { backgroundColor: theme.accentPrimary + '18' }]}>
+                <AppIcon name="chat" size={18} color={theme.accentPrimary} />
+              </View>
               <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
-                Chat History
+                Conversations
               </Text>
             </View>
 
-            <View style={styles.headerActions}>
-              <TouchableOpacity
-                style={[styles.closeBtn, styles.newChatIconBtn, { backgroundColor: theme.accentPrimary }]}
-                onPress={handleNewChatPress}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="New chat"
-              >
-                <AppIcon name="plus" size={20} color={theme.primaryActionText} />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
-                onPress={onClose}
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <AppIcon name="close" size={18} color={theme.textSecondary} />
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
+              onPress={handleClose}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Close drawer"
+            >
+              <AppIcon name="close" size={16} color={theme.textSecondary} />
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            style={[
-              styles.skillsDiscoveryCard,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-            ]}
-            onPress={() => {
-              onBrowseSkills();
-              onClose();
-            }}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Explore AI skills"
-            accessibilityHint="See what your assistant can do"
-          >
-            <AppIcon name="sparkles" size={20} color={theme.accentPrimary} />
-            <View style={styles.skillsDiscoveryText}>
-              <Text style={[styles.skillsDiscoveryTitle, { color: theme.textPrimary }]}>
-                Explore AI skills
+          {/* New Chat Primary Action Button */}
+          <View style={styles.newChatWrapper}>
+            <TouchableOpacity
+              style={[
+                styles.newChatButton,
+                {
+                  backgroundColor: theme.accentPrimary,
+                  shadowColor: theme.accentPrimary,
+                },
+              ]}
+              onPress={handleNewChatPress}
+              activeOpacity={0.82}
+              accessibilityRole="button"
+              accessibilityLabel="Start new conversation"
+            >
+              <AppIcon name="plus" size={18} color={theme.primaryActionText} />
+              <Text style={[styles.newChatButtonText, { color: theme.primaryActionText }]}>
+                New Conversation
               </Text>
-              <Text style={[styles.skillsDiscoveryDescription, { color: theme.textSecondary }]}>
-                See what your assistant can do
-              </Text>
-            </View>
-            <AppIcon name="chevron-right" size={18} color={theme.textMuted} />
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </View>
 
-          {/* Search bar */}
+          {/* Search Bar */}
           {conversations.length > 0 && (
             <View style={styles.searchWrapper}>
               <View
@@ -230,9 +329,13 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   placeholder="Search previous chats..."
                   placeholderTextColor={theme.textMuted}
                   returnKeyType="search"
+                  autoCorrect={false}
                 />
                 {searchQuery.length > 0 && (
-                  <TouchableOpacity onPress={() => setSearchQuery('')}>
+                  <TouchableOpacity
+                    onPress={() => setSearchQuery('')}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
                     <AppIcon name="close" size={14} color={theme.textMuted} />
                   </TouchableOpacity>
                 )}
@@ -240,25 +343,154 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             </View>
           )}
 
-          {/* List of Conversations */}
-          <FlatList
-            data={filtered}
+          {/* Explore Skills Quick Shortcut */}
+          <TouchableOpacity
+            style={[
+              styles.skillsDiscoveryCard,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => {
+              onBrowseSkills();
+              handleClose();
+            }}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Explore AI skills"
+          >
+            <View style={[styles.skillIconCircle, { backgroundColor: theme.accentPrimary + '15' }]}>
+              <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
+            </View>
+            <View style={styles.skillsDiscoveryText}>
+              <Text style={[styles.skillsDiscoveryTitle, { color: theme.textPrimary }]}>
+                Explore Assistant Skills
+              </Text>
+              <Text style={[styles.skillsDiscoveryDescription, { color: theme.textSecondary }]}>
+                Tools, system commands & automations
+              </Text>
+            </View>
+            <AppIcon name="chevron-right" size={16} color={theme.textMuted} />
+          </TouchableOpacity>
+
+          {/* Grouped SectionList of Conversations */}
+          <SectionList
+            sections={groupedConversations}
             keyExtractor={(item) => item.id}
-            renderItem={renderItem}
             contentContainerStyle={[
               styles.listContent,
-              filtered.length === 0 && { flex: 1 },
+              groupedConversations.length === 0 && { flex: 1 },
             ]}
-            ListEmptyComponent={
-              <EmptyState
-                icon={<AppIcon name="chat" size={28} color={theme.accentPrimary} />}
-                title="No chat history"
-                description="Your conversations are saved locally on this device."
-                actionLabel="Start New Chat"
-                onAction={handleNewChatPress}
-              />
-            }
             showsVerticalScrollIndicator={false}
+            renderSectionHeader={({ section: { title } }) => (
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionHeaderText, { color: theme.textMuted }]}>
+                  {title}
+                </Text>
+              </View>
+            )}
+            renderItem={({ item }) => {
+              const isActive = item.id === activeConversationId;
+              const timeDisplay = formatTimestamp(item.updatedAt);
+
+              return (
+                <TouchableOpacity
+                  style={[
+                    styles.itemCard,
+                    {
+                      backgroundColor: isActive ? theme.surfaceElevated : theme.card,
+                      borderColor: isActive ? theme.accentPrimary : theme.cardBorder,
+                    },
+                    isActive && styles.activeItemCard,
+                  ]}
+                  onPress={() => handleSelect(item.id)}
+                  activeOpacity={0.75}
+                >
+                  {/* Left accent bar on active conversation */}
+                  {isActive && (
+                    <View
+                      style={[
+                        styles.activeIndicatorBar,
+                        { backgroundColor: theme.accentPrimary },
+                      ]}
+                    />
+                  )}
+
+                  <View style={styles.cardMain}>
+                    <View style={styles.cardHeader}>
+                      <Text
+                        style={[
+                          styles.itemTitle,
+                          {
+                            color: isActive ? theme.accentPrimary : theme.textPrimary,
+                            fontWeight: isActive ? '700' : '600',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.title}
+                      </Text>
+                      <Text style={[styles.dateText, { color: theme.textMuted }]}>
+                        {timeDisplay}
+                      </Text>
+                    </View>
+
+                    <Text
+                      style={[styles.snippetText, { color: theme.textSecondary }]}
+                      numberOfLines={2}
+                    >
+                      {item.lastMessageSnippet || 'No messages yet'}
+                    </Text>
+
+                    <View style={styles.cardFooter}>
+                      <View style={styles.messageBadge}>
+                        <Text style={[styles.metaCount, { color: theme.textMuted }]}>
+                          {item.messages.length} {item.messages.length === 1 ? 'message' : 'messages'}
+                        </Text>
+                      </View>
+
+                      <View style={styles.cardActions}>
+                        {/* Rename Action */}
+                        <TouchableOpacity
+                          style={styles.actionIconBtn}
+                          onPress={() => handleOpenRename(item)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel="Rename conversation"
+                        >
+                          <AppIcon name="edit-3" size={14} color={theme.textMuted} />
+                        </TouchableOpacity>
+
+                        {/* Delete Action */}
+                        <TouchableOpacity
+                          style={styles.actionIconBtn}
+                          onPress={() => handleConfirmDelete(item.id, item.title)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel="Delete conversation"
+                        >
+                          <AppIcon name="trash" size={14} color={theme.accentDanger + 'B0'} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            }}
+            ListEmptyComponent={
+              conversations.length === 0 ? (
+                <EmptyState
+                  icon={<AppIcon name="chat" size={28} color={theme.accentPrimary} />}
+                  title="No chat history"
+                  description="Your conversations are stored encrypted and locally on this device."
+                  actionLabel="Start New Chat"
+                  onAction={handleNewChatPress}
+                />
+              ) : (
+                <View style={styles.noSearchResults}>
+                  <AppIcon name="search" size={24} color={theme.textMuted} />
+                  <Text style={[styles.noSearchText, { color: theme.textSecondary }]}>
+                    No conversations match "{searchQuery}"
+                  </Text>
+                </View>
+              )
+            }
           />
 
           {/* Bottom Footer Actions */}
@@ -269,15 +501,78 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 onPress={handleConfirmClearAll}
                 activeOpacity={0.7}
               >
-                <AppIcon name="trash" size={15} color={theme.accentDanger} />
+                <AppIcon name="trash" size={14} color={theme.accentDanger} />
                 <Text style={[styles.clearAllText, { color: theme.accentDanger }]}>
                   Clear all chat history
                 </Text>
               </TouchableOpacity>
             </View>
           )}
-        </View>
+        </Animated.View>
       </View>
+
+      {/* Rename Conversation Dialog */}
+      {editingConv && (
+        <View style={styles.confirmationOverlay}>
+          <TouchableOpacity
+            style={styles.confirmationBackdrop}
+            activeOpacity={1}
+            onPress={() => setEditingConv(null)}
+          />
+          <View
+            style={[
+              styles.confirmationDialog,
+              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
+            ]}
+          >
+            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentPrimary + '20' }]}>
+              <AppIcon name="edit-3" size={20} color={theme.accentPrimary} />
+            </View>
+            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+              Rename Conversation
+            </Text>
+            <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
+              Enter a new title for this conversation.
+            </Text>
+
+            <TextInput
+              style={[
+                styles.renameInput,
+                {
+                  color: theme.textPrimary,
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                },
+              ]}
+              value={editTitleInput}
+              onChangeText={setEditTitleInput}
+              placeholder="Conversation title"
+              placeholderTextColor={theme.textMuted}
+              autoFocus={true}
+              selectTextOnFocus={true}
+            />
+
+            <View style={styles.confirmationActions}>
+              <TouchableOpacity
+                style={[styles.confirmationButton, styles.cancelConfirmationButton, { borderColor: theme.border }]}
+                onPress={() => setEditingConv(null)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.confirmationButton, { backgroundColor: theme.accentPrimary }]}
+                onPress={handleSaveRename}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.deleteConfirmationText, { color: theme.primaryActionText }]}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Delete / Clear Confirmation Dialog */}
       {pendingConfirmation && (
         <View style={styles.confirmationOverlay}>
           <TouchableOpacity
@@ -343,7 +638,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
   },
   backdrop: {
     position: 'absolute',
@@ -351,65 +645,47 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
   },
   sheetContainer: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     left: 0,
-    width: '88%',
     borderTopRightRadius: DesignTokens.borderRadius.xl,
     borderBottomRightRadius: DesignTokens.borderRadius.xl,
     borderRightWidth: 1,
     overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 4, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
+    elevation: 20,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingBottom: DesignTokens.spacing.sm + 2,
+    paddingBottom: DesignTokens.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  headerIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetTitle: {
     ...Typography.sectionTitle,
-    fontSize: 17,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  newChatIconBtn: {
-    width: 40,
-    height: 40,
-  },
-  skillsDiscoveryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.md,
-    marginHorizontal: DesignTokens.spacing.lg,
-    marginTop: DesignTokens.spacing.md,
-    padding: DesignTokens.spacing.md,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderWidth: 1,
-  },
-  skillsDiscoveryText: {
-    flex: 1,
-  },
-  skillsDiscoveryTitle: {
-    ...Typography.bodyMedium,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  skillsDiscoveryDescription: {
-    ...Typography.smallMeta,
-    marginTop: 2,
+    fontSize: 18,
+    fontWeight: '700',
   },
   closeBtn: {
     width: 32,
@@ -418,9 +694,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  newChatWrapper: {
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingTop: DesignTokens.spacing.md,
+  },
+  newChatButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: DesignTokens.borderRadius.md,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  newChatButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
   searchWrapper: {
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingVertical: DesignTokens.spacing.sm,
+    paddingTop: DesignTokens.spacing.sm + 4,
+    paddingBottom: DesignTokens.spacing.xs,
   },
   searchBar: {
     flexDirection: 'row',
@@ -428,7 +726,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
-    height: 38,
+    height: 40,
   },
   searchInput: {
     flex: 1,
@@ -436,58 +734,133 @@ const styles = StyleSheet.create({
     marginLeft: DesignTokens.spacing.sm,
     paddingVertical: 0,
   },
+  skillsDiscoveryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.md,
+    marginHorizontal: DesignTokens.spacing.lg,
+    marginTop: DesignTokens.spacing.sm,
+    marginBottom: DesignTokens.spacing.sm,
+    padding: DesignTokens.spacing.md - 2,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+  },
+  skillIconCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skillsDiscoveryText: {
+    flex: 1,
+  },
+  skillsDiscoveryTitle: {
+    ...Typography.bodyMedium,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  skillsDiscoveryDescription: {
+    ...Typography.smallMeta,
+    fontSize: 11,
+    marginTop: 1,
+  },
   listContent: {
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.sm,
+    paddingTop: 4,
     paddingBottom: DesignTokens.spacing.xl,
+  },
+  sectionHeader: {
+    paddingVertical: 8,
+    paddingTop: 12,
+  },
+  sectionHeaderText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
   },
   itemCard: {
     borderRadius: DesignTokens.borderRadius.md,
-    padding: DesignTokens.spacing.md,
+    padding: DesignTokens.spacing.md - 2,
     marginBottom: DesignTokens.spacing.sm,
     borderWidth: 1,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  activeItemCard: {
+    borderLeftWidth: 3,
+  },
+  activeIndicatorBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+  },
+  cardMain: {
+    flex: 1,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 2,
+    marginBottom: 4,
   },
   itemTitle: {
     ...Typography.bodyMedium,
     fontSize: 14,
-    fontWeight: '600',
     flex: 1,
     marginRight: DesignTokens.spacing.sm,
   },
   dateText: {
     ...Typography.smallMeta,
     fontSize: 11,
+    fontWeight: '500',
   },
   snippetText: {
     ...Typography.secondary,
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 17,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
-    paddingTop: 4,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    paddingTop: 6,
+  },
+  messageBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   metaCount: {
     ...Typography.smallMeta,
     fontSize: 11,
   },
-  deleteBtn: {
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  actionIconBtn: {
     padding: 4,
+  },
+  noSearchResults: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: DesignTokens.spacing.xl,
+    gap: 8,
+  },
+  noSearchText: {
+    fontSize: 13,
+    textAlign: 'center',
   },
   footer: {
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingVertical: DesignTokens.spacing.sm,
+    paddingVertical: DesignTokens.spacing.sm + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
   },
@@ -500,6 +873,7 @@ const styles = StyleSheet.create({
   clearAllText: {
     ...Typography.smallMeta,
     fontWeight: '600',
+    fontSize: 12,
   },
   confirmationOverlay: {
     position: 'absolute',
@@ -510,7 +884,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: DesignTokens.spacing.xl,
-    zIndex: 2,
+    zIndex: 10,
   },
   confirmationBackdrop: {
     position: 'absolute',
@@ -518,7 +892,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   confirmationDialog: {
     width: '100%',
@@ -526,7 +900,11 @@ const styles = StyleSheet.create({
     padding: DesignTokens.spacing.xl,
     borderRadius: DesignTokens.borderRadius.xl,
     borderWidth: 1,
-    elevation: 12,
+    elevation: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
   },
   confirmationIcon: {
     width: 44,
@@ -544,7 +922,16 @@ const styles = StyleSheet.create({
   confirmationDescription: {
     ...Typography.secondary,
     lineHeight: 21,
-    marginBottom: DesignTokens.spacing.xl,
+    marginBottom: DesignTokens.spacing.md,
+    fontSize: 13,
+  },
+  renameInput: {
+    borderWidth: 1,
+    borderRadius: DesignTokens.borderRadius.md,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.sm,
+    fontSize: 14,
+    marginBottom: DesignTokens.spacing.lg,
   },
   confirmationActions: {
     flexDirection: 'row',
@@ -552,8 +939,8 @@ const styles = StyleSheet.create({
     gap: DesignTokens.spacing.sm,
   },
   confirmationButton: {
-    minWidth: 104,
-    minHeight: 44,
+    minWidth: 96,
+    minHeight: 42,
     paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
@@ -571,5 +958,6 @@ const styles = StyleSheet.create({
     ...Typography.bodyMedium,
     color: '#FFFFFF',
     fontSize: 14,
+    fontWeight: '600',
   },
 });

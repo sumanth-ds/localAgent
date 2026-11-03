@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import { useModelStore } from '../../state/useModelStore';
 import { ModelDownloader, type DownloadProgress } from '../../engine/ai/ModelDownloader';
 import { DesignTokens, useTheme, Typography } from '../../constants/DesignTokens';
@@ -9,6 +9,7 @@ import {
   getRecommendedModelForDevice,
 } from '../../constants/ModelCatalog';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { AppIcon } from '../components/AppIcon';
 import { CustomPopupModal, type PopupAction } from '../components/CustomPopupModal';
 import {
   HardwareAccelerationDetector,
@@ -120,7 +121,7 @@ export const ModelManagerScreen: React.FC = () => {
       <View
         style={[
           styles.recommendationCard,
-          { backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder },
+          { backgroundColor: theme.card, borderColor: theme.cardBorder },
         ]}
       >
         <View style={styles.recHeaderRow}>
@@ -176,14 +177,37 @@ export const ModelManagerScreen: React.FC = () => {
             : 'SUPPORTED';
 
     return (
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: isActive ? theme.accentPrimary : theme.cardBorder }]}>
-        <View style={styles.cardHeader}>
-          <Text style={[styles.modelName, { color: theme.textPrimary }]}>{item.name}</Text>
-          <Text style={[styles.badge, { backgroundColor: isActive ? theme.activeTabBg : theme.surfaceElevated, color: isActive ? theme.accentPrimary : theme.textMuted }]}>
-            {status}
-          </Text>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: isActive ? theme.activeTabBg : theme.card,
+            borderColor: isActive ? theme.accentPrimary : theme.cardBorder,
+          },
+        ]}
+      >
+        <View style={styles.cardTopRow}>
+          <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
+            <AppIcon name="cpu" size={22} color={theme.accentPrimary} />
+          </View>
+          <View style={styles.cardHeader}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.modelName, { color: theme.textPrimary }]}>{item.name}</Text>
+              <Text
+                style={[
+                  styles.badge,
+                  {
+                    backgroundColor: isActive ? theme.surfaceElevated : theme.activeTabBg,
+                    color: theme.accentPrimary,
+                  },
+                ]}
+              >
+                {status}
+              </Text>
+            </View>
+            <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
+          </View>
         </View>
-        <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
 
         <View style={styles.metaRow}>
           <Text style={[styles.meta, { color: theme.textMuted }]}>Params: {item.parameterCount}</Text>
@@ -264,16 +288,27 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   recommendationCard: {
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: 1,
-    padding: 14,
+    padding: 16,
     marginBottom: 14,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1,
+      },
+    }),
   },
   recHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   recTag: {
     fontSize: 10,
@@ -285,55 +320,85 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   recTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
-    marginBottom: 2,
+    marginBottom: 4,
   },
   recReason: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
   },
   sectionHeading: {
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 6,
+    marginBottom: 8,
     marginLeft: 2,
   },
   card: {
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 17,
+    borderRadius: 22,
+    padding: 16,
     marginBottom: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1,
+      },
+    }),
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 8,
+  },
+  iconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    marginTop: 2,
   },
   cardHeader: {
+    flex: 1,
+  },
+  titleRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   modelName: {
-    color: DesignTokens.colors.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
+    flex: 1,
+    marginRight: 8,
   },
   badge: {
     fontSize: 10,
     fontWeight: '800',
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   description: {
-    color: DesignTokens.colors.textSecondary,
     fontSize: 13,
     lineHeight: 18,
-    marginBottom: 10,
   },
   metaRow: {
     flexDirection: 'row',
     gap: 12,
-    marginBottom: 12,
+    marginTop: 4,
+    marginBottom: 10,
   },
   meta: {
     fontSize: 12,
@@ -364,11 +429,12 @@ const styles = StyleSheet.create({
   btnRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    marginTop: 4,
   },
   switchBtn: {
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 14,
   },
   switchBtnText: {
     fontSize: 12,
@@ -378,8 +444,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 14,
     alignItems: 'center',
+    marginTop: 4,
   },
   downloadBtnText: {
     fontSize: 12,

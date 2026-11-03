@@ -190,6 +190,26 @@ export class InferenceManager {
     }
   }
 
+  public async unloadActiveBackend(): Promise<boolean> {
+    if (this.activeBackend) {
+      try {
+        await this.activeBackend.unload();
+      } catch (err) {
+        console.warn(`[InferenceManager] Error unloading ${this.activeBackend.name}:`, err);
+      } finally {
+        this.activeBackend = null;
+      }
+      // Force native garbage collection in JS engine to prevent memory fragmentation
+      if (typeof global !== 'undefined' && typeof (global as any).gc === 'function') {
+        try {
+          (global as any).gc();
+        } catch {}
+      }
+      return true;
+    }
+    return false;
+  }
+
   public getTelemetry(): BackendTelemetry | null {
     return this.activeBackend ? this.activeBackend.getTelemetry() : null;
   }

@@ -614,7 +614,7 @@ export const ChatScreen: React.FC<{
       {!keyboardVisible && (
         <View style={styles.topHeaderBar}>
           <TouchableOpacity
-            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            style={styles.topBarIconButton}
             onPress={() => setHistoryDrawerVisible(true)}
             activeOpacity={0.75}
             accessibilityRole="button"
@@ -664,7 +664,7 @@ export const ChatScreen: React.FC<{
           </View>
 
           <TouchableOpacity
-            style={[styles.topBarIconButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            style={styles.topBarIconButton}
             onPress={() => onTabChange?.('settings')}
             activeOpacity={0.75}
             accessibilityRole="button"
@@ -923,17 +923,10 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   topBarIconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 2,
   },
   topBarPill: {
     flexDirection: 'row',

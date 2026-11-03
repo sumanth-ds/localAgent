@@ -158,6 +158,13 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging true
+            pickFirsts += [
+                '**/libonnxruntime.so',
+                '**/libonnxruntime4j_jni.so',
+                '**/libsherpa-onnx-c-api.so',
+                '**/libsherpa-onnx-cxx-api.so',
+                '**/libsherpa-onnx-jni.so',
+            ]
             excludes += [
                 'lib/arm64-v8a/librnllama_v8.so',
                 'lib/arm64-v8a/librnllama_jni_v8.so',
