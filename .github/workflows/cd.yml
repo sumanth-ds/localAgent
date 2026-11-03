@@ -1,11 +1,19 @@
 name: Production Continuous Delivery (CD)
 
 on:
+  workflow_run:
+    workflows: ["Production CI Pipeline"]
+    types:
+      - completed
+    branches:
+      - main
+      - chatbot
   push:
     tags:
       - 'v*'
     branches:
       - main
+      - chatbot
   workflow_dispatch:
     inputs:
       release_tag:
@@ -32,6 +40,7 @@ jobs:
     name: Build, Sign & Deliver Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
 
     steps:
       # ─────────────────────────────────────────────────────────────
