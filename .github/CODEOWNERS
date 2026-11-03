@@ -1,0 +1,22 @@
+# Production Code Ownership & Quality Review Governance
+
+# Global fallback owners
+* @core-architecture-team
+
+# CI/CD Workflows & Governance
+/.github/ @devsecops-team
+/.github/workflows/ @devsecops-team
+/.gitleaks.toml @security-team
+
+# Native Android Core Modules & Kotlin Runtime
+/android/ @android-native-team
+/modules/expo-voice-service/ @voice-runtime-team @android-native-team
+/modules/expo-agent-tools/ @automation-runtime-team @android-native-team
+
+# Architecture Specifications & Audit Records
+/docs/ @lead-systems-architect
+
+# Security, Privacy & Policy Engines
+/src/engine/security/ @security-team
+/src/engine/privacy/ @privacy-compliance-team
+/src/engine/storage/ @data-architecture-team

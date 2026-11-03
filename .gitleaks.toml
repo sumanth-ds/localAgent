@@ -1,0 +1,30 @@
+title = "Gitleaks Configuration for Local Private AI Voice Agent"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Global allowlist for build artifacts, mock test hashes, and local cache"
+paths = [
+  '''node_modules''',
+  '''android/build''',
+  '''\.expo''',
+  '''dist''',
+  '''build''',
+  '''package-lock\.json''',
+  '''scratch''',
+  '''ProjectDocuments'''
+]
+regexes = [
+  '''e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855''',
+  '''bad0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855''',
+  '''session-[a-z0-9\-]+''',
+  '''turn-[a-z0-9\-]+''',
+  '''tx-[a-z0-9\-]+'''
+]
+stopwords = [
+  "dummy",
+  "mock",
+  "test",
+  "fake"
+]

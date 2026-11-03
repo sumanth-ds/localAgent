@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+android/
+build/
+dist/
+*.log
+package-lock.json
+scratch/
+.git/
+ProjectDocuments/

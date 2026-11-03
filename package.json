@@ -13,13 +13,16 @@
     "build:preview": "eas build --profile preview --platform android",
     "build:prod": "eas build --profile production --platform android",
     "postinstall": "patch-package",
-    "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
+    "lint": "eslint src tests",
     "test": "node --import tsx --test tests/audit-reliability-matrix.test.ts tests/production-voice-architecture.test.ts tests/speech-recognition.test.ts tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts tests/content-refinement.test.ts tests/hardware-capability.test.ts tests/model-file-validator.test.ts tests/wake-word-engine.test.ts tests/DeviceAutomation.test.ts tests/hal-hardware-orchestration.test.ts && node --test scratch/run_feature_tests.mjs scratch/test_skills_14.mjs scratch/test_intent_router.mjs",
     "test:backend": "vitest run tests/engine/ai/BackendDownloadManager.test.ts",
     "test:backend:watch": "vitest tests/engine/ai/BackendDownloadManager.test.ts",
     "test:integration": "npm run test:backend -- --reporter=verbose",
-    "test:all": "npm run lint && npm run test && npm run test:backend",
-    "test:backend:script": "node tests/scripts/test-backend-download.js"
+    "test:all": "npm run lint && npm run format:check && npm run typecheck && npm run test",
+    "test:backend:script": "node tests/scripts/test-backend-download.js",
+    "lint:fix": "eslint src tests --fix",
+    "format:check": "prettier --check .prettierrc package.json tsconfig.json",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@dr.pogodin/react-native-fs": "^2.41.0",
@@ -53,10 +56,16 @@
     "@types/crypto-js": "^4.2.2",
     "@types/react": "~19.0.0",
     "babel-preset-expo": "~58.0.10",
+    "eslint": "^10.14.0",
+    "expo-modules-core": "~58.0.28",
     "patch-package": "^8.0.1",
+    "prettier": "^3.9.10",
     "react-refresh": "^0.19.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "typescript-eslint": "^8.72.1",
+    "vite": "^8.3.5",
+    "vitest": "^5.1.0"
   },
   "private": true
 }

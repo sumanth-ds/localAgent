@@ -20,6 +20,10 @@ on:
       - "scripts/audit_android_bundle.py"
       - ".github/workflows/android-size.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

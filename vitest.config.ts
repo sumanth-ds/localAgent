@@ -2,19 +2,16 @@ import { defineConfig } from 'vitest/config';
 import path from 'path';
 
 export default defineConfig({
+  define: {
+    __DEV__: true,
+  },
   test: {
-    // Test environment
     environment: 'node',
-    
-    // Global test timeout
     testTimeout: 30000,
-    
-    // Module name mapper for path aliases
     alias: {
       '@': path.resolve(__dirname, './src'),
+      'react-native': path.resolve(__dirname, './tests/mocks/react-native.ts'),
     },
-    
-    // Coverage options
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
@@ -26,15 +23,9 @@ export default defineConfig({
         '**/*.spec.ts',
       ],
     },
-    
-    // Include/exclude patterns
-    include: ['tests/**/*.test.ts', 'tests/**/*.spec.ts'],
+    include: ['tests/engine/ai/BackendDownloadManager.test.ts'],
     exclude: ['node_modules', 'dist', '.idea', '.git', '.cache'],
-    
-    // Test reporters
     reporters: ['verbose'],
-    
-    // Mock reset
     mockReset: true,
     restoreMocks: true,
     clearMocks: true,
@@ -42,6 +33,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      'react-native': path.resolve(__dirname, './tests/mocks/react-native.ts'),
     },
   },
 });

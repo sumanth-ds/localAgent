@@ -1,0 +1,39 @@
+version: 2
+updates:
+  # Maintain dependencies for npm
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      expo-dependencies:
+        patterns:
+          - "expo*"
+          - "@expo/*"
+      react-dependencies:
+        patterns:
+          - "react"
+          - "react-*"
+          - "@types/react*"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+
+  # Maintain GitHub Actions dependencies
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci(deps)"
+      include: "scope"
+
+  # Maintain Android Gradle dependencies
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "build(deps)"
+      include: "scope"
