@@ -320,13 +320,17 @@ object AssistantOverlayManager {
                 initTts(context)
                 startListening(context)
             } catch (e: Exception) {
-                Log.e(TAG, "Error showing assistant overlay, launching app directly", e)
+                Log.e(TAG, "Error showing assistant overlay", e)
                 dismiss(context)
-                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
-                if (launchIntent != null) {
-                    try { context.startActivity(launchIntent) } catch (_: Exception) {}
+                if (context !is android.app.Activity) {
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    if (launchIntent != null) {
+                        try { context.startActivity(launchIntent) } catch (_: Exception) {}
+                    }
+                } else {
+                    try { (context as? android.app.Activity)?.finish() } catch (_: Exception) {}
                 }
             }
         }

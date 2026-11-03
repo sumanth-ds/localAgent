@@ -27,12 +27,12 @@ export class WakeWordEngine {
       this.onError('The local wake phrase detector is available in the Android app only.');
       return false;
     }
-    if (!(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO))) {
-      const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-      if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
-        this.onError('Allow microphone access to enable Hey Agent.');
-        return false;
-      }
+    const hasPermission = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (!hasPermission) {
+      // Do not launch interactive permission dialogs from background wake word initialization.
+      // Permissions are requested explicitly through user interaction (Onboarding or Settings).
+      this.onError('Microphone permission required for wake word detection. Enable microphone in Settings.');
+      return false;
     }
     this.active = true;
     const emitter = eventEmitter as any;

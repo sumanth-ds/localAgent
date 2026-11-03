@@ -274,8 +274,12 @@ export const AppNavigator: React.FC = () => {
   };
 
   useEffect(() => {
+    let lastArmTime = 0;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active' || !wakeWordEnabled || !isOnboarded) return;
+      const now = Date.now();
+      if (now - lastArmTime < 2500) return;
+      lastArmTime = now;
       const status = useVoiceSessionStore.getState().status;
       if (status !== 'IDLE' && status !== 'ERROR') return;
       void armWakeDetector();
