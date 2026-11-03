@@ -1,0 +1,162 @@
+/**
+ * Relational Database Schema, Migration & Retention Policy Engine (Subsystem: Local Data Layer).
+ *
+ * Implements ARC-011, SEC-002, and SEC-007:
+ * - Formalizes relational schema across sessions, turns, messages, tool executions, and memory.
+ * - Distinct data retention policies for conversation history vs automation execution logs.
+ * - Enforces zero audio persistence (transient in-memory buffers only).
+ * - Migration version tracker for zero-data-loss upgrades.
+ */
+
+export interface SchemaTable {
+  name: string;
+  createSql: string;
+}
+
+export interface RetentionPolicy {
+  category: 'CONVERSATION' | 'AUTOMATION_EXECUTION' | 'DIAGNOSTICS' | 'RAW_AUDIO';
+  retentionDays: number; // 0 means transient / no disk persistence
+  pruneStrategy: 'EXPIRATION' | 'MANUAL' | 'NONE';
+  description: string;
+}
+
+export class DatabaseSchema {
+  static readonly SCHEMA_VERSION = 1;
+
+  static readonly TABLES: SchemaTable[] = [
+    {
+      name: 'schema_migrations',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+      `,
+    },
+    {
+      name: 'sessions',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS sessions (
+          session_id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          status TEXT NOT NULL
+        );
+      `,
+    },
+    {
+      name: 'conversation_turns',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS conversation_turns (
+          turn_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+        );
+      `,
+    },
+    {
+      name: 'messages',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS messages (
+          message_id TEXT PRIMARY KEY,
+          turn_id TEXT NOT NULL,
+          role TEXT NOT NULL,
+          content TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (turn_id) REFERENCES conversation_turns(turn_id) ON DELETE CASCADE
+        );
+      `,
+    },
+    {
+      name: 'tool_executions',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS tool_executions (
+          execution_id TEXT PRIMARY KEY,
+          turn_id TEXT NOT NULL,
+          tool_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (turn_id) REFERENCES conversation_turns(turn_id) ON DELETE CASCADE
+        );
+      `,
+    },
+    {
+      name: 'tool_results',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS tool_results (
+          result_id TEXT PRIMARY KEY,
+          execution_id TEXT NOT NULL,
+          result_status TEXT NOT NULL,
+          result_summary TEXT,
+          FOREIGN KEY (execution_id) REFERENCES tool_executions(execution_id) ON DELETE CASCADE
+        );
+      `,
+    },
+    {
+      name: 'memory_items',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS memory_items (
+          memory_id TEXT PRIMARY KEY,
+          session_id TEXT,
+          content TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+      `,
+    },
+    {
+      name: 'session_events',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS session_events (
+          event_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+        );
+      `,
+    },
+  ];
+
+  static readonly RETENTION_POLICIES: Record<string, RetentionPolicy> = {
+    RAW_AUDIO: {
+      category: 'RAW_AUDIO',
+      retentionDays: 0,
+      pruneStrategy: 'NONE',
+      description: 'Raw audio PCM frames remain strictly in volatile RAM and are never written to disk.',
+    },
+    AUTOMATION_EXECUTION: {
+      category: 'AUTOMATION_EXECUTION',
+      retentionDays: 7,
+      pruneStrategy: 'EXPIRATION',
+      description: 'Tool executions and UI node interaction logs are pruned after 7 days.',
+    },
+    DIAGNOSTICS: {
+      category: 'DIAGNOSTICS',
+      retentionDays: 14,
+      pruneStrategy: 'EXPIRATION',
+      description: 'Local anonymized performance metrics and error codes are pruned after 14 days.',
+    },
+    CONVERSATION: {
+      category: 'CONVERSATION',
+      retentionDays: 90,
+      pruneStrategy: 'MANUAL',
+      description: 'Conversation transcripts and messages are preserved for user history until cleared.',
+    },
+  };
+
+  /**
+   * Generates SQL statements to prune expired automation and diagnostic logs.
+   */
+  static getPruneSql(now = Date.now()): string[] {
+    const autoCutoff = now - 7 * 24 * 60 * 60 * 1000;
+    const diagCutoff = now - 14 * 24 * 60 * 60 * 1000;
+
+    return [
+      `DELETE FROM tool_results WHERE execution_id IN (SELECT execution_id FROM tool_executions WHERE created_at < ${autoCutoff});`,
+      `DELETE FROM tool_executions WHERE created_at < ${autoCutoff};`,
+      `DELETE FROM session_events WHERE created_at < ${diagCutoff};`,
+    ];
+  }
+}

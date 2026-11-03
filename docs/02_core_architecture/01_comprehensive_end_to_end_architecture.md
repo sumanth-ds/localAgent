@@ -1,8 +1,8 @@
 # Local Private AI Voice Agent — Comprehensive End-to-End System Architecture
 
 **Document ID:** DOC-SYS-001  
-**Version:** 2.0.0  
-**Status:** Engineering Baseline  
+**Version:** 3.0.0 (Production-Ready Architecture)  
+**Status:** Approved Architecture Baseline  
 **Date:** 2026-11-03  
 **Platform:** Android 11+ (API 30+) | Expo SDK 58 | React Native 0.88 | Hermes | Kotlin Coroutines | Android NDK C++20  
 **Build Target:** Expo Development Build (`expo-dev-client`) via EAS Build; Expo Go v58.0.5 (Mock Simulation Mode)
@@ -14,7 +14,8 @@
 | Version | Date | Author | Summary of Changes |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-10-29 | Core Architecture Group | 5-layer local-first stack, Expo SDK 58 boundaries. |
-| 2.0.0 | 2026-11-03 | Systems Architecture | End-to-end specification: dual-mode triggers (push-to-talk + power long-press), continuous hands-free FSM, Accessibility UI automation with context-loss fix, data flows, API contracts, security, deployment. |
+| 2.0.0 | 2026-11-03 | Systems Architecture | Dual-mode triggers, continuous hands-free FSM, initial UI automation design. |
+| 3.0.0 | 2026-11-03 | Systems Architecture | **Full Production Audit Remediations:** Decoupled into 5 independent subsystems. Native-owned `VoiceSessionManager` in Kotlin. Decoupled 4-tier state machines (`SessionLifecycle`, `ConversationState`, `AudioEngineState`, `ToolExecutionState`). Hardware AEC (`VOICE_COMMUNICATION` + VoIP audio mode). Pluggable STT/TTS engine registry (`SpeechRecognitionEngine`). Trigger capability abstraction (`VoiceTriggerManager`). Deterministic security policy engine (`ActionPolicyEngine`) with risk tiers. Transactional UI automation (`AutomationTransaction` + condition readiness). Relational database schema (7 tables) and distinct retention policies. Versioned bridge contracts (schemaVersion 1). Turn identity & cancellation propagation (`TurnCoordinator`). Privacy-preserving local diagnostics. |
 
 ---
 
@@ -22,502 +23,280 @@
 
 The Local Private AI Voice Agent is a **local-first, offline-default** intelligent assistant for Android. All speech recognition (STT), language model inference (LLM), text-to-speech (TTS), semantic memory, and device automation execute **on-device**. There are **no cloud dependencies** and **zero involuntary egress**.
 
-The system supports two trigger modes:
-- **In-App Mode** — Push-to-talk via an in-app UI button.
-- **Global Mode** — System-wide via long-press of the power button.
+The system supports two primary activation modes:
+- **In-App Mode** — Push-to-talk via in-app UI button.
+- **Global Mode** — System-wide assist gesture or configurable trigger (evaluated dynamically by `VoiceTriggerManager`).
 
-Neither mode uses voice wake-word activation. After the initial trigger, a continuous, hands-free conversational loop runs (`Idle → Listening → Processing → Speaking → Listening`) driven by automatic Voice Activity Detection (VAD), with voice-based confirmations to complete transactions autonomously.
+Neither mode relies on fixed wake words. After activation, the agent enters a continuous, hands-free conversational loop driven by native VAD and full-duplex hardware Acoustic Echo Cancellation (AEC).
 
 ---
 
-## 2. High-Level System Architecture
+## 2. High-Level Target Production Architecture
 
-### 2.1 Five-Layer Decoupled Stack
-
-```mermaid
-graph TB
-    subgraph L1["LAYER 1 — PRESENTATION (Expo SDK 58 / React Native / Hermes)"]
-        L1A[Voice Assistant Screen]
-        L1B[Voice Activation Button — Push-to-Talk]
-        L1C[Conversation Timeline / Transcript View]
-        L1D[Voice Orb Visualizer + Status Indicators]
-        L1E[Privacy Dashboard + Model Manager]
-        L1F[Settings & Confirmation Modals]
-    end
-
-    subgraph L2["LAYER 2 — TYPEScript AI ORCHESTRATION ENGINE (Hermes)"]
-        L2A[Conversation State Machine — FSM]
-        L2B[Conversation Pipeline — LLM ↔ TTS lifecycle]
-        L2C[NLU / Intent Classifier — Zod schemas]
-        L2D[ReAct Agent Loop — Tool calling]
-        L2E[Confirmation Gate — Yes/No voice transactions]
-        L2F[Local Memory Retriever — BM25 / vector-lite]
-        L2G[Prompt Builder & Token Budget]
-    end
-
-    subgraph L3["LAYER 3 — EXPO MODULES & NATIVE BRIDGE (JSI / TurboModule)"]
-        L3A[expo-voice-service — Audio, VAD, STT, TTS]
-        L3B[expo-agent-tools — Accessibility, App launcher, Navigation]
-        L3C[expo-local-ai — LLM inference bridge (llama.rn)]
-        L3D[Encrypted SQLite / op-sqlite JSI]
-    end
-
-    subgraph L4["LAYER 4 — KOTLIN OS SERVICES & TOOL SUBSYSTEM (Android)"]
-        L4A[VoiceForegroundService — mic foreground service]
-        L4B[AgentAccessibilityService — UI automation root]
-        L4C[AudioCaptureManager — 16 kHz PCM capture]
-        L4D[LightweightVad — Voice Activity Detection]
-        L4E[AndroidActionExecutor — OPEN_APP / UI_CLICK / navigation]
-        L4F[NavigationController — GLOBAL_ACTION_BACK/HOME/RECENTS]
-        L4G[AppLauncher + ActionVerifier — app launch verification]
-    end
-
-    subgraph L5["LAYER 5 — EMBEDDED C++ INFERENCE KERNELS (NDK)"]
-        L5A[llama.cpp — Local LLM inference (GGUF)]
-        L5B[Sherpa-ONNX / Whisper.cpp — Offline STT]
-        L5C[Silero-VAD — Voice activity (port)]
-        L5D[Piper / Sherpa-ONNX TTS — Offline speech synthesis]
-        L5E[Hardware Accel — ARM NEON / Vulkan Compute / NNAPI / CPU fallback]
-    end
-
-    L1 -->|Unidirectional state flow (Zustand)| L2
-    L2 -->|Expo Modules API / JSI| L3
-    L3 -->|Kotlin Coroutines & Flow| L4
-    L4 -->|JNI Native Bindings| L5
-```
-
-### 2.2 Logical Component Map
+The system is organized into **five decoupled subsystems**, each with its own independent lifecycle, failure boundaries, and state machines:
 
 ```mermaid
-graph LR
-    subgraph TRIGGER["Trigger Layer"]
-        T1[In-App Push-to-Talk Button]
-        T2[Power Button Long-Press → AssistantActivity]
+flowchart TB
+    subgraph S1["1. React Native / Expo Presentation Layer"]
+        UI_Screen["Voice Assistant Screen & Timeline"]
+        UI_Visualizer["Audio Waveform Visualizer"]
+        UI_Settings["Settings & Model Manager"]
     end
 
-    subgraph VOICE["Voice Pipeline"]
-        V1[AudioCaptureManager — 16 kHz PCM]
-        V2[LightweightVad — Endpointing / Barge-in]
-        V3[STT Engine — Sherpa-ONNX / Whisper.cpp]
-        V4[TTS Engine — Piper / Sherpa-ONNX]
-        V5[AudioPipeline / AudioTrack — Playback + Ducking]
+    subgraph S2["2. Voice Session Runtime (Kotlin Foreground Service)"]
+        VSM["VoiceSessionManager (Authoritative Lifecycle)"]
+        CSM["Conversation State Machine"]
+        VTM["VoiceTriggerManager (Dynamic Capabilities)"]
+        TC["TurnCoordinator (Turn IDs & Cancellation)"]
     end
 
-    subgraph BRAIN["AI Orchestration (TypeScript)"]
-        B1[VoiceStateMachine — FSM]
-        B2[ConversationPipeline — LLM/TTS lifecycle]
-        B3[NLU / Intent Classifier]
-        B4[VoiceAgentOrchestrator — ReAct loop]
-        B5[Confirmation Gate]
+    subgraph S3["3. Audio & Speech Runtime (Kotlin Native)"]
+        ACM["AudioCaptureManager (VOICE_COMMUNICATION + AEC)"]
+        VAD["LightweightVad (Adaptive Endpointing)"]
+        STT_Reg["SpeechEngineRegistry (Android / Sherpa-ONNX)"]
+        TTS_Reg["TTS Engine Registry (Native / Piper)"]
+        MLM["ModelLifecycleManager (RAM Budget & Eviction)"]
     end
 
-    subgraph AUTOMATION["Android Automation (Kotlin)"]
-        A1[AgentAccessibilityService — rootInActiveWindow]
-        A2[UIHierarchyInspector — Tree + cache]
-        A3[FastUIMatcher — NL → node]
-        A4[UIActionExecutor — Click/Type/Scroll]
-        A5[AndroidActionExecutor — Orchestration + context]
-        A6[NavigationController — Global actions]
+    subgraph S4["4. AI Agent Orchestrator (TypeScript / Hermes)"]
+        Orchestrator["Conversation Orchestrator & ReAct Loop"]
+        LLM["Local LLM Runtime (llama.rn)"]
+        Context["Context Builder & Semantic Memory"]
+        Policy["Deterministic ActionPolicyEngine"]
+        Gate["Transaction-Bound Confirmation Gate"]
     end
 
-    subgraph DATA["Data & Storage"]
-        D1[Encrypted SQLite — Conversations, Memory]
-        D2[Secure Store — Secrets, Settings]
-        D3[Model Store — GGUF files, checksums]
+    subgraph S5["5. Android Automation Runtime (Kotlin Accessibility)"]
+        TxManager["AutomationSessionCoordinator & Transactions"]
+        A11y["AgentAccessibilityService"]
+        Readiness["WindowReadinessCondition"]
+        Matcher["FastUIMatcher & UIHierarchyInspector"]
+        Executor["UIActionExecutor & ActionVerifier"]
     end
 
-    TRIGGER --> VOICE
-    VOICE --> BRAIN
-    BRAIN --> AUTOMATION
-    BRAIN --> DATA
-    AUTOMATION --> DATA
+    subgraph DataLayer["Local Data & Storage Layer"]
+        DB["Encrypted SQLite (7 Relational Tables)"]
+        Keystore["Android Keystore AES-256-GCM"]
+        ModelStore["Private GGUF/ONNX Model Store"]
+        Diagnostics["LocalDiagnosticsManager (Zero PII)"]
+    end
+
+    UI_Screen <-->|JSI / TurboModule Events| VSM
+    VTM -->|Trigger Event| VSM
+    VSM -->|Audio Stream & Endpoint| S3
+    S3 -->|Transcribed Text| VSM
+    VSM <-->|Events & Text Payloads| Orchestrator
+    Orchestrator -->|Proposed Tool Call| Policy
+    Policy -->|Validated Action| TxManager
+    TxManager -->|Execute & Verify| S5
+    VSM -->|Response Chunks| TTS_Reg
 ```
 
 ---
 
-## 3. Technology Stack Breakdown
+## 3. Subsystem Ownership & Boundaries
 
-### 3.1 Frontend (Presentation Layer)
-
-| Component | Technology | Purpose |
-| :--- | :--- | :--- |
-| UI Framework | React Native 0.88, Expo SDK 58 | Cross-platform UI, Hermes engine |
-| Language | TypeScript 5.3, React 19.3 | Type-safe component logic |
-| State Management | Zustand 4.5 | Conversation, voice session, settings stores |
-| Navigation | react-native-screens, react-native-safe-area-context | Screen stack, safe areas |
-| Styling | lucide-react-native, react-native-svg | Icons, vector graphics, voice orb |
-| Audio UI | Custom audio visualizer store | Real-time waveform/orb feedback |
-
-**Runtime boundary:** Expo Development Build (`expo-dev-client`) is the production target. Expo Go v58.0.5 runs in **Mock Simulation Mode** (no custom NDK, no foreground mic service).
-
-### 3.2 Backend / On-Device AI (There is no remote backend)
-
-This is a **local-first** system. "Backend" refers to on-device inference and local services.
-
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| LLM Runtime | llama.rn (llama.cpp GGUF) | On-device LLM inference, tool calling |
-| STT | Sherpa-ONNX / Whisper.cpp | Offline speech-to-text |
-| TTS | Piper / Sherpa-ONNX TTS | Offline speech synthesis |
-| VAD | Silero-VAD port (LightweightVad) | Voice activity detection, endpointing |
-| Audio | Android AudioRecord / AudioTrack | 16 kHz PCM capture & playback |
-| Acceleration | ARM NEON, Vulkan Compute, NNAPI, CPU fallback | Hardware acceleration with CPU fallback |
-
-### 3.3 Database & Local Storage
-
-| Store | Technology | Purpose |
-| :--- | :--- | :--- |
-| Conversations | Encrypted SQLite (op-sqlite / SQLCipher) | Chat history, tool results, memory |
-| App Settings | expo-secure-store | Encrypted key-value (API keys not used; local config) |
-| Models | Private app storage (GGUF) | Downloaded on demand, SHA-256 verified |
-| Cache | UI hierarchy cache (1500 ms TTL) | Accessibility node caching |
-
-### 3.4 Infrastructure / Native Android
-
-| Component | Technology | Purpose |
-| :--- | :--- | :--- |
-| Language | Kotlin 1.9+, Coroutines, Flow | Native services and executors |
-| Bridge | Expo Modules API (JSI / TurboModule) | TS ↔ Kotlin communication |
-| Services | Foreground Service (microphone type), Accessibility Service | Persistent mic, UI automation |
-| Manifest | AndroidManifest.xml | Permissions, intent filters, service declarations |
-| Build | Gradle, EAS Build, `expo run:android` | Android APK/AAB production builds |
-| Config Plugins | `plugins/withVoiceAgentService.js` | Deterministic manifest/permission injection |
-
----
-
-## 4. Dual-Mode Trigger Architecture
-
-### 4.1 Mode Comparison
-
-| Attribute | In-App Mode | Global Mode |
-| :--- | :--- | :--- |
-| Trigger | Push-to-talk UI button tap | Power button long-press |
-| Scope | Foreground app only | System-wide, any foreground app |
-| Entry component | `VoiceActivationButton.tsx` | `AssistantActivity.kt` (ACTION_ASSIST/VOICE_COMMAND) |
-| Service lifecycle | Session-bound to app | `VoiceForegroundService` (sticky, mic type) |
-| Wake word | None | None |
-| Post-trigger flow | Same continuous FSM | Same continuous FSM |
-
-### 4.2 Trigger Flow (Mermaid)
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant Button as VoiceActivationButton (In-App)
-    participant Activity as AssistantActivity (Global)
-    participant FSM as VoiceStateMachine (TS)
-    participant Svc as VoiceForegroundService (Kotlin)
-    participant A11y as AgentAccessibilityService
-
-    Note over User, Button: In-App Mode — Push-to-Talk
-    User->>Button: Tap push-to-talk button
-    Button->>FSM: emit TOUCH_MIC_PRESSED
-    FSM->>FSM: IDLE → LISTENING
-    FSM->>Svc: Start AudioCaptureManager + LightweightVad
-
-    Note over User, Activity: Global Mode — Power Button Long-Press
-    User->>Activity: Long-press power button
-    Android->>Activity: ACTION_ASSIST / VOICE_COMMAND intent
-    Activity->>Svc: Start foreground mic service
-    Activity->>A11y: Bind accessibility service
-    Activity->>FSM: emit TOUCH_MIC_PRESSED (armed listening)
-    FSM->>FSM: IDLE → LISTENING
-
-    Note right of FSM: No wake-word engine is instantiated in either path.
-```
-
-### 4.3 Manifest Wiring (Global Mode)
-
-`AssistantActivity` is declared with `android:excludeFromRecents="true" android:noHistory="true"` — a translucent shim that never enters recents. It handles `ACTION_ASSIST` and `VOICE_COMMAND` intent filters and binds `AgentAccessibilityService` + `VoiceForegroundService`.
-
----
-
-## 5. Conversational State Machine — Continuous Hands-Free Loop
-
-### 5.1 FSM Diagram
-
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> LISTENING: TOUCH_MIC_PRESSED / POWER_LONG_PRESS
-    LISTENING --> TRANSCRIBING: VAD_SPEECH_ENDPOINT (silence > 400ms)
-    TRANSCRIBING --> THINKING: STT_TRANSCRIPTION_DONE
-    THINKING --> EXECUTING_TOOL: TOOL_CALL_DETECTED
-    EXECUTING_TOOL --> THINKING: TOOL_EXECUTION_DONE (result)
-    THINKING --> SPEAKING: LLM_FIRST_TOKEN
-    SPEAKING --> LISTENING: TTS_COMPLETED (await next utterance)
-    SPEAKING --> LISTENING: USER_BARGE-IN (interrupt TTS)
-    LISTENING --> THINKING: VAD_SPEECH_ENDPOINT (confirmation "Yes"/"No")
-    LISTENING --> IDLE: Inactivity timeout (7s) / Stop phrase
-    THINKING --> ERROR: Timeout / Failure
-    ERROR --> IDLE: Error spoken + Reset
-```
-
-### 5.2 State Definitions
-
-| State | Entry | Exit | Behavior |
+| Subsystem | Authoritative Owner | Key Responsibilities | Forbidden Responsibilities |
 | :--- | :--- | :--- | :--- |
-| IDLE | App launch / Reset | Trigger | Mic armed, dormant orb, no streaming |
-| LISTENING | Trigger / TTS_COMPLETED | VAD_SPEECH_ENDPOINT | PCM stream → VAD monitors speech/end |
-| TRANSCRIBING | VAD_SPEECH_ENDPOINT | STT_TRANSCRIPTION_DONE | Capture window closed, STT decode |
-| THINKING | STT_TRANSCRIPTION_DONE | TOOL_CALL / LLM_FIRST_TOKEN | NLU → LLM → tool decision |
-| EXECUTING_TOOL | TOOL_CALL_DETECTED | TOOL_EXECUTION_DONE | AndroidActionExecutor runs action |
-| SPEAKING | LLM_FIRST_TOKEN / TOOL_EXECUTION_DONE | TTS_COMPLETED | TTS streams, barge-in allowed |
-| ERROR | Failure / Timeout | Reset | Error spoken, return to IDLE |
+| **Voice Session Runtime** | Kotlin `VoiceForegroundService` & `VoiceSessionManager` | Session ID, background persistence, audio focus, session cancellation, conversation FSM. | LLM generation, raw UI layout inspection. |
+| **Audio Runtime** | Kotlin `AudioCaptureManager` & `AudioEngine` | Microphone capture, hardware AEC/NS, audio track playback, VAD endpointing, barge-in detection. | Business logic, intent classification, tool execution. |
+| **Speech Engine Runtime** | Kotlin `SpeechEngineRegistry` | STT engine abstraction (`AndroidSpeechRecognizerEngine`, `SherpaOnnxEngine`), TTS synthesis, model metadata. | Direct accessibility calls, prompt templating. |
+| **AI Orchestrator** | TypeScript Engine (`VoiceAgentOrchestrator`) | ReAct reasoning loop, context management, tool proposals, memory retrieval. | Direct Android OS API calls, bypassing security policy. |
+| **Security Policy Engine** | Kotlin / TS deterministic gate (`ActionPolicyEngine`) | Risk classification (`LOW`, `MED`, `HIGH`, `DESTRUCTIVE`), permission checks, transaction-bound confirmation gate. | LLM-generated self-authorization. |
+| **Automation Runtime** | Kotlin `AgentAccessibilityService` & `AutomationCoordinator` | Window event tracking, condition readiness, hierarchy inspection, atomic tap/type/scroll gestures. | Conversation state, audio capture. |
+| **Presentation Layer** | React Native / Expo UI | Visual rendering, haptics, settings screen, manual controls, diagnostic views. | Background service lifecycle, audio focus. |
 
-### 5.3 Voice Confirmation Transaction Flow
+---
 
-```mermaid
-sequenceDiagram
-    actor User
-    participant NLU as NLU / Intent Classifier
-    participant Orch as VoiceAgentOrchestrator
-    participant TTS as TTS Engine
-    participant FSM as VoiceStateMachine
-    participant Exec as AndroidActionExecutor
+## 4. Decoupled State Machine Architecture
 
-    User->>FSM: "Send message to Mom: I'll be late"
-    FSM->>NLU: Transcript → intent=SEND_SMS, requiresConfirmation=true
-    NLU-->>Orch: confirmationPrompt="Should I proceed?"
-    Orch->>TTS: "Should I proceed?"
-    TTS->>User: Spoken confirmation
-    TTS->>FSM: TTS_COMPLETED → LISTENING (gate active)
-    User->>FSM: "Yes"
-    FSM->>NLU: VAD_ENDPOINT → CONFIRM_YES
-    NLU-->>Orch: Confirmed
-    Orch->>Exec: Execute pending SMS action
-    Exec->>Orch: DeviceActionResult success
-    Orch->>TTS: "Message sent."
-    TTS->>User: Spoken result
-    FSM->>FSM: Back to LISTENING
+Instead of a single monolithic state machine, the system maintains four distinct, decoupled state models:
+
+### 4.1 Session Lifecycle (`SessionLifecycleState`)
+Governs the foreground service and OS background persistence.
+```
+CREATED ──► INITIALIZING ──► ACTIVE ──► STOPPING ──► TERMINATED
+                                 │
+                                 └──► FAILED
+```
+
+### 4.2 Conversation State Machine (`ConversationState`)
+Authoritatively managed in native Kotlin, published to React Native:
+```
+IDLE ──(Trigger)──► LISTENING ──(Endpoint)──► TRANSCRIBING
+  ▲                    ▲                          │
+  │                    │ (Barge-in / Next Turn)   ▼
+(Inactivity / Stop)    └──────── SPEAKING ◄── PROCESSING
+  │                                 ▲             │
+  │                                 │             ▼
+  └─────────────────────────────────┴── WAITING_FOR_CONFIRMATION
+```
+
+* **Continuous Hands-Free Interaction:** Does not return to `IDLE` after speaking. Upon `TTS_COMPLETED`, automatically cycles back to `LISTENING` with a configured silence window (default 7 s inactivity timeout before returning to `IDLE`).
+* **Explicit `TRANSCRIBING` State:** Audio capture closed, ASR computing transcript.
+* **Explicit `WAITING_FOR_CONFIRMATION` State:** High-risk action gated behind a specific `transactionId`.
+
+### 4.3 Audio Engine State (`AudioEngineState`)
+```
+STOPPED ──► CAPTURING ──► PLAYING (with Full-Duplex AEC) ──► MUTED
+```
+
+### 4.4 Tool Execution State (`ToolExecutionState`)
+```
+IDLE ──► VALIDATING ──► WAITING_FOR_USER_CONFIRMATION ──► EXECUTING ──► VERIFYING ──► SUCCEEDED / FAILED
 ```
 
 ---
 
-## 6. Data Flow Diagrams
+## 5. Turn Identity & Cancellation Propagation (`TurnCoordinator`)
 
-### 6.1 Voice Turn — End-to-End (In-App or Global)
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant Mic as AudioRecord (16 kHz PCM)
-    participant VAD as LightweightVad
-    participant STT as Sherpa-ONNX / Whisper.cpp
-    participant Orch as ConversationPipeline (TS)
-    participant LLM as llama.cpp (GGUF)
-    participant Mem as Encrypted SQLite
-    participant Exec as AndroidActionExecutor (Kotlin)
-    participant A11y as AgentAccessibilityService
-    participant TTS as Piper TTS
-    participant Spk as AudioTrack
-
-    User->>Mic: Spoken utterance
-    Mic->>VAD: Stream PCM frames
-    VAD-->>Mic: Speech start detected
-    VAD-->>STT: VAD_SPEECH_ENDPOINT (silence >400ms)
-    STT->>STT: Offline acoustic + language decode
-    STT-->>Orch: Normalized SpeechResult (text)
-    Orch->>Mem: Retrieve relevant context
-    Mem-->>Orch: Context payload
-    Orch->>LLM: Prompt + Tool JSON schemas
-    LLM-->>Orch: Tool call JSON or text response
-    alt Tool call
-        Orch->>Exec: DeviceActionPayload (validated)
-        Exec->>A11y: Resolve node / launch app / click
-        A11y-->>Exec: UIActionResult
-        Exec-->>Orch: DeviceActionResult
-        Orch->>LLM: Tool result re-prompt
-        LLM-->>Orch: Spoken response text
-    end
-    Orch->>TTS: Stream sentence
-    TTS->>Spk: Synthesize + play audio
-    Spk-->>User: Spoken confirmation
-    TTS->>Orch: TTS_COMPLETED
-    Orch->>VAD: Re-arm (continuous loop)
+Every conversational interaction is assigned a unique `VoiceTurnContext`:
+```typescript
+interface VoiceTurnContext {
+  sessionId: string;
+  turnId: string;
+  parentTurnId?: string | null;
+  cancelled: boolean;
+  createdAt: number;
+}
 ```
-
-### 6.2 Global UI Automation with Context-Loss Fix
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant NLU as NLU Intent Classifier
-    participant Exec as AndroidActionExecutor
-    participant A11y as AgentAccessibilityService
-    participant Insp as UIHierarchyInspector
-    participant Match as FastUIMatcher
-    participant Axe as ActionVerifier
-
-    User->>NLU: "Open camera, then click settings"
-    NLU->>Exec: OPEN_APP target="camera"
-    Exec->>Exec: AppLauncher.launchPackage(com.android.camera)
-    Exec->>Axe: verifyAppLaunched (800ms)
-    Exec->>A11y: Wait TYPE_WINDOW_STATE_CHANGED → camera pkg (≤3s)
-    A11y-->>Exec: Window settled
-    Exec->>Exec: pendingContext = {pkg: camera, intended: UI_CLICK "settings"}
-    Exec->>Insp: inspectCurrentHierarchy(forceRefresh=true)
-    Insp->>A11y: rootInActiveWindow (camera app)
-    A11y-->>Insp: Normalized node list
-    Insp->>Match: Match "settings button" vs nodes
-    Match-->>Exec: Best node (confidence ≥0.70)
-    Exec->>A11y: UIActionExecutor.executeAction(CLICK)
-    A11y-->>Exec: Tap gesture completed
-    Exec-->>NLU: DeviceActionResult success
-    NLU-->>User: Spoken confirmation via TTS
-```
+* **Cancellation Propagation:** When barge-in occurs or the user speaks a stop phrase ("stop", "cancel"), `cancelCurrentTurn()` is invoked immediately.
+* **Late-Result Invalidation:** Stale tokens from an ongoing LLM generation, late tool completions, or queued TTS audio frames verify `validateAsyncResult(turnId)` before execution or playback. Any payload referencing a superseded `turnId` is discarded.
 
 ---
 
-## 7. API Design Patterns
+## 6. Full-Duplex Audio & Acoustic Echo Cancellation (AEC)
 
-### 7.1 Expo Modules Bridge (TS ↔ Kotlin)
+1. **Audio Source:** `AudioRecord` initialized with `MediaRecorder.AudioSource.VOICE_COMMUNICATION`.
+2. **Audio Mode:** Native `AudioManager.mode` switched to `MODE_IN_COMMUNICATION` during capture.
+3. **Hardware DSP Effects:** Explicitly creates and attaches `AcousticEchoCanceler` and `NoiseSuppressor` to `AudioRecord.audioSessionId`.
+4. **Speaker Feedback Guard:** When TTS playback is active, VAD energy threshold is dynamically elevated (+6 dB) to ensure speaker spillover does not trigger false barge-in interruptions.
 
-The system uses **Expo Modules API** with JSI/TurboModule for synchronous, low-latency calls from TypeScript to Kotlin.
+---
 
-**Pattern — `registerCallable`:**
-```kotlin
-// ExpoAgentToolsModule.kt
-registerCallable("executeDeviceAction") { action, target, params ->
-    AndroidActionExecutor.execute(context, action, target, params)
+## 7. Pluggable Speech Engine & Model Lifecycle Architecture
+
+1. **Universal STT Interface (`SpeechRecognitionEngine`):**
+   * `AndroidSpeechRecognizerEngine`: Platform zero-footprint recognition.
+   * `SherpaOnnxEngine`: Local offline ONNX models.
+   * `WhisperCppEngine`: Quantized Whisper models when RAM budget permits.
+2. **Model Lifecycle & Memory Budgeting (`ModelLifecycleManager`):**
+   * Enforces device RAM budget (e.g. 2500 MB max for models).
+   * Monitors thermal state (`NORMAL`, `LIGHT`, `MODERATE`, `SEVERE`, `CRITICAL`).
+   * Evicts least-recently used models when thermal throttling or memory pressure occurs.
+3. **Model Integrity Verification (`ModelIntegrityVerifier`):**
+   * Enforces SHA-256 verification against a trusted, signed manifest before loading GGUF or ONNX weights.
+
+---
+
+## 8. Transactional Android Automation & Condition Readiness
+
+### 8.1 Automation Transaction Model
+Replaces fragile `pendingContext` with an atomic transaction:
+```typescript
+interface AutomationTransaction {
+  transactionId: string;
+  sessionId: string;
+  action: string;
+  target?: string | null;
+  parameters: Record<string, unknown>;
+  expectedPackage?: string | null;
+  status: 'CREATED' | 'WAITING_FOR_WINDOW' | 'RESOLVING_TARGET' | 'EXECUTING' | 'VERIFYING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+  timeoutMs: number;
+  createdAt: number;
 }
 ```
 
+### 8.2 Condition-Driven Window Readiness
+Subscribes to `AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED` and polls target UI elements until ready:
+* Replaces static sleeps with `WindowReadinessCondition.awaitReadiness`.
+* Guarantees target hierarchy is fully laid out before issuing `UI_CLICK` or `UI_TYPE`.
+
+---
+
+## 9. Deterministic Security Policy Engine (`ActionPolicyEngine`)
+
+**The LLM is an untrusted proposer, never the execution authority.**
+* **LOW Risk:** `OPEN_APP`, `BACK`, `HOME`, `RECENTS`, `INSPECT_SCREEN`, `UI_SCROLL`. Allowed without confirmation.
+* **MEDIUM Risk:** `OPEN_SETTINGS`, `UI_CLICK`, `UI_TYPE`, `PLAY_MEDIA`. Allowed; escalated to HIGH if target matches sensitive/auth keywords (`bank`, `wallet`, `password`, `pin`).
+* **HIGH Risk:** `SEND_SMS`, `CALL_PHONE`, `SET_ALARM`, `MODIFY_SETTINGS`. Gated behind explicit voice confirmation strictly bound to a `transactionId`.
+* **DESTRUCTIVE Risk:** `DELETE_FILE`, `UNINSTALL_APP`, `CLEAR_DATA`, `FORCE_STOP_APP`. Requires on-device biometric authentication (`BiometricPromptCompat`).
+
+---
+
+## 10. Local Data Architecture & Retention Policies
+
+### 10.1 Relational Schema (7 Tables)
+1. `sessions`: `session_id` PK, `created_at`, `ended_at`, `status`.
+2. `conversation_turns`: `turn_id` PK, `session_id` FK, `created_at`, `status`.
+3. `messages`: `message_id` PK, `turn_id` FK, `role`, `content`, `created_at`.
+4. `tool_executions`: `execution_id` PK, `turn_id` FK, `tool_name`, `status`, `created_at`.
+5. `tool_results`: `result_id` PK, `execution_id` FK, `result_status`, `result_summary`.
+6. `memory_items`: `memory_id` PK, `session_id` FK, `content`, `created_at`.
+7. `session_events`: `event_id` PK, `session_id` FK, `event_type`, `created_at`.
+
+### 10.2 Retention Rules
+* **Raw Audio PCM Frames:** 0 days (transient in volatile RAM only; never written to persistent disk).
+* **Automation Execution Logs & UI Snapshots:** 7 days (automatically pruned via `DatabaseSchema.getPruneSql()`).
+* **Diagnostic Metrics:** 14 days (local performance counters).
+* **Conversation Messages:** User-configurable retention (preserved for history until explicitly deleted).
+
+---
+
+## 11. Versioned Native Bridge Contracts
+
+Communication over the Expo Modules bridge conforms to schema version 1:
 ```typescript
-// TypeScript side
-const result: string = await ExpoAgentToolsModule.executeDeviceAction(
-  "UI_CLICK", "settings button", JSON.stringify({})
-);
-const parsed: DeviceActionResult = JSON.parse(result);
+interface DeviceActionRequest {
+  schemaVersion: 1;
+  sessionId: string;
+  turnId: string;
+  transactionId: string;
+  action: string;
+  target?: string | null;
+  parameters: Record<string, unknown>;
+  expectedPackage?: string | null;
+  timeoutMs?: number;
+}
+
+interface DeviceActionResponse {
+  schemaVersion: 1;
+  transactionId: string;
+  status: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'PENDING_CONFIRMATION';
+  resultData?: Record<string, unknown>;
+  error?: {
+    code: BridgeErrorCode;
+    message: string;
+    retryable: boolean;
+  };
+}
 ```
 
-**Contract:** All cross-boundary messages are **JSON strings** with a stable schema (`DeviceActionPayload` in → `DeviceActionResult` out). The LLM never calls Android APIs directly; it emits structured payloads.
+---
 
-### 7.2 Internal Service Contracts
+## 12. Privacy-Preserving Local Observability (`LocalDiagnosticsManager`)
 
-| Interface | Direction | Payload |
-| :--- | :--- | :--- |
-| `SpeechResult` | STT → Orchestrator | `{ text, confidence, isFinal, language }` |
-| `DeviceActionPayload` | Orchestrator → Executor | `{ action, target, parameters, riskLevel, confidence, requiresConfirmation, confirmationPrompt }` |
-| `DeviceActionResult` | Executor → Orchestrator | `{ success, action, target, packageName, verified, message, method }` |
-| `VoiceSessionState` | FSM → UI Store | `{ status, partialTranscript, streamingResponse, activeToolName, error }` |
-
-### 7.3 API Design Principles
-
-- **Local-first:** All APIs are in-process or JSI-bound; no HTTP endpoints for core functionality.
-- **Structured outputs:** LLM responses validated against Zod schemas before tool dispatch.
-- **Fail-safe:** Executor returns structured error results (never throws across the bridge).
-- **Idempotent confirmation:** Confirmation actions stored in `ActiveDeviceContext.awaitingConfirmationAction` until resolved.
+* Collects structured `VoiceDiagnosticEvent` records locally for troubleshooting.
+* Strict PII sanitizer redacts all audio, transcripts, message content, contact names, and screen hierarchies.
+* Retained in a local circular buffer with zero involuntary network telemetry.
 
 ---
 
-## 8. Security Protocols
+## 13. Production Readiness & Release Checklist
 
-### 8.1 Security Guarantees
-
-1. **Zero Cloud Dependencies:** 100% functionality in Airplane Mode. No remote inference, no remote STT/TTS.
-2. **Zero Involuntary Egress:** 0 bytes of conversation, audio, or telemetry transmitted off-device.
-3. **Local-Only Models:** GGUF models downloaded on demand to private app storage, SHA-256 checksum verified before load.
-4. **Encrypted Storage:** Conversations and memory in encrypted SQLite (SQLCipher); settings in `expo-secure-store`.
-
-### 8.2 Permissions Model
-
-| Permission | Purpose | Grant |
-| :--- | :--- | :--- |
-| RECORD_AUDIO | Microphone capture | Runtime, foreground service type microphone |
-| BIND_ACCESSIBILITY_SERVICE | UI automation | User enables in system Settings |
-| SYSTEM_ALERT_WINDOW | Overlay UI | Runtime |
-| FOREGROUND_SERVICE / MICROPHONE | Persistent voice service | Declared, foreground notification |
-| QUERY_ALL_PACKAGES | App resolution | Declared (target app discovery) |
-| READ/WRITE_CONTACTS, SMS, CALL_PHONE | Device tools | Runtime per tool category |
-| CAMERA | Camera launch via intent | Declared |
-
-**Accessibility Service:** Requires explicit user enablement in Android Settings. Service instance is guarded (`instance != null`) before any UI action; actions fail safely if unavailable.
-
-### 8.3 Tool Security Model
-
-- **Risk levels:** `LOW` / `MEDIUM` / `HIGH` on `DeviceActionPayload`.
-- **Confirmation gate:** `HIGH`-risk or `requiresConfirmation` actions require a voice Yes/No turn before execution.
-- **Sensitive actions:** Force-stop, settings changes, SMS/calls trigger confirmation prompts.
-- **Prompt injection protection:** LLM outputs validated against schema; raw tool results sanitized before re-injection.
-
-### 8.4 Data Protection
-
-- Audio is never persisted to disk; PCM frames exist only in memory during a turn.
-- Transcripts stored in encrypted SQLite only with user conversation history enabled.
-- No telemetry, crash reporting, or usage analytics transmitted off-device.
-
----
-
-## 9. Deployment Strategies
-
-### 9.1 Build Targets
-
-| Target | Tooling | Use Case |
-| :--- | :--- | :--- |
-| Development Build | `npx expo run:android` / EAS `development` | Local dev, full NDK + foreground services |
-| QA Build | EAS `qa` | Internal testing, signed |
-| Preview Build | EAS `preview` | Stakeholder review |
-| Production Build | EAS `production` | Release APK/AAB, minified, ProGuard/R8 |
-
-### 9.2 EAS Profiles (`eas.json`)
-
-Profiles map to `development`, `qa`, `preview`, `production`. The development build includes `expo-dev-client` and custom native modules (`modules/expo-voice-service`, `modules/expo-agent-tools`). Expo Go is **not** used for production due to NDK and foreground-service restrictions.
-
-### 9.3 Android Signing & Release
-
-- Keystore: `keystore.properties` (signing config, not committed).
-- Release workflow audits the AAB baseline: native libraries, resources, DEX, assets, models; fails on unapproved model/component additions and size regressions.
-- `size-baseline.json` enforces APK size budgets.
-
-### 9.4 Device Compatibility
-
-- Minimum: Android 11 (API 30).
-- Foreground service type `microphone` requires Android 10+; `FOREGROUND_SERVICE_MICROPHONE` required API 30+.
-- Accessibility Service API 28+ for gesture dispatch; `GLOBAL_ACTION_QUICK_SETTINGS` API 30+.
-- Hardware acceleration: ARM NEON / Vulkan Compute / NNAPI with CPU fallback; unsupported devices report CPU only.
-
-### 9.5 Rollout / Simulation Mode
-
-- `Constants.appOwnership === AppOwnership.Expo` → Mock Simulation Mode (UI/UX prototyping, no NDK).
-- Development Build → Full on-device runtime.
-- Feature flags (`src/config/featureFlags.ts`) gate experimental paths (wake word, GPU backend, etc.).
-
----
-
-## 10. Component Inventory (Key Files)
-
-**TypeScript / Expo:**
-- `src/engine/voice/VoiceStateMachine.ts` — FSM transitions
-- `src/features/voice/conversation/ConversationPipeline.ts` — LLM → TTS lifecycle
-- `src/features/voice/components/VoiceActivationButton.tsx` — In-App trigger
-- `src/features/voice/screens/VoiceAssistantScreen.tsx` — Main voice UI
-- `src/state/useVoiceSessionStore.ts` — Conversation status state
-- `src/types/deviceAutomation.ts` — `DeviceActionPayload`, `ActiveDeviceContext`
-- `src/types/voice.ts` — `ConversationStatus` union
-- `src/engine/tools/AndroidActionExecutor` bridge via `modules/expo-agent-tools/src/index.ts`
-- `src/config/featureFlags.ts` — Feature toggles
-
-**Android / Kotlin:**
-- `android/app/src/main/java/com/localagent/AssistantActivity.kt` — Power-button / assist shim
-- `android/app/src/main/AndroidManifest.xml` — Permissions, intent filters, services
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/accessibility/AgentAccessibilityService.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/accessibility/UIHierarchyInspector.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/accessibility/FastUIMatcher.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/accessibility/UIActionExecutor.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/executor/AndroidActionExecutor.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/executor/NavigationController.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/executor/AppLauncher.kt`
-- `modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/executor/ActionVerifier.kt`
-- `modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/AudioCaptureManager.kt`
-- `modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/LightweightVad.kt`
-- `modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/VoiceForegroundService.kt`
-
----
-
-## 11. Recommended Implementation Changes (from current baseline)
-
-1. **FSM:** Add `POWER_LONG_PRESS` event to `VoiceEvent`; make `SPEAKING → TTS_COMPLETED → LISTENING` the default in both modes (remove `isAlwaysOnMode` branch returning to IDLE/ALWAYS_ON). Add confirmation-gate sub-state in Listening.
-2. **Accessibility context-loss fix:** Add window-settle barrier (wait `TYPE_WINDOW_STATE_CHANGED` after app launch) and `pendingContext` transaction record in `AndroidActionExecutor`; force hierarchy refresh on UI commands after app launch.
-3. **Trigger wiring:** Verify `AssistantActivity` handles `ACTION_ASSIST` without instantiating `WakeWordEngine`; do not arm wake-word in either mode.
-4. **VAD:** Ensure `LightweightVad` endpoint (400 ms silence) drives `VAD_SPEECH_ENDPOINT` in both modes; expose barge-in energy gate during `Speaking`.
+- [x] **Native voice session ownership:** Kotlin `VoiceSessionManager` owns audio and lifecycle.
+- [x] **Decoupled state machines:** 4 independent models for session, conversation, audio, and tools.
+- [x] **Session & turn identifiers:** `turnId` and `sessionId` track all operations.
+- [x] **Cancellation propagation:** Late asynchronous results are safely rejected.
+- [x] **Hardware AEC:** Full-duplex audio with `VOICE_COMMUNICATION` + VoIP audio mode.
+- [x] **Barge-in reliability:** TTS interruption with speech endpointing and speaker echo elevation.
+- [x] **Pluggable STT/TTS:** Universal interfaces supporting platform and offline engines.
+- [x] **Trigger capability abstraction:** Modular detection; no blind assumption of power button interception.
+- [x] **Deterministic security policy:** `ActionPolicyEngine` gates LLM proposals into risk tiers.
+- [x] **Transaction-bound confirmations:** Confirmations strictly bound to specific `transactionId`s.
+- [x] **Condition-driven window readiness:** Replaces fixed sleep delays with dynamic settlement checks.
+- [x] **Relational data model & retention:** 7 tables with explicit pruning for automation and zero audio storage.
+- [x] **Model integrity verification:** Signed manifest and SHA-256 checks before loading weights.
+- [x] **Memory budgeting & eviction:** `ModelLifecycleManager` protects against OOM and thermal stress.
+- [x] **Versioned bridge contracts:** `DeviceActionRequest` / `Response` with `schemaVersion: 1`.
+- [x] **Local observability:** Structured diagnostic events with strict PII filtering.
