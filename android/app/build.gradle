@@ -71,10 +71,10 @@ if (localSigningPropertiesFile.isFile()) {
     localSigningPropertiesFile.withInputStream { localSigningProperties.load(it) }
 }
 def releaseSigningProperties = [
-    storeFile: findProperty('android.injected.signing.store.file') ?: System.getenv('ANDROID_RELEASE_STORE_FILE') ?: localSigningProperties.getProperty('storeFile'),
-    storePassword: findProperty('android.injected.signing.store.password') ?: System.getenv('ANDROID_RELEASE_STORE_PASSWORD') ?: localSigningProperties.getProperty('storePassword'),
-    keyAlias: findProperty('android.injected.signing.key.alias') ?: System.getenv('ANDROID_RELEASE_KEY_ALIAS') ?: localSigningProperties.getProperty('keyAlias'),
-    keyPassword: findProperty('android.injected.signing.key.password') ?: System.getenv('ANDROID_RELEASE_KEY_PASSWORD') ?: localSigningProperties.getProperty('keyPassword'),
+    storeFile: findProperty('MYAPP_UPLOAD_STORE_FILE') ?: findProperty('android.injected.signing.store.file') ?: System.getenv('ANDROID_RELEASE_STORE_FILE') ?: System.getenv('ANDROID_KEYSTORE_FILE') ?: localSigningProperties.getProperty('storeFile'),
+    storePassword: findProperty('MYAPP_UPLOAD_STORE_PASSWORD') ?: findProperty('android.injected.signing.store.password') ?: System.getenv('ANDROID_RELEASE_STORE_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: localSigningProperties.getProperty('storePassword'),
+    keyAlias: findProperty('MYAPP_UPLOAD_KEY_ALIAS') ?: findProperty('android.injected.signing.key.alias') ?: System.getenv('ANDROID_RELEASE_KEY_ALIAS') ?: System.getenv('ANDROID_KEY_ALIAS') ?: localSigningProperties.getProperty('keyAlias'),
+    keyPassword: findProperty('MYAPP_UPLOAD_KEY_PASSWORD') ?: findProperty('android.injected.signing.key.password') ?: System.getenv('ANDROID_RELEASE_KEY_PASSWORD') ?: System.getenv('ANDROID_KEY_PASSWORD') ?: localSigningProperties.getProperty('keyPassword'),
 ]
 def releaseSigningStoreFile = releaseSigningProperties.storeFile
     ? new File(releaseSigningProperties.storeFile.toString())
