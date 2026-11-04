@@ -5,6 +5,10 @@ import {
   mapInternalErrorToUserFacing,
   type UserFacingError,
 } from '../../types/voiceSessionState';
+
+import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
+import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+
 function resolveSpeechEngine(): any {
   try {
      
@@ -35,7 +39,6 @@ function resolveTtsEngine(): any {
     };
   }
 }
-import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 function isAudioFeedbackEnabled(): boolean {
   try {
      
@@ -68,6 +71,10 @@ export class VoiceSessionController {
   private attentionTimer?: ReturnType<typeof setTimeout>;
   private endpointingTimer?: ReturnType<typeof setTimeout>;
   private lastTranscriptLength = 0;
+  
+  // Hybrid STT Engine for advanced quality
+  private hybridSTT: HybridSTTEngine;
+  private useHybridSTT = false; // Feature flag
 
   static getInstance(): VoiceSessionController {
     if (!this.instance) {
@@ -79,6 +86,17 @@ export class VoiceSessionController {
   private constructor() {
     this.attachCallbacks();
     this.tts.beginStreamingSpeech?.();
+    
+    // Initialize Hybrid STT Engine
+    this.hybridSTT = new HybridSTTEngine({
+      sampleRate: 16000,
+      enablePreprocessing: true,
+      enableEnsemble: true,
+      enableAccentAdaptation: true,
+      enableSpeedAdaptation: true,
+      enableContextAwareness: true,
+      enableNoiseReduction: false, // Enable after learning noise profile
+    });
   }
 
   private attachCallbacks(): void {
@@ -515,5 +533,65 @@ export class VoiceSessionController {
       } catch {}
       this.activeRequestController = null;
     }
+  }
+
+  /**
+   * Enable/disable Hybrid STT Engine (feature flag)
+   */
+  setHybridSTTEnabled(enabled: boolean): void {
+    this.useHybridSTT = enabled;
+  }
+
+  /**
+   * Get Hybrid STT Engine instance for advanced configuration
+   */
+  getHybridSTT(): HybridSTTEngine {
+    return this.hybridSTT;
+  }
+
+  /**
+   * Process audio through Hybrid STT Engine
+   * This can be called for batch processing or when using custom audio pipeline
+   */
+  async processAudioWithHybridSTT(
+    audioChunk: Float32Array,
+    language?: string
+  ): Promise<TranscriptionResult> {
+    const history = this.hybridSTT.getConfig().enableContextAwareness
+      ? useVoiceSessionStore.getState().conversationHistory?.slice(-10) || []
+      : [];
+
+    const now = new Date();
+    const hour = now.getHours();
+    let timeOfDay: 'morning' | 'afternoon' | 'evening' | 'night';
+    if (hour < 12) timeOfDay = 'morning';
+    else if (hour < 17) timeOfDay = 'afternoon';
+    else if (hour < 21) timeOfDay = 'evening';
+    else timeOfDay = 'night';
+
+    return await this.hybridSTT.transcribe({
+      audioChunk,
+      context: {
+        history,
+        timeOfDay,
+        audioHistoryDuration: 0,
+      },
+      userProfile: this.hybridSTT.exportUserProfile(),
+      language,
+    });
+  }
+
+  /**
+   * Start noise profile learning (call during app initialization)
+   */
+  startNoiseProfileLearning(): void {
+    this.hybridSTT.startNoiseProfileLearning();
+  }
+
+  /**
+   * Finalize noise profile and enable noise reduction
+   */
+  finalizeNoiseProfile(): void {
+    this.hybridSTT.finalizeNoiseProfile();
   }
 }
