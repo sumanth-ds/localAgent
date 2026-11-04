@@ -57,18 +57,17 @@ export const LiveTranscriptionCard: React.FC<LiveTranscriptionCardProps> = ({
     <View style={styles.container}>
       {/* 1. User Live Speech Bubble */}
       {hasUserTranscript && (
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
-              borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.07)',
-            },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <AppIcon name="mic" size={14} color={theme.accentPrimary} />
-            <Text style={[styles.cardHeaderLabel, { color: theme.textSecondary }]}>
+        <View style={styles.ambientSection}>
+          <View
+            style={[
+              styles.ambientPill,
+              {
+                backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
+              },
+            ]}
+          >
+            <AppIcon name="mic" size={12} color={theme.accentPrimary} />
+            <Text style={[styles.ambientPillText, { color: theme.textSecondary }]}>
               You
             </Text>
           </View>
@@ -82,17 +81,22 @@ export const LiveTranscriptionCard: React.FC<LiveTranscriptionCardProps> = ({
       {hasSpokenSentence && (
         <Animated.View
           style={[
-            styles.card,
+            styles.ambientSection,
             {
-              backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
-              borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
               opacity: fadeAnim,
             },
           ]}
         >
-          <View style={styles.cardHeader}>
-            <AppIcon name="sparkles" size={14} color={theme.accentSecondary} />
-            <Text style={[styles.cardHeaderLabel, { color: theme.accentSecondary }]}>
+          <View
+            style={[
+              styles.ambientPill,
+              {
+                backgroundColor: theme.isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(99, 102, 241, 0.08)',
+              },
+            ]}
+          >
+            <AppIcon name="sparkles" size={12} color={theme.accentSecondary} />
+            <Text style={[styles.ambientPillText, { color: theme.accentSecondary }]}>
               Assistant
             </Text>
           </View>
@@ -131,45 +135,46 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     alignItems: 'center',
-    minHeight: 110,
+    minHeight: 100,
     justifyContent: 'center',
-    marginVertical: 10,
+    paddingHorizontal: 16,
+    marginVertical: 12,
   },
-  card: {
+  ambientSection: {
     width: '100%',
-    maxWidth: 420,
-    borderRadius: 22,
-    borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 3,
+    maxWidth: 480,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
-  cardHeader: {
+  ambientPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
-    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    marginBottom: 10,
+    gap: 5,
   },
-  cardHeaderLabel: {
-    fontSize: 12,
+  ambientPillText: {
+    fontSize: 11,
     fontWeight: '600',
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   transcriptionText: {
-    fontSize: 17,
-    lineHeight: 25,
-    fontWeight: '500',
+    fontSize: 18,
+    lineHeight: 26,
+    fontWeight: '400',
+    textAlign: 'center',
+    letterSpacing: -0.2,
   },
   sentenceText: {
-    fontSize: 19,
-    lineHeight: 27,
-    fontWeight: '600',
-    letterSpacing: -0.2,
+    fontSize: 20,
+    lineHeight: 28,
+    fontWeight: '500',
+    textAlign: 'center',
+    letterSpacing: -0.3,
   },
   errorCard: {
     alignItems: 'center',
