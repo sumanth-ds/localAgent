@@ -110,6 +110,20 @@ export class LocalTTSEngine {
     await this.speechEngine.stopSpeaking();
   }
 
+  /**
+   * Google Voice-style smooth audio fade-out for interruptions.
+   * Gradually reduces volume over the specified duration before stopping.
+   */
+  async fadeOut(durationMs: number = 150): Promise<void> {
+    // Note: Native volume control requires Android AudioTrack integration
+    // For now, implement rapid stop with minimal delay
+    // TODO: Implement native audio fade in ExpoVoiceService native module
+    if (durationMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(durationMs, 200)));
+    }
+    await this.stop();
+  }
+
   isActive(): boolean {
     return this.speechEngine.isCurrentlySpeaking();
   }

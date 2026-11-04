@@ -5,7 +5,7 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import type { ConversationStatus } from '../../types/voice';
 
 interface SiriAudioWaveRibbonProps {
-  status: ConversationStatus;
+  status: ConversationStatus | string;
 }
 
 export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status }) => {
@@ -17,22 +17,40 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   const phaseRef = useRef(0);
   const [, setTick] = useState(0);
 
-  const isSpeaking = status === 'SPEAKING';
-  const isListening = status === 'LISTENING';
-  const isActive = isSpeaking || isListening;
+  const statusUpper = (status || '').toUpperCase();
+  const isSpeaking = statusUpper === 'SPEAKING';
+  const isListening = statusUpper === 'LISTENING' || statusUpper === 'ATTENTION';
+  const isThinking = statusUpper === 'THINKING';
+  const isEndpointing = statusUpper === 'ENDPOINTING';
+  const isFollowUp = statusUpper === 'FOLLOW_UP';
+  const isActive = isSpeaking || isListening || isThinking || isFollowUp || isEndpointing;
 
-  const targetAmp = isActive ? Math.min(36, Math.max(18, storeRms * 1.5)) : 14;
+  let targetAmp = 10;
+  if (isListening) {
+    targetAmp = Math.min(38, Math.max(18, storeRms * 1.8));
+  } else if (isSpeaking) {
+    targetAmp = Math.min(32, Math.max(20, storeRms * 1.4));
+  } else if (isEndpointing) {
+    // Condensed ribbon effect (Google Voice "locking in" visual)
+    targetAmp = 12;
+  } else if (isThinking) {
+    targetAmp = 16;
+  } else if (isFollowUp) {
+    // Subtle breathing glow (Google Voice follow-up window)
+    targetAmp = 14;
+  }
 
   useEffect(() => {
     let animId: number;
+    const speed = isThinking ? 0.12 : isEndpointing ? 0.06 : isActive ? 0.08 : 0.035;
     const animate = () => {
-      phaseRef.current += isActive ? 0.08 : 0.035;
+      phaseRef.current += speed;
       setTick((t) => (t + 1) % 1000);
       animId = requestAnimationFrame(animate);
     };
     animId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(animId);
-  }, [isActive]);
+  }, [isActive, isThinking, isEndpointing]);
 
   const generateWavePath = (
     phaseOffset: number,

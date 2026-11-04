@@ -5,11 +5,18 @@
 
 export type VoiceState =
   | { status: 'idle' }
+  | { status: 'attention'; sessionId: string }
   | {
       status: 'listening';
       sessionId: string;
       transcript: string;
       isFinal: boolean;
+    }
+  | {
+      status: 'endpointing';
+      sessionId: string;
+      transcript: string;
+      endpointDetectedAt: number;
     }
   | {
       status: 'thinking';
@@ -22,6 +29,12 @@ export type VoiceState =
       sessionId: string;
       responseText: string;
       requestId: string;
+      ttsStartedAt: number;
+    }
+  | {
+      status: 'follow_up';
+      sessionId: string;
+      expiresAt: number;
     }
   | {
       status: 'interrupted';
@@ -38,11 +51,16 @@ export type VoiceState =
     };
 
 export type VoiceEvent =
+  | { type: 'ATTENTION'; sessionId: string }
   | { type: 'START_SESSION'; sessionId: string }
   | { type: 'PARTIAL_TRANSCRIPT'; text: string }
+  | { type: 'ENDPOINT_DETECTED'; text: string }
+  | { type: 'SPEECH_RESUMED' }
   | { type: 'FINAL_TRANSCRIPT'; text: string; requestId: string }
   | { type: 'RESPONSE_READY'; text: string; requestId: string }
   | { type: 'PLAYBACK_FINISHED'; continueConversation: boolean }
+  | { type: 'FOLLOW_UP_SPEECH_DETECTED'; text: string }
+  | { type: 'FOLLOW_UP_TIMEOUT' }
   | {
       type: 'INTERRUPTED';
       reason: 'user_speech' | 'user_action' | 'system';
@@ -62,6 +80,12 @@ export type VoiceEvent =
  */
 export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
   switch (event.type) {
+    case 'ATTENTION':
+      return {
+        status: 'attention',
+        sessionId: event.sessionId,
+      };
+
     case 'START_SESSION':
       return {
         status: 'listening',
@@ -71,15 +95,34 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
       };
 
     case 'PARTIAL_TRANSCRIPT':
-      if (state.status !== 'listening') return state;
+      if (state.status !== 'listening' && state.status !== 'follow_up' && state.status !== 'attention') return state;
       return {
-        ...state,
+        status: 'listening',
+        sessionId: state.sessionId,
         transcript: event.text,
         isFinal: false,
       };
 
-    case 'FINAL_TRANSCRIPT':
+    case 'ENDPOINT_DETECTED':
       if (state.status !== 'listening') return state;
+      return {
+        status: 'endpointing',
+        sessionId: state.sessionId,
+        transcript: event.text,
+        endpointDetectedAt: Date.now(),
+      };
+
+    case 'SPEECH_RESUMED':
+      if (state.status !== 'endpointing') return state;
+      return {
+        status: 'listening',
+        sessionId: state.sessionId,
+        transcript: state.transcript,
+        isFinal: false,
+      };
+
+    case 'FINAL_TRANSCRIPT':
+      if (state.status !== 'listening' && state.status !== 'endpointing' && state.status !== 'follow_up' && state.status !== 'attention') return state;
       return {
         status: 'thinking',
         sessionId: state.sessionId,
@@ -94,18 +137,31 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
         sessionId: state.sessionId,
         responseText: event.text,
         requestId: event.requestId,
+        ttsStartedAt: Date.now(),
       };
 
     case 'PLAYBACK_FINISHED':
       if (state.status !== 'speaking') return state;
       return event.continueConversation
         ? {
-            status: 'listening',
+            status: 'follow_up',
             sessionId: state.sessionId,
-            transcript: '',
-            isFinal: false,
+            expiresAt: Date.now() + 4500, // 4.5 second grace window
           }
         : { status: 'idle' };
+
+    case 'FOLLOW_UP_SPEECH_DETECTED':
+      if (state.status !== 'follow_up') return state;
+      return {
+        status: 'listening',
+        sessionId: state.sessionId,
+        transcript: event.text,
+        isFinal: false,
+      };
+
+    case 'FOLLOW_UP_TIMEOUT':
+      if (state.status !== 'follow_up') return state;
+      return { status: 'idle' };
 
     case 'INTERRUPTED':
       if (state.status !== 'speaking' && state.status !== 'thinking') {
@@ -164,9 +220,17 @@ export const statePresentation = {
     label: 'Tap to talk',
     animation: 'idle',
   },
+  attention: {
+    label: 'Listening…',
+    animation: 'attention',
+  },
   listening: {
     label: 'Listening…',
     animation: 'listening',
+  },
+  endpointing: {
+    label: 'Got it…',
+    animation: 'endpointing',
   },
   thinking: {
     label: 'Thinking…',
@@ -175,6 +239,10 @@ export const statePresentation = {
   speaking: {
     label: 'Speaking…',
     animation: 'speaking',
+  },
+  follow_up: {
+    label: '', // Silent continuity - no label
+    animation: 'follow_up',
   },
   interrupted: {
     label: 'Listening to you…',

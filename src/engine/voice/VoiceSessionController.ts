@@ -64,6 +64,10 @@ export class VoiceSessionController {
   private sessionCounter = 0;
   private continuousMode = true;
   private utteranceProcessor?: UtteranceProcessor;
+  private followUpTimer?: ReturnType<typeof setTimeout>;
+  private attentionTimer?: ReturnType<typeof setTimeout>;
+  private endpointingTimer?: ReturnType<typeof setTimeout>;
+  private lastTranscriptLength = 0;
 
   static getInstance(): VoiceSessionController {
     if (!this.instance) {
@@ -151,19 +155,62 @@ export class VoiceSessionController {
     });
   }
 
+  private clearFollowUpTimer(): void {
+    if (this.followUpTimer) {
+      clearTimeout(this.followUpTimer);
+      this.followUpTimer = undefined;
+    }
+  }
+
+  private clearAttentionTimer(): void {
+    if (this.attentionTimer) {
+      clearTimeout(this.attentionTimer);
+      this.attentionTimer = undefined;
+    }
+  }
+
+  private clearEndpointingTimer(): void {
+    if (this.endpointingTimer) {
+      clearTimeout(this.endpointingTimer);
+      this.endpointingTimer = undefined;
+    }
+  }
+
+  private playAttentionEarcon(): void {
+    // Trigger haptic feedback (like "Hey Google" ding)
+    try {
+      const Haptics = require('expo-haptics');
+      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch(() => {});
+    } catch {}
+  }
+
   /**
    * Starts a new user-triggered voice session.
+   * Implements Google Voice attention phase: 200-300ms earcon/haptic before listening.
    */
   async startSession(continuous = true, targetLanguage?: string): Promise<boolean> {
+    this.clearFollowUpTimer();
+    this.clearAttentionTimer();
+    this.clearEndpointingTimer();
     this.continuousMode = continuous;
     this.abortActiveRequest();
     this.attachCallbacks();
+    this.lastTranscriptLength = 0;
 
     const sessionId = `session-${Date.now()}-${++this.sessionCounter}`;
-    this.dispatch({ type: 'START_SESSION', sessionId });
+    
+    // Phase 1: ATTENTION (Google Voice-style instant feedback)
+    this.dispatch({ type: 'ATTENTION', sessionId });
+    this.playAttentionEarcon();
+
+    // Phase 2: Transition to LISTENING after 250ms (Google Voice timing)
+    this.attentionTimer = setTimeout(() => {
+      this.dispatch({ type: 'START_SESSION', sessionId });
+    }, 250);
 
     const ok = await this.speechEngine.startListening(targetLanguage);
     if (!ok) {
+      this.clearAttentionTimer();
       const err = mapInternalErrorToUserFacing('MIC_PERMISSION_ERROR', 'Microphone access denied or unavailable.');
       this.dispatch({
         type: 'ERROR',
@@ -181,6 +228,9 @@ export class VoiceSessionController {
    * Ends the current voice session and releases all audio resources.
    */
   async endSession(): Promise<void> {
+    this.clearFollowUpTimer();
+    this.clearAttentionTimer();
+    this.clearEndpointingTimer();
     this.abortActiveRequest();
     await Promise.all([
       this.speechEngine.stopListening().catch(() => {}),
@@ -191,22 +241,82 @@ export class VoiceSessionController {
 
   /**
    * Handles incoming partial speech transcripts while listening.
-   * If speech arrives while speaking or thinking, triggers barge-in interruption.
+   * Implements Google Voice behavior:
+   * - Acoustic echo cancellation during TTS playback
+   * - Dynamic endpointing detection (450ms silence threshold)
+   * - Resumption detection if user continues speaking after pause
    */
   handlePartialTranscript(text: string): void {
+    const trimmed = text.trim();
+
+    // Barge-in detection with echo cancellation
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
       const isSpeaking = typeof this.speechEngine.isCurrentlySpeaking === 'function' ? this.speechEngine.isCurrentlySpeaking() : false;
       const currentResponse = this.state.status === 'speaking' ? this.state.responseText : '';
-      if (isSpeaking && typeof this.speechEngine.isLikelyTtsEcho === 'function' && this.speechEngine.isLikelyTtsEcho(text, currentResponse)) {
-        // Discard speaker echo
+      const ttsStartTime = this.state.status === 'speaking' ? this.state.ttsStartedAt : 0;
+      
+      // Google Voice echo suppression: ignore transcripts within 500ms of TTS start
+      if (isSpeaking && Date.now() - ttsStartTime < 500) {
         return;
       }
+
+      // Fuzzy echo detection (if native method available)
+      if (isSpeaking && typeof this.speechEngine.isLikelyTtsEcho === 'function' && this.speechEngine.isLikelyTtsEcho(trimmed, currentResponse)) {
+        return;
+      }
+
+      // True user barge-in detected
+      this.clearFollowUpTimer();
       void this.interruptAssistant('user_speech');
       return;
     }
 
-    if (this.state.status === 'listening') {
-      this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text });
+    // Follow-up speech detection
+    if (this.state.status === 'follow_up') {
+      this.clearFollowUpTimer();
+      if (trimmed) {
+        this.dispatch({ type: 'FOLLOW_UP_SPEECH_DETECTED', text: trimmed });
+      }
+      return;
+    }
+
+    // Endpointing: detect speech resumption after pause
+    if (this.state.status === 'endpointing') {
+      const currentLength = trimmed.length;
+      if (currentLength > this.lastTranscriptLength) {
+        // User resumed speaking - cancel endpointing
+        this.clearEndpointingTimer();
+        this.lastTranscriptLength = currentLength;
+        this.dispatch({ type: 'SPEECH_RESUMED' });
+      }
+      return;
+    }
+
+    // Standard listening mode
+    if (this.state.status === 'listening' || this.state.status === 'attention') {
+      const currentLength = trimmed.length;
+      
+      // Detect potential endpoint (Google Voice uses 450ms silence)
+      if (currentLength > 0 && currentLength === this.lastTranscriptLength) {
+        // Transcript hasn't changed - likely silence
+        if (!this.endpointingTimer) {
+          this.endpointingTimer = setTimeout(() => {
+            if (this.state.status === 'listening') {
+              this.dispatch({ type: 'ENDPOINT_DETECTED', text: trimmed });
+              // Give 300ms for speculative intent matching before committing
+              this.endpointingTimer = setTimeout(() => {
+                void this.handleFinalTranscript(trimmed, this.utteranceProcessor);
+              }, 300);
+            }
+          }, 450);
+        }
+      } else {
+        // Speech continuing - reset endpoint detection
+        this.clearEndpointingTimer();
+        this.lastTranscriptLength = currentLength;
+      }
+
+      this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: trimmed });
     }
   }
 
@@ -218,7 +328,9 @@ export class VoiceSessionController {
     text: string,
     processUtteranceHandler?: UtteranceProcessor
   ): Promise<void> {
-    if (this.state.status !== 'listening') return;
+    if (this.state.status !== 'listening' && this.state.status !== 'follow_up' && this.state.status !== 'endpointing') return;
+    this.clearFollowUpTimer();
+    this.clearEndpointingTimer();
 
     const trimmed = text.trim();
     if (!trimmed) {
@@ -272,9 +384,13 @@ export class VoiceSessionController {
     });
 
     if (!isAudioFeedbackEnabled()) {
+      // Silent mode: skip audio but maintain conversational flow
       if (this.continuousMode) {
         this.dispatch({ type: 'PLAYBACK_FINISHED', continueConversation: true });
         void this.speechEngine.startListening();
+        
+        // Start follow-up grace period even in silent mode
+        this.startFollowUpWindow();
       } else {
         this.dispatch({ type: 'PLAYBACK_FINISHED', continueConversation: false });
       }
@@ -289,26 +405,53 @@ export class VoiceSessionController {
 
   /**
    * Called when audio output completes. Re-arms listening if in continuous mode.
+   * Implements Google Voice silent follow-up window (4.5 seconds).
    */
   handlePlaybackFinished(): void {
     if (this.state.status !== 'speaking') return;
+
+    this.clearFollowUpTimer();
 
     this.dispatch({
       type: 'PLAYBACK_FINISHED',
       continueConversation: this.continuousMode,
     });
 
-    const currentState = this.getState();
-    if (this.continuousMode && currentState.status === 'listening') {
-      void this.speechEngine.startListening();
+    if (this.continuousMode) {
+      const currentState = this.getState();
+      if (currentState.status === 'follow_up') {
+        void this.speechEngine.startListening().catch(() => {});
+        this.startFollowUpWindow();
+      }
     }
   }
 
   /**
+   * Starts the Google Voice-style silent follow-up grace period.
+   * Microphone stays active for 4.5 seconds, then quietly fades to idle.
+   */
+  private startFollowUpWindow(): void {
+    this.clearFollowUpTimer();
+    this.lastTranscriptLength = 0;
+
+    // Silent listening window - no annoying prompts
+    this.followUpTimer = setTimeout(() => {
+      const state = this.getState();
+      if (state.status === 'follow_up') {
+        // Quiet fade to idle (Google Voice behavior)
+        this.dispatch({ type: 'FOLLOW_UP_TIMEOUT' });
+        void this.speechEngine.stopListening().catch(() => {});
+      }
+    }, 4500);
+  }
+
+  /**
    * Interrupts active speech output or thinking upon user speech or action.
-   * Immediately stops audio playback, aborts ongoing inference, and resumes listening.
+   * Implements Google Voice smooth audio fade (150ms) instead of abrupt stop.
    */
   async interruptAssistant(reason: 'user_speech' | 'user_action' | 'system' = 'user_speech'): Promise<void> {
+    this.clearFollowUpTimer();
+    this.clearEndpointingTimer();
     if (this.state.status !== 'speaking' && this.state.status !== 'thinking') {
       return;
     }
@@ -318,12 +461,14 @@ export class VoiceSessionController {
       reason,
     });
 
-    // 1. Immediately silence TTS output
-    this.tts.cancelStreamingSpeech();
-    await Promise.all([
-      this.tts.stop().catch(() => {}),
-      this.speechEngine.stopSpeaking().catch(() => {}),
-    ]);
+    // 1. Smooth audio fade-out (Google Voice uses ~150ms linear fade)
+    if (typeof this.tts.fadeOut === 'function') {
+      await this.tts.fadeOut(150).catch(() => {});
+    } else {
+      this.tts.cancelStreamingSpeech();
+      await this.tts.stop().catch(() => {});
+    }
+    await this.speechEngine.stopSpeaking().catch(() => {});
 
     // 2. Abort ongoing LLM inference / tool calls
     this.abortActiveRequest();

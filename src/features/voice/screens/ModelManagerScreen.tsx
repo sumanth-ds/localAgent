@@ -460,21 +460,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                   {/* Model Header */}
                   <View style={styles.modelHeader}>
                     <View style={styles.modelInfo}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.modelName, { color: theme.textPrimary }]}>
-                          {model.displayName}
-                        </Text>
-                        {isActive ? (
-                          <View
-                            style={[
-                              styles.activeChip,
-                              { backgroundColor: theme.accentPrimary },
-                            ]}
-                          >
-                            <Text style={styles.activeChipText}>ACTIVE</Text>
-                          </View>
-                        ) : null}
-                      </View>
+                      <Text style={[styles.modelName, { color: theme.textPrimary }]}>
+                        {model.displayName}
+                      </Text>
                       <Text style={[styles.modelMeta, { color: theme.textMuted }]}>
                         {formatBytes(model.sizeBytes)} · {model.architecture} ({model.quantization}) · {model.languages.join(', ')}
                       </Text>
@@ -485,7 +473,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                       style={[
                         styles.stateBadge,
                         {
-                          backgroundColor: isInstalled
+                          backgroundColor: isActive
+                            ? `${theme.accentPrimary}22`
+                            : isInstalled
                             ? 'rgba(34,197,94,0.12)'
                             : isDownloading
                             ? 'rgba(245,158,11,0.12)'
@@ -497,7 +487,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                         style={[
                           styles.stateBadgeText,
                           {
-                            color: isInstalled
+                            color: isActive
+                              ? theme.accentPrimary
+                              : isInstalled
                               ? '#22c55e'
                               : isDownloading
                               ? '#f59e0b'
@@ -505,7 +497,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                           },
                         ]}
                       >
-                        {isInstalled
+                        {isActive
+                          ? 'Active ✓'
+                          : isInstalled
                           ? 'Installed ✓'
                           : isDownloading
                           ? `Downloading ${progress}%`

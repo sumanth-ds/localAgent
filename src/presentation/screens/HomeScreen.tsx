@@ -30,6 +30,7 @@ import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens
 import { useSpeechPreferencesStore } from '../../state/useSpeechPreferencesStore';
 import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
 import { ModelManagerScreen } from '../../features/voice/screens/ModelManagerScreen';
+import * as Haptics from 'expo-haptics';
 
 const orchestrator = new AIOrchestrator();
 
@@ -158,7 +159,11 @@ export const HomeScreen: React.FC<{
   }, [assistantInvocationKey, assistantTranscript, onAssistantInvocationHandled, controller, preferences.language]);
 
   const handleMicToggle = useCallback(async () => {
-    if (voiceState.status === 'listening') {
+    try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch {}
+
+    if (voiceState.status === 'listening' || voiceState.status === 'follow_up') {
       await controller.endSession();
     } else if (voiceState.status === 'speaking' || voiceState.status === 'thinking') {
       await controller.interruptAssistant('user_action');
@@ -457,7 +462,7 @@ export const HomeScreen: React.FC<{
         activeOpacity={0.9}
         accessibilityLabel={status === 'LISTENING' ? 'Stop listening' : 'Start talking'}
       >
-        <SiriAudioWaveRibbon status={status} />
+        <SiriAudioWaveRibbon status={voiceState.status || status} />
       </TouchableOpacity>
 
       <UndoSnackbar

@@ -29,7 +29,9 @@ const mapVoiceStateToStatus = (vs: VoiceState): ConversationStatus => {
   switch (vs.status) {
     case 'idle':
       return 'IDLE';
+    case 'attention':
     case 'listening':
+    case 'follow_up':
       return 'LISTENING';
     case 'thinking':
       return 'THINKING';
@@ -39,6 +41,8 @@ const mapVoiceStateToStatus = (vs: VoiceState): ConversationStatus => {
       return 'INTERRUPTED';
     case 'error':
       return 'ERROR';
+    default:
+      return 'IDLE';
   }
 };
 
