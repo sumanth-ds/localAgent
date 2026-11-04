@@ -1,14 +1,29 @@
 let PermissionsAndroid: any = null;
 let Platform: any = { OS: 'android' };
-try {
-   
-  const RN = require('react-native');
-  PermissionsAndroid = RN.PermissionsAndroid;
-  Platform = RN.Platform;
-} catch {
-  // Safe Node testing fallback
+const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
+if (!isNodeTestEnv) {
+  try {
+    const modName = 'react-native';
+    const RN = typeof require !== 'undefined' ? require(modName) : null;
+    if (RN) {
+      PermissionsAndroid = RN.PermissionsAndroid;
+      Platform = RN.Platform;
+    }
+  } catch {
+    // Safe Node testing fallback
+  }
 }
-import ExpoVoiceService, { eventEmitter } from '../../../modules/expo-voice-service/src';
+let ExpoVoiceService: any = null;
+let eventEmitter: any = null;
+if (!isNodeTestEnv) {
+  try {
+    const mod = require('../../../modules/expo-voice-service/src');
+    ExpoVoiceService = mod.default || mod;
+    eventEmitter = mod.eventEmitter;
+  } catch {
+    // Safe Node testing fallback
+  }
+}
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { SherpaSpeechEngine } from './SherpaSpeechEngine';

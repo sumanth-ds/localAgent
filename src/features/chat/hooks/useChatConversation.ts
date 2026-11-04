@@ -1,0 +1,225 @@
+import { useState, useCallback, useRef } from 'react';
+import { Vibration } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useConversationStore } from '../../../state/useConversationStore';
+import { useModelStore } from '../../../state/useModelStore';
+import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
+import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
+import { useAgentActionStore } from '../../../state/useAgentActionStore';
+import { AvailableModels, type ModelInfo } from '../../../constants/ModelCatalog';
+import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
+import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
+import type { SelectedDocumentState } from './useChatAttachments';
+import type { AgentActionPayload } from '../../../types/agentControl';
+import type { HardwareAccelerationType } from '../../../engine/ai/HardwareAccelerationDetector';
+
+const orchestrator = new AIOrchestrator();
+
+function formatInferenceBackend(backend: HardwareAccelerationType, backendName: string): string {
+  const deviceName = backendName.match(/\(([^)]+)\)/)?.[1];
+  return deviceName ? `${backend} · ${deviceName}` : backend;
+}
+
+function formatModelInfo(modelName: string, backend?: string): string {
+  if (!backend) return modelName;
+  return `${modelName} · ${backend}`;
+}
+
+export function useChatConversation(onScrollToBottom: (animated?: boolean) => void) {
+  const [isGenerating, setIsGenerating] = useState(false);
+  const lastVibrationTimeRef = useRef(0);
+
+  const addMessage = useConversationStore((s) => s.addMessage);
+  const updateStreamingMessage = useConversationStore((s) => s.updateStreamingMessage);
+  const finalizeStreamingMessage = useConversationStore((s) => s.finalizeStreamingMessage);
+  const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
+  const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
+
+  const triggerResponseWritingHaptic = useCallback(() => {
+    const now = Date.now();
+    if (now - lastVibrationTimeRef.current >= 90) {
+      lastVibrationTimeRef.current = now;
+      try {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
+          Vibration.vibrate(15);
+        });
+      } catch {
+        Vibration.vibrate(15);
+      }
+    }
+  }, []);
+
+  const sendMessage = useCallback(
+    async (
+      rawPrompt: string,
+      selectedDocument: SelectedDocumentState | null,
+      options?: { fromVoice?: boolean; textOverride?: boolean }
+    ) => {
+      const typedPrompt = rawPrompt.trim();
+      const attachment = selectedDocument?.attachment;
+      const attachmentContext = selectedDocument
+        ? selectedDocument.content
+          ? `\n\nExtracted text from ${attachment?.originalName}:\n${selectedDocument.content}`
+          : `\n\nThe file "${attachment?.originalName}" is attached. ${selectedDocument.processingError || 'Its contents could not be extracted on this device; do not claim to have analyzed the file.'}`
+        : '';
+      const prompt = selectedDocument
+        ? `${typedPrompt || 'Analyze the attached file'}${attachmentContext}`
+        : typedPrompt;
+
+      if (!prompt || isGenerating) return false;
+
+      // Preflight check: ensure active model is ready or fallback to installed model
+      const modelStore = useModelStore.getState();
+      let targetModelId = modelStore.activeModelId;
+      const downloader = new ModelDownloader();
+      let isReady = await downloader.isModelInstalled(targetModelId);
+
+      if (!isReady) {
+        for (const candidate of AvailableModels) {
+          if (await downloader.isModelInstalled(candidate.id)) {
+            console.log('[useChatConversation] Auto-switching to installed model candidate: ' + candidate.id);
+            modelStore.setActiveModel(candidate.id);
+            targetModelId = candidate.id;
+            isReady = true;
+            break;
+          }
+        }
+      }
+
+      if (!isReady) {
+        finalizeStreamingMessage(
+          'No AI model is installed on your device yet. Please open Settings → AI models to download a model to chat offline.',
+          undefined,
+          undefined,
+          true,
+          prompt
+        );
+        return false;
+      }
+
+      // 1. Add user message
+      addMessage({
+        sender: 'user',
+        text: typedPrompt || (attachment ? `Attached ${attachment.originalName}` : prompt),
+        attachments: attachment ? [{ ...attachment, status: 'attached' }] : undefined,
+      });
+
+      setIsGenerating(true);
+      onScrollToBottom(false);
+
+      // 2. Add assistant placeholder for streaming
+      addMessage({
+        sender: 'assistant',
+        text: '',
+        isStreaming: true,
+      });
+      onScrollToBottom(false);
+
+      const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
+      const inferenceCountBefore = useInferenceTelemetryStore.getState().totalInferenceCount;
+      useAgentActionStore.getState().setActiveAction(null);
+
+      try {
+        const reply = await orchestrator.processUtterance(
+          prompt,
+          false,
+          options?.fromVoice ?? false,
+          (token) => {
+            updateStreamingMessage(token);
+            triggerResponseWritingHaptic();
+          }
+        );
+
+        setTimeout(() => onScrollToBottom(true), 40);
+
+        const telemetry = useInferenceTelemetryStore.getState();
+        const activeModel = useModelStore.getState().activeModelId;
+        const modelInfo = AvailableModels.find((m: ModelInfo) => m.id === activeModel);
+        const modelName = modelInfo?.name || activeModel || 'AI Assistant';
+        const inferenceBackend =
+          telemetry.totalInferenceCount > inferenceCountBefore
+            ? formatInferenceBackend(telemetry.activeBackend, telemetry.backendName)
+            : undefined;
+        const modelLabel = formatModelInfo(modelName, inferenceBackend);
+        const allTools = useVoiceSessionStore.getState().recentToolInvocations;
+        const newTools = allTools.slice(toolsCountBefore);
+        const currentAction = useAgentActionStore.getState().activeAction;
+
+        if (reply.startsWith('Error:')) {
+          const errorMessage = reply.slice('Error:'.length).trim();
+          finalizeStreamingMessage(
+            errorMessage
+              ? `I couldn't generate a reply: ${errorMessage}`
+              : "I couldn't generate a reply. Check Model status in Settings and try again.",
+            undefined,
+            undefined,
+            true,
+            prompt,
+            inferenceBackend
+          );
+          return true;
+        }
+
+        finalizeStreamingMessage(
+          reply || 'Action completed offline.',
+          newTools.length > 0 ? newTools : undefined,
+          currentAction || undefined,
+          false,
+          undefined,
+          inferenceBackend,
+          modelLabel
+        );
+        return true;
+      } catch (err: any) {
+        console.warn('[useChatConversation] Message generation failed:', err);
+        const errorMessage = err instanceof Error ? err.message : 'Unknown inference error.';
+        finalizeStreamingMessage(
+          `I couldn't generate a reply: ${errorMessage}`,
+          undefined,
+          undefined,
+          true,
+          prompt,
+          useInferenceTelemetryStore.getState().totalInferenceCount > inferenceCountBefore
+            ? formatInferenceBackend(
+                useInferenceTelemetryStore.getState().activeBackend,
+                useInferenceTelemetryStore.getState().backendName
+              )
+            : undefined
+        );
+        return true;
+      } finally {
+        setIsGenerating(false);
+        onScrollToBottom(true);
+      }
+    },
+    [isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, triggerResponseWritingHaptic, onScrollToBottom]
+  );
+
+  const confirmMessageAction = useCallback(
+    async (messageId: string, action: AgentActionPayload) => {
+      const succeeded = await executePendingAction(action.id);
+      const result = useAgentActionStore.getState().activeAction;
+      useConversationStore.getState().updateMessageActionState(
+        messageId,
+        succeeded ? 'SUCCESS' : 'FAILED',
+        succeeded ? undefined : result?.errorMessage || 'Action execution failed.'
+      );
+    },
+    [executePendingAction]
+  );
+
+  const cancelMessageAction = useCallback(
+    (messageId: string, action: AgentActionPayload) => {
+      cancelPendingAction(action.id);
+      useConversationStore.getState().updateMessageActionState(messageId, 'FAILED', 'Action cancelled by user');
+    },
+    [cancelPendingAction]
+  );
+
+  return {
+    isGenerating,
+    sendMessage,
+    confirmMessageAction,
+    cancelMessageAction,
+  };
+}

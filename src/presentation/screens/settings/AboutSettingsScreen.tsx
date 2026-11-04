@@ -1,23 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View, StyleSheet, Platform } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, Text, View, StyleSheet } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
-import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
-import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
-import { useModelStore } from '../../../state/useModelStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { InferenceBenchmarkEngine } from '../../../engine/ai/InferenceBenchmarkEngine';
-import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
-import {
-  DeviceCapabilityService,
-  type DeviceHardwareProfile,
-} from '../../../engine/ai/DeviceCapabilityService';
-import {
-  HardwareAccelerationDetector,
-  type HardwareDetectionResult,
-} from '../../../engine/ai/HardwareAccelerationDetector';
-import { getGpuAvailabilityStatus } from '../../../engine/ai/GpuAvailabilityStatus';
+import { useAboutSettings } from '../../../features/settings';
 
 interface AboutSettingsScreenProps {
   onBack: () => void;
@@ -25,71 +12,86 @@ interface AboutSettingsScreenProps {
 
 export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
-  const { runtimeName, lastInferenceLatencyMs } = useLLMHealthStore();
-  const { activeBackend, backendName, lastTokensPerSecond, benchmarks, isBenchmarking } =
-    useInferenceTelemetryStore();
-  const { activeModelId } = useModelStore();
-  const [profile, setProfile] = useState<DeviceHardwareProfile>(() =>
-    DeviceCapabilityService.getHardwareProfile()
-  );
-  const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
-  const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
-
-  const runBenchmark = useCallback(async () => {
-    setBenchmarkError(null);
-    try {
-      const modelDownloader = new ModelDownloader();
-      const modelPath = await modelDownloader.resolveInstalledModelPath(activeModelId);
-      if (!modelPath) {
-        throw new Error('Download a local model before running a benchmark.');
-      }
-      await InferenceBenchmarkEngine.runFullBenchmark(modelPath);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setBenchmarkError(message);
-      console.warn('[AboutSettingsScreen] Backend benchmark failed:', error);
-    }
-  }, [activeModelId]);
-
-  useEffect(() => {
-    DeviceCapabilityService.fetchHardwareProfile().then(setProfile).catch(() => {});
-    HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
-  }, []);
-
-  const totalRamGb = profile.totalRamMb !== null ? (profile.totalRamMb / 1024).toFixed(1) : null;
-  const freeRamGb = profile.availableRamMb !== null ? (profile.availableRamMb / 1024).toFixed(1) : null;
-  const totalStorageGb = profile.storageTotalMb !== null ? Math.round(profile.storageTotalMb / 1024) : null;
-  const freeStorageGb = profile.storageAvailableMb !== null ? Math.round(profile.storageAvailableMb / 1024) : null;
-  
-  // Check GPU availability more accurately
-  const hasGpuBackend = hwInfo?.availableBackends?.some(b => b.type === 'GPU' && b.isAvailable) ?? false;
-  const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, hasGpuBackend || Boolean(hwInfo?.gpuDeviceName));
-  
-  const deviceDisplayName = profile.deviceModel
-    ? `${profile.deviceBrand ? `${profile.deviceBrand.toUpperCase()} ` : ''}${profile.deviceModel}`
-    : '-';
-  const hasNpu = hwInfo?.availableBackends.some((b) => b.type === 'NPU' && b.isAvailable);
+  const {
+    profile,
+    hwInfo,
+    runtimeName,
+    activeBackend,
+    backendName,
+    lastTokensPerSecond,
+    benchmarks,
+    isBenchmarking,
+    runBenchmark,
+    totalRamGb,
+    totalStorageGb,
+    hasGpuBackend,
+    gpuStatus,
+    deviceDisplayName,
+    hasNpu,
+    osDisplayName,
+  } = useAboutSettings();
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
         title="About"
-        subtitle="App information and device hardware specifications"
+        subtitle="App information, device hardware, and AI telemetry"
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <SettingsSection>
+        {/* Subgroup 1: Application Information */}
+        <SettingsSection title="Application">
           <SettingsRow
             icon="info"
             title="Private AI Assistant"
             value="100% Offline"
           />
           <SettingsRow
+            icon="shield"
+            title="Privacy Architecture"
+            value="Zero Cloud Egress"
+          />
+          <SettingsRow
+            icon="layers"
+            title="Release Version"
+            value="v1.0.0 (Release)"
+            last
+          />
+        </SettingsSection>
+
+        {/* Subgroup 2: Device & System Specifications */}
+        <SettingsSection title="Device & System">
+          <SettingsRow
             icon="info"
             title="Device Model"
             value={deviceDisplayName}
           />
+          <SettingsRow
+            icon="shield"
+            title="Operating System"
+            value={osDisplayName}
+          />
+          <SettingsRow
+            icon="database"
+            title="System RAM"
+            value={totalRamGb !== null ? `${totalRamGb} GB` : '-'}
+          />
+          <SettingsRow
+            icon="hard-drive"
+            title="Internal Storage"
+            value={totalStorageGb !== null ? `${totalStorageGb} GB` : '-'}
+          />
+          <SettingsRow
+            icon="sparkles"
+            title="Hardware Tier"
+            value={profile.recommendedHardwareTier ? `${profile.recommendedHardwareTier} Tier` : '-'}
+            last
+          />
+        </SettingsSection>
+
+        {/* Subgroup 3: Processor & Hardware Acceleration */}
+        <SettingsSection title="Hardware Acceleration">
           <SettingsRow
             icon="cpu"
             title="Processor / SoC"
@@ -103,52 +105,38 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
           {hwInfo?.physicalGpuName && !hasGpuBackend && (
             <SettingsRow
               icon="info"
-              title="GPU Backend Help"
-              value="Learn more"
-              onPress={() => {
-                // Will be connected later
-                console.log('Open GPU help screen');
-              }}
+              title="GPU Acceleration Status"
+              value={gpuStatus.label}
             />
           )}
           <SettingsRow
             icon="activity"
             title="NPU Subsystem"
-            value={hasNpu ? 'Detected' : '-'}
+            value={hasNpu ? 'Detected (Hexagon HTP)' : 'Not detected'}
+            last
           />
-          <SettingsRow
-            icon="database"
-            title="System RAM"
-            value={totalRamGb !== null ? `${totalRamGb} GB` : '-'}
-          />
-          <SettingsRow
-            icon="hard-drive"
-            title="Internal Storage"
-            value={totalStorageGb !== null ? `${totalStorageGb} GB` : '-'}
-          />
-          <SettingsRow
-            icon="shield"
-            title="Operating System"
-            value={profile.osVersion ? (Platform.OS === 'android' ? `Android ${profile.osVersion}` : profile.osVersion) : '-'}
-          />
-          <SettingsRow
-            icon="sparkles"
-            title="Hardware Tier"
-            value={profile.recommendedHardwareTier ? `${profile.recommendedHardwareTier} Tier` : '-'}
-          />
+        </SettingsSection>
+
+        {/* Subgroup 4: Inference Engine & Benchmarking */}
+        <SettingsSection title="AI Inference Telemetry">
           <SettingsRow
             icon="zap"
-            title="Active acceleration"
+            title="Active Acceleration"
             value={backendName || activeBackend}
           />
           <SettingsRow
+            icon="cpu"
+            title="Inference Runtime"
+            value={runtimeName || 'Local GGUF'}
+          />
+          <SettingsRow
             icon="activity"
-            title="Inference speed & latency"
+            title="Speed & Latency"
             value={lastTokensPerSecond ? `${lastTokensPerSecond} tok/s` : 'Ready'}
           />
           <SettingsRow
             icon="zap"
-            title={isBenchmarking ? 'Measuring backends…' : 'Benchmark backends'}
+            title={isBenchmarking ? 'Measuring backends…' : 'Benchmark Backends'}
             onPress={isBenchmarking ? undefined : runBenchmark}
             right={
               isBenchmarking ? (

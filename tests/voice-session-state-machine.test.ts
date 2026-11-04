@@ -124,12 +124,13 @@ describe('Kyvanta Single Voice-Session State Machine', () => {
       assert.equal(statePresentation[next.status].animation, 'speaking');
     });
 
-    it('transitions speaking -> PLAYBACK_FINISHED -> listening when continuousConversation is true', () => {
+    it('transitions speaking -> PLAYBACK_FINISHED -> follow_up when continuousConversation is true', () => {
       const state: VoiceState = {
         status: 'speaking',
         sessionId: 'session-100',
         responseText: 'Flashlight is turned on.',
         requestId: 'req-200',
+        ttsStartedAt: Date.now(),
       };
 
       const next = voiceReducer(state, {
@@ -137,11 +138,10 @@ describe('Kyvanta Single Voice-Session State Machine', () => {
         continueConversation: true,
       });
 
-      assert.equal(next.status, 'listening');
-      if (next.status === 'listening') {
+      assert.equal(next.status, 'follow_up');
+      if (next.status === 'follow_up') {
         assert.equal(next.sessionId, 'session-100');
-        assert.equal(next.transcript, '');
-        assert.equal(next.isFinal, false);
+        assert.ok(next.expiresAt > Date.now());
       }
     });
 

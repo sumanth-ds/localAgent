@@ -1,0 +1,15 @@
+globalThis.__DEV__ = false;
+global.__DEV__ = false;
+process.env.EXPO_OS = 'android';
+
+const path = require('path');
+require('./setup.ts');
+
+const Module = require('module');
+const orig = Module.prototype.require;
+Module.prototype.require = function(id) {
+  if (id === 'react-native') {
+    return require(path.resolve(__dirname, 'react-native.ts'));
+  }
+  return orig.apply(this, arguments);
+};

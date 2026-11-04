@@ -3,6 +3,9 @@ package com.localagent
 import android.os.Build
 import android.os.Bundle
 import android.content.Intent
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -31,6 +34,18 @@ class MainActivity : ReactActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
+    }
+
+    // Android 15+ enforces edge-to-edge rendering, which prevents default window resizing
+    // on soft keyboard opening. Apply WindowInsets to the root content view to resize it cleanly above the IME.
+    findViewById<View>(android.R.id.content)?.let { contentView ->
+      ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, insets ->
+        val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
+        val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+        val bottomPadding = if (isImeVisible) imeInsets.bottom else 0
+        view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottomPadding)
+        insets
+      }
     }
   }
 

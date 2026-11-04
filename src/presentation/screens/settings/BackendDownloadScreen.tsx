@@ -1,280 +1,33 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { AppIcon } from '../../components/AppIcon';
-import { useTheme } from '../../../constants/DesignTokens';
-import { CustomPopupModal, type PopupAction } from '../../components/CustomPopupModal';
-import { restartApp } from '../../../utils/AppRestartService';
-import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
-import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
-import { TouchableOpacity } from 'react-native';
-import { sendDownloadCompleteNotification } from '../../../utils/DownloadNotificationService';
-import {
-  HardwareAccelerationDetector,
-  type HardwareDetectionResult,
-} from '../../../engine/ai/HardwareAccelerationDetector';
-import {
-  BackendDownloadManager,
-  type BackendType,
-  type BackendDownloadProgress,
-} from '../../../engine/ai/BackendDownloadManager';
+import { AppIcon, CustomPopupModal } from '../../../shared/ui';
+import { useHardwareBackends } from '../../../features/settings';
 
 interface BackendDownloadScreenProps {
   onBack: () => void;
 }
 
-interface PopupModalConfig {
-  visible: boolean;
-  title: string;
-  message?: string;
-  icon?: 'alert' | 'check' | 'trash' | 'info' | 'zap';
-  iconColor?: string;
-  actions: PopupAction[];
-}
-
 export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ onBack }) => {
-  const theme = useTheme();
-  const { userPreference, setUserPreference, activeBackend, backendName } = useInferenceTelemetryStore();
-  const [installedBackends, setInstalledBackends] = useState<BackendType[]>(['CPU']);
-  const [downloading, setDownloading] = useState<BackendType | null>(null);
-  const [progress, setProgress] = useState<BackendDownloadProgress | null>(null);
-  const [backendSizes, setBackendSizes] = useState<Record<BackendType, number>>({
-    CPU: 0,
-    GPU: 0,
-    NPU: 0,
-  });
-  const [loading, setLoading] = useState(true);
-  const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
-
-  // Popup Modal using the existing card module
-  const [popupModal, setPopupModal] = useState<PopupModalConfig>({
-    visible: false,
-    title: '',
-    actions: [],
-  });
-
-  const closePopup = () => {
-    setPopupModal((prev) => ({ ...prev, visible: false }));
-  };
-
-  useEffect(() => {
-    initializeBackends();
-    HardwareAccelerationDetector.detectCapabilities()
-      .then(setHwInfo)
-      .catch(() => {});
-  }, []);
-
-  const initializeBackends = async () => {
-    try {
-      setLoading(true);
-      await BackendDownloadManager.initialize();
-      const installed = await BackendDownloadManager.getInstalledBackends();
-      setInstalledBackends(Array.isArray(installed) ? installed : ['CPU']);
-
-      // Get sizes
-      const sizes: Record<BackendType, number> = { CPU: 0, GPU: 0, NPU: 0 };
-      for (const type of ['GPU', 'NPU'] as BackendType[]) {
-        const size = await BackendDownloadManager.getBackendSize(type);
-        sizes[type] = typeof size === 'number' ? size : 0;
-      }
-      setBackendSizes(sizes);
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to initialize backend manager';
-      console.error('[BackendDownloadScreen] Initialization error:', errorMsg);
-      setPopupModal({
-        visible: true,
-        title: 'Backend Manager Notice',
-        message: errorMsg,
-        icon: 'alert',
-        iconColor: theme.accentDanger,
-        actions: [
-          {
-            text: 'OK',
-            style: 'primary',
-            onPress: closePopup,
-          },
-        ],
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDownload = async (backendType: BackendType) => {
-    try {
-      setDownloading(backendType);
-      setProgress(null);
-
-      let lastErrorMessage = '';
-      const success = await BackendDownloadManager.downloadBackend(
-        backendType,
-        (prog) => {
-          if (prog && typeof prog.progress === 'number') {
-            setProgress(prog);
-          }
-          if (prog?.error) {
-            lastErrorMessage = prog.error;
-          }
-        }
-      );
-
-      if (success) {
-        setInstalledBackends((prev) =>
-          prev.includes(backendType) ? prev : [...prev, backendType]
-        );
-        const size = await BackendDownloadManager.getBackendSize(backendType);
-        setBackendSizes((prev) => ({ ...prev, [backendType]: size }));
-
-        // Trigger mobile notification
-        void sendDownloadCompleteNotification(
-          'Backend Downloaded',
-          `${backendType} acceleration backend downloaded successfully. Restart to apply.`
-        );
-
-        setPopupModal({
-          visible: true,
-          title: 'Download Complete',
-          message: `${backendType} hardware backend installed successfully. Click Restart Now to activate hardware acceleration.`,
-          icon: 'check',
-          iconColor: theme.accentSecondary,
-          actions: [
-            {
-              text: 'OK',
-              style: 'primary',
-              onPress: async () => {
-                closePopup();
-                await restartApp();
-              },
-            },
-            {
-              text: 'Later',
-              style: 'cancel',
-              onPress: closePopup,
-            },
-          ],
-        });
-      } else {
-        const errorMsg = lastErrorMessage || 'Download could not be completed.';
-        const is404 = errorMsg.includes('404') || errorMsg.includes('Not Found');
-        setPopupModal({
-          visible: true,
-          title: is404 ? 'Download Failed (HTTP 404)' : 'Download Failed',
-          message: is404
-            ? `The ${backendType} backend release package was not found on the server (HTTP 404).\n\nThe binary release has not been published yet. CPU inference remains active.`
-            : errorMsg,
-          icon: 'alert',
-          iconColor: theme.accentDanger,
-          actions: [
-            {
-              text: 'OK',
-              style: 'primary',
-              onPress: closePopup,
-            },
-          ],
-        });
-      }
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Download failed';
-      const is404 = errorMsg.includes('404') || errorMsg.includes('Not Found');
-      setPopupModal({
-        visible: true,
-        title: is404 ? 'Download Failed (HTTP 404)' : 'Download Error',
-        message: is404
-          ? `The ${backendType} backend package was not found on the remote server (HTTP 404).`
-          : errorMsg,
-        icon: 'alert',
-        iconColor: theme.accentDanger,
-        actions: [
-          {
-            text: 'OK',
-            style: 'primary',
-            onPress: closePopup,
-          },
-        ],
-      });
-    } finally {
-      setDownloading(null);
-    }
-  };
-
-  const handleRemove = (backendType: BackendType) => {
-    if (backendType === 'CPU') {
-      setPopupModal({
-        visible: true,
-        title: 'Cannot Remove',
-        message: 'CPU backend is built-in and cannot be removed.',
-        icon: 'info',
-        iconColor: theme.accentPrimary,
-        actions: [
-          {
-            text: 'OK',
-            style: 'primary',
-            onPress: closePopup,
-          },
-        ],
-      });
-      return;
-    }
-
-    setPopupModal({
-      visible: true,
-      title: `Remove ${backendType} Backend?`,
-      message: `This will delete the ${backendType} backend (~${
-        backendType === 'GPU' ? '25' : '30'
-      } MB) from this device. You can download it again later.`,
-      icon: 'trash',
-      iconColor: theme.accentDanger,
-      actions: [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-          onPress: closePopup,
-        },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            closePopup();
-            try {
-              const success = await BackendDownloadManager.removeBackend(backendType);
-              if (success) {
-                setInstalledBackends((prev) => prev.filter((b) => b !== backendType));
-                setBackendSizes((prev) => ({
-                  ...prev,
-                  [backendType]: 0,
-                }));
-              }
-            } catch (err) {
-              const errorMsg = err instanceof Error ? err.message : 'Failed to remove backend';
-              setPopupModal({
-                visible: true,
-                title: 'Removal Error',
-                message: errorMsg,
-                icon: 'alert',
-                iconColor: theme.accentDanger,
-                actions: [
-                  {
-                    text: 'OK',
-                    style: 'primary',
-                    onPress: closePopup,
-                  },
-                ],
-              });
-            }
-          },
-        },
-      ],
-    });
-  };
-
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) return 'Not installed';
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-  };
+  const {
+    theme,
+    userPreference,
+    backendName,
+    installedBackends,
+    downloading,
+    progress,
+    backendSizes,
+    loading,
+    hasGpu,
+    popupModal,
+    closePopup,
+    handleDownload,
+    handleRemove,
+    handlePreferenceChange,
+    formatBytes,
+  } = useHardwareBackends();
 
   if (loading) {
     return (
@@ -287,9 +40,6 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
       </View>
     );
   }
-
-  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? true;
-  const hasNpu = hwInfo?.availableBackends?.some((b) => b.type === 'NPU' && b.isAvailable) ?? false;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -318,10 +68,7 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
                 return (
                   <TouchableOpacity
                     key={pref}
-                    onPress={() => {
-                      setUserPreference(pref);
-                      void RuntimeFactory.getRuntime().unload?.().catch(() => {});
-                    }}
+                    onPress={() => handlePreferenceChange(pref)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
                     style={[
@@ -474,7 +221,7 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
         </SettingsSection>
       </ScrollView>
 
-      {/* Existing Card Module: Custom Popup Modal */}
+      {/* Shared Custom Popup Modal */}
       <CustomPopupModal
         visible={popupModal.visible}
         title={popupModal.title}
@@ -494,17 +241,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 40,
-  },
-  inlineChoices: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  choiceBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'transparent',
   },
   accelCard: {
     borderRadius: 16,

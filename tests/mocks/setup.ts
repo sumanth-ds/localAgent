@@ -1,4 +1,6 @@
 // Vitest mock setup for React Native & Expo runtime
+(globalThis as any).__DEV__ = false;
+(global as any).__DEV__ = false;
 process.env.EXPO_OS = 'android';
 
 if (typeof (globalThis as any).expo === 'undefined') {
@@ -18,7 +20,14 @@ if (typeof (globalThis as any).expo === 'undefined') {
     NativeModule: MockNativeModule,
     SharedObject: MockSharedObject,
     SharedRef: MockSharedRef,
-    modules: {},
+    modules: {
+      ExpoAsset: {},
+      ExpoSecureStore: {
+        getValueWithKeyAsync: async () => null,
+        setValueWithKeyAsync: async () => true,
+        deleteValueWithKeyAsync: async () => true,
+      },
+    },
   };
 }
 

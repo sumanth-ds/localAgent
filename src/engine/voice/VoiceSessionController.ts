@@ -9,9 +9,19 @@ import {
 import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 
+const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
+
 function resolveSpeechEngine(): any {
+  if (isNodeTestEnv) {
+    return {
+      setCallbacks: () => {},
+      startListening: async () => true,
+      stopListening: async () => true,
+      stopSpeaking: async () => true,
+      isCurrentlySpeaking: () => false,
+    };
+  }
   try {
-     
     return require('./NativeSpeechEngine').NativeSpeechEngine.getInstance();
   } catch {
     return {
@@ -25,8 +35,17 @@ function resolveSpeechEngine(): any {
 }
 
 function resolveTtsEngine(): any {
+  if (isNodeTestEnv) {
+    return {
+      speak: async (_t: string, cb?: () => void) => {
+        setTimeout(() => cb?.(), 50);
+      },
+      stop: async () => {},
+      cancelStreamingSpeech: () => {},
+      beginStreamingSpeech: () => {},
+    };
+  }
   try {
-     
     return require('./LocalTTSEngine').LocalTTSEngine.getInstance();
   } catch {
     return {
@@ -196,10 +215,13 @@ export class VoiceSessionController {
 
   private playAttentionEarcon(): void {
     // Trigger haptic feedback (like "Hey Google" ding)
-    try {
-      const Haptics = require('expo-haptics');
-      Haptics.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch(() => {});
-    } catch {}
+    if (!isNodeTestEnv) {
+      try {
+        const mod = 'expo-haptics';
+        const Haptics = typeof require !== 'undefined' ? require(mod) : null;
+        Haptics?.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch(() => {});
+      } catch {}
+    }
   }
 
   /**
@@ -557,9 +579,15 @@ export class VoiceSessionController {
     audioChunk: Float32Array,
     language?: string
   ): Promise<TranscriptionResult> {
-    const history = this.hybridSTT.getConfig().enableContextAwareness
-      ? useVoiceSessionStore.getState().conversationHistory?.slice(-10) || []
-      : [];
+    let history: string[] = [];
+    if (this.hybridSTT.getConfig().enableContextAwareness) {
+      try {
+        const { useConversationStore } = require('../../state/useConversationStore');
+        history = useConversationStore.getState().activeMessages?.slice(-10).map((m: any) => m.text) || [];
+      } catch {
+        history = [];
+      }
+    }
 
     const now = new Date();
     const hour = now.getHours();

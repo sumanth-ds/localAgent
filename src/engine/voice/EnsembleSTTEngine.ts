@@ -11,7 +11,7 @@ export interface STTResult {
   text: string;
   confidence: number;
   latency: number;
-  model: 'sherpa' | 'google' | 'whisper' | 'vosk';
+  model: 'sherpa' | 'google' | 'whisper' | 'vosk' | 'ensemble';
   wordConfidences?: Array<{ word: string; confidence: number }>;
 }
 
@@ -258,7 +258,7 @@ export class EnsembleSTTEngine {
    * Weighted voting across multiple transcripts
    * Aligns words and picks highest confidence at each position
    */
-  private weightedVoting(results: STTResult[]): Omit<STTResult, 'model'> & { model: string } {
+  private weightedVoting(results: STTResult[]): STTResult {
     // Simple implementation: pick the transcript with highest overall confidence
     // TODO: Implement proper word-level alignment and voting
     const best = results.reduce((prev, curr) =>

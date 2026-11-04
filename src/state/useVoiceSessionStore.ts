@@ -132,6 +132,7 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set, get) => ({
           sessionId: 'sessionId' in currentVs && currentVs.sessionId ? currentVs.sessionId : `session-${Date.now()}`,
           responseText: get().streamingResponse || get().currentSpokenSentence || '',
           requestId: `req-${Date.now()}`,
+          ttsStartedAt: Date.now(),
         };
         break;
       case 'INTERRUPTED':

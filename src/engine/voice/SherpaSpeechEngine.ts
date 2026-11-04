@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import type { STTCallbacks, STTState } from './NativeSpeechEngine';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 
