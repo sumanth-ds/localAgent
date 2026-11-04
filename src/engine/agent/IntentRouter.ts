@@ -84,19 +84,127 @@ export class IntentRouter {
       return null;
     }
 
-    // ─── Contextual Follow-up ───────────────────────────────────────────────
-    // e.g. "play the first one" or "open it"
-    if (this.contextMemory.previousApp && (lower === 'play the first one' || lower === 'play it' || lower === 'open it')) {
+    // ─── Direct UI Navigation Commands ──────────────────────────────────────
+    if (lower === 'scroll down' || lower === 'swipe down') {
       return {
         actionPayload: this.createPayload(
-          this.contextMemory.previousApp,
-          'play',
-          `${this.contextMemory.previousApp} · Play`,
-          this.contextMemory.previousQuery ? `"${this.contextMemory.previousQuery}"` : undefined,
-          { query: this.contextMemory.previousQuery },
+          'system',
+          'scroll',
+          'System · Scroll Down',
+          'Scrolled down',
+          { direction: 'down' },
           'low'
         ),
       };
+    }
+    if (lower === 'scroll up' || lower === 'swipe up') {
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'scroll',
+          'System · Scroll Up',
+          'Scrolled up',
+          { direction: 'up' },
+          'low'
+        ),
+      };
+    }
+    if (lower === 'go back' || lower === 'back' || lower === 'take me back') {
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'back',
+          'System · Go Back',
+          'Navigating back',
+          {},
+          'low'
+        ),
+      };
+    }
+    if (lower === 'stop' || lower === 'cancel') {
+      return {
+        actionPayload: this.createPayload(
+          'system',
+          'stop',
+          'System · Stop',
+          'Stopped',
+          {},
+          'low'
+        ),
+      };
+    }
+
+    // ─── Contextual Follow-up ───────────────────────────────────────────────
+    if (this.contextMemory.previousApp) {
+      if (lower === 'try again' || lower === 'retry') {
+        const act = this.contextMemory.previousAction || 'open';
+        return {
+          actionPayload: this.createPayload(
+            this.contextMemory.previousApp,
+            act,
+            `${this.contextMemory.previousApp} · Retry`,
+            this.contextMemory.previousQuery ? `"${this.contextMemory.previousQuery}"` : undefined,
+            {
+              query: this.contextMemory.previousQuery,
+              songOrArtist: this.contextMemory.previousQuery,
+              contact: this.contextMemory.previousContact,
+              phone: this.contextMemory.previousPhone,
+            },
+            'low'
+          ),
+        };
+      }
+
+      if (lower === 'continue' || lower === 'resume') {
+        return {
+          actionPayload: this.createPayload(
+            this.contextMemory.previousApp,
+            'continue',
+            `${this.contextMemory.previousApp} · Continue`,
+            undefined,
+            { query: this.contextMemory.previousQuery },
+            'low'
+          ),
+        };
+      }
+
+      const ordinalFollowUp = lower.match(
+        /^(?:play|open|select|choose|watch)?\s*(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|this|previous|last)\s*(?:one|video|result|song|item|track)?$/i
+      ) || (lower === 'play it' || lower === 'open it' || lower === 'open the previous result' ? ['play it', lower.includes('previous') ? 'previous' : 'this'] : null);
+
+      if (ordinalFollowUp) {
+        const word = (ordinalFollowUp[1] || 'first').toLowerCase();
+        let index = 0;
+        let ordinal = 'first';
+        if (word === 'second' || word === '2nd') {
+          index = 1;
+          ordinal = 'second';
+        } else if (word === 'third' || word === '3rd') {
+          index = 2;
+          ordinal = 'third';
+        } else if (word === 'fourth' || word === '4th') {
+          index = 3;
+          ordinal = 'fourth';
+        } else if (word === 'previous' || word === 'last') {
+          index = this.contextMemory.previousOrdinalIndex !== undefined ? Math.max(0, this.contextMemory.previousOrdinalIndex - 1) : 0;
+          ordinal = 'previous';
+        }
+
+        const app = this.contextMemory.previousApp;
+        const query = this.contextMemory.previousQuery;
+        const displayOrdinal = ordinal.charAt(0).toUpperCase() + ordinal.slice(1);
+
+        return {
+          actionPayload: this.createPayload(
+            app,
+            'play',
+            `${app.charAt(0).toUpperCase() + app.slice(1)} · Play ${displayOrdinal}`,
+            query ? `"${query}"` : undefined,
+            { query, index, ordinal },
+            'low'
+          ),
+        };
+      }
     }
 
     // ─── Ambiguity Checks ───────────────────────────────────────────────────
@@ -618,6 +726,7 @@ export class IntentRouter {
       previousContact: payload.details.contact,
       previousPhone: payload.details.phone,
       previousAction: payload.action,
+      previousOrdinalIndex: payload.details.index,
     });
 
     try {

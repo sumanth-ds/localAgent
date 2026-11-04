@@ -33,6 +33,7 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
 
   useEffect(() => {
     controllerRef.current = new ConversationController();
+    controllerRef.current.setMultiTurn(true);
     return () => {
       controllerRef.current?.destroy();
     };
@@ -59,7 +60,7 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
   };
 
   const buttonStatus =
-    status === 'LISTENING'
+    status === 'LISTENING' || status === 'INTERRUPTED' || status === 'COOLDOWN'
       ? 'LISTENING'
       : status === 'THINKING' || status === 'TRANSCRIBING'
       ? 'PROCESSING'

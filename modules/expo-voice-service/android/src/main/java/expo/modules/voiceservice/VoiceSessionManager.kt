@@ -78,6 +78,7 @@ class VoiceSessionManager(
     private var audioEngineState = AudioEngineState.STOPPED
     private var toolExecutionState = ToolExecutionState.IDLE
 
+    var speechEndpointSilenceMs: Long = SPEECH_ENDPOINT_SILENCE_MS
     private var activeTransactionId: String? = null
     private var continuousMode = true
     private var lastUtteranceText: String? = null
@@ -167,6 +168,10 @@ class VoiceSessionManager(
             } else if (continuousMode) {
                 transitionConversation(ConversationState.LISTENING, "Continuous hands-free loop re-armed")
                 resetInactivityTimer()
+                // FIX ISSUE-009: Emit a dedicated event so the TS layer knows to restart
+                // speech recognition. Previously the native state transitioned to LISTENING
+                // but no audio capture was actually started.
+                emitEvent("onReadyToListen", mapOf("sessionId" to currentSessionId))
             } else {
                 transitionConversation(ConversationState.IDLE, "Session non-continuous, returning to IDLE")
             }

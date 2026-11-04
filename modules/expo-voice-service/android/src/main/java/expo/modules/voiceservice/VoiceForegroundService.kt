@@ -59,7 +59,10 @@ class VoiceForegroundService : Service() {
 
         if (intent.action == ACTION_START_CAPTURE) {
             startForegroundCompat(buildNotification())
-            return START_NOT_STICKY
+            // FIX ISSUE-013: Use START_REDELIVER_INTENT so Android re-delivers the capture
+            // intent if the service is killed under memory pressure during an active session.
+            // START_NOT_STICKY silently dropped sessions with no recovery path.
+            return START_REDELIVER_INTENT
         }
 
         // For any other unexpected intent or wake request, cleanly shutdown

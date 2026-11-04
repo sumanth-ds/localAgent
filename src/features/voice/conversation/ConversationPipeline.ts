@@ -21,12 +21,21 @@ export interface ConversationPipelineCallbacks {
 
 export class ConversationPipeline {
   private orchestrator = VoiceAgentOrchestrator.getInstance();
-  private tts = new LocalTTSEngine();
-  private isProcessing = false;
+  // FIX ISSUE-002: Use the singleton instance, not `new LocalTTSEngine()`.
+  // Multiple instances cause overlapping audio when both ConversationPipeline
+  // and VoiceSessionController independently own TTS.
+  private tts = LocalTTSEngine.getInstance();
+  // FIX ISSUE-006: Replace bare boolean with generation counter + AbortController
+  // so interruptions can cancel an in-flight turn instead of silently dropping it.
+  private activeGeneration = 0;
+  private activeAbortController: AbortController | null = null;
 
   /**
    * Consumes a normalized final transcript from the speech recognition layer.
    * Dispatches to LLM/agent orchestrator, streams TTS, and executes callback on completion.
+   *
+   * FIX ISSUE-006: Uses generation counter + AbortController so an interruption
+   * during processing cancels the in-flight turn rather than silently dropping it.
    *
    * @param speechResult The normalized speech result.
    * @param callbacks Lifecycle event listeners.
@@ -39,17 +48,27 @@ export class ConversationPipeline {
       return '';
     }
 
-    if (this.isProcessing) {
-      console.warn('[ConversationPipeline] Already processing a turn. Skipping duplicate.');
-      return '';
-    }
+    // Cancel any existing in-flight turn before starting a new one (barge-in path)
+    this.activeAbortController?.abort();
+    const generation = ++this.activeGeneration;
+    const abortController = new AbortController();
+    this.activeAbortController = abortController;
 
-    this.isProcessing = true;
     callbacks?.onThinking?.();
     useVoiceSessionStore.getState().setStatus('THINKING');
 
     try {
+      // FIX ISSUE-005: processVoicePipeline() previously spoke via TTS internally AND
+      // returned synthesizedResponse for this pipeline to speak again — double TTS.
+      // VoiceAgentOrchestrator no longer calls tts.speak() (fix applied there).
+      // This pipeline is the sole owner of TTS output.
       const result = await this.orchestrator.processVoicePipeline(speechResult.text);
+
+      // Guard: abort or superseded generation — discard result
+      if (abortController.signal.aborted || generation !== this.activeGeneration) {
+        return '';
+      }
+
       const reply = result.synthesizedResponse || 'I have completed your request.';
 
       useVoiceSessionStore.getState().setStreamingResponse(reply);
@@ -61,7 +80,9 @@ export class ConversationPipeline {
 
       await new Promise<void>((resolve) => {
         this.tts.beginStreamingSpeech(() => {
-          callbacks?.onSpeakingEnd?.();
+          if (!abortController.signal.aborted && generation === this.activeGeneration) {
+            callbacks?.onSpeakingEnd?.();
+          }
           resolve();
         });
         this.tts.enqueueStreamingSpeech(reply);
@@ -70,20 +91,26 @@ export class ConversationPipeline {
 
       return reply;
     } catch (err: any) {
+      if (abortController.signal.aborted) return '';
       const errMsg = err?.message || 'Error processing speech turn.';
       callbacks?.onError?.(errMsg);
       useVoiceSessionStore.getState().setError(errMsg);
       return '';
     } finally {
-      this.isProcessing = false;
+      if (this.activeAbortController === abortController) {
+        this.activeAbortController = null;
+      }
     }
   }
 
   /**
-   * Interrupts or stops any active TTS audio output.
+   * Interrupts or stops any active TTS audio output and cancels in-flight processing.
+   * Safe to call during barge-in or manual stop.
    */
   async interrupt(): Promise<void> {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.tts.cancelStreamingSpeech();
     await this.tts.stop();
-    this.isProcessing = false;
   }
 }

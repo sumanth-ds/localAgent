@@ -159,6 +159,24 @@ export class NativeSpeechEngine {
           }
         })
       );
+
+      // FIX ISSUE-008 & ISSUE-009: Handle native "ready to listen" signal.
+      // VoiceSessionManager emits this after TTS completes in continuous mode.
+      // The TS layer restarts recognition so the microphone actually captures audio.
+      this.activeSubscriptions.push(
+        emitter.addListener('onReadyToListen', () => {
+          this.callbacks.onAssistantSpeechEnded?.();
+        })
+      );
+
+      // FIX ISSUE-008: Log native conversation state changes for observability.
+      this.activeSubscriptions.push(
+        emitter.addListener('onConversationStateChanged', (data: { currentState?: string }) => {
+          if (typeof __DEV__ !== 'undefined' && __DEV__) {
+            console.log('[NativeSpeechEngine] Native conversation state:', data?.currentState);
+          }
+        })
+      );
     } catch (e) {
       console.warn('NativeSpeechEngine setupEventListeners error:', e);
     }

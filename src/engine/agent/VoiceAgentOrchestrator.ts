@@ -203,14 +203,9 @@ Output: {"intent":"search_files","app":"files","message":null,"parameters":{"que
     // 3. Format natural voice feedback
     const responseText = toolResult.message || 'Action completed.';
 
-    // 4. Vocalize result through TTS if available
-    try {
-      const { LocalTTSEngine } = await import('../voice/LocalTTSEngine');
-      const tts = LocalTTSEngine.getInstance();
-      await tts.speak(responseText);
-    } catch {
-      // Audio playback fallback
-    }
+    // FIX ISSUE-005: TTS is exclusively owned by ConversationPipeline / VoiceSessionController.
+    // Calling tts.speak() here caused double TTS — once here and once in the wrapping pipeline.
+    // The orchestrator returns synthesizedResponse; the caller is responsible for speaking it.
 
     const duration = Date.now() - startTime;
     const activeBackend = this.inferenceManager.getActiveBackend();

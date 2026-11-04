@@ -48,6 +48,11 @@ export class LocalTTSEngine {
   }
 
   cancelStreamingSpeech(): void {
+    // FIX ISSUE-007: Reset streamActive before clearing the queue.
+    // If a cancel arrives while the pump is mid-flight (streamActive=true),
+    // the pump's TTS-progress callback would re-enter pumpStreamingSpeech()
+    // and find a stale streamActive=true, permanently blocking future turns.
+    this.streamActive = false;
     this.streamQueue = [];
     this.streamFinished = true;
     this.streamOnDone = undefined;

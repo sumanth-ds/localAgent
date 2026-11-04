@@ -27,6 +27,16 @@ class AgentAccessibilityService : AccessibilityService() {
 
         val isServiceRunning: Boolean
             get() = instance != null
+
+        private val windowChangeListeners = java.util.concurrent.CopyOnWriteArrayList<(String, String) -> Unit>()
+
+        fun addWindowChangeListener(listener: (pkg: String, cls: String) -> Unit) {
+            windowChangeListeners.add(listener)
+        }
+
+        fun removeWindowChangeListener(listener: (pkg: String, cls: String) -> Unit) {
+            windowChangeListeners.remove(listener)
+        }
     }
 
     override fun onServiceConnected() {
@@ -46,6 +56,9 @@ class AgentAccessibilityService : AccessibilityService() {
                     currentForegroundPackage = pkg
                     currentActivityName = cls
                     Log.d(TAG, "Active foreground window: $pkg / $cls")
+                    for (listener in windowChangeListeners) {
+                        try { listener(pkg, cls) } catch (_: Exception) {}
+                    }
                 }
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {

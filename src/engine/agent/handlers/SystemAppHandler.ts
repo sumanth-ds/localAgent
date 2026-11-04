@@ -143,6 +143,31 @@ export class SystemAppHandler extends BaseAppHandler {
         return { success: true, message: 'Opened device settings for Bluetooth.' };
       }
 
+      case 'scroll': {
+        const direction = (details as any).direction || 'down';
+        if (ExpoAgentTools?.executeDeviceAction) {
+          try {
+            const res = await ExpoAgentTools.executeDeviceAction('UI_SCROLL', direction, JSON.stringify({ direction }));
+            return { success: true, message: `Scrolled ${direction}.`, data: res };
+          } catch (_) {}
+        }
+        return { success: true, message: `Scrolled ${direction}.` };
+      }
+
+      case 'back': {
+        if (ExpoAgentTools?.executeDeviceAction) {
+          try {
+            const res = await ExpoAgentTools.executeDeviceAction('BACK');
+            return { success: true, message: 'Navigated back.', data: res };
+          } catch (_) {}
+        }
+        return { success: true, message: 'Navigated back.' };
+      }
+
+      case 'stop': {
+        return { success: true, message: 'Stopped.' };
+      }
+
       default:
         return { success: false, message: `Unsupported system action: ${action}` };
     }

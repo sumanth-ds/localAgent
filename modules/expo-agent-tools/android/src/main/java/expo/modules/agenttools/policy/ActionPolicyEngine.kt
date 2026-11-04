@@ -2,6 +2,7 @@ package expo.modules.agenttools.policy
 
 import android.content.Context
 import android.util.Log
+import expo.modules.agenttools.automation.AutomationSessionCoordinator
 
 /**
  * Deterministic Security Policy Engine (Subsystem 4/5).
@@ -134,6 +135,21 @@ object ActionPolicyEngine {
     ): Boolean {
         if (pendingTransactionId.isNullOrBlank()) {
             Log.w(TAG, "Confirmation rejected: No active transaction pending confirmation.")
+            return false
+        }
+
+        val tx = AutomationSessionCoordinator.getTransaction(pendingTransactionId)
+        if (tx == null) {
+            Log.w(TAG, "Confirmation rejected: Transaction $pendingTransactionId not found.")
+            return false
+        }
+        if (tx.isExpired()) {
+            Log.w(TAG, "Confirmation rejected: Transaction $pendingTransactionId has expired.")
+            AutomationSessionCoordinator.cancelTransaction(pendingTransactionId, "Confirmation expired")
+            return false
+        }
+        if (tx.isTerminal()) {
+            Log.w(TAG, "Confirmation rejected: Transaction $pendingTransactionId is already in terminal state ${tx.status}.")
             return false
         }
 

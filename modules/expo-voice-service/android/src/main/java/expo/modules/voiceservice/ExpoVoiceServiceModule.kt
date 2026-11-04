@@ -186,7 +186,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onSessionStopped",
             "onConversationStateChanged",
             "onAudioEngineStateChanged",
-            "onBargeInTriggered"
+            "onBargeInTriggered",
+            // FIX ISSUE-009: Explicit event when native continuous mode is ready for mic input
+            "onReadyToListen"
         )
 
         OnCreate {
@@ -579,6 +581,11 @@ AsyncFunction("sendOverlayResponse") { response: String ->
             val context = appContext.reactContext ?: return@AsyncFunction false
             context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putString(VoiceForegroundService.PREF_SPEECH_LANGUAGE, language.trim()).apply()
+            true
+        }
+
+        AsyncFunction("setSpeechEndpointSilenceMs") { silenceMs: Double ->
+            voiceSessionManager?.speechEndpointSilenceMs = silenceMs.toLong().coerceIn(200L, 2000L)
             true
         }
 

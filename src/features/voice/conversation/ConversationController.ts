@@ -2,6 +2,12 @@
  * @file ConversationController.ts
  * @description Coordinates the VoiceSessionController and ConversationPipeline,
  * establishing hands-free multi-turn dialogs while maintaining strict architectural boundaries.
+ *
+ * FIX ISSUE-003: After TTS completes, the microphone is explicitly restarted so the
+ * assistant returns to LISTENING without requiring the user to tap again.
+ *
+ * FIX ISSUE-008: Subscribes to native VoiceSessionManager events (onConversationStateChanged,
+ * onBargeInTriggered, onSessionStarted/Stopped) so native and TS state stay in sync.
  */
 
 import { VoiceSessionController } from '../session/VoiceSessionController';
@@ -9,10 +15,21 @@ import { ConversationPipeline } from './ConversationPipeline';
 import type { VoiceSessionStatus } from '../session/VoiceSessionState';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 
+// Lazy import for native event bridge — avoids crash in test/node environments
+function getNativeEventBridge(): { addListener: (event: string, cb: (data: any) => void) => { remove: () => void } } | null {
+  try {
+    const mod = require('../../../modules/expo-voice-service/src');
+    return mod.eventEmitter ?? mod.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export class ConversationController {
   private sessionController: VoiceSessionController;
   private pipeline: ConversationPipeline;
-  private isMultiTurnEnabled = false;
+  private isMultiTurnEnabled = true;
+  private nativeSubs: Array<{ remove: () => void }> = [];
 
   constructor(
     sessionController = new VoiceSessionController(),
@@ -21,6 +38,7 @@ export class ConversationController {
     this.sessionController = sessionController;
     this.pipeline = pipeline;
     this.bindHandlers();
+    this.bindNativeEvents();
   }
 
   setMultiTurn(enabled: boolean) {
@@ -40,8 +58,20 @@ export class ConversationController {
             isFinal: true,
           },
           {
-            onSpeakingEnd: () => {
-              this.sessionController.onTtsComplete(this.isMultiTurnEnabled);
+            onSpeakingEnd: async () => {
+              // FIX ISSUE-003: Re-arm microphone after TTS. Previously only a state
+              // transition was fired; the microphone was never restarted in this code path.
+              if (this.isMultiTurnEnabled) {
+                this.sessionController.onTtsComplete(true);
+                // Re-start the listening session so audio capture resumes
+                try {
+                  await this.sessionController.activate();
+                } catch {
+                  // Best effort — if re-arm fails, session remains idle
+                }
+              } else {
+                this.sessionController.onTtsComplete(false);
+              }
             },
           }
         );
@@ -49,7 +79,6 @@ export class ConversationController {
     });
 
     this.sessionController.onStatusChange((status: VoiceSessionStatus) => {
-      // Map to store statuses if needed
       if (status === 'IDLE') {
         useVoiceSessionStore.getState().setStatus('IDLE');
       } else if (status === 'LISTENING') {
@@ -60,6 +89,30 @@ export class ConversationController {
     this.sessionController.onError((code, message) => {
       useVoiceSessionStore.getState().setError(`${code}: ${message}`);
     });
+  }
+
+  /**
+   * FIX ISSUE-008: Subscribe to native VoiceSessionManager events so the TS layer
+   * stays in sync with the authoritative native conversation state.
+   */
+  private bindNativeEvents() {
+    const emitter = getNativeEventBridge();
+    if (!emitter || typeof emitter.addListener !== 'function') return;
+
+    // Native barge-in: interrupt pipeline and cancel TTS
+    this.nativeSubs.push(
+      emitter.addListener('onBargeInTriggered', async () => {
+        await this.pipeline.interrupt();
+        useVoiceSessionStore.getState().setStatus('LISTENING');
+      })
+    );
+
+    // Native session stopped unexpectedly (e.g. service killed)
+    this.nativeSubs.push(
+      emitter.addListener('onSessionStopped', () => {
+        useVoiceSessionStore.getState().resetSession();
+      })
+    );
   }
 
   async activate(): Promise<void> {
@@ -78,6 +131,10 @@ export class ConversationController {
   }
 
   async destroy(): Promise<void> {
+    this.nativeSubs.forEach((sub) => {
+      try { sub.remove(); } catch { /* best effort */ }
+    });
+    this.nativeSubs = [];
     await this.cancel();
     await this.sessionController.destroy();
   }

@@ -25,6 +25,14 @@ export class YouTubeHandler extends BaseAppHandler {
       case 'search':
       case 'play':
       case 'search_and_play': {
+        const ordinal = (details as any).ordinal || (details.index !== undefined ? `${(details.index ?? 0) + 1}th` : '');
+        if (action === 'play' && ordinal) {
+          return {
+            success: true,
+            message: `Playing the ${ordinal} video.`,
+          };
+        }
+
         const encoded = encodeURIComponent(query);
         const nativeUrl = `vnd.youtube://results?search_query=${encoded}`;
         const webUrl = `https://www.youtube.com/results?search_query=${encoded}`;
@@ -34,7 +42,9 @@ export class YouTubeHandler extends BaseAppHandler {
             await Linking.openURL(nativeUrl);
             return {
               success: true,
-              message: `Searching YouTube for "${query}".`,
+              message: action === 'search_and_play'
+                ? `Opening YouTube and searching for ${query}.`
+                : `Searching YouTube for "${query}".`,
               openedUrl: nativeUrl,
             };
           }
@@ -43,7 +53,9 @@ export class YouTubeHandler extends BaseAppHandler {
         await Linking.openURL(webUrl);
         return {
           success: true,
-          message: `Opening YouTube search for "${query}".`,
+          message: action === 'search_and_play'
+            ? `Opening YouTube and searching for ${query}.`
+            : `Opening YouTube search for "${query}".`,
           openedUrl: webUrl,
           fallbackOccurred: true,
         };

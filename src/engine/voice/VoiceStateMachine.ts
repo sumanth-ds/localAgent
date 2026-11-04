@@ -24,9 +24,20 @@ export type VoiceEvent =
 export class VoiceStateMachine {
   private inactivityTimer: NodeJS.Timeout | null = null;
   private isAlwaysOnMode = false;
+  /**
+   * FIX ISSUE-004: Track whether the user explicitly activated a session.
+   * When true, TTS completion should re-arm LISTENING (continuous conversation)
+   * rather than dropping to IDLE, regardless of isAlwaysOnMode.
+   */
+  private isSessionActive = false;
 
   setAlwaysOnMode(enabled: boolean) {
     this.isAlwaysOnMode = enabled;
+  }
+
+  /** Call when the user explicitly activates a session (mic press, wake word). */
+  setSessionActive(active: boolean) {
+    this.isSessionActive = active;
   }
 
   getCurrentState(): ConversationStatus {
@@ -43,6 +54,7 @@ export class VoiceStateMachine {
           next = 'ALWAYS_ON';
         } else if (event === 'WAKE_WORD_DETECTED' || event === 'TOUCH_MIC_PRESSED') {
           next = 'LISTENING';
+          this.isSessionActive = true;
           this.startInactivityWatchdog(7000);
         }
         break;
@@ -125,30 +137,47 @@ export class VoiceStateMachine {
           next = 'LISTENING';
           this.startInactivityWatchdog(7000);
         } else if (event === 'TTS_COMPLETED') {
+          // FIX ISSUE-004: When a session is explicitly active (user pressed mic or wake word),
+          // always return to LISTENING for continuous conversation. Only drop to IDLE when
+          // no active session exists (e.g., single-shot from notification or external trigger).
           if (this.isAlwaysOnMode) {
             next = 'COOLDOWN';
             this.startCooldownTimer(2000);
+          } else if (this.isSessionActive) {
+            next = 'COOLDOWN';
+            this.startCooldownTimer(1500);
           } else {
             next = 'IDLE';
           }
         } else if (event === 'RESET') {
+          this.isSessionActive = false;
           next = 'IDLE';
         }
         break;
 
       case 'COOLDOWN':
         if (event === 'COOLDOWN_EXPIRED') {
-          next = this.isAlwaysOnMode ? 'ALWAYS_ON' : 'IDLE';
+          // Re-arm to LISTENING if a session is active, otherwise go to ALWAYS_ON / IDLE
+          if (this.isAlwaysOnMode) {
+            next = 'ALWAYS_ON';
+          } else if (this.isSessionActive) {
+            next = 'LISTENING';
+            this.startInactivityWatchdog(7000);
+          } else {
+            next = 'IDLE';
+          }
         } else if (event === 'TOUCH_MIC_PRESSED' || event === 'WAKE_WORD_DETECTED') {
           next = 'LISTENING';
           this.startInactivityWatchdog(7000);
         } else if (event === 'RESET') {
+          this.isSessionActive = false;
           next = 'IDLE';
         }
         break;
 
       case 'ERROR':
         if (event === 'RESET') {
+          this.isSessionActive = false;
           next = 'IDLE';
         }
         break;

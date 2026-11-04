@@ -33,6 +33,9 @@ export interface ActionDetails {
   longitude?: number;
   settingName?: string;
   enabled?: boolean;
+  direction?: 'up' | 'down' | 'forward' | 'backward';
+  index?: number;
+  ordinal?: string;
 }
 
 export type PendingActionExecutor = () => Promise<{
@@ -71,5 +74,6 @@ export interface AgentContextMemory {
   previousContact?: string;
   previousPhone?: string;
   previousAction?: string;
+  previousOrdinalIndex?: number;
   lastUpdated: number;
 }

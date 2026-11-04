@@ -16,7 +16,7 @@ data class AutomationTransaction(
     val parameters: Map<String, Any?> = emptyMap(),
     val expectedPackage: String? = null,
     var status: TransactionStatus = TransactionStatus.CREATED,
-    val timeoutMs: Long = 5000L,
+    val timeoutMs: Long = 15000L,
     val createdAt: Long = System.currentTimeMillis(),
     var errorMessage: String? = null
 ) {
@@ -35,5 +35,9 @@ data class AutomationTransaction(
         return status == TransactionStatus.SUCCEEDED ||
                status == TransactionStatus.FAILED ||
                status == TransactionStatus.CANCELLED
+    }
+
+    fun isExpired(): Boolean {
+        return (System.currentTimeMillis() - createdAt) > timeoutMs
     }
 }
