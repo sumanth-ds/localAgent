@@ -125,9 +125,9 @@ describe('BackendDownloadManager', () => {
     });
 
     it('should reject invalid backend type', async () => {
-      expect(async () => {
-        await BackendDownloadManager.downloadBackend('' as BackendType);
-      }).rejects.toThrow();
+      await expect(
+        BackendDownloadManager.downloadBackend('' as BackendType)
+      ).rejects.toThrow();
     });
 
     it('should provide progress updates during download', async () => {

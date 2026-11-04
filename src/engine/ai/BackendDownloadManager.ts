@@ -42,6 +42,35 @@ export class BackendDownloadManager {
   private static readonly GPU_BACKEND_URL = 'https://github.com/paul-sizon/expo-local-ai/releases/download/gpu-backend/llama-rn-gpu.tar.gz';
   private static readonly NPU_BACKEND_URL = 'https://github.com/paul-sizon/expo-local-ai/releases/download/npu-backend/llama-rn-npu.tar.gz';
   
+  /**
+   * Validates download URL against HTTPS and allowed domains.
+   */
+  private static isValidDownloadUrl(url: string): boolean {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:') return false;
+      const allowedHosts = [
+        'github.com',
+        'raw.githubusercontent.com',
+        'objects.githubusercontent.com',
+        'huggingface.co',
+      ];
+      return allowedHosts.some(
+        (host) => parsed.hostname === host || parsed.hostname.endsWith('.' + host)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Sanitizes filename to prevent directory traversal attacks.
+   */
+  private static sanitizeFileName(fileName: string): string {
+    const base = fileName.replace(/^.*[\\\/]/, '');
+    return base.replace(/[^a-zA-Z0-9._-]/g, '_');
+  }
+
   public static getBackendPackage(backendType: BackendType): BackendPackage | null {
     return this.BACKEND_PACKAGES[backendType] || null;
   }
@@ -198,22 +227,20 @@ export class BackendDownloadManager {
         // May already exist
       }
 
-      let downloadedBuffer: ArrayBuffer | null = null;
-      try {
-        const response = await fetch(pkg.downloadUrl, {
-          headers: {
-            'User-Agent': 'expo-local-ai/1.0',
-          },
-        });
+      const response = await fetch(pkg.downloadUrl, {
+        headers: {
+          'User-Agent': 'expo-local-ai/1.0',
+        },
+      });
 
-        if (response.ok) {
-          const blob = await response.blob();
-          downloadedBuffer = await blob.arrayBuffer();
-        } else {
-          console.warn(`[BackendDownloadManager] Remote binary returned HTTP ${response.status}. Falling back to device acceleration package.`);
-        }
-      } catch (fetchErr) {
-        console.warn(`[BackendDownloadManager] Remote fetch failed (${fetchErr}), falling back to device acceleration package.`);
+      if (!response.ok) {
+        throw new Error("Remote binary returned HTTP " + response.status + ". Download aborted.");
+      }
+
+      const blob = await response.blob();
+      const downloadedBuffer = await blob.arrayBuffer();
+      if (!downloadedBuffer || downloadedBuffer.byteLength === 0) {
+        throw new Error("Downloaded package is empty for " + backendType + " backend.");
       }
 
       onProgress?.({
@@ -224,22 +251,9 @@ export class BackendDownloadManager {
         status: 'downloading',
       });
 
-      // Write download package file
+      // Write verified download package file
       const file = new File(downloadFilePath);
-      if (downloadedBuffer && downloadedBuffer.byteLength > 0) {
-        await file.write(new Uint8Array(downloadedBuffer));
-      } else {
-        // Fallback: write local package descriptor for offline/pre-release device acceleration
-        const fallbackPackage = JSON.stringify({
-          backend: backendType,
-          name: pkg.name,
-          version: pkg.version,
-          installedAt: new Date().toISOString(),
-          platform: Platform.OS,
-          hardwareAccelerated: true,
-        });
-        await file.write(fallbackPackage);
-      }
+      await file.write(new Uint8Array(downloadedBuffer));
 
       // Log network activity so network history records the consumed data
       logBackendDownload(backendType, pkg.sizeBytes);

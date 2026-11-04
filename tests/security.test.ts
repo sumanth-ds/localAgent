@@ -1,3 +1,5 @@
+import { SecurityTelemetryManager } from '../src/engine/security/SecurityTelemetryManager';
+import { DeterministicPolicyEngine } from '../src/engine/security/DeterministicPolicyEngine';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -124,4 +126,69 @@ test('network egress status reports app UID counters without certifying zero net
   audit.updateNetworkEgress(null, null);
   assert.equal(usePrivacyAuditStore.getState().totalBytesEgress, null);
   assert.equal(usePrivacyAuditStore.getState().egressMeasurementStatus, 'unavailable');
+});
+
+test('SecurityTelemetryManager: creates structured security event conforming to schema with zero PII', () => {
+  const telemetry = SecurityTelemetryManager.getInstance();
+  telemetry.clearBuffer();
+
+  const event = telemetry.logSecurityEvent({
+    eventType: 'AUTH_FAILURE',
+    riskClassification: 'HIGH',
+    serverDecision: 'REQUIRE_BIOMETRIC',
+    remediationStatus: 'PENDING_USER_ACTION',
+    correlationId: 'turn-test-101',
+    metadata: {
+      user_password: 'supersecretpassword123',
+      api_token: 'secret_jwt_token',
+      raw_transcript: 'Call my accountant',
+      action_attempted: 'EXECUTE_PAYMENT',
+      safe_metric: 42,
+    },
+  });
+
+  assert.match(event.eventId, /^sec-\d+-[a-z0-9]+$/);
+  assert.equal(event.eventType, 'AUTH_FAILURE');
+  assert.equal(event.riskClassification, 'HIGH');
+  assert.equal(event.serverDecision, 'REQUIRE_BIOMETRIC');
+  assert.equal(event.remediationStatus, 'PENDING_USER_ACTION');
+  assert.equal(event.correlationId, 'turn-test-101');
+  assert.match(event.pseudonymousUserId, /^usr-[a-f0-9]{16}$/);
+
+  // Verify Zero-PII sanitization
+  assert.equal(event.metadata?.user_password, '[REDACTED_SECURITY_SENSITIVE]');
+  assert.equal(event.metadata?.api_token, '[REDACTED_SECURITY_SENSITIVE]');
+  assert.equal(event.metadata?.raw_transcript, '[REDACTED_SECURITY_SENSITIVE]');
+  assert.equal(event.metadata?.action_attempted, 'EXECUTE_PAYMENT');
+  assert.equal(event.metadata?.safe_metric, 42);
+
+  const report = JSON.parse(telemetry.exportAuditReport());
+  assert.equal(report.totalEventsRecorded, 1);
+  assert.equal(report.events[0].eventId, event.eventId);
+});
+
+test('DeterministicPolicyEngine: enforces risk tiers and default-deny boundary', () => {
+  // Destructive actions -> REQUIRE_BIOMETRIC_AUTH
+  const destructive = DeterministicPolicyEngine.evaluate('DELETE_FILE');
+  assert.equal(destructive.riskTier, 'DESTRUCTIVE');
+  assert.equal(destructive.decision, 'REQUIRE_BIOMETRIC_AUTH');
+
+  // High risk actions -> REQUIRE_VOICE_CONFIRMATION
+  const highRisk = DeterministicPolicyEngine.evaluate('SEND_SMS');
+  assert.equal(highRisk.riskTier, 'HIGH');
+  assert.equal(highRisk.decision, 'REQUIRE_VOICE_CONFIRMATION');
+
+  // Medium risk actions -> ALLOW
+  const medium = DeterministicPolicyEngine.evaluate('UI_CLICK');
+  assert.equal(medium.riskTier, 'MEDIUM');
+  assert.equal(medium.decision, 'ALLOW');
+
+  // Sensitive target context escalation -> HIGH
+  const sensitiveEscalated = DeterministicPolicyEngine.evaluate('UI_CLICK', 'Mobile Banking App');
+  assert.equal(sensitiveEscalated.riskTier, 'HIGH');
+  assert.equal(sensitiveEscalated.decision, 'REQUIRE_VOICE_CONFIRMATION');
+
+  // Unknown arbitrary actions -> DENY (fail closed)
+  const unknown = DeterministicPolicyEngine.evaluate('EXECUTE_ARBITRARY_SHELL');
+  assert.equal(unknown.decision, 'DENY');
 });

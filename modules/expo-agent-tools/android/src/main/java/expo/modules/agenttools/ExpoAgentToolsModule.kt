@@ -47,6 +47,36 @@ class ExpoAgentToolsModule : Module() {
             val context = appContext.reactContext ?: return@AsyncFunction "{\"error\": \"No Context\"}"
             val params = JSONObject(paramsJson)
 
+            // Native Defense-in-depth: Block execution if biometric lock is active
+            if (BiometricSecurityManager.isAppLocked) {
+                return@AsyncFunction JSONObject().apply {
+                    put("status", "error")
+                    put("code", "APP_LOCKED")
+                    put("message", "Application is locked with biometrics. Authenticate before executing device tools.")
+                }.toString()
+            }
+
+            // Native Policy Engine Gatekeeper for communication and privileged tools
+            if (toolName == "direct_call_with_speaker" || toolName == "send_sms_direct" || toolName == "reply_notification") {
+                val actionName = when (toolName) {
+                    "direct_call_with_speaker" -> "CALL_PHONE"
+                    "send_sms_direct" -> "SEND_SMS"
+                    "reply_notification" -> "REPLY_NOTIFICATION"
+                    else -> toolName
+                }
+                val targetStr = params.optString("name", params.optString("phoneNumber", ""))
+                val evaluation = expo.modules.agenttools.policy.ActionPolicyEngine.evaluate(actionName, targetStr)
+                if (evaluation.decision == expo.modules.agenttools.policy.ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION &&
+                    !params.optBoolean("confirmed", false)) {
+                    return@AsyncFunction JSONObject().apply {
+                        put("status", "pending_confirmation")
+                        put("needsConfirmation", true)
+                        put("riskTier", evaluation.riskTier.name)
+                        put("message", evaluation.reason)
+                    }.toString()
+                }
+            }
+
             when (toolName) {
                 "set_alarm" -> {
                     val hour = params.optInt("hour", 7)
@@ -948,6 +978,11 @@ class ExpoAgentToolsModule : Module() {
 
         Function("decryptWithKeystore") { ivBase64: String, ciphertextBase64: String ->
             BiometricSecurityManager.decryptData(ivBase64, ciphertextBase64)
+        }
+
+        Function("getSecurityReport") {
+            val context = appContext.reactContext ?: return@Function "{}"
+            expo.modules.agenttools.security.SecurityCheckManager.getSecurityReport(context)
         }
 
         Function("restartApp") {

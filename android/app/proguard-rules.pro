@@ -38,3 +38,20 @@
 # Expo Modules & React Native
 -keep class expo.modules.** { *; }
 -keep class com.facebook.react.** { *; }
+
+# Strip verbose and debug logging in production release builds to prevent credential and PII leaks
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
+# Preserve Biometric and Security managers
+-keep class androidx.biometric.** { *; }
+-keep class expo.modules.agenttools.BiometricSecurityManager { *; }
+-keep class expo.modules.agenttools.security.** { *; }
+
+# Preserve llama.rn JNI and native interfaces
+-keep class com.rnllama.** { *; }
+

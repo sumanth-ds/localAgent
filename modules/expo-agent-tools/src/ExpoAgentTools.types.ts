@@ -69,4 +69,5 @@ export interface ExpoAgentToolsModuleContract {
   resolveApp(query: string): string;
   getDeviceAutomationStatus(): string;
   openAccessibilitySettings(): boolean;
+  getSecurityReport(): string;
 }
