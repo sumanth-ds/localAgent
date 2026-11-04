@@ -7,7 +7,7 @@ import {
 } from '../../types/voiceSessionState';
 function resolveSpeechEngine(): any {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+     
     return require('./NativeSpeechEngine').NativeSpeechEngine.getInstance();
   } catch {
     return {
@@ -22,7 +22,7 @@ function resolveSpeechEngine(): any {
 
 function resolveTtsEngine(): any {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+     
     return require('./LocalTTSEngine').LocalTTSEngine.getInstance();
   } catch {
     return {
@@ -38,7 +38,7 @@ function resolveTtsEngine(): any {
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 function isAudioFeedbackEnabled(): boolean {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+     
     return require('../../state/useSettingsStore').useSettingsStore.getState().audioFeedbackEnabled ?? true;
   } catch {
     return true;
@@ -73,7 +73,12 @@ export class VoiceSessionController {
   }
 
   private constructor() {
-    this.speechEngine.setCallbacks({
+    this.attachCallbacks();
+    this.tts.beginStreamingSpeech?.();
+  }
+
+  private attachCallbacks(): void {
+    const callbacks = {
       onPartialResult: (text: string) => this.handlePartialTranscript(text),
       onFinalResult: (text: string) => {
         void this.handleFinalTranscript(text, this.utteranceProcessor);
@@ -94,9 +99,13 @@ export class VoiceSessionController {
           void this.interruptAssistant('user_speech');
         }
       },
-    });
+    };
 
-    this.tts.beginStreamingSpeech?.();
+    if (typeof (this.speechEngine as any).registerCallbacks === 'function') {
+      (this.speechEngine as any).registerCallbacks(callbacks);
+    } else {
+      this.speechEngine.setCallbacks(callbacks);
+    }
   }
 
   setUtteranceProcessor(processor: UtteranceProcessor): void {
@@ -144,6 +153,7 @@ export class VoiceSessionController {
   async startSession(continuous = true, targetLanguage?: string): Promise<boolean> {
     this.continuousMode = continuous;
     this.abortActiveRequest();
+    this.attachCallbacks();
 
     const sessionId = `session-${Date.now()}-${++this.sessionCounter}`;
     this.dispatch({ type: 'START_SESSION', sessionId });

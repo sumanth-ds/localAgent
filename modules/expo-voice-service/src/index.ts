@@ -4,11 +4,11 @@ import type { ExpoVoiceServiceModuleContract, VulkanComputeContextInfo } from '.
 export * from './ExpoVoiceService.types';
 
 let NativeModule: ExpoVoiceServiceModuleContract | null = null;
-let eventEmitter: EventEmitter | null = null;
+let eventEmitter: any = null;
 
 try {
   NativeModule = requireNativeModule<ExpoVoiceServiceModuleContract>('ExpoVoiceService');
-  eventEmitter = new EventEmitter(NativeModule as any);
+  eventEmitter = (NativeModule as any)?.addListener ? NativeModule : new EventEmitter(NativeModule as any);
 } catch (e) {
   NativeModule = null;
   eventEmitter = null;

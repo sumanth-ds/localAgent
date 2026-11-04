@@ -85,7 +85,7 @@ export class GpuBackend implements IInferenceBackend {
 
     const startTime = Date.now();
     // GPU initialization/synchronization penalty on small models
-    let ttftMs = 35;
+    const ttftMs = 35;
     let tokenCount = 0;
     const tokens: string[] = [];
 

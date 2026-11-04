@@ -62,7 +62,7 @@ export class MediaTekNeuroPilotBackend implements IInferenceBackend {
     }
 
     const startTime = Date.now();
-    let ttftMs = 24;
+    const ttftMs = 24;
     let tokenCount = 0;
     const tokens: string[] = [];
 

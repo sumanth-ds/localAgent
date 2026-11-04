@@ -10,7 +10,7 @@ let VoiceService: any = null;
 let eventEmitter: any = null;
 
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
+   
   const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
   VoiceService = ExpoVoiceModule.default;
   eventEmitter = ExpoVoiceModule.eventEmitter;

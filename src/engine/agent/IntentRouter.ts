@@ -385,7 +385,7 @@ export class IntentRouter {
 
     const contactMatch = cleaned.match(contactViewRegex);
     if (contactMatch) {
-      let contactTarget = (
+      const contactTarget = (
         contactMatch[1] ||
         contactMatch[2] ||
         contactMatch[3] ||

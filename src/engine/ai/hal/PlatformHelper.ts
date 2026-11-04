@@ -7,7 +7,7 @@ export function getPlatformOS(): string {
     return 'android';
   }
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+     
     const rn = require('react-native');
     if (rn?.Platform?.OS) {
       return rn.Platform.OS;

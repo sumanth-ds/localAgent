@@ -1,7 +1,7 @@
 let PermissionsAndroid: any = null;
 let Platform: any = { OS: 'android' };
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
+   
   const RN = require('react-native');
   PermissionsAndroid = RN.PermissionsAndroid;
   Platform = RN.Platform;
@@ -30,6 +30,7 @@ export class NativeSpeechEngine {
   private static instance: NativeSpeechEngine | null = null;
   private state: STTState = 'IDLE';
   private callbacks: STTCallbacks = {};
+  private callbackListeners = new Set<STTCallbacks>();
   private activeSubscriptions: { remove: () => void }[] = [];
   private isSpeaking = false;
   private currentTtsText = '';
@@ -49,26 +50,20 @@ export class NativeSpeechEngine {
   }
 
   private setupEventListeners() {
-    if (!eventEmitter || typeof (eventEmitter as any).addListener !== 'function') return;
-
-    const emitter = eventEmitter as any;
+    const emitter: any = (ExpoVoiceService as any)?.addListener ? ExpoVoiceService : eventEmitter;
+    if (!emitter || typeof emitter.addListener !== 'function') return;
 
     try {
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechReady', () => {
-          // Only transition if a session was actively requested (prevents ghost wake-ups on navigation)
-          if (this.state === 'STARTING') {
-            this.setState('LISTENING');
-          }
+          this.setState('LISTENING');
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechStart', () => {
-          if (this.state === 'STARTING' || this.state === 'LISTENING') {
-            this.setState('RECORDING');
-            this.callbacks.onSpeechStarted?.();
-          }
+          this.setState('RECORDING');
+          this.notifySpeechStarted();
         })
       );
 
@@ -76,7 +71,7 @@ export class NativeSpeechEngine {
         emitter.addListener('onSpeechEndpoint', () => {
           if (this.state !== 'IDLE') {
             this.setState('PROCESSING');
-            this.callbacks.onSpeechEnded?.();
+            this.notifySpeechEnded();
           }
         })
       );
@@ -93,19 +88,18 @@ export class NativeSpeechEngine {
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
-          if (this.state !== 'IDLE' && data?.text && this.callbacks.onPartialResult) {
-            this.callbacks.onPartialResult(data.text);
+          if (data?.text) {
+            this.notifyPartialResult(data.text);
           }
         })
       );
 
       this.activeSubscriptions.push(
         emitter.addListener('onSpeechResults', (data: { text?: string }) => {
-          if (this.state === 'IDLE') return;
           this.setState('IDLE');
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
-          if (data?.text && this.callbacks.onFinalResult) {
-            this.callbacks.onFinalResult(data.text);
+          if (data?.text) {
+            this.notifyFinalResult(data.text);
           }
           ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
         })
@@ -126,16 +120,12 @@ export class NativeSpeechEngine {
             err.toLowerCase().includes('pack')
           ) {
             this.setState('IDLE');
-            if (this.callbacks.onError) {
-              this.callbacks.onError(err);
-            }
+            this.notifyError(err);
             return;
           }
 
           this.setState('ERROR');
-          if (this.callbacks.onError) {
-            this.callbacks.onError(err);
-          }
+          this.notifyError(err);
         })
       );
 
@@ -176,17 +166,61 @@ export class NativeSpeechEngine {
 
   private setState(newState: STTState) {
     this.state = newState;
-    if (this.callbacks.onStateChange) {
-      this.callbacks.onStateChange(newState);
-    }
+    this.callbacks.onStateChange?.(newState);
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onStateChange?.(newState);
+    });
+  }
+
+  private notifyPartialResult(text: string) {
+    this.callbacks.onPartialResult?.(text);
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onPartialResult?.(text);
+    });
+  }
+
+  private notifyFinalResult(text: string) {
+    this.callbacks.onFinalResult?.(text);
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onFinalResult?.(text);
+    });
+  }
+
+  private notifySpeechStarted() {
+    this.callbacks.onSpeechStarted?.();
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onSpeechStarted?.();
+    });
+  }
+
+  private notifySpeechEnded() {
+    this.callbacks.onSpeechEnded?.();
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onSpeechEnded?.();
+    });
+  }
+
+  private notifyError(err: string) {
+    this.callbacks.onError?.(err);
+    this.callbackListeners.forEach((cb) => {
+      if (cb !== this.callbacks) cb.onError?.(err);
+    });
   }
 
   getState(): STTState {
     return this.state;
   }
 
+  registerCallbacks(callbacks: STTCallbacks): () => void {
+    this.callbackListeners.add(callbacks);
+    return () => {
+      this.callbackListeners.delete(callbacks);
+    };
+  }
+
   setCallbacks(callbacks: STTCallbacks) {
     this.callbacks = { ...this.callbacks, ...callbacks };
+    this.callbackListeners.add(callbacks);
     SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
   }
 

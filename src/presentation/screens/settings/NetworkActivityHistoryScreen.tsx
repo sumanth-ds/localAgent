@@ -61,7 +61,7 @@ export const NetworkActivityHistoryScreen: React.FC<NetworkActivityHistoryScreen
   const [detailsModalVisible, setDetailsModalVisible] = useState(false);
 
   const networkHistory = React.useMemo(() => {
-    let list = [...rawHistory];
+    const list = [...rawHistory];
     const loggedSum = list.reduce((sum, item) => sum + item.bytesUsed, 0);
     if (totalBytesEgress && totalBytesEgress > loggedSum) {
       list.push({

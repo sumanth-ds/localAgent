@@ -41,7 +41,7 @@ export class WhatsAppHandler extends BaseAppHandler {
 
     // 3. Handle WhatsApp Call
     if (action === 'call') {
-      let callUrl = formattedPhone ? `whatsapp://send?phone=${formattedPhone}` : 'whatsapp://';
+      const callUrl = formattedPhone ? `whatsapp://send?phone=${formattedPhone}` : 'whatsapp://';
       try {
         await Linking.openURL(callUrl);
         return {
@@ -60,7 +60,7 @@ export class WhatsAppHandler extends BaseAppHandler {
     }
 
     // 4. Handle WhatsApp Message
-    let sendUrl = action === 'open' && !message
+    const sendUrl = action === 'open' && !message
       ? 'whatsapp://'
       : (formattedPhone ? `whatsapp://send?phone=${formattedPhone}&text=${encoded}` : `whatsapp://send?text=${encoded}`);
 

@@ -620,7 +620,7 @@ test('Biometric Security Architecture: App Lock, Keystore Gating, Inactivity Tim
     requireAuthForSensitiveActions: true,
   };
 
-  let sessionState = {
+  const sessionState = {
     isLocked: config.appLockEnabled, // Cold start requires authentication
     lastBackgroundTimestamp: null,
     isKeyInvalidated: false,

@@ -56,7 +56,7 @@ export class CpuBackend implements IInferenceBackend {
 
     const startTime = Date.now();
     // CPU has virtually zero GPU buffer sync overhead, fast initial start
-    let ttftMs = 28;
+    const ttftMs = 28;
     let tokenCount = 0;
     const tokens: string[] = [];
 

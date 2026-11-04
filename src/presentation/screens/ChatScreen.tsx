@@ -163,53 +163,56 @@ export const ChatScreen: React.FC<{
   }, [skillsHubVisible, historyDrawerVisible, activeAction]);
 
   // â”€â”€â”€ STT Callbacks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const bindSpeechEngineCallbacks = useCallback(() => {
-    speechEngine.setCallbacks({
-      onStateChange: (newState) => setSttState(newState),
-      onPartialResult: (partial) => setInputText(partial),
+  useEffect(() => {
+    const unregister = speechEngine.registerCallbacks({
+      onStateChange: (newState) => {
+        if (activeTab === 'chat') {
+          setSttState(newState);
+        }
+      },
+      onPartialResult: (partial) => {
+        if (activeTab === 'chat') {
+          setInputText(partial);
+        }
+      },
       onFinalResult: (finalText) => {
-        setSttState('IDLE');
-        if (finalText && finalText.trim()) {
-          // Keep the transcript editable so recognition mistakes are not sent as commands.
-          setInputText(finalText.trim());
+        if (activeTab === 'chat') {
+          setSttState('IDLE');
+          if (finalText && finalText.trim()) {
+            setInputText(finalText.trim());
+          }
         }
       },
       onError: (errMsg) => {
-        const lower = errMsg.toLowerCase();
-        if (
-          lower.includes('no speech') ||
-          lower.includes('no match') ||
-          lower.includes('no speech recognized')
-        ) {
-          setSttState('IDLE');
-          return;
+        if (activeTab === 'chat') {
+          const lower = errMsg.toLowerCase();
+          if (
+            lower.includes('no speech') ||
+            lower.includes('no match') ||
+            lower.includes('no speech recognized')
+          ) {
+            setSttState('IDLE');
+            return;
+          }
+          setSttState('ERROR');
         }
-        setSttState('ERROR');
       },
     });
-  }, []);
+
+    return () => {
+      unregister();
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     setSttState('IDLE');
-    if (speechEngine.getState() !== 'IDLE') {
-      speechEngine.stopListening().catch(() => { });
-    }
-
-    bindSpeechEngineCallbacks();
-
     return () => {
       if (speechEngine.getState() !== 'IDLE') {
         speechEngine.stopListening().catch(() => { });
       }
       speechEngine.stopSpeaking().catch(() => { });
     };
-  }, [bindSpeechEngineCallbacks]);
-
-  useEffect(() => {
-    if (activeTab === 'chat') {
-      bindSpeechEngineCallbacks();
-    }
-  }, [activeTab, bindSpeechEngineCallbacks]);
+  }, []);
 
   const scrollToBottom = useCallback((animated = false) => {
     if (!flatListRef.current) return;
@@ -442,7 +445,6 @@ export const ChatScreen: React.FC<{
   }, [activeAction, actionHistory, handleRetryMessage, handleConfirmMessageAction, handleCancelMessageAction]);
 
   const handleToggleMic = useCallback(async () => {
-    bindSpeechEngineCallbacks();
     const currentState = speechEngine.getState();
     if (sttState === 'LISTENING' || sttState === 'RECORDING' || currentState === 'LISTENING' || currentState === 'RECORDING') {
       await speechEngine.stopListening();
@@ -454,7 +456,7 @@ export const ChatScreen: React.FC<{
         setSttState('IDLE');
       }
     }
-  }, [sttState, bindSpeechEngineCallbacks]);
+  }, [sttState]);
 
   const handleChooseDocument = useCallback(async () => {
     if (isReadingDocument || isGenerating) return;

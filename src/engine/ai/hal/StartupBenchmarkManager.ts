@@ -27,7 +27,7 @@ export class StartupBenchmarkManager {
       return this.cachedSelection;
     }
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+       
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.getItemAsync) {
         const raw = await SecureStore.getItemAsync(CACHE_KEY);
@@ -54,7 +54,7 @@ export class StartupBenchmarkManager {
     this.cachedSelection = selection;
     const serialized = JSON.stringify(selection);
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+       
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.setItemAsync) {
         await SecureStore.setItemAsync(CACHE_KEY, serialized);
@@ -73,7 +73,7 @@ export class StartupBenchmarkManager {
     this.cachedSelection = null;
     this.inMemoryStore.delete(CACHE_KEY);
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+       
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.deleteItemAsync) {
         await SecureStore.deleteItemAsync(CACHE_KEY);

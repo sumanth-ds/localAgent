@@ -66,7 +66,7 @@ export class QualcommNpuBackend implements IInferenceBackend {
     }
 
     const startTime = Date.now();
-    let ttftMs = 18; // Typical ultra-low TTFT on Hexagon NPU
+    const ttftMs = 18; // Typical ultra-low TTFT on Hexagon NPU
     let tokenCount = 0;
     const generatedTokens: string[] = [];
 

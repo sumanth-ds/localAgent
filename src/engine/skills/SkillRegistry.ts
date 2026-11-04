@@ -298,7 +298,7 @@ export class SkillRegistry {
 
     // 11. Contacts
     if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('find rahul') || lower.startsWith('call ')) {
-      let q = utterance
+      const q = utterance
         .replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(?:the\s*)?/i, '')
         .replace(/('s\s*(?:phone|number|email|contact).*)/i, '')
         .replace(/(?:phone|number|email|contact)\s*(?:of|for)?/gi, '')
@@ -310,7 +310,7 @@ export class SkillRegistry {
     // 12. File Search
     if (/\b(find|search|list|locate|show)\b/.test(lower) && /\b(file|files|pdf|document|documents|downloads)\b/.test(lower)) {
       const isPdf = lower.includes('pdf');
-      let q = utterance
+      const q = utterance
         .replace(/^.*?\b(?:find|search|list|locate|show)\b\s*/i, '')
         .replace(/^(?:me\s+)?(?:my\s+)?(?:the\s+)?(?:file|files|pdf|document|documents|docs|downloads?)\b\s*/i, '')
         .replace(/^(?:for|about|named|called|containing)\s+/i, '')

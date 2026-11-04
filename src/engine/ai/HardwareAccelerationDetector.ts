@@ -91,8 +91,8 @@ export class HardwareAccelerationDetector {
       /opencl|vulkan|metal/.test(backendName(device));
     const isHexagonDevice = (device: NativeBackendDeviceInfo) =>
       /hexagon|\bhtp\d*\b/i.test(`${device.backend} ${device.deviceName}`);
-    let gpuDevices = backendDevices.filter(isGpuDevice);
-    let hexagonDevices = backendDevices.filter(isHexagonDevice);
+    const gpuDevices = backendDevices.filter(isGpuDevice);
+    const hexagonDevices = backendDevices.filter(isHexagonDevice);
     let hasGpuDevice = gpuDevices.length > 0;
     let hasNpuDevice = hexagonDevices.length > 0;
     let detectedGpuName = gpuDevices[0]?.deviceName;
