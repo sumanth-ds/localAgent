@@ -52,28 +52,25 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Summary Section */}
+        {/* Privacy Status & Events Grouped */}
         <SettingsSection>
           <SettingsRow
             icon="shield"
             title="Network isolation"
-            description="Offline by default. Zero external server egress."
             value={totalBytesEgress === null ? '0 bytes (Offline)' : `${totalBytesEgress} bytes`}
           />
           <SettingsRow
             icon="activity"
             title="Total recorded events"
-            description="Security checks and tool calls recorded locally"
             value={`${auditEvents.length} events`}
           />
           {auditEvents.length === 0 ? (
             <SettingsRow
               icon="info"
               title="No events recorded"
-              description="Assistant tool executions and privacy events will be logged here."
             />
           ) : (
-            auditEvents.map((event, index) => {
+            auditEvents.map((event) => {
               const meta = getEventMeta(event.type);
               const timeStr = new Date(event.timestamp).toLocaleTimeString([], {
                 hour: '2-digit',
@@ -85,9 +82,7 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
                   key={event.id}
                   icon={meta.icon}
                   title={meta.title}
-                  description={`${timeStr} · ${event.description}`}
-                  value="Verified offline"
-                  last={index === auditEvents.length - 1}
+                  value={timeStr}
                 />
               );
             })
@@ -95,13 +90,11 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
           <SettingsRow
             icon="file-text"
             title="View raw JSON export"
-            description="Inspect technical audit payload"
             onPress={handleExport}
           />
           <SettingsRow
             icon="trash"
             title="Clear audit activity"
-            description="Delete all local event history from device memory"
             danger
             onPress={clearLogs}
             last

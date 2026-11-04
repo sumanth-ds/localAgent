@@ -83,35 +83,28 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
           <SettingsRow
             icon="info"
             title="Private AI Assistant"
-            description="Speech recognition, offline language reasoning, and speech synthesis run 100% locally on this device without cloud servers."
+            value="100% Offline"
           />
           <SettingsRow
             icon="info"
             title="Device Model"
-            description={profile.deviceBrand ? `Manufacturer: ${profile.deviceBrand}` : '-'}
             value={deviceDisplayName}
           />
           <SettingsRow
             icon="cpu"
             title="Processor / SoC"
-            description={[
-              profile.cpuCores ? `${profile.cpuCores} cores` : null,
-              profile.cpuArchitecture !== '-' ? profile.cpuArchitecture : null,
-              hwInfo?.vectorExtensions.length ? hwInfo.vectorExtensions.join(', ') : null,
-            ].filter(Boolean).join(' · ') || '-'}
-            value={profile.socModel || '-'}
+            value={profile.socModel || profile.cpuArchitecture || '-'}
           />
           <SettingsRow
             icon="zap"
             title="Physical GPU"
-            description={gpuStatus.description}
             value={hwInfo?.physicalGpuName || 'Not identified'}
           />
           {hwInfo?.physicalGpuName && !hasGpuBackend && (
             <SettingsRow
               icon="info"
               title="GPU Backend Help"
-              description="Learn how to get GPU acceleration"
+              value="Learn more"
               onPress={() => {
                 // Will be connected later
                 console.log('Open GPU help screen');
@@ -121,67 +114,47 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
           <SettingsRow
             icon="activity"
             title="NPU Subsystem"
-            description={hasNpu ? 'Experimental Qualcomm Hexagon HTP backend detected' : '-'}
             value={hasNpu ? 'Detected' : '-'}
           />
           <SettingsRow
             icon="database"
             title="System RAM"
-            description={freeRamGb !== null ? `${freeRamGb} GB free memory for model inference` : '-'}
             value={totalRamGb !== null ? `${totalRamGb} GB` : '-'}
           />
           <SettingsRow
             icon="hard-drive"
             title="Internal Storage"
-            description={freeStorageGb !== null ? `${freeStorageGb} GB free space on private storage` : '-'}
             value={totalStorageGb !== null ? `${totalStorageGb} GB` : '-'}
           />
           <SettingsRow
             icon="shield"
             title="Operating System"
-            description={Platform.OS === 'android' ? `API Level ${Platform.Version}` : '-'}
-            value={profile.osVersion || '-'}
+            value={profile.osVersion ? (Platform.OS === 'android' ? `Android ${profile.osVersion}` : profile.osVersion) : '-'}
           />
           <SettingsRow
             icon="sparkles"
             title="Hardware Tier"
-            description="Evaluated for on-device GGUF transformer offloading"
             value={profile.recommendedHardwareTier ? `${profile.recommendedHardwareTier} Tier` : '-'}
           />
           <SettingsRow
             icon="zap"
             title="Active acceleration"
-            description={backendName}
-            value={activeBackend}
-          />
-          <SettingsRow
-            icon="cpu"
-            title="Processor & RAM"
-            description={`${hwInfo?.deviceSocSummary || profile.cpuArchitecture || '-'} · ${
-              profile.availableRamMb !== null ? `${Math.round(profile.availableRamMb / 1024)} GB free` : '-'
-            }`}
-            value="Compatible"
+            value={backendName || activeBackend}
           />
           <SettingsRow
             icon="activity"
             title="Inference speed & latency"
-            description={
-              lastInferenceLatencyMs
-                ? `Last reply in ${lastInferenceLatencyMs} ms`
-                : 'Ready for requests'
-            }
             value={lastTokensPerSecond ? `${lastTokensPerSecond} tok/s` : 'Ready'}
           />
           <SettingsRow
             icon="zap"
             title={isBenchmarking ? 'Measuring backends…' : 'Benchmark backends'}
-            description={benchmarkError || 'Measure real tokens per second on the selected local model.'}
             onPress={isBenchmarking ? undefined : runBenchmark}
             right={
               isBenchmarking ? (
                 <ActivityIndicator color={theme.accentPrimary} />
               ) : (
-                <Text style={{ color: theme.accentPrimary }}>Run</Text>
+                <Text style={[styles.action, { color: theme.accentPrimary }]}>Run</Text>
               )
             }
             last={Object.keys(benchmarks).length === 0}
@@ -190,11 +163,6 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
             <SettingsRow
               key={backend}
               title={result.name}
-              description={
-                result.isStable
-                  ? `TTFT ${result.timeToFirstTokenMs} ms`
-                  : result.error || 'Backend could not initialize.'
-              }
               value={result.isStable ? `${result.tokensPerSecond} tok/s` : 'Unavailable'}
               last={index === results.length - 1}
             />
@@ -212,5 +180,9 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 100,
+  },
+  action: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

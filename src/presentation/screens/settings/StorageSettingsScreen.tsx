@@ -29,11 +29,10 @@ export const StorageSettingsScreen: React.FC<StorageSettingsScreenProps> = ({ on
 
       <ScrollView contentContainerStyle={styles.content}>
         <SettingsSection>
-          <SettingsRow icon="cpu" title="AI model" description="Downloaded model" value={`${modelMb} MB`} />
+          <SettingsRow icon="cpu" title="AI model" value={`${modelMb} MB`} />
           <SettingsRow
             icon="database"
             title="Saved memories"
-            description="Items stored on this device"
             value={`${memories.length}`}
             onPress={onOpenMemory}
           />

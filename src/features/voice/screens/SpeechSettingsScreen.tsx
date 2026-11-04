@@ -304,23 +304,23 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
       />
 
       <SettingsScrollView>
+        {/* Speech Engine and Settings Grouped */}
         <SettingsSection>
           <SettingsRow
             icon="sliders"
             title="Speech Engine"
-            description={ENGINE_LABELS[preferences.enginePreference]}
+            value={ENGINE_LABELS[preferences.enginePreference]}
             onPress={() => setActivePicker('engine')}
           />
           <SettingsRow
             icon="chat"
             title="Primary Language"
-            description={preferences.language || 'System default (en-IN)'}
+            value={preferences.language || 'System default (en-IN)'}
             onPress={() => setActivePicker('language')}
           />
           <SettingsRow
             icon="shield"
             title="Offline Only Mode"
-            description="Strictly reject remote cloud recognition. Requires on-device model."
             right={
               <Switch
                 value={preferences.offlineOnly}
@@ -338,101 +338,58 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
           <SettingsRow
             icon="cpu"
             title="Hardware Profile"
-            description={PERFORMANCE_LABELS[preferences.performanceProfile]}
+            value={PERFORMANCE_LABELS[preferences.performanceProfile]}
             onPress={() => setActivePicker('performance')}
           />
           <SettingsRow
             icon="hard-drive"
             title="Active Speech Model"
-            description={modelDisplayName + (onOpenModelManager ? ' (Tap to manage)' : '')}
+            value={modelDisplayName}
             onPress={onOpenModelManager}
-            last
+            last={!(preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0)}
           />
-        </SettingsSection>
 
-        {/* Android Language Packs List */}
-        {preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0 && (
-          <SettingsSection>
-            <View style={styles.languageInfo}>
-              <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
-                Google Speech Services language packs installed on this device:
-              </Text>
-              {languageSupport.languages.map((lang) => {
-                const isSelected = preferences.language === lang.tag;
-                const dlState = downloadStates[lang.tag];
-                const isDownloading = dlState?.status === 'downloading';
-                const isInstalled = lang.status === 'installed' || dlState?.status === 'installed';
+          {/* Android Language Packs List Grouped */}
+          {preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0 &&
+            languageSupport.languages.map((lang, index) => {
+              const isSelected = preferences.language === lang.tag;
+              const dlState = downloadStates[lang.tag];
+              const isDownloading = dlState?.status === 'downloading';
+              const isInstalled = lang.status === 'installed' || dlState?.status === 'installed';
 
-                return (
-                  <View
-                    key={lang.tag}
-                    style={[styles.languageRow, { borderTopColor: theme.border }]}
-                  >
-                    <View style={styles.languageName}>
-                      <Text style={[styles.languageTitle, { color: theme.textPrimary }]}>
-                        {lang.name}
-                      </Text>
-                      <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                        {lang.tag} · {isInstalled ? 'Installed' : 'Cloud service'}
-                      </Text>
-                    </View>
-
-                    {isInstalled ? (
+              return (
+                <SettingsRow
+                  key={lang.tag}
+                  icon="globe"
+                  title={lang.name}
+                  value={isSelected ? 'Active' : isInstalled ? 'Installed' : undefined}
+                  right={
+                    isInstalled ? (
                       <TouchableOpacity
-                        style={[
-                          styles.actionBadge,
-                          {
-                            backgroundColor: isSelected
-                              ? theme.surfaceElevated
-                              : 'transparent',
-                            borderColor: isSelected
-                              ? theme.accentPrimary
-                              : theme.border,
-                          },
-                        ]}
                         onPress={() => handleSelectLanguage(lang.tag)}
+                        style={styles.actionButton}
                       >
-                        <Text
-                          style={[
-                            styles.actionBadgeText,
-                            {
-                              color: isSelected
-                                ? theme.accentPrimary
-                                : theme.textSecondary,
-                            },
-                          ]}
-                        >
+                        <Text style={[styles.actionText, { color: isSelected ? theme.accentPrimary : theme.textSecondary }]}>
                           {isSelected ? 'Active ✓' : 'Use'}
                         </Text>
                       </TouchableOpacity>
                     ) : (
                       <TouchableOpacity
-                        style={[
-                          styles.actionBadge,
-                          {
-                            backgroundColor: theme.surfaceElevated,
-                            borderColor: theme.border,
-                          },
-                        ]}
                         onPress={() => void downloadLanguage(lang)}
                         disabled={isDownloading}
+                        style={styles.actionButton}
                       >
-                        <Text
-                          style={[
-                            styles.actionBadgeText,
-                            { color: theme.accentPrimary },
-                          ]}
-                        >
+                        <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
                           {isDownloading ? 'Downloading...' : 'Download'}
                         </Text>
                       </TouchableOpacity>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          </SettingsSection>
-        )}
+                    )
+                  }
+                  last={index === languageSupport.languages.length - 1}
+                />
+              );
+            })}
+        </SettingsSection>
       </SettingsScrollView>
 
       {/* Custom Picker Modals */}
@@ -493,31 +450,12 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     marginBottom: 8,
   },
-  languageRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  actionButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  languageName: {
-    flex: 1,
-  },
-  languageTitle: {
-    fontSize: 14,
+  actionText: {
+    fontSize: 13,
     fontWeight: '600',
-    marginBottom: 2,
-  },
-  actionBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    minWidth: 70,
-    alignItems: 'center',
-  },
-  actionBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

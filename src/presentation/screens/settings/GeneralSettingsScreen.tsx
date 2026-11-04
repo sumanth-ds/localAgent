@@ -41,12 +41,11 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Assistant Spoken Feedback */}
+        {/* Speech & Assistant Settings Grouped */}
         <SettingsSection>
           <SettingsRow
             icon="volume"
             title="Read replies aloud"
-            description="Speak assistant answers automatically via on-device text-to-speech"
             right={
               <Switch
                 value={audioFeedbackEnabled}
@@ -55,26 +54,20 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
                 trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
-            last={!onOpenSpeechSettings}
+            last={!onOpenSpeechSettings && Platform.OS !== 'android'}
           />
           {onOpenSpeechSettings ? (
             <SettingsRow
               icon="sliders"
               title="Speech Recognition"
-              description="Configure input engine (Android / Local Sherpa), language & offline models"
               onPress={onOpenSpeechSettings}
-              last
+              last={Platform.OS !== 'android'}
             />
           ) : null}
-        </SettingsSection>
-
-        {/* System Assistant Integration */}
-        {Platform.OS === 'android' ? (
-          <SettingsSection>
+          {Platform.OS === 'android' ? (
             <SettingsRow
               icon="mic"
               title="Default digital assistant"
-              description={isDefaultAssistant ? 'Selected · cross-app wake active' : 'Set as default assistant for system-wide wake'}
               right={
                 <TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button">
                   <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
@@ -91,8 +84,8 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
               }
               last
             />
-          </SettingsSection>
-        ) : null}
+          ) : null}
+        </SettingsSection>
       </ScrollView>
     </View>
   );
@@ -107,8 +100,8 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   actionText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
   },
   rowSubtitle: {
     fontSize: 13,

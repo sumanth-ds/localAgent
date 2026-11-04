@@ -12,7 +12,7 @@ export const SettingsSection: React.FC<{
   return (
     <View style={[styles.section, style]}>
       {title ? (
-        <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>{title}</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{title}</Text>
       ) : null}
       <View style={[styles.sectionBody, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         {children}
@@ -120,19 +120,18 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: DesignTokens.spacing.lg,
+    marginBottom: 20,
   },
   sectionTitle: {
-    ...Typography.caption,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
-    marginBottom: DesignTokens.spacing.sm,
-    paddingHorizontal: DesignTokens.spacing.md,
-    letterSpacing: 0,
-    textTransform: 'none',
+    marginBottom: 10,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    letterSpacing: -0.1,
   },
   sectionBody: {
-    borderRadius: DesignTokens.borderRadius.lg,
+    borderRadius: 18,
     borderWidth: 0,
     overflow: 'hidden',
   },
@@ -142,51 +141,52 @@ const styles = StyleSheet.create({
   mainRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingVertical: DesignTokens.spacing.sm,
+    minHeight: 58,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   iconBox: {
-    width: 32,
-    height: 32,
+    width: 26,
+    height: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: DesignTokens.spacing.md,
+    marginRight: 14,
   },
   textColumn: {
     flex: 1,
     minWidth: 0,
-    marginRight: DesignTokens.spacing.sm,
+    justifyContent: 'center',
+    marginRight: 12,
   },
   title: {
     fontSize: 16,
-    fontWeight: '400',
-    letterSpacing: 0,
-    lineHeight: 20,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    lineHeight: 22,
   },
   description: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '400',
-    lineHeight: 16,
-    marginTop: 2,
+    lineHeight: 18,
+    marginTop: 3,
   },
   value: {
     fontSize: 15,
     fontWeight: '400',
-    maxWidth: '36%',
+    maxWidth: '40%',
     textAlign: 'right',
     marginRight: 6,
   },
   separator: {
     height: 0.5,
-    marginLeft: 64, // Aligned with text (icon width + margin)
+    marginLeft: 56, // 16 padding + 26 icon + 14 margin = 56
   },
   footer: {
-    paddingTop: DesignTokens.spacing.sm,
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingBottom: DesignTokens.spacing.sm,
+    paddingTop: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
   },
   footerWithIcon: {
-    paddingLeft: 64,
+    paddingLeft: 56,
   },
 });

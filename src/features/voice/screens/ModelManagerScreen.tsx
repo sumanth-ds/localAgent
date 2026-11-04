@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../../constants/DesignTokens';
 import { SettingsHeader } from '../../../presentation/screens/settings/SettingsHeader';
-import { SettingsSection } from '../../../presentation/screens/settings/SettingsList';
+import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
 import { SpeechModelRepository, type ModelInstallState } from '../../../speech/models/SpeechModelRepository';
 import { SpeechModelDownloader } from '../../../speech/models/SpeechModelDownloader';
@@ -393,42 +393,18 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
       />
 
       <SettingsScrollView>
-        {/* Device Storage Status Bar */}
-        <View style={styles.storageOverview}>
-          <View
-            style={[
-              styles.storageCard,
-              { backgroundColor: theme.card, borderColor: theme.cardBorder },
-            ]}
-          >
-            <View style={styles.storageCardLeft}>
-              <AppIcon name="hard-drive" size={20} color={theme.accentPrimary} />
-              <View>
-                <Text style={[styles.storageTitle, { color: theme.textPrimary }]}>
-                  {availableStorageMb > 0
-                    ? `${(availableStorageMb / 1024).toFixed(1)} GB Free`
-                    : 'Storage Available'}
-                </Text>
-                <Text style={[styles.storageSubtitle, { color: theme.textMuted }]}>
-                  Device disk space for offline models
-                </Text>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.tierBadge,
-                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-              ]}
-            >
-              <Text style={[styles.tierBadgeText, { color: theme.textSecondary }]}>
-                ARM64 Optimized
-              </Text>
-            </View>
-          </View>
-        </View>
+        {/* Device Storage Status */}
+        <SettingsSection>
+          <SettingsRow
+            icon="hard-drive"
+            title="Device Storage"
+            value={availableStorageMb > 0 ? `${(availableStorageMb / 1024).toFixed(1)} GB Free` : 'Storage Available'}
+            last
+          />
+        </SettingsSection>
 
         {/* Model Catalog Section */}
-        <SettingsSection title="Available Speech Models">
+        <SettingsSection title="Speech Models">
           {isInitializing ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="small" color={theme.accentPrimary} />
@@ -437,7 +413,7 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
               </Text>
             </View>
           ) : (
-            CATALOG_MODELS.map((model) => {
+            CATALOG_MODELS.map((model, index) => {
               const state = installStates[model.id] ?? 'NOT_INSTALLED';
               const isInstalled = state === 'READY';
               const isDownloading = state === 'DOWNLOADING' || state === 'INSTALLING';
@@ -445,207 +421,100 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
               const progress = downloadProgress[model.id] || 0;
 
               return (
-                <View
+                <SettingsRow
                   key={model.id}
-                  style={[
-                    styles.modelCard,
-                    {
-                      backgroundColor: theme.card,
-                      borderColor: isActive
-                        ? theme.accentPrimary
-                        : theme.cardBorder,
-                    },
-                  ]}
-                >
-                  {/* Model Header */}
-                  <View style={styles.modelHeader}>
-                    <View style={styles.modelInfo}>
-                      <Text style={[styles.modelName, { color: theme.textPrimary }]}>
-                        {model.displayName}
-                      </Text>
-                      <Text style={[styles.modelMeta, { color: theme.textMuted }]}>
-                        {formatBytes(model.sizeBytes)} · {model.architecture} ({model.quantization}) · {model.languages.join(', ')}
-                      </Text>
-                    </View>
-
-                    {/* Status Badge */}
-                    <View
-                      style={[
-                        styles.stateBadge,
-                        {
-                          backgroundColor: isActive
-                            ? `${theme.accentPrimary}22`
-                            : isInstalled
-                            ? 'rgba(34,197,94,0.12)'
-                            : isDownloading
-                            ? 'rgba(245,158,11,0.12)'
-                            : theme.surfaceElevated,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.stateBadgeText,
-                          {
-                            color: isActive
-                              ? theme.accentPrimary
-                              : isInstalled
-                              ? '#22c55e'
-                              : isDownloading
-                              ? '#f59e0b'
-                              : theme.textMuted,
-                          },
-                        ]}
-                      >
-                        {isActive
-                          ? 'Active ✓'
-                          : isInstalled
-                          ? 'Installed ✓'
-                          : isDownloading
-                          ? `Downloading ${progress}%`
-                          : 'Not Installed'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Progress Bar when downloading */}
-                  {isDownloading ? (
-                    <View style={styles.progressContainer}>
-                      <View
-                        style={[
-                          styles.progressBarTrack,
-                          { backgroundColor: theme.surfaceElevated },
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.progressBarFill,
-                            {
-                              width: `${Math.max(5, progress)}%`,
-                              backgroundColor: theme.accentWarning,
-                            },
-                          ]}
-                        />
-                      </View>
-                      <View style={styles.progressLabelRow}>
-                        <Text style={[styles.progressLabel, { color: theme.textMuted }]}>
-                          {state === 'INSTALLING' ? 'Verifying & Installing...' : `Downloading... ${progress}%`}
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => void handleCancelDownload(model)}
-                          style={styles.cancelDlBtn}
-                        >
-                          <Text style={{ color: theme.accentDanger, fontSize: 11, fontWeight: '700' }}>
-                            Cancel
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ) : null}
-
-                  {/* Action Buttons */}
-                  <View style={[styles.actionsRow, { borderTopColor: theme.border }]}>
-                    {!isInstalled && !isDownloading ? (
+                  icon="cpu"
+                  title={model.displayName}
+                  value={isActive ? 'Active' : isInstalled ? 'Installed' : undefined}
+                  right={
+                    isDownloading ? (
+                      <ActivityIndicator size="small" color={theme.accentPrimary} />
+                    ) : !isInstalled ? (
                       <TouchableOpacity
-                        style={[
-                          styles.actionBtn,
-                          {
-                            backgroundColor: theme.accentPrimary,
-                            borderColor: theme.accentPrimary,
-                          },
-                        ]}
+                        style={styles.actionBtn}
                         onPress={() => confirmDownload(model)}
-                        activeOpacity={0.75}
                         accessibilityRole="button"
                         accessibilityLabel={`Download ${model.displayName}`}
                       >
-                        <Text
-                          style={[
-                            styles.actionBtnText,
-                            { color: theme.primaryActionText },
-                          ]}
-                        >
-                          Download Model ({formatBytes(model.sizeBytes)})
+                        <Text style={[styles.actionBtnText, { color: theme.accentPrimary }]}>
+                          Download ({formatBytes(model.sizeBytes)})
                         </Text>
                       </TouchableOpacity>
-                    ) : null}
-
-                    {isInstalled ? (
-                      <>
-                        <TouchableOpacity
-                          style={[
-                            styles.actionBtn,
-                            {
-                              backgroundColor: isActive
-                                ? theme.surfaceElevated
-                                : theme.accentPrimary,
-                              borderColor: isActive
-                                ? theme.border
-                                : theme.accentPrimary,
-                            },
-                          ]}
-                          onPress={() => handleSelectActive(model)}
-                          disabled={isActive}
-                          activeOpacity={0.75}
-                        >
-                          <Text
-                            style={[
-                              styles.actionBtnText,
-                              {
-                                color: isActive
-                                  ? theme.textSecondary
-                                  : theme.primaryActionText,
-                              },
-                            ]}
+                    ) : (
+                      <View style={styles.installedActionsRow}>
+                        {!isActive && (
+                          <TouchableOpacity
+                            style={styles.actionBtn}
+                            onPress={() => handleSelectActive(model)}
                           >
-                            {isActive ? 'Current Model ✓' : 'Set as Active'}
-                          </Text>
-                        </TouchableOpacity>
-
+                            <Text style={[styles.actionBtnText, { color: theme.accentPrimary }]}>
+                              Set Active
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                         <TouchableOpacity
-                          style={[
-                            styles.actionBtn,
-                            {
-                              backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                              borderColor: 'rgba(239, 68, 68, 0.3)',
-                            },
-                          ]}
+                          style={styles.actionBtn}
                           onPress={() => confirmDelete(model)}
-                          activeOpacity={0.75}
                           accessibilityRole="button"
                           accessibilityLabel={`Delete ${model.displayName}`}
                         >
-                          <Text
-                            style={[
-                              styles.actionBtnText,
-                              { color: theme.accentDanger },
-                            ]}
-                          >
+                          <Text style={[styles.actionBtnText, { color: theme.accentDanger }]}>
                             Delete
                           </Text>
                         </TouchableOpacity>
-                      </>
-                    ) : null}
-                  </View>
-                </View>
+                      </View>
+                    )
+                  }
+                  footer={
+                    isDownloading ? (
+                      <View style={styles.progressContainer}>
+                        <View
+                          style={[
+                            styles.progressBarTrack,
+                            { backgroundColor: theme.surfaceElevated },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.progressBarFill,
+                              {
+                                width: `${Math.max(5, progress)}%`,
+                                backgroundColor: theme.accentWarning,
+                              },
+                            ]}
+                          />
+                        </View>
+                        <View style={styles.progressLabelRow}>
+                          <Text style={[styles.progressLabel, { color: theme.textSecondary }]}>
+                            {state === 'INSTALLING' ? 'Verifying & Installing...' : `Downloading... ${progress}%`}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => void handleCancelDownload(model)}
+                            style={styles.cancelDlBtn}
+                          >
+                            <Text style={{ color: theme.accentDanger, fontSize: 13, fontWeight: '600' }}>
+                              Cancel
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : undefined
+                  }
+                  last={index === CATALOG_MODELS.length - 1}
+                />
               );
             })
           )}
         </SettingsSection>
 
         {/* Informational Guidance */}
-        <SettingsSection title="Architecture">
-          <View
-            style={[
-              styles.infoCard,
-              { backgroundColor: theme.card, borderColor: theme.cardBorder },
-            ]}
-          >
-            <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-              Sherpa-ONNX streaming Zipformer models run on-device via CPU threads or Vulkan compute.
-              Audio data never leaves your device and does not require an active Wi-Fi or cellular network connection.
-            </Text>
-          </View>
+        <SettingsSection>
+          <SettingsRow
+            icon="shield"
+            title="Private Speech Recognition"
+            value="100% On-Device"
+            last
+          />
         </SettingsSection>
       </SettingsScrollView>
 
@@ -667,42 +536,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  storageOverview: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 4,
-  },
-  storageCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  storageCardLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  storageTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  storageSubtitle: {
-    fontSize: 11,
-    marginTop: 1,
-  },
-  tierBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  tierBadgeText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
   loadingContainer: {
     padding: 24,
     alignItems: 'center',
@@ -710,70 +543,33 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   loadingText: {
-    fontSize: 12,
+    fontSize: 13,
   },
-  modelCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    marginBottom: 12,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 2,
+  actionBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  modelHeader: {
+  actionBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  installedActionsRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: 16,
+    alignItems: 'center',
     gap: 12,
   },
-  modelInfo: {
-    flex: 1,
-  },
-  modelName: {
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-    marginBottom: 3,
-  },
-  activeChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  activeChipText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#000',
-  },
-  modelMeta: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  stateBadge: {
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    alignSelf: 'flex-start',
-  },
-  stateBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
   progressContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingTop: 4,
+    paddingBottom: 8,
   },
   progressBarTrack: {
-    height: 6,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 2,
   },
   progressLabelRow: {
     flexDirection: 'row',
@@ -782,39 +578,10 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   progressLabel: {
-    fontSize: 11,
+    fontSize: 12,
   },
   cancelDlBtn: {
     paddingVertical: 2,
     paddingHorizontal: 6,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  actionBtn: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  infoCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    marginBottom: 10,
-  },
-  infoText: {
-    fontSize: 13,
-    lineHeight: 19,
   },
 });

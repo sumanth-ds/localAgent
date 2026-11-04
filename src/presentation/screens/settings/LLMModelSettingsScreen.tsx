@@ -414,7 +414,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             <SettingsRow
               icon="cpu"
               title={inspectedModel.name}
-              description={inspectedModel.description}
               value={inspectedModel.parameterCount}
             />
             <SettingsRow
@@ -524,7 +523,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             {!hasGpuBackend && !hwInfo?.physicalGpuName && (
               <SettingsRow
                 title="Get GPU support"
-                description="Build with llama.rn GPU backend"
                 onPress={() => Linking.openURL('https://github.com/llama-cpp/llama.rn')}
               />
             )}
@@ -574,7 +572,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             </View>
             <SettingsRow
               title="Maximum output tokens"
-              description={`Limit generated response length (up to ${Math.min(2048, inspectedModel.contextWindow)} tokens).`}
               value={`${generationConfig.maxTokens}`}
               right={
                 <View style={styles.generationStepper}>
@@ -602,7 +599,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             />
             <SettingsRow
               title="Temperature"
-              description={`Lower values are more predictable; higher values are more varied.${batterySaverThrottling ? ' Battery saver caps temperature at 0.4.' : ''}`}
               value={generationConfig.temperature.toFixed(1)}
               right={
                 <View style={styles.generationStepper}>
@@ -664,7 +660,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             {!isInspectedInstalled ? (
               <SettingsRow
                 title="Download model"
-                description={`Download ${inspectedModel.formattedSize} to run offline (Max ${MODEL_STORAGE_LIMIT} models)`}
                 onPress={() => handleDownloadWithLimit(inspectedModel)}
                 right={
                   actionLoading ? (
@@ -679,7 +674,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 icon="check-circle"
                 title="Status on device"
-                description="Stored privately in app storage"
                 value="Installed"
                 last={isInspectedCurrent}
               />
@@ -721,7 +715,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 icon="sparkles"
                 title="Set as Primary Model"
-                description="Use this model for chat and voice responses"
                 onPress={() => handleSelectPrimary(inspectedModel)}
                 right={
                   actionLoading ? (
@@ -737,7 +730,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 icon="sparkles"
                 title="Active Primary Model"
-                description={isModelLoaded ? `Loaded on ${backendName}` : 'Selected as primary model'}
                 value={isModelLoaded ? 'Active' : 'Standby'}
                 onPress={handleToggleLoadActive}
                 right={
@@ -761,7 +753,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 icon="activity"
                 title={isHealthChecking ? 'Testing speed…' : 'Test model response'}
-                description="Run on-device benchmark query"
                 onPress={runHealthCheck}
                 right={
                   isHealthChecking ? (
@@ -793,7 +784,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               <SettingsRow
                 icon="trash"
                 title="Remove model file"
-                description="Delete this model from device storage"
                 onPress={() => handleDelete(inspectedModel)}
                 danger
                 last={!downloadError}
@@ -813,14 +803,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 
           {/* Compatibility & Best Use */}
           <SettingsSection>
-            <SettingsRow icon="sparkles" title="Best suited for" description={inspectedModel.bestFor} />
+            <SettingsRow icon="sparkles" title="Best suited for" value={inspectedModel.bestFor} />
             <SettingsRow
               title="Device RAM check"
-              description={
-                hwProfile.availableRamMb !== null
-                  ? `Device has ${Math.round(hwProfile.availableRamMb / 1024)} GB free`
-                  : 'Physical memory check'
-              }
               value={
                 hwProfile.availableRamMb !== null
                   ? hwProfile.availableRamMb + 500 >= inspectedModel.minRamRequirementMb
@@ -831,13 +816,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             />
             <SettingsRow
               title="Hardware match"
-              description={
-                  inspectedModel.preferredHardware === 'GPU' && !hasGpuBackend
-                    ? gpuStatus.description
-                    : inspectedModel.preferredHardware === 'NPU' && !hasNpu
-                    ? 'This app build has no active NPU inference backend; the model can still run on CPU.'
-                    : `Optimized for ${inspectedModel.preferredHardware} inference`
-              }
               value={hardwareMatch}
               last
             />
@@ -902,7 +880,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                   key={model.id}
                   icon="cpu"
                   title={model.name}
-                  description={`${model.hardwareTag} · ${model.formattedSize} · ${model.parameterCount}`}
                   value={
                     isCurrent
                       ? 'Primary'
@@ -966,12 +943,11 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           </View>
         </View>
 
-        {/* Active Primary Model Card */}
+        {/* Model Selection and Configuration Grouped */}
         <SettingsSection>
           <SettingsRow
             icon="cpu"
             title={activeModel.name}
-            description={`${activeModel.hardwareTag} · ${isModelLoaded ? `Active on ${activeBackend}` : modelInstalled ? 'Downloaded & Ready' : 'Not installed'}`}
             value={isModelLoaded ? 'Active' : modelInstalled ? 'Downloaded' : 'Available'}
             onPress={() => setSelectedModelId(activeModel.id)}
           />
@@ -982,13 +958,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 : modelInstalled
                 ? 'Load into hardware'
                 : 'Download and load'
-            }
-            description={
-              isModelLoaded
-                ? `Running on ${backendName}`
-                : modelInstalled
-                ? 'Ready to load into memory'
-                : `Download ${activeModel.formattedSize} to run offline`
             }
             onPress={handleToggleLoadActive}
             right={
@@ -1005,47 +974,32 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 </Text>
               )
             }
-            last
           />
-        </SettingsSection>
-
-        {/* Suggested Model Based on Hardware */}
-        <SettingsSection>
           <SettingsRow
             icon="zap"
             title={recommended.model.name}
-            description={`${recommended.model.hardwareTag} · ${recommended.reason}`}
             value={recommended.model.id === activeModelId ? 'Active' : installedModels[recommended.model.id] ? 'Installed' : 'Optimal'}
             onPress={() => setSelectedModelId(recommended.model.id)}
-            last
           />
-        </SettingsSection>
-
-        {/* Filter by hardware */}
-        <SettingsSection>
           <SettingsRow
             title="Supported models"
-            description={`Browse ${countAll} models supported on this device`}
             value={`${countAll} models`}
             onPress={() => setSelectedFilter('ALL')}
           />
           <SettingsRow
             title="Recommended"
-            description="Optimal balance for everyday voice assistant"
             value={`${countRecommended} models`}
             onPress={() => setSelectedFilter('RECOMMENDED')}
           />
           {hasGpuBackend && (
             <SettingsRow
               title="GPU acceleration"
-              description="GPU-accelerated models (OpenCL)"
               value={`${countGpu} models`}
               onPress={() => setSelectedFilter('GPU')}
             />
           )}
           <SettingsRow
             title="CPU low power"
-            description="Lightweight models with lowest battery drain"
             value={`${countCpu} models`}
             onPress={() => setSelectedFilter('CPU')}
             last={!hasNpuBackend}
@@ -1053,7 +1007,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           {hasNpuBackend && (
             <SettingsRow
               title="NPU / Hexagon"
-              description="Quantized INT8 models for neural processing"
               value={`${countNpu} models`}
               onPress={() => setSelectedFilter('NPU')}
               last
@@ -1068,7 +1021,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  action: { fontSize: 13, fontWeight: '700' },
+  action: { fontSize: 13, fontWeight: '600' },
   generationStepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepperButton: { fontSize: 22, fontWeight: '600', minWidth: 24, textAlign: 'center' },
   stepperValue: { fontSize: 13, fontWeight: '700', minWidth: 38, textAlign: 'center' },

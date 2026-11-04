@@ -118,39 +118,34 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
           <SettingsRow
             icon="shield"
             title="App Lock"
-            description="Biometrics, auto-lock, and screenshot protection"
             onPress={onOpenAppLock}
           />
           <SettingsRow
             icon="wifi"
             title="Network activity"
-            description="This app's internal traffic"
             value={formatBytesToMB(totalDisplayBytes)}
             onPress={onOpenNetworkActivity || handleShowNetworkHistory}
           />
           <SettingsRow
             icon="shield"
             title="Action permissions"
-            description="Set Full, Ask, or Block for each app"
             onPress={onOpenActionPermissions}
           />
           <SettingsRow
             icon="database"
             title="Saved memories"
-            description="Items stored on this device"
             value={`${memories.length}`}
             onPress={handleOpenMemory}
           />
           <SettingsRow
             icon="file-text"
             title="Audit log"
-            description={`${auditEvents.length} events recorded on this device`}
+            value={`${auditEvents.length} events`}
             onPress={onOpenAuditLog}
           />
           <SettingsRow
             icon="trash"
             title="Erase saved data and logs"
-            description="Remove saved memories and privacy activity"
             danger
             onPress={handleOpenShredConfirm}
             last

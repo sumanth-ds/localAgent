@@ -167,9 +167,6 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
                       </View>
                     )}
                   </View>
-                  <Text style={[styles.themeSubtitle, { color: theme.textMuted }]}>
-                    {option.subtitle}
-                  </Text>
                 </View>
 
                 {/* Selection Checkmark */}
@@ -281,35 +278,35 @@ const styles = StyleSheet.create({
   themeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    minHeight: 64,
+    minHeight: 58,
     position: 'relative',
   },
   swatchContainer: {
-    width: 38,
-    height: 38,
-    marginRight: 12,
+    width: 26,
+    height: 26,
+    marginRight: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },
   swatchCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 1.5,
     position: 'absolute',
     left: 0,
-    top: 2,
+    top: 1,
   },
   swatchCircleInner: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 15,
+    height: 15,
+    borderRadius: 7.5,
     borderWidth: 1.5,
     position: 'absolute',
     right: 0,
-    bottom: 2,
+    bottom: 1,
   },
   themeInfo: {
     flex: 1,
@@ -321,7 +318,8 @@ const styles = StyleSheet.create({
   },
   themeTitle: {
     fontSize: 16,
-    fontWeight: '400',
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
   badge: {
     paddingHorizontal: 6,
@@ -330,12 +328,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 10,
-    fontWeight: '600',
-  },
-  themeSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
-    lineHeight: 16,
+    fontWeight: '700',
   },
   radioSelected: {
     width: 24,
@@ -354,7 +347,7 @@ const styles = StyleSheet.create({
   },
   separator: {
     position: 'absolute',
-    left: 66,
+    left: 56,
     right: 16,
     bottom: 0,
     height: 0.5,

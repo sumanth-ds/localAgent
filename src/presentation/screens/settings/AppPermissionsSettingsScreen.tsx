@@ -158,7 +158,6 @@ export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreen
               key={item.id}
               icon={item.icon}
               title={item.title}
-              description={item.description}
               footer={renderSegment(item.id, appPermissions[item.id] ?? 'FULL')}
               last={index === APPS.length - 1}
             />

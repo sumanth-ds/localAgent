@@ -46,7 +46,6 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
           <SettingsRow
             icon="shield"
             title="Enable App Lock"
-            description="Require fingerprint or face authentication to open app"
             right={
               <Switch
                 value={appLockEnabled}
@@ -65,7 +64,6 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
               <SettingsRow
                 icon="shield"
                 title="Device credential fallback"
-                description="Allow device PIN, pattern or password if biometrics fail"
                 right={
                   <Switch
                     value={deviceCredentialFallbackAllowed}
@@ -80,7 +78,6 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
               <SettingsRow
                 icon="shield"
                 title="Protect sensitive actions"
-                description="Re-authenticate before viewing vault or erasing data"
                 right={
                   <Switch
                     value={requireAuthForSensitiveActions}
@@ -95,20 +92,17 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
               <SettingsRow
                 icon="clock"
                 title="Auto-lock timeout"
-                description="Lock app again after background inactivity"
                 value={currentTimeoutLabel}
                 onPress={() => setTimeoutModalVisible(true)}
               />
               <SettingsRow
                 icon="database"
                 title="Keystore backing"
-                description="Android hardware security architecture"
                 value={availability?.isHardwareBacked ? 'Hardware TEE' : 'Android Keystore'}
               />
               <SettingsRow
                 icon="shield"
                 title="App switcher protection"
-                description="Hide preview in recent-apps list and block screenshots"
                 right={
                   <Switch
                     value={hideInAppSwitcher}

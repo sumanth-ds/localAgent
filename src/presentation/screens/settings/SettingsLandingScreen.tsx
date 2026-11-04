@@ -10,6 +10,7 @@ import { useTheme, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 import { KVoiceOrb } from '../../components/KVoiceOrb';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
+import { SettingsRow, SettingsSection } from './SettingsList';
 import { diagnosticsEnabled } from '../../../config/featureFlags';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 
@@ -112,8 +113,9 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
     },
   ];
 
+  const debugCards: SettingCardItem[] = [];
   if (diagnosticsEnabled) {
-    settingCards.push({
+    debugCards.push({
       key: 'debug-tools',
       icon: 'activity',
       title: 'Tool Diagnostics',
@@ -162,66 +164,35 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           </Text>
         </View>
 
-        {/* Individual Setting Cards */}
-        <View style={styles.cardsContainer}>
-          {settingCards.map((item) => (
-            <TouchableOpacity
+        {/* Grouped Settings List */}
+        <SettingsSection>
+          {settingCards.map((item, index) => (
+            <SettingsRow
               key={item.key}
-              style={[
-                styles.card,
-                {
-                  backgroundColor: theme.card,
-                  borderColor: theme.border,
-                },
-              ]}
+              icon={item.icon}
+              title={item.title}
               onPress={() => onSelectCategory(item.key)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.title}: ${item.description}`}
-            >
-              {/* Icon Container */}
-              <View
-                style={[
-                  styles.iconBadge,
-                  {
-                    backgroundColor: theme.activeTabBg,
-                  },
-                ]}
-              >
-                <AppIcon
-                  name={item.icon}
-                  size={20}
-                  color={theme.accentPrimary}
-                  strokeWidth={2}
-                />
-              </View>
-
-              {/* Title & Description */}
-              <View style={styles.cardTextContent}>
-                <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-                  {item.title}
-                </Text>
-                <Text
-                  style={[styles.cardDescription, { color: theme.textSecondary }]}
-                  numberOfLines={1}
-                >
-                  {item.description}
-                </Text>
-              </View>
-
-              {/* Right Side: Status Badge & Chevron */}
-              <View style={styles.cardRightContainer}>
-                {item.badge === 'healthy' && (
+              right={
+                item.badge === 'healthy' ? (
                   <View style={[styles.healthyBadge, { backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7' }]}>
                     <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
                     <Text style={styles.healthyBadgeText}>Healthy</Text>
                   </View>
-                )}
-                <AppIcon name="chevron-right" size={18} color={theme.textMuted} strokeWidth={2} />
-              </View>
-            </TouchableOpacity>
+                ) : undefined
+              }
+              last={index === settingCards.length - 1 && debugCards.length === 0}
+            />
           ))}
-        </View>
+          {debugCards.map((item, index) => (
+            <SettingsRow
+              key={item.key}
+              icon={item.icon}
+              title={item.title}
+              onPress={() => onSelectCategory(item.key)}
+              last={index === debugCards.length - 1}
+            />
+          ))}
+        </SettingsSection>
       </ScrollView>
     </View>
   );
@@ -289,47 +260,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingHorizontal: DesignTokens.spacing.lg,
     maxWidth: 320,
-  },
-  cardsContainer: {
-    paddingTop: DesignTokens.spacing.xs,
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: DesignTokens.spacing.md,
-    paddingHorizontal: DesignTokens.spacing.md,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderWidth: 1,
-    marginBottom: DesignTokens.spacing.md,
-  },
-  iconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: DesignTokens.spacing.md,
-  },
-  cardTextContent: {
-    flex: 1,
-    justifyContent: 'center',
-    marginRight: DesignTokens.spacing.sm,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.1,
-    marginBottom: 3,
-  },
-  cardDescription: {
-    fontSize: 12,
-    fontWeight: '400',
-    lineHeight: 16,
-  },
-  cardRightContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.sm,
   },
   healthyBadge: {
     flexDirection: 'row',

@@ -70,7 +70,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
               key={skill.id}
               icon={getSkillIcon(skill.id)}
               title={skill.name}
-              description={skill.description}
               value={badgeText || undefined}
               onPress={() => {
                 if (skill.id === 'notes') setActiveSubView('notes');
