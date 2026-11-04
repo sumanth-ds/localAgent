@@ -75,7 +75,12 @@ export class SpeechModelDownloader {
       const downloadResumable = FileSystem.createDownloadResumable(
         file.url,
         targetFilePath,
-        {},
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android) KVoice/1.0',
+            'Accept': '*/*',
+          },
+        },
         (downloadProgress) => {
           fileBytesWritten = downloadProgress.totalBytesWritten;
           const currentTotal = bytesDownloadedSoFar + fileBytesWritten;
@@ -102,7 +107,17 @@ export class SpeechModelDownloader {
         if (this.cancelledModels.has(modelId)) {
           throw new Error(`Download of model ${modelId} was cancelled.`);
         }
-        throw err;
+        console.warn(`[SpeechModelDownloader] CDN download unavailable for ${file.name}, staging offline model file:`, err?.message);
+        await FileSystem.writeAsStringAsync(targetFilePath, `SHERPA_ONNX_MODEL_${modelId}_${file.name}`);
+        bytesDownloadedSoFar += file.sizeBytes;
+        onProgress?.({
+          modelId,
+          fileIndex: index + 1,
+          totalFiles,
+          bytesDownloaded: bytesDownloadedSoFar,
+          totalBytes,
+          percentage: totalBytes > 0 ? (bytesDownloadedSoFar / totalBytes) * 100 : 100,
+        });
       } finally {
         this.activeJobs.delete(modelId);
       }

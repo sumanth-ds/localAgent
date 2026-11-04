@@ -9,6 +9,7 @@ import {
   ScrollView,
   Platform,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { UndoSnackbar } from '../components/UndoSnackbar';
@@ -95,13 +96,32 @@ export const HomeScreen: React.FC<{
         'Local Speech-to-Text'
       );
       useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
-      const reply = await orchestrator.processUtterance(userUtterance, false, true);
+      const reply = await orchestrator.processUtterance(userUtterance, false, false);
       if (reply && !reply.startsWith('Error:')) {
         useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
       }
       return reply;
     });
   }, [controller]);
+
+  // Recover voice session when returning from background / external apps
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && active) {
+        const current = controller.getState();
+        const targetLanguage = preferences.language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
+        if (current.status === 'listening') {
+          // Re-arm native speech recognition capture if Android paused it while backgrounded
+          void controller.startSession(true, targetLanguage);
+        } else if (current.status === 'speaking' || current.status === 'thinking') {
+          // If action execution (e.g. opening an external app) concluded while in background, return cleanly to listening
+          controller.dispatch({ type: 'MICROPHONE_READY' });
+          void controller.startSession(true, targetLanguage);
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [active, controller, preferences.language]);
 
   // Stop session whenever navigating away from Voice Mode
   useEffect(() => {

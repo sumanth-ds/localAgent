@@ -89,13 +89,17 @@ export class VoiceSessionController {
           if (this.state.status === 'listening' && this.continuousMode) {
             // Soft silence in continuous conversation: maintain listening without flashing error
             this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: '' });
+            // Keep native microphone listening active
+            void this.speechEngine.startListening().catch(() => {});
             return;
           }
         }
         this.handleError('SPEECH_ERROR', err);
       },
       onSpeechStarted: () => {
-        if (this.state.status === 'speaking' || this.state.status === 'thinking') {
+        // While speaking, the device's own speaker sound triggers raw VAD energy.
+        // We only interrupt 'thinking' here. Speech during 'speaking' is validated against TTS echo in handlePartialTranscript.
+        if (this.state.status === 'thinking') {
           void this.interruptAssistant('user_speech');
         }
       },
@@ -191,6 +195,12 @@ export class VoiceSessionController {
    */
   handlePartialTranscript(text: string): void {
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
+      const isSpeaking = typeof this.speechEngine.isCurrentlySpeaking === 'function' ? this.speechEngine.isCurrentlySpeaking() : false;
+      const currentResponse = this.state.status === 'speaking' ? this.state.responseText : '';
+      if (isSpeaking && typeof this.speechEngine.isLikelyTtsEcho === 'function' && this.speechEngine.isLikelyTtsEcho(text, currentResponse)) {
+        // Discard speaker echo
+        return;
+      }
       void this.interruptAssistant('user_speech');
       return;
     }

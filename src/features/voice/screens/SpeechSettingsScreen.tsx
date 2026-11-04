@@ -260,7 +260,20 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
       [lang.tag]: { status: 'downloading', progress: 0 },
     }));
     try {
-      await ExpoVoiceService.downloadSpeechRecognitionLanguage(lang.tag);
+      const started = await ExpoVoiceService.downloadSpeechRecognitionLanguage(lang.tag);
+      if (started === false) {
+        setDownloadStates((cur) => ({
+          ...cur,
+          [lang.tag]: { status: 'error' },
+        }));
+        showPopup(
+          'Offline Pack Unavailable',
+          `Android Speech Services on this device does not support in-app offline downloading for ${lang.name}. You can install language packs in Android Settings or use Local Sherpa-ONNX for full offline speech recognition.`,
+          'alert',
+          theme.accentDanger
+        );
+        return;
+      }
       showPopup('Download Started', `Downloading offline language pack for ${lang.name}...`);
     } catch (err) {
       setDownloadStates((cur) => ({
@@ -359,8 +372,8 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         </SettingsSection>
 
         {/* Android Language Packs List */}
-        {languageSupport && languageSupport.languages.length > 0 && (
-          <SettingsSection title="Available Android Language Packs">
+        {preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0 && (
+          <SettingsSection title="Android System Language Packs">
             <View style={styles.languageInfo}>
               <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
                 Google Speech Services language packs installed on this device:
