@@ -41,7 +41,7 @@ jobs:
       # 1. CHECKOUT SOURCE
       # ─────────────────────────────────────────────────────────────
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # ─────────────────────────────────────────────────────────────
       # 2. SETUP NODE.JS

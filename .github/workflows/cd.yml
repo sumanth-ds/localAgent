@@ -47,7 +47,7 @@ jobs:
       # 1. CHECKOUT SOURCE
       # ─────────────────────────────────────────────────────────────
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
