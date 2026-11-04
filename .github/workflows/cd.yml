@@ -184,7 +184,7 @@ jobs:
       # 9. UPLOAD DELIVERY ARTIFACTS TO GITHUB ACTIONS
       # ─────────────────────────────────────────────────────────────
       - name: Archive Delivery Artifacts (APK + SHA256)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KVoice-Production-Delivery-Run-${{ github.run_number }}
           path: |

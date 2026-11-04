@@ -206,7 +206,7 @@ jobs:
       # ─────────────────────────────────────────────────────────────
       - name: Upload Release APK Artifact
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: react-native-release-apk-${{ github.run_number }}
           path: android/app/build/outputs/apk/release/app-release.apk
@@ -230,7 +230,7 @@ jobs:
       # ─────────────────────────────────────────────────────────────
       - name: Upload Debug APK Artifact
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: react-native-debug-apk-${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
