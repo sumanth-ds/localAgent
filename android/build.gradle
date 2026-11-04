@@ -21,5 +21,17 @@ allprojects {
   }
 }
 
+subprojects { subproject ->
+  afterEvaluate {
+    if (subproject.name != 'app') {
+      tasks.matching { it.name.contains('Kotlin') }.configureEach {
+        if (it.hasProperty('compilerOptions')) {
+          it.compilerOptions.suppressWarnings.set(true)
+        }
+      }
+    }
+  }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
