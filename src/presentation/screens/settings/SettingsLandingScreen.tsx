@@ -122,12 +122,9 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   }
 
   // Unified icon styling across all cards matching theme
-  const unifiedIconColor = theme.accentPrimary;
-  const unifiedBadgeBg = theme.activeTabBg;
-
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* ── Top Navigation Bar: Clean "← Settings" without rounded icon buttons ── */}
+      {/* Top Navigation Bar */}
       <View style={styles.topNavRow}>
         <View style={styles.topNavLeft}>
           {onBack && (
@@ -139,7 +136,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
               accessibilityLabel="Go back"
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
+              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
             </TouchableOpacity>
           )}
           <Text style={[styles.navTitle, { color: theme.textPrimary }]}>Settings</Text>
@@ -150,10 +147,10 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Hero Section: Luminous 3D AI Orb + Title & Subtitle on Clean Background ── */}
+        {/* Hero Section: Minimalist Orb + Title */}
         <View style={styles.heroSection}>
           <View style={styles.orbContainer}>
-            <KVoiceOrb size={106} isStatic={true} />
+            <KVoiceOrb size={84} isStatic={true} />
           </View>
 
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
@@ -165,7 +162,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           </Text>
         </View>
 
-        {/* ── Individual Rounded Setting Cards ── */}
+        {/* Individual Setting Cards */}
         <View style={styles.cardsContainer}>
           {settingCards.map((item) => (
             <TouchableOpacity
@@ -174,27 +171,27 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                 styles.card,
                 {
                   backgroundColor: theme.card,
-                  borderColor: theme.cardBorder,
+                  borderColor: theme.border,
                 },
               ]}
               onPress={() => onSelectCategory(item.key)}
-              activeOpacity={0.72}
+              activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel={`${item.title}: ${item.description}`}
             >
-              {/* Circular Icon Container - Unified Accent Color for All */}
+              {/* Icon Container */}
               <View
                 style={[
                   styles.iconBadge,
                   {
-                    backgroundColor: unifiedBadgeBg,
+                    backgroundColor: theme.activeTabBg,
                   },
                 ]}
               >
                 <AppIcon
                   name={item.icon}
-                  size={21}
-                  color={unifiedIconColor}
+                  size={20}
+                  color={theme.accentPrimary}
                   strokeWidth={2}
                 />
               </View>
@@ -215,12 +212,12 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
               {/* Right Side: Status Badge & Chevron */}
               <View style={styles.cardRightContainer}>
                 {item.badge === 'healthy' && (
-                  <View style={styles.healthyBadge}>
-                    <AppIcon name="check" size={11} color="#16A34A" strokeWidth={2.8} />
+                  <View style={[styles.healthyBadge, { backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7' }]}>
+                    <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
                     <Text style={styles.healthyBadgeText}>Healthy</Text>
                   </View>
                 )}
-                <AppIcon name="chevron-right" size={19} color={theme.textMuted} />
+                <AppIcon name="chevron-right" size={18} color={theme.textMuted} strokeWidth={2} />
               </View>
             </TouchableOpacity>
           ))}
@@ -238,118 +235,113 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 8 : 10,
-    paddingBottom: 8,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.sm : DesignTokens.spacing.sm + 2,
+    paddingBottom: DesignTokens.spacing.sm,
     minHeight: 52,
     zIndex: 10,
   },
   topNavLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: DesignTokens.spacing.md,
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: -DesignTokens.spacing.sm,
   },
   navTitle: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.3,
   },
   content: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.xs,
     paddingBottom: 110,
   },
   heroSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 8,
-    paddingBottom: 22,
+    paddingTop: DesignTokens.spacing.sm,
+    paddingBottom: DesignTokens.spacing.lg,
   },
   orbContainer: {
-    marginVertical: 4,
+    marginVertical: DesignTokens.spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.3,
     textAlign: 'center',
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.xs,
   },
   heroSubtitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '400',
     textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: 20,
-    maxWidth: 340,
+    lineHeight: 18,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    maxWidth: 320,
   },
   cardsContainer: {
-    paddingTop: 4,
+    paddingTop: DesignTokens.spacing.xs,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 22,
+    paddingVertical: DesignTokens.spacing.md,
+    paddingHorizontal: DesignTokens.spacing.md,
+    borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
-    marginBottom: 12,
-    shadowColor: '#64748B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+    marginBottom: DesignTokens.spacing.md,
   },
   iconBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: DesignTokens.spacing.md,
   },
   cardTextContent: {
     flex: 1,
     justifyContent: 'center',
-    marginRight: 8,
+    marginRight: DesignTokens.spacing.sm,
   },
   cardTitle: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    letterSpacing: -0.2,
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.1,
     marginBottom: 3,
   },
   cardDescription: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '400',
-    lineHeight: 17,
+    lineHeight: 16,
   },
   cardRightContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: DesignTokens.spacing.sm,
   },
   healthyBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
+    paddingHorizontal: DesignTokens.spacing.sm,
+    paddingVertical: 3,
+    borderRadius: 12,
   },
   healthyBadgeText: {
-    color: '#16A34A',
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#10B981',
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

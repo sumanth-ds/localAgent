@@ -1,18 +1,22 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 
 export const SettingsSection: React.FC<{
-  title: string;
+  title?: string;
   children: ReactNode;
   style?: ViewStyle;
 }> = ({ title, children, style }) => {
   const theme = useTheme();
   return (
     <View style={[styles.section, style]}>
-      <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>{title}</Text>
-      <View style={styles.sectionBody}>{children}</View>
+      {title ? (
+        <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>{title}</Text>
+      ) : null}
+      <View style={[styles.sectionBody, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        {children}
+      </View>
     </View>
   );
 };
@@ -45,29 +49,14 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   const theme = useTheme();
 
   const content = (
-    <View
-      style={[
-        styles.cardRow,
-        {
-          backgroundColor: theme.card,
-          borderColor: danger ? `${theme.accentDanger}40` : theme.cardBorder,
-        },
-      ]}
-    >
+    <>
       <View style={styles.mainRow}>
         {icon ? (
-          <View
-            style={[
-              styles.iconBox,
-              {
-                backgroundColor: danger ? `${theme.accentDanger}18` : theme.activeTabBg,
-              },
-            ]}
-          >
+          <View style={styles.iconBox}>
             <AppIcon
               name={icon}
-              size={21}
-              color={danger ? theme.accentDanger : theme.accentPrimary}
+              size={22}
+              color={danger ? theme.accentDanger : theme.textSecondary}
               strokeWidth={2}
             />
           </View>
@@ -83,7 +72,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
             {title}
           </Text>
           {description ? (
-            <Text style={[styles.description, { color: theme.textSecondary }]}>
+            <Text style={[styles.description, { color: theme.textMuted }]}>
               {description}
             </Text>
           ) : null}
@@ -98,7 +87,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
         )}
 
         {onPress && !right ? (
-          <AppIcon name="chevron-right" size={19} color={theme.textMuted} />
+          <AppIcon name="chevron-right" size={18} color={theme.textMuted} strokeWidth={2} />
         ) : null}
       </View>
 
@@ -107,7 +96,9 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
           {footer}
         </View>
       ) : null}
-    </View>
+
+      {!last && <View style={[styles.separator, { backgroundColor: theme.border }]} />}
+    </>
   );
 
   if (!onPress) {
@@ -118,7 +109,7 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
     <TouchableOpacity
       style={styles.rowWrapper}
       onPress={onPress}
-      activeOpacity={0.72}
+      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || `${title}${description ? `. ${description}` : ''}`}
     >
@@ -129,73 +120,73 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: 18,
+    marginBottom: DesignTokens.spacing.lg,
   },
   sectionTitle: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    marginBottom: 8,
-    paddingHorizontal: 4,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    ...Typography.caption,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: DesignTokens.spacing.sm,
+    paddingHorizontal: DesignTokens.spacing.md,
+    letterSpacing: 0,
+    textTransform: 'none',
   },
   sectionBody: {
-    gap: 0,
+    borderRadius: DesignTokens.borderRadius.lg,
+    borderWidth: 0,
+    overflow: 'hidden',
   },
   rowWrapper: {
-    marginBottom: 10,
-  },
-  cardRow: {
-    borderRadius: 22,
-    borderWidth: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    shadowColor: '#64748B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    // No margin - rows are inside sectionBody
   },
   mainRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 44,
+    minHeight: 56,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.sm,
   },
   iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: DesignTokens.spacing.md,
   },
   textColumn: {
     flex: 1,
     minWidth: 0,
-    marginRight: 8,
+    marginRight: DesignTokens.spacing.sm,
   },
   title: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-    marginBottom: 2,
+    fontSize: 16,
+    fontWeight: '400',
+    letterSpacing: 0,
+    lineHeight: 20,
   },
   description: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '400',
-    lineHeight: 17,
+    lineHeight: 16,
+    marginTop: 2,
   },
   value: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 15,
+    fontWeight: '400',
     maxWidth: '36%',
     textAlign: 'right',
     marginRight: 6,
   },
+  separator: {
+    height: 0.5,
+    marginLeft: 64, // Aligned with text (icon width + margin)
+  },
   footer: {
-    paddingTop: 8,
+    paddingTop: DesignTokens.spacing.sm,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingBottom: DesignTokens.spacing.sm,
   },
   footerWithIcon: {
-    paddingLeft: 58,
+    paddingLeft: 64,
   },
 });

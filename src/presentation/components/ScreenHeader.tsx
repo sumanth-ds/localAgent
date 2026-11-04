@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { useTheme, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
 import { PrivacyBadge } from './PrivacyBadge';
 import { AppIcon } from './AppIcon';
 
@@ -40,7 +40,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
+            <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
           </TouchableOpacity>
         )}
         <View style={styles.titleColumn}>
@@ -63,7 +63,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
           onPress={rightAction.onPress}
           style={styles.actionBtn}
           activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           {rightAction.icon}
         </TouchableOpacity>
@@ -77,9 +77,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 8 : 10,
-    paddingBottom: 8,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.sm : DesignTokens.spacing.sm + 2,
+    paddingBottom: DesignTokens.spacing.sm,
     minHeight: 52,
     backgroundColor: 'transparent',
   },
@@ -89,12 +89,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+    marginRight: DesignTokens.spacing.sm,
+    marginLeft: -DesignTokens.spacing.sm,
   },
   titleColumn: {
     flex: 1,
@@ -105,22 +105,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    fontSize: 21,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    ...Typography.title,
   },
   badgeWrapper: {
     marginLeft: DesignTokens.spacing.sm,
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...Typography.secondary,
     marginTop: 2,
   },
   actionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

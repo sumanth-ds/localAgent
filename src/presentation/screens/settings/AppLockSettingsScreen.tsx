@@ -42,7 +42,7 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader title="App Lock" onBack={onBack} />
       <SettingsScrollView contentContainerStyle={styles.content}>
-        <SettingsSection title="Unlock protection">
+        <SettingsSection>
           <SettingsRow
             icon="shield"
             title="Enable App Lock"
@@ -104,29 +104,25 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
                 title="Keystore backing"
                 description="Android hardware security architecture"
                 value={availability?.isHardwareBacked ? 'Hardware TEE' : 'Android Keystore'}
+              />
+              <SettingsRow
+                icon="shield"
+                title="App switcher protection"
+                description="Hide preview in recent-apps list and block screenshots"
+                right={
+                  <Switch
+                    value={hideInAppSwitcher}
+                    onValueChange={(enabled) => {
+                      void setHideInAppSwitcher(enabled);
+                    }}
+                    thumbColor="#FFFFFF"
+                    trackColor={{ false: theme.border, true: theme.accentPrimary }}
+                  />
+                }
                 last
               />
             </>
           ) : null}
-        </SettingsSection>
-
-        <SettingsSection title="Screen privacy">
-          <SettingsRow
-            icon="shield"
-            title="App switcher protection"
-            description="Hide preview in recent-apps list and block screenshots"
-            right={
-              <Switch
-                value={hideInAppSwitcher}
-                onValueChange={(enabled) => {
-                  void setHideInAppSwitcher(enabled);
-                }}
-                thumbColor="#FFFFFF"
-                trackColor={{ false: theme.border, true: theme.accentPrimary }}
-              />
-            }
-            last
-          />
         </SettingsSection>
       </SettingsScrollView>
 

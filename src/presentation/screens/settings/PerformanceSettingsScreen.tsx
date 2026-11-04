@@ -98,18 +98,14 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Hardware Acceleration & Backends */}
-        <SettingsSection title="Hardware Acceleration">
+        <SettingsSection>
           <SettingsRow
             icon="cpu"
             title="Hardware Backends"
             description={`Device compatible: ${compatibleModesText}`}
             value={`Mode: ${userPreference === 'AUTO' ? 'Auto' : userPreference}`}
             onPress={onOpenHardwareBackends}
-            last
           />
-        </SettingsSection>
-
-        <SettingsSection title="Device performance">
           <View style={[styles.tierCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
             <View style={styles.tierHeader}>
               <View style={[styles.tierIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
@@ -163,9 +159,6 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
               })}
             </View>
           </View>
-        </SettingsSection>
-
-        <SettingsSection title="Battery & Thermals">
           <SettingsRow
             icon="activity"
             title="Device thermal status"
@@ -203,11 +196,7 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
                 trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
-            last
           />
-        </SettingsSection>
-
-        <SettingsSection title="Measured response time">
           <SettingsRow
             icon="clock"
             title="Request latency p50"

@@ -410,7 +410,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         />
         <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           {/* Overview Section */}
-          <SettingsSection title="Model overview">
+          <SettingsSection>
             <SettingsRow
               icon="cpu"
               title={inspectedModel.name}
@@ -452,7 +452,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           </SettingsSection>
 
           {/* Hardware Backend Information */}
-          <SettingsSection title="Hardware Acceleration">
+          <SettingsSection>
             <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
               <View style={styles.controlHeader}>
                 <View style={[styles.controlIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
@@ -530,7 +530,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             )}
           </SettingsSection>
 
-          <SettingsSection title="Generation settings">
+          <SettingsSection>
             <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder, marginBottom: 12 }]}>
               <View style={styles.controlHeaderInfoOnly}>
                 <Text style={[styles.controlTitle, { color: theme.textPrimary }]}>Reasoning mode</Text>
@@ -660,7 +660,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           ) : null}
 
           {/* Model Actions */}
-          <SettingsSection title="Actions">
+          <SettingsSection>
             {!isInspectedInstalled ? (
               <SettingsRow
                 title="Download model"
@@ -812,7 +812,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           </SettingsSection>
 
           {/* Compatibility & Best Use */}
-          <SettingsSection title="Compatibility & best use">
+          <SettingsSection>
             <SettingsRow icon="sparkles" title="Best suited for" description={inspectedModel.bestFor} />
             <SettingsRow
               title="Device RAM check"
@@ -892,7 +892,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             </View>
           ) : null}
 
-          <SettingsSection title={`${filterInfo.title} (${filteredModels.length})`}>
+          <SettingsSection>
             {filteredModels.map((model, index) => {
               const isCurrent = model.id === activeModelId;
               const isInstalled = !!installedModels[model.id];
@@ -967,7 +967,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         </View>
 
         {/* Active Primary Model Card */}
-        <SettingsSection title="Primary Assistant Model">
+        <SettingsSection>
           <SettingsRow
             icon="cpu"
             title={activeModel.name}
@@ -1010,7 +1010,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         </SettingsSection>
 
         {/* Suggested Model Based on Hardware */}
-        <SettingsSection title="Suggested for your device">
+        <SettingsSection>
           <SettingsRow
             icon="zap"
             title={recommended.model.name}
@@ -1022,7 +1022,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
         </SettingsSection>
 
         {/* Filter by hardware */}
-        <SettingsSection title="Filter by hardware">
+        <SettingsSection>
           <SettingsRow
             title="Supported models"
             description={`Browse ${countAll} models supported on this device`}

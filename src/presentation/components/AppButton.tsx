@@ -39,14 +39,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const theme = useTheme();
 
   const getBackgroundColor = () => {
-    if (disabled) return theme.isDark ? '#2D313E' : '#E2E8F0';
+    if (disabled) return theme.isDark ? '#334155' : '#E2E8F0';
     switch (variant) {
       case 'primary':
         return theme.accentPrimary;
       case 'secondary':
-        return theme.surfaceElevated;
+        return theme.surface;
       case 'danger':
-        return 'rgba(239, 68, 68, 0.14)';
+        return theme.isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2';
       case 'ghost':
         return 'transparent';
     }
@@ -78,8 +78,8 @@ export const AppButton: React.FC<AppButtonProps> = ({
     }
   };
 
-  const paddingVertical = size === 'small' ? 8 : size === 'large' ? 14 : 11;
-  const paddingHorizontal = size === 'small' ? 12 : size === 'large' ? 20 : 16;
+  const paddingVertical = size === 'small' ? 8 : size === 'large' ? 14 : 12;
+  const paddingHorizontal = size === 'small' ? 14 : size === 'large' ? 20 : 16;
   const typographyStyle = size === 'small' ? Typography.buttonSmall : Typography.button;
 
   return (
@@ -97,7 +97,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
       ]}
       onPress={onPress}
       disabled={disabled || loading}
-      activeOpacity={0.75}
+      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
     >
@@ -110,7 +110,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
               name={icon}
               size={size === 'small' ? 16 : 18}
               color={getTextColor()}
-              strokeWidth={2.2}
+              strokeWidth={2}
             />
           )}
           <Text style={[typographyStyle, { color: getTextColor() }, textStyle]}>
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
+    borderRadius: 12,
     gap: 8,
     minHeight: 44,
   },

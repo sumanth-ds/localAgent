@@ -16,7 +16,6 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
-import { ModernBottomNav, type MainTabType } from '../components/ModernBottomNav';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../constants/DesignTokens';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
@@ -28,6 +27,8 @@ import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 
 const overlayOrchestrator = new AIOrchestrator();
+
+type MainTabType = 'chat' | 'voice' | 'settings';
 
 const TABS: MainTabType[] = ['chat', 'voice', 'settings'];
 

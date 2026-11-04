@@ -185,52 +185,6 @@ export const HomeScreen: React.FC<{
 
   const getVoiceSubtitle = () => presentation.label;
 
-  // ─── Render Clean Blended Transcription (Image 2 Aesthetic) ─────────────────
-  const renderBlendedTranscription = (text: string) => {
-    if (!text || !text.trim()) return null;
-    const clean = text.trim();
-
-    // Natural punctuation / clause split: bold lead clause, muted trailing phrase
-    const match = clean.match(/^([^,?.!]+[,?.!]?)\s*(.*)$/);
-    let lead = clean;
-    let trail = '';
-    if (match && match[2]) {
-      lead = match[1];
-      trail = match[2];
-    } else {
-      const words = clean.split(' ');
-      if (words.length > 5) {
-        lead = words.slice(0, 5).join(' ');
-        trail = words.slice(5).join(' ');
-      }
-    }
-
-    return (
-      <View style={styles.blendedTextContainer}>
-        <Text style={styles.blendedParagraph}>
-          <Text
-            style={[
-              styles.transcriptionLead,
-              { color: theme.isDark ? '#FFFFFF' : '#0F172A' },
-            ]}
-          >
-            {lead}
-          </Text>
-          {trail ? (
-            <Text
-              style={[
-                styles.transcriptionTrail,
-                { color: theme.isDark ? 'rgba(255, 255, 255, 0.48)' : 'rgba(15, 23, 42, 0.48)' },
-              ]}
-            >
-              {' ' + trail}
-            </Text>
-          ) : null}
-        </Text>
-      </View>
-    );
-  };
-
   if (showSpeechSettings) {
     return (
       <SpeechSettingsScreen
@@ -254,7 +208,7 @@ export const HomeScreen: React.FC<{
         style={[
           styles.topHeaderBar,
           {
-            paddingTop: Platform.OS === 'android' ? 12 : 8,
+            paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.md : DesignTokens.spacing.sm,
             backgroundColor: theme.background,
             flexDirection: 'row',
             justifyContent: 'space-between',
@@ -273,27 +227,27 @@ export const HomeScreen: React.FC<{
           accessibilityLabel="Back to chat"
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <AppIcon name="arrow-left" size={24} color={theme.textPrimary} />
+          <AppIcon name="arrow-left" size={22} color={theme.textPrimary} strokeWidth={2.2} />
         </TouchableOpacity>
 
         {/* Engine and Mode Pill Header Action */}
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: DesignTokens.spacing.sm }}>
           <TouchableOpacity
             style={[
               styles.speechEnginePill,
               {
-                backgroundColor: theme.surfaceElevated,
+                backgroundColor: theme.surface,
                 borderColor: theme.border,
               },
             ]}
             onPress={() => setShowSpeechSettings(true)}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Configure speech engine"
           >
             <AppIcon
               name={preferences.offlineOnly || preferences.enginePreference === 'sherpa-onnx' ? 'shield' : 'mic'}
-              size={13}
+              size={12}
               color={preferences.enginePreference === 'sherpa-onnx' ? theme.accentSecondary : theme.accentPrimary}
             />
             <Text
@@ -303,26 +257,25 @@ export const HomeScreen: React.FC<{
               ]}
             >
               {preferences.enginePreference === 'sherpa-onnx'
-                ? 'Sherpa-ONNX'
+                ? 'Sherpa'
                 : preferences.enginePreference === 'android'
-                ? 'Android ASR'
-                : 'Auto ASR'}
-              {preferences.language ? ` · ${preferences.language}` : ''}
+                ? 'Android'
+                : 'Auto'}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={[
               styles.speechSettingsBtn,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
             onPress={() => setShowSpeechSettings(true)}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Speech recognition settings"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <AppIcon name="sliders" size={17} color={theme.textPrimary} />
+            <AppIcon name="sliders" size={17} color={theme.textPrimary} strokeWidth={2} />
           </TouchableOpacity>
         </View>
       </View>
@@ -347,7 +300,7 @@ export const HomeScreen: React.FC<{
                 : 'Start talking'
             }
           >
-            <VoiceOrb status={voiceState.status} wakeWordEnabled={false} size={106} isStatic={false} />
+            <VoiceOrb status={voiceState.status} wakeWordEnabled={false} size={84} isStatic={false} />
           </TouchableOpacity>
 
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
@@ -358,53 +311,32 @@ export const HomeScreen: React.FC<{
             {presentation.label}
           </Text>
 
-          {/* Engine & Profile Indicator Badge */}
-          <TouchableOpacity
-            style={[styles.engineSubtitleBadge, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}
-            onPress={() => setShowSpeechSettings(true)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Speech Engine Settings"
-          >
-            <Text style={[styles.engineSubtitleBadgeText, { color: theme.textSecondary }]}>
-              {preferences.enginePreference === 'sherpa-onnx'
-                ? '🔒 100% On-Device Engine'
-                : preferences.offlineOnly
-                ? '🔒 Offline Preferred'
-                : '⚡ Fast System Engine'}
-              {' · '}
-              <Text style={{ color: theme.accentPrimary, fontWeight: '600' }}>
-                {preferences.performanceProfile.charAt(0).toUpperCase() + preferences.performanceProfile.slice(1)} Profile
-              </Text>
-            </Text>
-          </TouchableOpacity>
-
-          {/* Clean Blended Processing / Thinking Indicator */}
+          {/* Thinking Indicator */}
           {voiceState.status === 'thinking' && (
-            <View style={styles.blendedThinkingContainer}>
-              <ActivityIndicator size="small" color={theme.accentWarning} style={{ marginRight: 8 }} />
-              <Text style={[styles.blendedThinkingText, { color: theme.accentWarning }]}>
-                Thinking locally…
+            <View style={styles.statusContainer}>
+              <ActivityIndicator size="small" color={theme.accentWarning} style={{ marginRight: DesignTokens.spacing.sm }} />
+              <Text style={[styles.statusText, { color: theme.accentWarning }]}>
+                Thinking…
               </Text>
             </View>
           )}
 
-          {/* Clean Blended Interrupted Indicator */}
+          {/* Interrupted Indicator */}
           {voiceState.status === 'interrupted' && (
-            <View style={styles.blendedThinkingContainer}>
-              <Text style={[styles.blendedThinkingText, { color: theme.accentPrimary }]}>
-                Listening to you…
+            <View style={styles.statusContainer}>
+              <Text style={[styles.statusText, { color: theme.accentPrimary }]}>
+                Listening…
               </Text>
             </View>
           )}
 
-          {/* Clean Blended Assistant Spoken Response */}
+          {/* Assistant Spoken Response */}
           {voiceState.status === 'speaking' && voiceState.responseText ? (
-            <View style={styles.blendedTextContainer}>
+            <View style={styles.transcriptionContainer}>
               <Text
                 style={[
-                  styles.assistantSpokenSentence,
-                  { color: theme.isDark ? '#F8FAFC' : '#0F172A' },
+                  styles.transcriptionText,
+                  { color: theme.textPrimary },
                 ]}
               >
                 {voiceState.responseText}
@@ -412,17 +344,21 @@ export const HomeScreen: React.FC<{
             </View>
           ) : null}
 
-          {/* Clean Blended User Live Spoken Speech */}
+          {/* User Live Spoken Speech */}
           {(voiceState.status === 'listening' || voiceState.status === 'thinking') &&
             voiceState.transcript &&
             voiceState.transcript !== 'Listening...' ? (
-              renderBlendedTranscription(voiceState.transcript)
+              <View style={styles.transcriptionContainer}>
+                <Text style={[styles.transcriptionText, { color: theme.textPrimary }]}>
+                  {voiceState.transcript}
+                </Text>
+              </View>
           ) : null}
 
-          {/* Subtle Error Message with Actionable Recovery */}
+          {/* Error Message with Recovery */}
           {voiceState.status === 'error' && (
-            <View style={styles.blendedErrorContainer}>
-              <Text style={[styles.blendedErrorText, { color: theme.accentDanger }]}>
+            <View style={styles.errorContainer}>
+              <Text style={[styles.errorText, { color: theme.accentDanger }]}>
                 {voiceState.message}
               </Text>
               <TouchableOpacity
@@ -430,6 +366,7 @@ export const HomeScreen: React.FC<{
                 style={styles.retryButton}
                 accessibilityRole="button"
                 accessibilityLabel="Retry voice action"
+                activeOpacity={0.7}
               >
                 <Text style={[styles.retryButtonText, { color: theme.accentPrimary }]}>
                   Tap to retry
@@ -438,7 +375,7 @@ export const HomeScreen: React.FC<{
             </View>
           )}
 
-          {/* Real-time Agent Action Card (YouTube, WhatsApp, Telegram, etc.) */}
+          {/* Real-time Agent Action Card */}
           {activeAction && (
             <View style={styles.voiceActionCardWrap}>
               <AgentActionCard
@@ -480,8 +417,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topHeaderBar: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingBottom: 4,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingBottom: DesignTokens.spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -490,15 +427,16 @@ const styles = StyleSheet.create({
   speechEnginePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
+    gap: 5,
+    paddingHorizontal: DesignTokens.spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: 12,
     borderWidth: 1,
   },
   speechEnginePillText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
+    letterSpacing: 0.1,
   },
   speechSettingsBtn: {
     width: 32,
@@ -507,151 +445,99 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 8,
-  },
-  engineSubtitleBadge: {
-    marginTop: 8,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  engineSubtitleBadgeText: {
-    fontSize: 11,
-    letterSpacing: 0.1,
   },
   backButton: {
     padding: 6,
     marginLeft: -6,
   },
-  closeButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    gap: 6,
-    borderWidth: 1,
-  },
-  closeText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  closeIconCircle: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   scroll: {
     flex: 1,
   },
   content: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.sm,
-    paddingBottom: 40,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.xs,
+    paddingBottom: DesignTokens.spacing.xl,
     alignItems: 'center',
   },
   heroSection: {
     width: '100%',
     alignItems: 'center',
-    marginTop: 14,
-    marginBottom: 18,
+    marginTop: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.md,
   },
   orbContainer: {
-    marginVertical: 4,
+    marginVertical: DesignTokens.spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    ...Typography.title,
     textAlign: 'center',
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.xs,
   },
   heroSubtitle: {
-    fontSize: 14,
-    fontWeight: '400',
+    ...Typography.secondary,
     textAlign: 'center',
     lineHeight: 20,
-    paddingHorizontal: 20,
-    maxWidth: 340,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    maxWidth: 320,
   },
-  // ─── Image 2 Clean Typography Blending with UI (No boxes or card outlines) ──
-  blendedTextContainer: {
+  statusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.xs,
+  },
+  statusText: {
+    ...Typography.secondary,
+    fontWeight: '600',
+  },
+  transcriptionContainer: {
     width: '100%',
-    maxWidth: 380,
+    maxWidth: 360,
     paddingHorizontal: DesignTokens.spacing.md,
     marginTop: DesignTokens.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  blendedParagraph: {
+  transcriptionText: {
+    ...Typography.heading,
     textAlign: 'center',
-    lineHeight: 34,
+    lineHeight: 28,
   },
-  transcriptionLead: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  transcriptionTrail: {
-    fontSize: 22,
-    fontWeight: '400',
-    letterSpacing: -0.2,
-  },
-  assistantSpokenSentence: {
-    fontSize: 20,
-    fontWeight: '600',
-    lineHeight: 30,
-    textAlign: 'center',
-    letterSpacing: -0.2,
-  },
-  blendedThinkingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: DesignTokens.spacing.lg,
-    paddingVertical: DesignTokens.spacing.xs,
-  },
-  blendedThinkingText: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: 0.2,
-  },
-  blendedErrorContainer: {
+  errorContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: DesignTokens.spacing.md,
-    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingHorizontal: DesignTokens.spacing.md,
   },
-  blendedErrorText: {
-    fontSize: 13,
+  errorText: {
+    ...Typography.secondary,
     textAlign: 'center',
     lineHeight: 18,
   },
   retryButton: {
-    marginTop: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 12,
+    marginTop: DesignTokens.spacing.sm,
+    paddingVertical: DesignTokens.spacing.xs,
+    paddingHorizontal: DesignTokens.spacing.md,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   retryButtonText: {
-    fontSize: 13,
+    ...Typography.secondary,
     fontWeight: '600',
   },
   voiceActionCardWrap: {
     width: '100%',
     maxWidth: 340,
-    marginTop: DesignTokens.spacing.lg,
+    marginTop: DesignTokens.spacing.md,
   },
   bottomWaveSection: {
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingBottom: Platform.OS === 'android' ? 18 : 28,
+    paddingBottom: Platform.OS === 'android' ? DesignTokens.spacing.md + 2 : DesignTokens.spacing.lg + 4,
   },
 });

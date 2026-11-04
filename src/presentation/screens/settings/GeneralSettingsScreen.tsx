@@ -42,7 +42,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Assistant Spoken Feedback */}
-        <SettingsSection title="Speech Feedback">
+        <SettingsSection>
           <SettingsRow
             icon="volume"
             title="Read replies aloud"
@@ -70,7 +70,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
 
         {/* System Assistant Integration */}
         {Platform.OS === 'android' ? (
-          <SettingsSection title="System Assistant Integration">
+          <SettingsSection>
             <SettingsRow
               icon="mic"
               title="Default digital assistant"

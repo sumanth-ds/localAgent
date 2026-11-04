@@ -37,7 +37,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         <TouchableOpacity
           style={[styles.actionButton, { backgroundColor: theme.accentPrimary }]}
           onPress={onAction}
-          activeOpacity={0.8}
+          activeOpacity={0.7}
         >
           <Text style={[styles.actionText, { color: theme.primaryActionText }]}>{actionLabel}</Text>
         </TouchableOpacity>
@@ -55,8 +55,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: theme.surfaceElevated,
-                    borderColor: theme.cardBorder,
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
                   },
                 ]}
                 onPress={() => onSelectSuggestion?.(s)}
@@ -77,8 +77,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: DesignTokens.spacing.xl,
-    paddingVertical: DesignTokens.spacing.xxl,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingVertical: DesignTokens.spacing.xl,
   },
   iconWrapper: {
     width: 64,
@@ -86,39 +86,39 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: DesignTokens.spacing.lg,
+    marginBottom: DesignTokens.spacing.md,
   },
   title: {
-    ...Typography.sectionTitle,
+    ...Typography.title,
     textAlign: 'center',
     marginBottom: DesignTokens.spacing.xs,
   },
   description: {
     ...Typography.secondary,
     textAlign: 'center',
-    maxWidth: 280,
-    marginBottom: DesignTokens.spacing.xl,
+    maxWidth: 300,
+    marginBottom: DesignTokens.spacing.lg,
   },
   actionButton: {
-    paddingHorizontal: DesignTokens.spacing.xl,
+    paddingHorizontal: DesignTokens.spacing.lg,
     paddingVertical: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
+    minHeight: 44,
   },
   actionText: {
-    ...Typography.bodyMedium,
+    ...Typography.button,
   },
   suggestionsContainer: {
     width: '100%',
-    marginTop: DesignTokens.spacing.xl,
+    marginTop: DesignTokens.spacing.lg,
     alignItems: 'center',
   },
   suggestionsLabel: {
-    ...Typography.smallMeta,
+    ...Typography.caption,
     marginBottom: DesignTokens.spacing.sm,
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
   },
   chipsRow: {
     width: '100%',
@@ -127,9 +127,11 @@ const styles = StyleSheet.create({
   chip: {
     width: '100%',
     paddingVertical: DesignTokens.spacing.md,
-    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   chipText: {
     ...Typography.secondary,

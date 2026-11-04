@@ -53,7 +53,7 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Summary Section */}
-        <SettingsSection title="Privacy status">
+        <SettingsSection>
           <SettingsRow
             icon="shield"
             title="Network isolation"
@@ -65,18 +65,12 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
             title="Total recorded events"
             description="Security checks and tool calls recorded locally"
             value={`${auditEvents.length} events`}
-            last
           />
-        </SettingsSection>
-
-        {/* Audit Events List */}
-        <SettingsSection title={`Activity records (${auditEvents.length})`}>
           {auditEvents.length === 0 ? (
             <SettingsRow
               icon="info"
               title="No events recorded"
               description="Assistant tool executions and privacy events will be logged here."
-              last
             />
           ) : (
             auditEvents.map((event, index) => {
@@ -98,10 +92,6 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
               );
             })
           )}
-        </SettingsSection>
-
-        {/* Actions */}
-        <SettingsSection title="Log management">
           <SettingsRow
             icon="file-text"
             title="View raw JSON export"

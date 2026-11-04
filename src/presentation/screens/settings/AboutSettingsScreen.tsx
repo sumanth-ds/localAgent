@@ -79,17 +79,12 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <SettingsSection title="About this app">
+        <SettingsSection>
           <SettingsRow
             icon="info"
             title="Private AI Assistant"
             description="Speech recognition, offline language reasoning, and speech synthesis run 100% locally on this device without cloud servers."
-            last
           />
-        </SettingsSection>
-
-        {/* ── Real System & Hardware Specifications ──────────────────── */}
-        <SettingsSection title="System & hardware details">
           <SettingsRow
             icon="info"
             title="Device Model"
@@ -152,12 +147,7 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
             title="Hardware Tier"
             description="Evaluated for on-device GGUF transformer offloading"
             value={profile.recommendedHardwareTier ? `${profile.recommendedHardwareTier} Tier` : '-'}
-            last
           />
-        </SettingsSection>
-
-        {/* ── Hardware & Performance ──────────────────────────────────── */}
-        <SettingsSection title="Hardware & Performance">
           <SettingsRow
             icon="zap"
             title="Active acceleration"
@@ -209,13 +199,6 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
               last={index === results.length - 1}
             />
           ))}
-        </SettingsSection>
-
-        <SettingsSection title="App details">
-          <SettingsRow title="App Version" value="1.0.0 (Release)" />
-          <SettingsRow title="Active Hardware Engine" value={activeBackend} />
-          <SettingsRow title="Model Runtime" value={runtimeName || backendName} />
-          <SettingsRow title="Network Privacy" value="100% Offline" last />
         </SettingsSection>
       </ScrollView>
     </View>

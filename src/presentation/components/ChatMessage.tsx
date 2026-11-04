@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
 import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
@@ -7,6 +7,7 @@ import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
 import { AppIcon } from './AppIcon';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
+import type { ChatAttachment } from '../../types/attachments';
 
 interface ChatMessageProps {
   message: ChatMessageItem;
@@ -24,122 +25,182 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const theme = useTheme();
   const isUser = message.sender === 'user';
   const [expanded, setExpanded] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
   const messageColor = message.isError ? theme.accentDanger : isUser ? theme.isDark ? '#FFFFFF' : '#25234A' : theme.textPrimary;
   const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
   const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
 
   return (
-    <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
-      <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
-        {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
-          <View style={styles.assistantMetaRow}>
-            <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
-            <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
-            {message.inferenceBackend ? (
-              <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
-            ) : null}
-            {!message.isStreaming && message.timestamp ? (
-              <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text>
-            ) : null}
-          </View>
-        ) : null}
-        {/* 1. Inline Tool Execution Cards (along with chat flow) */}
-        {!isUser && message.toolInvocations && message.toolInvocations.length > 0 && (
-          <View style={styles.inlineToolGroup}>
-            {message.toolInvocations.map((inv, idx) => (
-              <View key={inv.id || idx} style={styles.inlineToolItem}>
-                <ToolExecutionCard record={inv} />
-              </View>
-            ))}
-          </View>
-        )}
+    <>
+      <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
+        <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
+          {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
+            <View style={styles.assistantMetaRow}>
+              <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
+              <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
+              {message.inferenceBackend ? (
+                <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
+              ) : null}
+              {!message.isStreaming && message.timestamp ? (
+                <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text>
+              ) : null}
+            </View>
+          ) : null}
+          {/* 1. Inline Tool Execution Cards (along with chat flow) */}
+          {!isUser && message.toolInvocations && message.toolInvocations.length > 0 && (
+            <View style={styles.inlineToolGroup}>
+              {message.toolInvocations.map((inv, idx) => (
+                <View key={inv.id || idx} style={styles.inlineToolItem}>
+                  <ToolExecutionCard record={inv} />
+                </View>
+              ))}
+            </View>
+          )}
 
-        {/* 2. Inline Agent Action Card (YouTube, WhatsApp, Phone, etc.) */}
-        {!isUser && message.actionPayload && (
-          <View style={styles.inlineActionContainer}>
-            <AgentActionCard
-              action={message.actionPayload}
-              onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
-              onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
-            />
-          </View>
-        )}
+          {/* 2. Inline Agent Action Card (YouTube, WhatsApp, Phone, etc.) */}
+          {!isUser && message.actionPayload && (
+            <View style={styles.inlineActionContainer}>
+              <AgentActionCard
+                action={message.actionPayload}
+                onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
+                onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
+              />
+            </View>
+          )}
 
-        {message.attachments?.map((attachment) => (
-          <View key={attachment.id} style={[styles.attachmentCard, {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
-          }]}>
-            {attachment.type === 'image' ? (
-              <ImageAttachmentPreview uri={attachment.thumbnailUri || attachment.localUri} name={attachment.originalName} />
-            ) : (
-              <View style={[styles.attachmentFileIcon, { backgroundColor: theme.activeTabBg }]}>
-                <AppIcon name="file-text" size={20} color={theme.accentPrimary} />
+          {message.attachments?.map((attachment) => (
+            <TouchableOpacity
+              key={attachment.id}
+              style={[styles.attachmentCard, {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              }]}
+              onPress={() => {
+                if (attachment.type === 'image' || attachment.type === 'pdf' || attachment.type === 'document') {
+                  setPreviewAttachment(attachment);
+                }
+              }}
+              activeOpacity={attachment.type === 'image' || attachment.type === 'pdf' || attachment.type === 'document' ? 0.7 : 1}
+            >
+              {attachment.type === 'image' ? (
+                <ImageAttachmentPreview uri={attachment.thumbnailUri || attachment.localUri} name={attachment.originalName} />
+              ) : (
+                <View style={[styles.attachmentFileIcon, { backgroundColor: theme.activeTabBg }]}>
+                  <AppIcon name="file-text" size={20} color={theme.accentPrimary} />
+                </View>
+              )}
+              <View style={styles.attachmentDetails}>
+                <Text style={[styles.attachmentName, { color: theme.textPrimary }]} numberOfLines={1}>
+                  {attachment.originalName}
+                </Text>
+                <Text style={[styles.attachmentMeta, { color: theme.textSecondary }]}>
+                  {attachment.type.toUpperCase()} · {formatAttachmentSize(attachment.size)}
+                </Text>
               </View>
-            )}
-            <View style={styles.attachmentDetails}>
-              <Text style={[styles.attachmentName, { color: theme.textPrimary }]} numberOfLines={1}>
-                {attachment.originalName}
-              </Text>
-              <Text style={[styles.attachmentMeta, { color: theme.textSecondary }]}>
-                {attachment.type.toUpperCase()} · {formatAttachmentSize(attachment.size)}
-              </Text>
+              {(attachment.type === 'image' || attachment.type === 'pdf' || attachment.type === 'document') && (
+                <AppIcon name="maximize" size={16} color={theme.textMuted} />
+              )}
+            </TouchableOpacity>
+          ))}
+
+          {/* 3. Message Text Bubble */}
+          {(message.text.trim().length > 0 || message.isStreaming) && (
+            <View
+              style={[
+                styles.bubble,
+                isUser
+                  ? [
+                      styles.userBubble,
+                      {
+                        backgroundColor: theme.isDark ? '#20232B' : '#EEF2FF',
+                        borderColor: theme.isDark ? '#343943' : '#C7D2FE',
+                      },
+                    ]
+                  : [
+                      styles.assistantBubble,
+                      {
+                        backgroundColor: message.isError
+                          ? (theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2')
+                          : (theme.isDark ? '#141824' : '#EEF4FB'),
+                        borderColor: message.isError
+                          ? (theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA')
+                          : (theme.isDark ? '#232A3B' : '#DBEAFE'),
+                      },
+                    ],
+              ]}
+            >
+              {isUser ? (
+                <Text style={[styles.userMessageText, { color: messageColor }]}>
+                  {message.text}
+                </Text>
+              ) : message.isStreaming && !message.text.trim() ? (
+                <View style={styles.thinkingContainer}>
+                  <ActivityIndicator size="small" color={theme.accentPrimary} style={{ marginRight: 8 }} />
+                  <Text style={[styles.thinkingText, { color: theme.textSecondary }]}>Thinking…</Text>
+                </View>
+              ) : (
+                <>
+                  <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
+                  {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
+                </>
+              )}
+            </View>
+          )}
+          {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
+          {message.isError && message.retryPrompt && onRetry && (
+            <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
+              <AppIcon name="refresh" size={15} color={theme.textSecondary} />
+              <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* Attachment Preview Modal */}
+      {previewAttachment && (
+        <Modal
+          visible={true}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setPreviewAttachment(null)}
+        >
+          <View style={styles.previewModalOverlay}>
+            <TouchableOpacity
+              style={styles.previewModalClose}
+              onPress={() => setPreviewAttachment(null)}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.previewCloseButton, { backgroundColor: 'rgba(0,0,0,0.6)' }]}>
+                <AppIcon name="x" size={24} color="#FFFFFF" strokeWidth={2.5} />
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.previewModalContent}>
+              {previewAttachment.type === 'image' ? (
+                <Image
+                  source={{ uri: previewAttachment.localUri }}
+                  style={styles.previewImage}
+                  resizeMode="contain"
+                />
+              ) : (
+                <View style={[styles.previewPlaceholder, { backgroundColor: theme.surface }]}>
+                  <AppIcon name="file-text" size={64} color={theme.textMuted} />
+                  <Text style={[styles.previewFileName, { color: theme.textPrimary }]}>
+                    {previewAttachment.originalName}
+                  </Text>
+                  <Text style={[styles.previewFileInfo, { color: theme.textSecondary }]}>
+                    {previewAttachment.type.toUpperCase()} · {formatAttachmentSize(previewAttachment.size)}
+                  </Text>
+                  <Text style={[styles.previewHint, { color: theme.textMuted }]}>
+                    Full preview not available
+                  </Text>
+                </View>
+              )}
             </View>
           </View>
-        ))}
-
-        {/* 3. Message Text Bubble */}
-        {(message.text.trim().length > 0 || message.isStreaming) && (
-          <View
-            style={[
-              styles.bubble,
-              isUser
-                ? [
-                    styles.userBubble,
-                    {
-                      backgroundColor: theme.isDark ? '#20232B' : '#EEF2FF',
-                      borderColor: theme.isDark ? '#343943' : '#C7D2FE',
-                    },
-                  ]
-                : [
-                    styles.assistantBubble,
-                    {
-                      backgroundColor: message.isError
-                        ? (theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2')
-                        : (theme.isDark ? '#141824' : '#EEF4FB'),
-                      borderColor: message.isError
-                        ? (theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA')
-                        : (theme.isDark ? '#232A3B' : '#DBEAFE'),
-                    },
-                  ],
-            ]}
-          >
-            {isUser ? (
-              <Text style={[styles.userMessageText, { color: messageColor }]}>
-                {message.text}
-              </Text>
-            ) : message.isStreaming && !message.text.trim() ? (
-              <View style={styles.thinkingContainer}>
-                <ActivityIndicator size="small" color={theme.accentPrimary} style={{ marginRight: 8 }} />
-                <Text style={[styles.thinkingText, { color: theme.textSecondary }]}>Thinking…</Text>
-              </View>
-            ) : (
-              <>
-                <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
-                {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
-              </>
-            )}
-          </View>
-        )}
-        {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
-        {message.isError && message.retryPrompt && onRetry && (
-          <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
-            <AppIcon name="refresh" size={15} color={theme.textSecondary} />
-            <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
+        </Modal>
+      )}
+    </>
   );
 };
 
@@ -265,11 +326,11 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'flex-start',
   },
-  assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 7 },
-  assistantAvatar: { width: 23, height: 23, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  assistantLabel: { fontSize: 12, fontWeight: '700' },
+  assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+  assistantAvatar: { width: 20, height: 20, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center' },
+  assistantLabel: { fontSize: 11, fontWeight: '700' },
   inferenceBackend: { fontSize: 10, fontWeight: '600' },
-  timestamp: { fontSize: 11, marginLeft: 3 },
+  timestamp: { fontSize: 10, marginLeft: 3 },
   inlineToolGroup: {
     width: '100%',
     marginBottom: 6,
@@ -285,15 +346,15 @@ const styles = StyleSheet.create({
     maxWidth: 260,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 8,
+    gap: DesignTokens.spacing.sm + 2,
+    padding: DesignTokens.spacing.sm,
     marginBottom: 6,
-    borderRadius: 14,
+    borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
   },
-  attachmentImage: { width: 96, height: 76, borderRadius: 9, backgroundColor: '#17191F' },
-  attachmentImageFallback: { width: 96, height: 76, borderRadius: 9, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  attachmentFileIcon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  attachmentImage: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, backgroundColor: '#17191F' },
+  attachmentImageFallback: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  attachmentFileIcon: { width: 40, height: 40, borderRadius: DesignTokens.borderRadius.sm + 2, alignItems: 'center', justifyContent: 'center' },
   attachmentDetails: { flex: 1, minWidth: 0 },
   attachmentName: { fontSize: 12, fontWeight: '600' },
   attachmentMeta: { fontSize: 10, marginTop: 3 },
@@ -301,16 +362,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   userBubble: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 18,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.sm + 2,
+    borderRadius: DesignTokens.borderRadius.md,
     borderBottomRightRadius: 4,
   },
   assistantBubble: {
     maxWidth: '100%',
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 20,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.sm + 3,
+    borderRadius: DesignTokens.borderRadius.md,
     borderTopLeftRadius: 6,
   },
   thinkingContainer: {
@@ -334,8 +395,8 @@ const styles = StyleSheet.create({
   listMarker: { width: 18, fontSize: 15, lineHeight: 22, fontWeight: '700' },
   listText: { flex: 1 },
   quoteBlock: { borderLeftWidth: 3, paddingLeft: 10, marginVertical: 4 },
-  codeBlock: { width: '100%', padding: 11, borderRadius: 10, borderWidth: 1, marginVertical: 5 },
-  codeText: { fontSize: 12, lineHeight: 18, fontFamily: 'monospace' },
+  codeBlock: { width: '100%', padding: DesignTokens.spacing.sm + 3, borderRadius: DesignTokens.borderRadius.sm, borderWidth: 1, marginVertical: 5 },
+  codeText: { fontSize: 13, lineHeight: 18, fontFamily: 'monospace' },
   streamingCursor: { fontSize: 16, marginTop: 2 },
   userMessageText: {
     ...Typography.body,
@@ -352,4 +413,56 @@ const styles = StyleSheet.create({
   expandText: { fontSize: 13, fontWeight: '700' },
   retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
   retryText: { ...Typography.secondary, fontWeight: '500' },
+  // Preview Modal
+  previewModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  previewModalClose: {
+    position: 'absolute',
+    top: 44,
+    right: DesignTokens.spacing.md,
+    zIndex: 10,
+  },
+  previewCloseButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewModalContent: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: DesignTokens.spacing.md,
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: DesignTokens.spacing.xl,
+    borderRadius: DesignTokens.borderRadius.lg,
+    gap: DesignTokens.spacing.md,
+  },
+  previewFileName: {
+    ...Typography.heading,
+    textAlign: 'center',
+    marginTop: DesignTokens.spacing.sm,
+  },
+  previewFileInfo: {
+    ...Typography.secondary,
+    textAlign: 'center',
+  },
+  previewHint: {
+    ...Typography.caption,
+    textAlign: 'center',
+    marginTop: DesignTokens.spacing.sm,
+  },
 });

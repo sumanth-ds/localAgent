@@ -68,12 +68,13 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Interactive Live Preview */}
-        <SettingsSection title="Live Preview">
+        {/* Live Preview - Keep as special visual element */}
+        <View style={styles.previewWrapper}>
+          <Text style={[styles.previewLabel, { color: theme.textMuted }]}>Live Preview</Text>
           <View
             style={[
               styles.previewContainer,
-              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
+              { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
             <View style={styles.previewHeader}>
@@ -84,10 +85,10 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
               <View
                 style={[
                   styles.chip,
-                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                  { backgroundColor: theme.chipBg, borderColor: theme.border },
                 ]}
               >
-                <Text style={[styles.chipText, { color: theme.activeTabText }]}>On-Device AI</Text>
+                <Text style={[styles.chipText, { color: theme.accentPrimary }]}>On-Device AI</Text>
               </View>
             </View>
 
@@ -95,12 +96,12 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
             <View
               style={[
                 styles.previewBubbleAssistant,
-                { backgroundColor: theme.card, borderColor: theme.cardBorder },
+                { backgroundColor: theme.card, borderColor: theme.border },
               ]}
             >
               <Text style={[styles.previewRole, { color: theme.textMuted }]}>ASSISTANT</Text>
               <Text style={[styles.previewText, { color: theme.textPrimary }]}>
-                Offline AI active. Your messages, memory vault, and local models remain 100% private.
+                Offline AI active. Your messages remain 100% private.
               </Text>
             </View>
 
@@ -112,14 +113,14 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
               ]}
             >
               <Text style={[styles.previewUserText, { color: theme.primaryActionText }]}>
-                Check hardware acceleration and memory status.
+                Check memory status.
               </Text>
             </View>
           </View>
-        </SettingsSection>
+        </View>
 
-        {/* Theme Options */}
-        <SettingsSection title="Theme Selection">
+        {/* Theme Options - Grouped flat design */}
+        <SettingsSection>
           {THEME_OPTIONS.map((option, index) => {
             const isSelected = themeId === option.id;
             const isLast = index === THEME_OPTIONS.length - 1;
@@ -127,29 +128,22 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
             return (
               <TouchableOpacity
                 key={option.id}
-                style={[
-                  styles.themeCard,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: isSelected ? theme.accentPrimary : theme.cardBorder,
-                    borderBottomWidth: isLast ? 1 : StyleSheet.hairlineWidth,
-                  },
-                ]}
+                style={styles.themeRow}
                 onPress={() => setThemeId(option.id)}
                 activeOpacity={0.7}
               >
-                {/* Color Swatch Circles */}
+                {/* Color Swatch */}
                 <View style={styles.swatchContainer}>
                   <View
                     style={[
                       styles.swatchCircle,
-                      { backgroundColor: option.bgPreview, borderColor: theme.cardBorder },
+                      { backgroundColor: option.bgPreview, borderColor: theme.border },
                     ]}
                   />
                   <View
                     style={[
                       styles.swatchCircleInner,
-                      { backgroundColor: option.textPreview, borderColor: theme.cardBorder },
+                      { backgroundColor: option.textPreview, borderColor: theme.border },
                     ]}
                   />
                 </View>
@@ -164,45 +158,40 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
                       <View
                         style={[
                           styles.badge,
-                          { backgroundColor: theme.isDark ? '#1E3A8A' : '#DBEAFE' },
+                          { backgroundColor: theme.activeTabBg },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.badgeText,
-                            { color: theme.isDark ? '#93C5FD' : '#1E40AF' },
-                          ]}
-                        >
+                        <Text style={[styles.badgeText, { color: theme.accentPrimary }]}>
                           {option.badge}
                         </Text>
                       </View>
                     )}
                   </View>
-                  <Text style={[styles.themeSubtitle, { color: theme.textSecondary }]}>
+                  <Text style={[styles.themeSubtitle, { color: theme.textMuted }]}>
                     {option.subtitle}
                   </Text>
                 </View>
 
                 {/* Selection Checkmark */}
-                <View style={styles.radioContainer}>
-                  {isSelected ? (
-                    <View
-                      style={[
-                        styles.radioSelected,
-                        { backgroundColor: theme.accentPrimary, borderColor: theme.accentPrimary },
-                      ]}
-                    >
-                      <AppIcon name="check" size={14} color={theme.primaryActionText} strokeWidth={2.5} />
-                    </View>
-                  ) : (
-                    <View
-                      style={[
-                        styles.radioUnselected,
-                        { borderColor: theme.cardBorder },
-                      ]}
-                    />
-                  )}
-                </View>
+                {isSelected ? (
+                  <View
+                    style={[
+                      styles.radioSelected,
+                      { backgroundColor: theme.accentPrimary },
+                    ]}
+                  >
+                    <AppIcon name="check" size={14} color={theme.primaryActionText} strokeWidth={2.5} />
+                  </View>
+                ) : (
+                  <View
+                    style={[
+                      styles.radioUnselected,
+                      { borderColor: theme.border },
+                    ]}
+                  />
+                )}
+
+                {!isLast && <View style={[styles.separator, { backgroundColor: theme.border }]} />}
               </TouchableOpacity>
             );
           })}
@@ -220,11 +209,19 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 100,
   },
+  previewWrapper: {
+    marginBottom: 24,
+  },
+  previewLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 8,
+    paddingHorizontal: 16,
+  },
   previewContainer: {
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,
-    marginBottom: 8,
   },
   previewHeader: {
     flexDirection: 'row',
@@ -232,14 +229,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     marginRight: 8,
   },
   previewTag: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     flex: 1,
   },
   chip: {
@@ -249,45 +246,45 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   chipText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
   previewBubbleAssistant: {
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    padding: 12,
-    marginBottom: 10,
+    padding: 10,
+    marginBottom: 8,
     alignSelf: 'flex-start',
-    maxWidth: '92%',
+    maxWidth: '90%',
   },
   previewRole: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.5,
     marginBottom: 3,
   },
   previewText: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 16,
   },
   previewBubbleUser: {
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 12,
+    padding: 10,
     alignSelf: 'flex-end',
-    maxWidth: '85%',
+    maxWidth: '82%',
   },
   previewUserText: {
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
   },
-  themeCard: {
+  themeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginBottom: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    minHeight: 64,
+    position: 'relative',
   },
   swatchContainer: {
     width: 38,
@@ -297,18 +294,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   swatchCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     borderWidth: 1.5,
     position: 'absolute',
     left: 0,
     top: 2,
   },
   swatchCircleInner: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 1.5,
     position: 'absolute',
     right: 0,
@@ -320,11 +317,11 @@ const styles = StyleSheet.create({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   themeTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '400',
   },
   badge: {
     paddingHorizontal: 6,
@@ -333,28 +330,33 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   themeSubtitle: {
-    fontSize: 12,
+    fontSize: 13,
     marginTop: 2,
     lineHeight: 16,
-  },
-  radioContainer: {
-    marginLeft: 10,
   },
   radioSelected: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: 10,
   },
   radioUnselected: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
+    marginLeft: 10,
+  },
+  separator: {
+    position: 'absolute',
+    left: 66,
+    right: 16,
+    bottom: 0,
+    height: 0.5,
   },
 });

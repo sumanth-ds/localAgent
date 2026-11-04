@@ -64,22 +64,22 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   ).current;
   const speakingPhase = useRef(new Animated.Value(0)).current;
 
-  // ─── 1. Idle Subtle Breathing ─────────────────────────────────────────────
+  // ─── 1. Idle Subtle Breathing (Minimalist - slower, smaller scale)
   useEffect(() => {
     if (isStatic) return;
 
     const breathLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(breathAnim, {
-          toValue: 1.035,
-          duration: 2200,
-          easing: Easing.inOut(Easing.sin),
+          toValue: 1.025,
+          duration: 3000,
+          easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
         Animated.timing(breathAnim, {
           toValue: 1,
-          duration: 2200,
-          easing: Easing.inOut(Easing.sin),
+          duration: 3000,
+          easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
       ])

@@ -27,8 +27,8 @@ export const PrivacyBadge: React.FC<PrivacyBadgeProps> = ({
       style={[
         styles.pillContainer,
         {
-          backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.12)' : 'rgba(5, 150, 105, 0.10)',
-          borderColor: theme.isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(5, 150, 105, 0.20)',
+          backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.10)' : 'rgba(5, 150, 105, 0.08)',
+          borderColor: theme.isDark ? 'rgba(16, 185, 129, 0.22)' : 'rgba(5, 150, 105, 0.18)',
         },
       ]}
     >
@@ -42,7 +42,7 @@ const styles = StyleSheet.create({
   pillContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: DesignTokens.spacing.sm + 2,
+    paddingHorizontal: DesignTokens.spacing.sm,
     paddingVertical: 3,
     borderRadius: DesignTokens.borderRadius.full,
     borderWidth: 1,
@@ -52,16 +52,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 6,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    marginRight: 5,
   },
   pillText: {
-    ...Typography.smallMeta,
+    ...Typography.caption,
+    fontSize: 10,
     fontWeight: '600',
   },
   dotLabel: {
-    ...Typography.smallMeta,
+    ...Typography.caption,
+    fontSize: 10,
   },
 });

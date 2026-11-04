@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
-import { Typography } from '../../../constants/Typography';
+import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
 import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
@@ -32,7 +31,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
               accessibilityLabel="Go back"
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.4} />
+              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
             </TouchableOpacity>
           ) : null}
 
@@ -45,7 +44,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
 
           {actionBadge && (
             <View style={[styles.badge, { backgroundColor: theme.activeTabBg }]}>
-              <Text style={[Typography.statusBadge, { color: theme.accentPrimary }]}>
+              <Text style={[styles.badgeText, { color: theme.accentPrimary }]}>
                 {actionBadge}
               </Text>
             </View>
@@ -64,9 +63,9 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
 
 const styles = StyleSheet.create({
   header: {
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 8 : 10,
-    paddingBottom: 8,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.sm : DesignTokens.spacing.sm + 2,
+    paddingBottom: DesignTokens.spacing.sm,
     minHeight: 52,
     justifyContent: 'center',
   },
@@ -78,30 +77,32 @@ const styles = StyleSheet.create({
   leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: DesignTokens.spacing.md,
     flex: 1,
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: -DesignTokens.spacing.sm,
   },
   title: {
-    fontSize: 21,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    ...Typography.title,
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...Typography.secondary,
     marginTop: 4,
     paddingLeft: 48,
   },
   badge: {
-    paddingHorizontal: 8,
+    paddingHorizontal: DesignTokens.spacing.sm,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: DesignTokens.borderRadius.sm,
+  },
+  badgeText: {
+    ...Typography.caption,
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

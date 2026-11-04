@@ -152,7 +152,7 @@ export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreen
       />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SettingsSection title="Apps and actions">
+        <SettingsSection>
           {APPS.map((item, index) => (
             <SettingsRow
               key={item.id}

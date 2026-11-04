@@ -304,30 +304,19 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
       />
 
       <SettingsScrollView>
-        {/* Engine Selection */}
-        <SettingsSection title="Engine Selection">
+        <SettingsSection>
           <SettingsRow
             icon="sliders"
             title="Speech Engine"
             description={ENGINE_LABELS[preferences.enginePreference]}
             onPress={() => setActivePicker('engine')}
-            last
           />
-        </SettingsSection>
-
-        {/* Recognition Language */}
-        <SettingsSection title="Language">
           <SettingsRow
             icon="chat"
             title="Primary Language"
             description={preferences.language || 'System default (en-IN)'}
             onPress={() => setActivePicker('language')}
-            last
           />
-        </SettingsSection>
-
-        {/* Privacy & Offline */}
-        <SettingsSection title="Privacy">
           <SettingsRow
             icon="shield"
             title="Offline Only Mode"
@@ -345,23 +334,13 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                 trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
-            last
           />
-        </SettingsSection>
-
-        {/* Performance Profile */}
-        <SettingsSection title="Performance Profile">
           <SettingsRow
             icon="cpu"
             title="Hardware Profile"
             description={PERFORMANCE_LABELS[preferences.performanceProfile]}
             onPress={() => setActivePicker('performance')}
-            last
           />
-        </SettingsSection>
-
-        {/* Active Local Model */}
-        <SettingsSection title="Offline Models">
           <SettingsRow
             icon="hard-drive"
             title="Active Speech Model"
@@ -373,7 +352,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 
         {/* Android Language Packs List */}
         {preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0 && (
-          <SettingsSection title="Android System Language Packs">
+          <SettingsSection>
             <View style={styles.languageInfo}>
               <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>
                 Google Speech Services language packs installed on this device:

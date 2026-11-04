@@ -114,17 +114,13 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <SettingsSection title="Security">
+        <SettingsSection>
           <SettingsRow
             icon="shield"
             title="App Lock"
             description="Biometrics, auto-lock, and screenshot protection"
             onPress={onOpenAppLock}
-            last
           />
-        </SettingsSection>
-
-        <SettingsSection title="Privacy">
           <SettingsRow
             icon="wifi"
             title="Network activity"
@@ -144,11 +140,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
             description="Items stored on this device"
             value={`${memories.length}`}
             onPress={handleOpenMemory}
-            last
           />
-        </SettingsSection>
-
-        <SettingsSection title="Privacy activity">
           <SettingsRow
             icon="file-text"
             title="Audit log"
