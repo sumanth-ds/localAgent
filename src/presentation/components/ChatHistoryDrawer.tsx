@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
 import { EmptyState } from './EmptyState';
 
@@ -684,8 +684,8 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     ...Typography.sectionTitle,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: FontSizes.xl,
+    fontWeight: FontWeights.bold,
   },
   closeBtn: {
     width: 32,
@@ -711,9 +711,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   newChatButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontSize: FontSizes.base,
+    fontWeight: FontWeights.bold,
+    letterSpacing: LetterSpacings.wide,
+    fontFamily: FontFamily.sans,
   },
   searchWrapper: {
     paddingHorizontal: DesignTokens.spacing.lg,
@@ -730,7 +731,8 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: FontSizes.sub,
+    fontFamily: FontFamily.sans,
     marginLeft: DesignTokens.spacing.sm,
     paddingVertical: 0,
   },
@@ -757,12 +759,12 @@ const styles = StyleSheet.create({
   },
   skillsDiscoveryTitle: {
     ...Typography.bodyMedium,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.semibold,
   },
   skillsDiscoveryDescription: {
     ...Typography.smallMeta,
-    fontSize: 11,
+    fontSize: FontSizes.xs,
     marginTop: 1,
   },
   listContent: {
@@ -775,10 +777,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   sectionHeaderText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    ...HistoryTypography.sectionHeader,
   },
   itemCard: {
     borderRadius: DesignTokens.borderRadius.md,
@@ -808,20 +807,15 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   itemTitle: {
-    ...Typography.bodyMedium,
-    fontSize: 14,
+    ...HistoryTypography.itemTitle,
     flex: 1,
     marginRight: DesignTokens.spacing.sm,
   },
   dateText: {
-    ...Typography.smallMeta,
-    fontSize: 11,
-    fontWeight: '500',
+    ...HistoryTypography.date,
   },
   snippetText: {
-    ...Typography.secondary,
-    fontSize: 12.5,
-    lineHeight: 17,
+    ...HistoryTypography.snippet,
     marginBottom: 8,
   },
   cardFooter: {
@@ -838,7 +832,7 @@ const styles = StyleSheet.create({
   },
   metaCount: {
     ...Typography.smallMeta,
-    fontSize: 11,
+    fontSize: FontSizes.xs,
   },
   cardActions: {
     flexDirection: 'row',
@@ -855,8 +849,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   noSearchText: {
-    fontSize: 13,
+    fontSize: FontSizes.sub,
     textAlign: 'center',
+    fontFamily: FontFamily.sans,
   },
   footer: {
     paddingHorizontal: DesignTokens.spacing.lg,
@@ -872,8 +867,8 @@ const styles = StyleSheet.create({
   },
   clearAllText: {
     ...Typography.smallMeta,
-    fontWeight: '600',
-    fontSize: 12,
+    fontWeight: FontWeights.semibold,
+    fontSize: FontSizes.sm,
   },
   confirmationOverlay: {
     position: 'absolute',
@@ -915,22 +910,21 @@ const styles = StyleSheet.create({
     marginBottom: DesignTokens.spacing.md,
   },
   confirmationTitle: {
-    ...Typography.sectionTitle,
-    fontSize: 18,
+    ...HistoryTypography.dialogTitle,
     marginBottom: DesignTokens.spacing.xs,
   },
   confirmationDescription: {
-    ...Typography.secondary,
-    lineHeight: 21,
+    ...HistoryTypography.dialogDescription,
+    lineHeight: LineHeights.md,
     marginBottom: DesignTokens.spacing.md,
-    fontSize: 13,
   },
   renameInput: {
     borderWidth: 1,
     borderRadius: DesignTokens.borderRadius.md,
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm,
-    fontSize: 14,
+    fontSize: FontSizes.base,
+    fontFamily: FontFamily.sans,
     marginBottom: DesignTokens.spacing.lg,
   },
   confirmationActions: {
@@ -952,12 +946,12 @@ const styles = StyleSheet.create({
   },
   cancelConfirmationText: {
     ...Typography.bodyMedium,
-    fontSize: 14,
+    fontSize: FontSizes.base,
   },
   deleteConfirmationText: {
     ...Typography.bodyMedium,
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: FontSizes.base,
+    fontWeight: FontWeights.semibold,
   },
 });

@@ -5,6 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon, CustomPopupModal } from '../../../shared/ui';
 import { useHardwareBackends } from '../../../features/settings';
+import { SettingsTypography } from '../../../constants/DesignTokens';
 
 interface BackendDownloadScreenProps {
   onBack: () => void;
@@ -265,12 +266,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accelTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    ...SettingsTypography.cardTitle,
     marginBottom: 2,
   },
   accelActiveSubtitle: {
-    fontSize: 12,
+    ...SettingsTypography.segmentedText,
   },
   segmentedContainer: {
     flexDirection: 'row',
@@ -294,8 +294,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentedButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...SettingsTypography.segmentedText,
   },
   centerContainer: {
     flex: 1,
@@ -304,15 +303,14 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   loadingText: {
+    ...SettingsTypography.rowSubtitle,
     marginTop: 12,
-    fontSize: 14,
   },
   installed: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
   available: {
-    fontSize: 13,
+    ...SettingsTypography.actionText,
   },
   progressSection: {
     paddingHorizontal: 16,
@@ -329,14 +327,13 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   progressText: {
-    fontSize: 12,
+    ...SettingsTypography.caption,
   },
   buttonRow: {
     marginTop: 8,
   },
   infoText: {
-    fontSize: 13,
-    lineHeight: 20,
+    ...SettingsTypography.rowSubtitle,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },

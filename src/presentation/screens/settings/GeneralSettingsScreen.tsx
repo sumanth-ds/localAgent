@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Switch, TouchableOpacity, Alert, AppState, Plat
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
@@ -100,12 +100,10 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   actionText: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
   rowSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...SettingsTypography.rowSubtitle,
     marginTop: 6,
   },
 });

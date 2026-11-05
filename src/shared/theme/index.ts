@@ -1,6 +1,17 @@
 import { useSettingsStore, type ThemeId } from '../../state/useSettingsStore';
 import { DarkTheme, LightTheme, WhiteBlueTheme, NavySilverTheme, TealSilverTheme, getTheme, type AppTheme } from './colors';
-import { Typography, FontFamily } from './typography';
+import {
+  Typography,
+  SettingsTypography,
+  ChatTypography,
+  VoiceTypography,
+  HistoryTypography,
+  FontFamily,
+  FontSizes,
+  FontWeights,
+  LineHeights,
+  LetterSpacings,
+} from './typography';
 import { spacing } from './spacing';
 import { borderRadius } from './radius';
 
@@ -12,7 +23,15 @@ export {
   TealSilverTheme,
   getTheme,
   Typography,
+  SettingsTypography,
+  ChatTypography,
+  VoiceTypography,
+  HistoryTypography,
   FontFamily,
+  FontSizes,
+  FontWeights,
+  LineHeights,
+  LetterSpacings,
   spacing,
   borderRadius,
 };
@@ -27,6 +46,11 @@ export function useTheme(): AppTheme {
 export const DesignTokens = {
   spacing,
   borderRadius,
+  typography: SettingsTypography,
+  fontSizes: FontSizes,
+  fontWeights: FontWeights,
+  lineHeights: LineHeights,
+  letterSpacings: LetterSpacings,
   colors: {
     backgroundDark: '#0F172A',
     surfaceDark: '#1E293B',

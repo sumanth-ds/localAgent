@@ -8,7 +8,7 @@ import {
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore, type AppPermissionLevel } from '../../../state/useSettingsStore';
-import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography, DesignTokens } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 import type { AppTarget } from '../../../types/agentControl';
 import { SettingsRow, SettingsSection } from './SettingsList';
@@ -189,7 +189,6 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.sm,
   },
   segmentLabel: {
-    ...Typography.smallMeta,
-    fontSize: 12,
+    ...SettingsTypography.segmentedText,
   },
 });

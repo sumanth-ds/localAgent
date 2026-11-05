@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../../constants/DesignTokens';
 import { AppIcon } from '../../../components/AppIcon';
 import type { AgentSkill } from '../../../../types/skills';
 import { getSkillIcon } from '../types';
@@ -115,9 +115,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   title: {
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
   },
   shieldBadge: {
     paddingHorizontal: 4,
@@ -125,9 +123,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   description: {
-    fontSize: 12.5,
+    ...SettingsTypography.rowSubtitle,
     marginTop: 2,
-    lineHeight: 16,
   },
   rightContainer: {
     flexDirection: 'row',
@@ -141,8 +138,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeText: {
-    fontSize: 11,
-    fontWeight: '600',
+    ...SettingsTypography.chipText,
   },
   infoBtn: {
     padding: 2,

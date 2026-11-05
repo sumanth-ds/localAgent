@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../../constants/DesignTokens';
 import { AppIcon } from '../../../components/AppIcon';
 import type { SkillSubGroup } from '../types';
 
@@ -60,9 +60,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: -0.1,
+    ...SettingsTypography.cardTitle,
   },
   countBadge: {
     paddingHorizontal: 7,
@@ -71,11 +69,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   countText: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...SettingsTypography.badgeText,
   },
   sectionSubtitle: {
-    fontSize: 12,
+    ...SettingsTypography.caption,
     paddingHorizontal: 8,
     marginBottom: 10,
     lineHeight: 16,

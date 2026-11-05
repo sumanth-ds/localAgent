@@ -54,7 +54,7 @@ export class VoiceSessionBridge {
 
   async startNativeSession(continuous = true, triggerSource = 'MANUAL'): Promise<string | null> {
     if (!VoiceService?.startNativeVoiceSession) {
-      return 'mock-session-' + Date.now();
+      return 'session-' + Date.now();
     }
     try {
       return await VoiceService.startNativeVoiceSession(continuous, triggerSource);

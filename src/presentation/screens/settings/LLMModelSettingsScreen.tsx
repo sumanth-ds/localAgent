@@ -11,7 +11,7 @@ import { useModelStore } from '../../../state/useModelStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import {
   AvailableModels,
   getRecommendedModelForDevice,
@@ -960,8 +960,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   replaceChoiceBtn: {
-    fontSize: 13,
-    fontWeight: '700',
+    ...SettingsTypography.actionText,
   },
   controlCard: {
     borderRadius: 16,
@@ -989,13 +988,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   controlTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    ...SettingsTypography.cardTitle,
     marginBottom: 4,
   },
   controlSubtitle: {
-    fontSize: 12,
-    lineHeight: 16,
+    ...SettingsTypography.rowSubtitle,
   },
   infoBadge: {
     paddingHorizontal: 8,
@@ -1007,8 +1004,7 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   infoBadgeText: {
-    fontSize: 11,
-    fontWeight: '500',
+    ...SettingsTypography.caption,
     lineHeight: 16,
   },
   infoBadgeValue: {
@@ -1036,7 +1032,6 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentedButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...SettingsTypography.segmentedText,
   },
 });

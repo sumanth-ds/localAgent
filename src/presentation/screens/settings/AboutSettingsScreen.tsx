@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Text, View, StyleSheet } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
-import { useTheme } from '../../../shared/theme';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { useAboutSettings } from '../../../features/settings';
 
@@ -170,7 +170,6 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   action: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
 });

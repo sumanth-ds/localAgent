@@ -3,7 +3,7 @@ import { View, StyleSheet, FlatList, Text, TouchableOpacity } from 'react-native
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore, type AppNetworkActivityRecord } from '../../../state/usePrivacyAuditStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { AppIcon } from '../../components/AppIcon';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
 
@@ -311,14 +311,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   activityName: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
     marginBottom: 3,
   },
   activityDesc: {
-    fontSize: 12,
-    lineHeight: 16,
+    ...SettingsTypography.rowSubtitle,
   },
   dataColumn: {
     alignItems: 'flex-end',
@@ -326,12 +323,10 @@ const styles = StyleSheet.create({
     minWidth: 50,
   },
   bytesValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 2,
+    ...SettingsTypography.rowValueActive,
   },
   timeValue: {
-    fontSize: 11,
+    ...SettingsTypography.caption,
   },
   detailsContent: {
     marginTop: 12,

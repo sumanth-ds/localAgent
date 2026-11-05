@@ -3,9 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, Switch } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { AppIcon } from '../../components/AppIcon';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
 import type { RuntimeExecutionConditions } from '../../../engine/ai/RuntimeWorkloadPolicy';
@@ -14,7 +13,6 @@ import {
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
 import { BackendDownloadManager, type BackendType } from '../../../engine/ai/BackendDownloadManager';
-import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
@@ -32,11 +30,7 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
   const {
     agentTurnP50Ms,
     agentTurnP95Ms,
-    agentTurnCount,
     userPreference,
-    setUserPreference,
-    activeBackend,
-    backendName,
   } = useInferenceTelemetryStore();
   const {
     hardwareTier,
@@ -76,17 +70,6 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
       clearInterval(refreshTimer);
     };
   }, []);
-
-  const hasGpu = hwInfo?.availableBackends?.some((b) => b.type === 'GPU' && b.isAvailable) ?? false;
-  const hasNpu = hwInfo?.availableBackends?.some((b) => b.type === 'NPU' && b.isAvailable) ?? false;
-
-  const compatibleModesText = [
-    'CPU (NEON)',
-    hasGpu ? 'GPU (OpenCL)' : null,
-    hasNpu ? 'NPU (Hexagon)' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -204,8 +187,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   choiceText: {
-    fontSize: 12,
-    fontWeight: '700',
+    ...SettingsTypography.actionText,
     paddingHorizontal: 4,
     paddingVertical: 2,
   },
@@ -231,7 +213,6 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   segmentedButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...SettingsTypography.segmentedText,
   },
 });

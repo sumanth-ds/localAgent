@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../constants/DesignTokens';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
 import { ToolExecutionCard } from './ToolExecutionCard';
@@ -328,9 +328,9 @@ const styles = StyleSheet.create({
   },
   assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   assistantAvatar: { width: 20, height: 20, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center' },
-  assistantLabel: { fontSize: 11, fontWeight: '700' },
-  inferenceBackend: { fontSize: 10, fontWeight: '600' },
-  timestamp: { fontSize: 10, marginLeft: 3 },
+  assistantLabel: { ...ChatTypography.assistantLabel },
+  inferenceBackend: { fontSize: FontSizes.tiny, fontWeight: FontWeights.semibold, fontFamily: FontFamily.sans },
+  timestamp: { fontSize: FontSizes.tiny, fontFamily: FontFamily.sans, marginLeft: 3 },
   inlineToolGroup: {
     width: '100%',
     marginBottom: 6,
@@ -356,8 +356,8 @@ const styles = StyleSheet.create({
   attachmentImageFallback: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center', gap: 4 },
   attachmentFileIcon: { width: 40, height: 40, borderRadius: DesignTokens.borderRadius.sm + 2, alignItems: 'center', justifyContent: 'center' },
   attachmentDetails: { flex: 1, minWidth: 0 },
-  attachmentName: { fontSize: 12, fontWeight: '600' },
-  attachmentMeta: { fontSize: 10, marginTop: 3 },
+  attachmentName: { fontSize: FontSizes.sm, fontWeight: FontWeights.semibold, fontFamily: FontFamily.sans },
+  attachmentMeta: { fontSize: FontSizes.tiny, fontFamily: FontFamily.sans, marginTop: 3 },
   bubble: {
     borderWidth: 1,
   },
@@ -381,38 +381,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   thinkingText: {
-    fontSize: 13,
-    fontWeight: '500',
+    ...ChatTypography.thinking,
   },
   formattedContent: { maxWidth: '100%' },
   messageText: {
-    ...Typography.body,
-    letterSpacing: 0,
+    ...ChatTypography.assistantBubble,
   },
-  heading: { fontSize: 18, fontWeight: '700', lineHeight: 25, marginTop: 5, marginBottom: 3 },
+  heading: { ...ChatTypography.heading, marginTop: 5, marginBottom: 3 },
   blockSpacer: { height: 7 },
   listRow: { flexDirection: 'row', alignItems: 'flex-start', paddingLeft: 3, paddingRight: 2, marginVertical: 2 },
-  listMarker: { width: 18, fontSize: 15, lineHeight: 22, fontWeight: '700' },
+  listMarker: { width: 18, ...ChatTypography.listMarker },
   listText: { flex: 1 },
   quoteBlock: { borderLeftWidth: 3, paddingLeft: 10, marginVertical: 4 },
   codeBlock: { width: '100%', padding: DesignTokens.spacing.sm + 3, borderRadius: DesignTokens.borderRadius.sm, borderWidth: 1, marginVertical: 5 },
-  codeText: { fontSize: 13, lineHeight: 18, fontFamily: 'monospace' },
-  streamingCursor: { fontSize: 16, marginTop: 2 },
+  codeText: { ...ChatTypography.codeBlock },
+  streamingCursor: { fontSize: FontSizes.lg, marginTop: 2 },
   userMessageText: {
-    ...Typography.body,
-    letterSpacing: 0,
-    fontSize: 15,
-    lineHeight: 21,
+    ...ChatTypography.userBubble,
   },
   userTimestamp: {
     alignSelf: 'flex-end',
     marginTop: 4,
-    fontSize: 10,
+    fontSize: FontSizes.tiny,
+    fontFamily: FontFamily.sans,
   },
   expandButton: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
-  expandText: { fontSize: 13, fontWeight: '700' },
+  expandText: { ...ChatTypography.actionButton },
   retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
-  retryText: { ...Typography.secondary, fontWeight: '500' },
+  retryText: { ...Typography.secondary, fontWeight: FontWeights.medium },
   // Preview Modal
   previewModalOverlay: {
     flex: 1,

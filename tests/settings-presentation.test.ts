@@ -2,6 +2,17 @@ import test, { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  FontSizes,
+  FontWeights,
+  LineHeights,
+  LetterSpacings,
+  SettingsTypography,
+  ChatTypography,
+  VoiceTypography,
+  HistoryTypography,
+  Typography,
+} from '../src/constants/typography';
 
 describe('Presentation & Configuration Integrity', () => {
   it('app.json has white background configured for adaptiveIcon', () => {
@@ -65,5 +76,97 @@ describe('Presentation & Configuration Integrity', () => {
       false,
       'SkillCardRow must not render skill description'
     );
+  });
+
+  it('Single canonical file defines font parameters and presets', () => {
+    // Verifies the single file src/constants/typography.ts
+    assert.ok(FontSizes.md === 15, 'FontSizes.md must be 15');
+    assert.ok(FontSizes.xxl === 20, 'FontSizes.xxl must be 20');
+    assert.ok(FontWeights.semibold === '600', 'FontWeights.semibold must be 600');
+    assert.ok(FontWeights.bold === '700', 'FontWeights.bold must be 700');
+    assert.ok(LineHeights.md === 22, 'LineHeights.md must be 22');
+    assert.ok(SettingsTypography.screenTitle.fontSize === 20, 'screenTitle font size must be 20');
+    assert.ok(SettingsTypography.rowTitle.fontSize === 15, 'rowTitle font size must be 15');
+    assert.ok(SettingsTypography.rowSubtitle.fontSize === 13, 'rowSubtitle font size must be 13');
+    assert.ok(SettingsTypography.actionText.fontSize === 13, 'actionText font size must be 13');
+  });
+
+  it('Settings sub-pages use the unified modular SettingsTypography across the app', () => {
+    const subpages = [
+      'src/presentation/screens/settings/SettingsList.tsx',
+      'src/presentation/screens/settings/SettingsHeader.tsx',
+      'src/presentation/screens/settings/AboutSettingsScreen.tsx',
+      'src/presentation/screens/settings/GeneralSettingsScreen.tsx',
+      'src/presentation/screens/settings/PerformanceSettingsScreen.tsx',
+      'src/presentation/screens/settings/BackendDownloadScreen.tsx',
+      'src/presentation/screens/settings/AppearanceSettingsScreen.tsx',
+      'src/presentation/screens/settings/AppPermissionsSettingsScreen.tsx',
+      'src/presentation/screens/settings/ModelHealthScreen.tsx',
+    ];
+
+    for (const file of subpages) {
+      assert.ok(fs.existsSync(file), `File ${file} must exist`);
+      const content = fs.readFileSync(file, 'utf8');
+      assert.ok(
+        content.includes('SettingsTypography'),
+        `${file} must use unified SettingsTypography`
+      );
+    }
+  });
+
+  it('Chatbot, Voice, and History screens use unified canonical typography from single source', () => {
+    // Chat components
+    const chatMsg = fs.readFileSync('src/presentation/components/ChatMessage.tsx', 'utf8');
+    assert.ok(chatMsg.includes('ChatTypography'), 'ChatMessage must use ChatTypography');
+    assert.ok(chatMsg.includes('FontSizes'), 'ChatMessage must use FontSizes');
+
+    const chatDrawer = fs.readFileSync('src/presentation/components/ChatHistoryDrawer.tsx', 'utf8');
+    assert.ok(chatDrawer.includes('HistoryTypography'), 'ChatHistoryDrawer must use HistoryTypography');
+    assert.ok(chatDrawer.includes('FontSizes'), 'ChatHistoryDrawer must use FontSizes');
+
+    // Voice components
+    const voiceOrb = fs.readFileSync('src/features/voice/components/InteractiveVoiceOrb.tsx', 'utf8');
+    assert.ok(voiceOrb.includes('VoiceTypography'), 'InteractiveVoiceOrb must use VoiceTypography');
+
+    const voiceCard = fs.readFileSync('src/features/voice/components/LiveTranscriptionCard.tsx', 'utf8');
+    assert.ok(voiceCard.includes('VoiceTypography'), 'LiveTranscriptionCard must use VoiceTypography');
+    assert.ok(voiceCard.includes('FontSizes'), 'LiveTranscriptionCard must use FontSizes');
+
+    const voiceBanner = fs.readFileSync('src/presentation/components/VoiceStatusBanner.tsx', 'utf8');
+    assert.ok(voiceBanner.includes('VoiceTypography'), 'VoiceStatusBanner must use VoiceTypography');
+
+    // Shared inputs & cards
+    const inputBox = fs.readFileSync('src/shared/ui/Input/ChatGPTInputBox.tsx', 'utf8');
+    assert.ok(inputBox.includes('FontSizes'), 'ChatGPTInputBox must use FontSizes');
+
+    const actionCard = fs.readFileSync('src/presentation/components/AgentActionCard.tsx', 'utf8');
+    assert.ok(actionCard.includes('FontSizes'), 'AgentActionCard must use FontSizes');
+  });
+
+  it('No mock data in production coding files under src', () => {
+    const checkDir = (dir: string) => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          checkDir(fullPath);
+        } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+          const content = fs.readFileSync(fullPath, 'utf8');
+          // Verify no mockOutput variables or mock-session IDs in production files
+          assert.equal(
+            content.includes('mockOutput'),
+            false,
+            `File ${fullPath} must not contain mockOutput variable`
+          );
+          assert.equal(
+            content.includes('mock-session-'),
+            false,
+            `File ${fullPath} must not contain mock-session- prefix`
+          );
+        }
+      }
+    };
+
+    checkDir('src');
   });
 });

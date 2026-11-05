@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, DesignTokens } from '../../theme';
+import { useTheme, DesignTokens, FontFamily, FontSizes, LineHeights } from '../../theme';
 import { AppIcon } from '../Icon/AppIcon';
 
 export interface ChatGPTInputBoxProps {
@@ -184,8 +184,9 @@ const styles = StyleSheet.create({
   },
   textInput: {
     width: '100%',
-    fontSize: 16,
-    lineHeight: 22,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.lg,
+    lineHeight: LineHeights.lg,
     paddingTop: 4,
     paddingBottom: 6,
     paddingHorizontal: 8,

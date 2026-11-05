@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
 import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
@@ -88,10 +88,10 @@ const styles = StyleSheet.create({
     marginLeft: -DesignTokens.spacing.sm,
   },
   title: {
-    ...Typography.title,
+    ...SettingsTypography.screenTitle,
   },
   subtitle: {
-    ...Typography.secondary,
+    ...SettingsTypography.screenSubtitle,
     marginTop: 4,
     paddingLeft: 48,
   },
@@ -101,8 +101,6 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.sm,
   },
   badgeText: {
-    ...Typography.caption,
-    fontSize: 10,
-    fontWeight: '700',
+    ...SettingsTypography.badgeText,
   },
 });

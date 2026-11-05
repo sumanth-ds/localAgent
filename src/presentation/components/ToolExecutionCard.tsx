@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme, FontFamily, FontSizes, FontWeights } from '../../constants/DesignTokens';
 import type { ToolInvocationRecord } from '../../types/tools';
 
 interface Props {
@@ -38,24 +38,27 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   toolName: {
+    fontFamily: FontFamily.sans,
     color: '#101828',
-    fontWeight: '700',
-    fontSize: 13,
+    fontWeight: FontWeights.bold,
+    fontSize: FontSizes.sub,
   },
   tierBadge: {
+    fontFamily: FontFamily.sans,
     color: '#D97706',
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: FontSizes.xs,
+    fontWeight: FontWeights.semibold,
   },
   params: {
     color: '#475467',
-    fontSize: 12,
-    fontFamily: 'monospace',
+    fontSize: FontSizes.sm,
+    fontFamily: FontFamily.mono,
   },
   result: {
+    fontFamily: FontFamily.sans,
     color: '#059669',
-    fontSize: 12,
+    fontSize: FontSizes.sm,
     marginTop: 4,
-    fontWeight: '500',
+    fontWeight: FontWeights.medium,
   },
 });

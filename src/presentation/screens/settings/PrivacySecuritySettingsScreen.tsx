@@ -5,7 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore, type AppNetworkActivityRecord } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
 import { AppIcon } from '../../components/AppIcon';
@@ -358,19 +358,15 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   activityName: {
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
     marginBottom: 2,
   },
   activityDescription: {
-    fontSize: 12,
-    lineHeight: 17,
+    ...SettingsTypography.rowSubtitle,
     marginBottom: 3,
   },
   activityTime: {
-    fontSize: 11,
-    fontWeight: '500',
+    ...SettingsTypography.caption,
   },
   dataColumn: {
     alignItems: 'flex-end',
@@ -378,8 +374,7 @@ const styles = StyleSheet.create({
     minWidth: 60,
   },
   bytesValue: {
-    fontSize: 13,
-    fontWeight: '700',
+    ...SettingsTypography.rowValueActive,
   },
   summaryFooter: {
     paddingHorizontal: 14,
@@ -392,13 +387,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   summaryLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.actionText,
   },
   summaryValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
   },
 });

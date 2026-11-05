@@ -3,7 +3,7 @@ import { View, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore, type ThemeId } from '../../../state/useSettingsStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   previewTag: {
-    fontSize: 11,
+    ...SettingsTypography.caption,
     fontWeight: '600',
     flex: 1,
   },
@@ -243,8 +243,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   chipText: {
-    fontSize: 10,
-    fontWeight: '600',
+    ...SettingsTypography.chipText,
   },
   previewBubbleAssistant: {
     borderRadius: 12,
@@ -261,8 +260,7 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   previewText: {
-    fontSize: 12,
-    lineHeight: 16,
+    ...SettingsTypography.segmentedText,
   },
   previewBubbleUser: {
     borderRadius: 12,
@@ -271,9 +269,7 @@ const styles = StyleSheet.create({
     maxWidth: '82%',
   },
   previewUserText: {
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 16,
+    ...SettingsTypography.segmentedText,
   },
   themeRow: {
     flexDirection: 'row',
@@ -317,9 +313,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   themeTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.2,
+    ...SettingsTypography.rowTitle,
   },
   badge: {
     paddingHorizontal: 6,
@@ -327,8 +321,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   badgeText: {
-    fontSize: 10,
-    fontWeight: '700',
+    ...SettingsTypography.badgeText,
   },
   radioSelected: {
     width: 24,

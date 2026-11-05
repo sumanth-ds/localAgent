@@ -1,7 +1,7 @@
 import Constants, { AppOwnership } from 'expo-constants';
 import type { IModelRuntime } from './IModelRuntime';
 import { NativeLlamaRuntime } from './NativeLlamaRuntime';
-import { MockSimulationRuntime } from './MockSimulationRuntime';
+import { UnavailableModelRuntime } from './UnavailableModelRuntime';
 import { ModelDownloader, PRIMARY_MODEL_ID } from './ModelDownloader';
 
 export const isExpoGo = Constants.appOwnership === AppOwnership.Expo;
@@ -17,7 +17,7 @@ export class RuntimeFactory {
     if (!this.instance) {
       if (isExpoGo) {
         console.log('[RuntimeFactory] Expo Go has no llama.cpp runtime; inference will report unavailable.');
-        this.instance = new MockSimulationRuntime();
+        this.instance = new UnavailableModelRuntime();
       } else {
         console.log('[RuntimeFactory] Detected Expo Development Build. Using NativeLlamaRuntime.');
         this.instance = new NativeLlamaRuntime();

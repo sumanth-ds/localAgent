@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { SettingsHeader } from '../../../presentation/screens/settings/SettingsHeader';
 import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
@@ -446,8 +446,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   rowSubtitle: {
-    fontSize: 12,
-    lineHeight: 17,
+    ...SettingsTypography.rowSubtitle,
     marginBottom: 8,
   },
   actionButton: {
@@ -455,7 +454,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   actionText: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
 });

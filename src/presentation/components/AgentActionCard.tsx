@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../constants/DesignTokens';
 import { AppIcon, type IconName } from './AppIcon';
 import type { AgentActionPayload } from '../../types/agentControl';
 
@@ -216,11 +216,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   appName: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.md,
+    fontWeight: FontWeights.bold,
+    lineHeight: LineHeights.md,
   },
   actionTitle: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
+    lineHeight: LineHeights.sm,
   },
   stateBadge: {
     flexDirection: 'row',
@@ -231,9 +235,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   stateBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.tiny,
+    fontWeight: FontWeights.bold,
+    letterSpacing: LetterSpacings.wider,
   },
   executingRow: {
     flexDirection: 'row',
@@ -249,19 +254,22 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   detailKey: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
   },
   detailVal: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.semibold,
   },
   queryBox: {
     paddingVertical: 4,
   },
   queryText: {
-    fontSize: 14,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
     fontStyle: 'italic',
-    fontWeight: '500',
+    fontWeight: FontWeights.medium,
   },
   messageBox: {
     padding: DesignTokens.spacing.sm,
@@ -270,11 +278,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   messageText: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    lineHeight: LineHeights.sub,
   },
   errorText: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
     marginTop: 4,
   },
   actionFooter: {
@@ -297,15 +307,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cancelBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.semibold,
   },
   confirmBtn: {
     minWidth: 100,
   },
   confirmBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.bold,
   },
 });

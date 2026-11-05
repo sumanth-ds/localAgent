@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 
 export const SettingsSection: React.FC<{
@@ -123,12 +123,10 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 10,
+    ...SettingsTypography.sectionHeader,
+    marginBottom: 8,
     marginTop: 4,
     paddingHorizontal: 8,
-    letterSpacing: -0.1,
   },
   sectionBody: {
     borderRadius: 18,
@@ -159,20 +157,14 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    lineHeight: 22,
+    ...SettingsTypography.rowTitle,
   },
   description: {
-    fontSize: 13.5,
-    fontWeight: '400',
-    lineHeight: 18,
+    ...SettingsTypography.rowSubtitle,
     marginTop: 3,
   },
   value: {
-    fontSize: 15,
-    fontWeight: '400',
+    ...SettingsTypography.rowValue,
     maxWidth: '40%',
     textAlign: 'right',
     marginRight: 6,

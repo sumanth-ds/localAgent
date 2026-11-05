@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { useTheme } from '../../theme';
+import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../theme';
 
 export interface UndoSnackbarProps {
   visible: boolean;
@@ -89,8 +89,10 @@ const styles = StyleSheet.create({
     zIndex: 9999,
   },
   message: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.medium,
+    lineHeight: LineHeights.sub,
     flex: 1,
     marginRight: 8,
   },
@@ -100,7 +102,9 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   undoText: {
-    fontWeight: '800',
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
+    fontWeight: FontWeights.bold,
+    lineHeight: LineHeights.sm,
   },
 });

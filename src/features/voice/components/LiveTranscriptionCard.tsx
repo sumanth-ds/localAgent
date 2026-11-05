@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { useTheme } from '../../../shared/theme';
+import { useTheme, VoiceTypography, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import type { ConversationStatus } from '../../../types/voice';
 import type { VoiceState } from '../../../types/voiceSessionState';
@@ -157,24 +157,13 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   ambientPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
+    ...VoiceTypography.pillLabel,
   },
   transcriptionText: {
-    fontSize: 18,
-    lineHeight: 26,
-    fontWeight: '400',
-    textAlign: 'center',
-    letterSpacing: -0.2,
+    ...VoiceTypography.transcription,
   },
   sentenceText: {
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '500',
-    textAlign: 'center',
-    letterSpacing: -0.3,
+    ...VoiceTypography.spokenSentence,
   },
   errorCard: {
     alignItems: 'center',
@@ -182,7 +171,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   errorText: {
-    fontSize: 14,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
+    lineHeight: LineHeights.base,
     textAlign: 'center',
     marginBottom: 10,
   },
@@ -192,7 +183,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   retryBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
+    fontWeight: FontWeights.semibold,
+    lineHeight: LineHeights.base,
   },
 });

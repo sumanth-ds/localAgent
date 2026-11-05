@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, VoiceTypography, DesignTokens } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
 import type { ConversationStatus } from '../../types/voice';
 
@@ -110,9 +110,7 @@ const styles = StyleSheet.create({
     marginRight: DesignTokens.spacing.sm,
   },
   statusText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    fontSize: 11,
+    ...VoiceTypography.badgeText,
   },
   cancelBtn: {
     padding: 4,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useTheme } from '../../../shared/theme';
+import { useTheme, VoiceTypography } from '../../../shared/theme';
 import { VoiceOrb } from '../../../presentation/components/VoiceOrb';
 import type { ConversationStatus } from '../../../types/voice';
 import type { VoiceState } from '../../../types/voiceSessionState';
@@ -135,8 +135,6 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   statusLabelText: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.2,
+    ...VoiceTypography.statusLabel,
   },
 });
