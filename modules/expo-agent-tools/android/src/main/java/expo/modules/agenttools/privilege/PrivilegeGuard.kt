@@ -1,5 +1,7 @@
 package expo.modules.agenttools.privilege
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -8,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.RequiresPermission
 
 object PrivilegeGuard {
     private const val TAG = "PrivilegeGuard"
@@ -50,6 +53,8 @@ object PrivilegeGuard {
         )
     }
 
+    @SuppressLint("MissingPermission")
+    @RequiresPermission(Manifest.permission.KILL_BACKGROUND_PROCESSES)
     fun executePrivilegedForceStop(context: Context, targetPackage: String): Boolean {
         return try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

@@ -280,6 +280,8 @@ export class NativeSpeechEngine {
 
   cancelQueuedSpeech(): void {
     this.isQueuedSpeechActive = false;
+    this.notifyTtsProgress();
+    this.notifyTtsComplete();
   }
 
   private notifyTtsProgress() {
@@ -453,6 +455,13 @@ export class NativeSpeechEngine {
   }
 
   async stopSpeaking(): Promise<boolean> {
+    this.isSpeaking = false;
+    this.currentTtsText = '';
+    this.isQueuedSpeechActive = false;
+    this.notifyTtsProgress();
+    this.notifyTtsComplete();
+    this.callbacks.onAssistantSpeechEnded?.();
+
     if (!ExpoVoiceService || typeof ExpoVoiceService.stopSpeaking !== 'function') return false;
     try {
       return await ExpoVoiceService.stopSpeaking();

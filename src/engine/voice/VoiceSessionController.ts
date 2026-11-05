@@ -8,6 +8,12 @@ import {
 
 import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import {
+  ResponseController,
+  AudioPlaybackController,
+  InterruptionController,
+  MicrophoneController,
+} from './modular';
 
 const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
 
@@ -95,6 +101,11 @@ export class VoiceSessionController {
   private hybridSTT: HybridSTTEngine;
   private useHybridSTT = false; // Feature flag
 
+  private responseController = ResponseController.getInstance();
+  private playbackController = AudioPlaybackController.getInstance(this.tts);
+  private interruptionController = InterruptionController.getInstance(this.playbackController, this.responseController);
+  private microphoneController = MicrophoneController.getInstance(this.speechEngine);
+
   static getInstance(): VoiceSessionController {
     if (!this.instance) {
       this.instance = new VoiceSessionController();
@@ -104,7 +115,15 @@ export class VoiceSessionController {
 
   private constructor() {
     this.attachCallbacks();
-    this.tts.beginStreamingSpeech?.();
+    this.playbackController.setEngine(this.tts);
+    this.microphoneController.setEngine(this.speechEngine);
+
+    // Guaranteed playback completion wiring via AudioPlaybackController
+    this.playbackController.onPlaybackComplete((event) => {
+      if (event.completedNaturally) {
+        this.handlePlaybackFinished(event.responseId);
+      }
+    });
     
     // Initialize Hybrid STT Engine
     this.hybridSTT = new HybridSTTEngine({
@@ -131,17 +150,23 @@ export class VoiceSessionController {
             // Soft silence in continuous conversation: maintain listening without flashing error
             this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: '' });
             // Keep native microphone listening active
-            void this.speechEngine.startListening().catch(() => {});
+            void this.microphoneController.handleSoftSilence();
             return;
           }
         }
         this.handleError('SPEECH_ERROR', err);
       },
       onSpeechStarted: () => {
-        // While speaking, the device's own speaker sound triggers raw VAD energy.
-        // We only interrupt 'thinking' here. Speech during 'speaking' is validated against TTS echo in handlePartialTranscript.
+        // While thinking: immediate interruption
         if (this.state.status === 'thinking') {
           void this.interruptAssistant('user_speech');
+        } else if (this.state.status === 'speaking') {
+          // While speaking: validate barge-in condition against speaker echo
+          const currentResponse = this.state.responseText;
+          const ttsStartTime = this.state.ttsStartedAt;
+          if (this.interruptionController.shouldTriggerBargeIn('', currentResponse, ttsStartTime)) {
+            void this.interruptAssistant('user_speech');
+          }
         }
       },
     };
@@ -291,23 +316,20 @@ export class VoiceSessionController {
 
     // Barge-in detection with echo cancellation
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
-      const isSpeaking = typeof this.speechEngine.isCurrentlySpeaking === 'function' ? this.speechEngine.isCurrentlySpeaking() : false;
+      if (this.state.status === 'thinking') {
+        this.clearFollowUpTimer();
+        void this.interruptAssistant('user_speech');
+        return;
+      }
+
       const currentResponse = this.state.status === 'speaking' ? this.state.responseText : '';
       const ttsStartTime = this.state.status === 'speaking' ? this.state.ttsStartedAt : 0;
-      
-      // Google Voice echo suppression: ignore transcripts within 500ms of TTS start
-      if (isSpeaking && Date.now() - ttsStartTime < 500) {
+
+      if (this.interruptionController.shouldTriggerBargeIn(trimmed, currentResponse, ttsStartTime)) {
+        this.clearFollowUpTimer();
+        void this.interruptAssistant('user_speech');
         return;
       }
-
-      // Fuzzy echo detection (if native method available)
-      if (isSpeaking && typeof this.speechEngine.isLikelyTtsEcho === 'function' && this.speechEngine.isLikelyTtsEcho(trimmed, currentResponse)) {
-        return;
-      }
-
-      // True user barge-in detected
-      this.clearFollowUpTimer();
-      void this.interruptAssistant('user_speech');
       return;
     }
 
@@ -384,9 +406,11 @@ export class VoiceSessionController {
     }
 
     this.abortActiveRequest();
-    const requestId = `req-${Date.now()}-${++this.requestCounter}`;
-    const controller = new AbortController();
-    this.activeRequestController = controller;
+    const token = this.responseController.startNewResponse(
+      'sessionId' in this.state ? this.state.sessionId : `session-${Date.now()}`
+    );
+    const requestId = token.responseId;
+    this.activeRequestController = token.abortController;
 
     this.dispatch({
       type: 'FINAL_TRANSCRIPT',
@@ -397,13 +421,18 @@ export class VoiceSessionController {
     const handler = processUtteranceHandler || this.utteranceProcessor;
     if (handler) {
       try {
-        const responseText = await handler(trimmed, controller.signal);
+        const responseText = await handler(trimmed, token.abortController.signal);
         const currentState = this.getState();
-        if (!controller.signal.aborted && currentState.status === 'thinking' && currentState.requestId === requestId) {
+        if (
+          !token.abortController.signal.aborted &&
+          this.responseController.validateAsyncResult(requestId) &&
+          currentState.status === 'thinking' &&
+          currentState.requestId === requestId
+        ) {
           await this.handleResponseReady(responseText, requestId);
         }
       } catch (err: any) {
-        if (!controller.signal.aborted) {
+        if (!token.abortController.signal.aborted) {
           this.handleError('INFERENCE_ERROR', err?.message || 'Processing failed');
         }
       }
@@ -427,7 +456,7 @@ export class VoiceSessionController {
       // Silent mode: skip audio but maintain conversational flow
       if (this.continuousMode) {
         this.dispatch({ type: 'PLAYBACK_FINISHED', continueConversation: true });
-        void this.speechEngine.startListening();
+        void this.speechEngine.startListening().catch(() => {});
         
         // Start follow-up grace period even in silent mode
         this.startFollowUpWindow();
@@ -437,18 +466,23 @@ export class VoiceSessionController {
       return;
     }
 
-    // Speak the response using the TTS engine
-    await this.tts.speak(responseText, () => {
-      this.handlePlaybackFinished();
-    });
+    // Keep microphone monitoring while speaking so user can barge in!
+    void this.microphoneController.ensureMonitoringForBargeIn();
+
+    // Play the response using the modular AudioPlaybackController
+    await this.playbackController.play(responseText, { responseId: reqId });
   }
 
   /**
    * Called when audio output completes. Re-arms listening if in continuous mode.
    * Implements Google Voice silent follow-up window (4.5 seconds).
    */
-  handlePlaybackFinished(): void {
+  handlePlaybackFinished(finishedResponseId?: string): void {
     if (this.state.status !== 'speaking') return;
+    // Guard against stale completion events from earlier turns
+    if (finishedResponseId && this.state.requestId !== finishedResponseId) {
+      return;
+    }
 
     this.clearFollowUpTimer();
 
@@ -496,27 +530,21 @@ export class VoiceSessionController {
       return;
     }
 
+    const previousStatus = this.state.status;
+
     this.dispatch({
       type: 'INTERRUPTED',
       reason,
     });
 
-    // 1. Smooth audio fade-out (Google Voice uses ~150ms linear fade)
-    if (typeof this.tts.fadeOut === 'function') {
-      await this.tts.fadeOut(150).catch(() => {});
-    } else {
-      this.tts.cancelStreamingSpeech();
-      await this.tts.stop().catch(() => {});
-    }
-    await this.speechEngine.stopSpeaking().catch(() => {});
-
-    // 2. Abort ongoing LLM inference / tool calls
+    // 1. Delegate barge-in audio stopping and response cancellation to modular controllers
+    await this.interruptionController.triggerBargeIn(previousStatus, reason);
     this.abortActiveRequest();
 
-    // 3. Re-arm or keep microphone capture running for user input
+    // 2. Re-arm or keep microphone capture running for user input
     await this.speechEngine.startListening().catch(() => {});
 
-    // 4. Complete transition from 'interrupted' to 'listening'
+    // 3. Complete transition from 'interrupted' to 'listening'
     this.dispatch({ type: 'MICROPHONE_READY' });
   }
 
@@ -549,6 +577,7 @@ export class VoiceSessionController {
   }
 
   private abortActiveRequest(): void {
+    this.responseController.cancelCurrentResponse('Aborted active request');
     if (this.activeRequestController) {
       try {
         this.activeRequestController.abort();

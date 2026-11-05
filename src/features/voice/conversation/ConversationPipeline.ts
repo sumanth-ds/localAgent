@@ -89,6 +89,13 @@ export class ConversationPipeline {
         this.tts.finishStreamingSpeech();
       });
 
+      // Guaranteed fallback: never remain stuck in SPEAKING if callback did not transition
+      if (!abortController.signal.aborted && generation === this.activeGeneration) {
+        if (useVoiceSessionStore.getState().status === 'SPEAKING') {
+          useVoiceSessionStore.getState().setStatus('IDLE');
+        }
+      }
+
       return reply;
     } catch (err: any) {
       if (abortController.signal.aborted) return '';
@@ -112,5 +119,8 @@ export class ConversationPipeline {
     this.activeAbortController = null;
     this.tts.cancelStreamingSpeech();
     await this.tts.stop();
+    if (useVoiceSessionStore.getState().status === 'SPEAKING' || useVoiceSessionStore.getState().status === 'THINKING') {
+      useVoiceSessionStore.getState().setStatus('LISTENING');
+    }
   }
 }

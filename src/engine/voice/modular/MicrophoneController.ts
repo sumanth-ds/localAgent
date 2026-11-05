@@ -1,0 +1,130 @@
+/**
+ * @file MicrophoneController.ts
+ * @description Modular controller managing microphone capture lifecycle, continuous
+ * monitoring during playback for barge-in, and auto-recovery from recognizer timeouts.
+ */
+
+export interface SpeechEngineAdapter {
+  startListening: (language?: string) => Promise<boolean>;
+  stopListening: () => Promise<boolean>;
+  getState?: () => string;
+}
+
+export type MicState = 'INACTIVE' | 'STARTING' | 'CAPTURING' | 'ERROR';
+
+export class MicrophoneController {
+  private static instance: MicrophoneController | null = null;
+  private speechEngine: SpeechEngineAdapter;
+  private micState: MicState = 'INACTIVE';
+  private continuousMode = true;
+  private currentLanguage?: string;
+  private isCapturingRequested = false;
+
+  static getInstance(speechEngine?: SpeechEngineAdapter): MicrophoneController {
+    if (!this.instance) {
+      this.instance = new MicrophoneController(speechEngine);
+    } else if (speechEngine) {
+      this.instance.setEngine(speechEngine);
+    }
+    return this.instance;
+  }
+
+  constructor(speechEngine?: SpeechEngineAdapter) {
+    this.speechEngine = speechEngine || this.resolveDefaultEngine();
+  }
+
+  setEngine(engine: SpeechEngineAdapter): void {
+    this.speechEngine = engine;
+  }
+
+  private resolveDefaultEngine(): SpeechEngineAdapter {
+    try {
+      const { NativeSpeechEngine } = require('../NativeSpeechEngine');
+      return NativeSpeechEngine.getInstance();
+    } catch {
+      return {
+        startListening: async () => true,
+        stopListening: async () => true,
+        getState: () => 'IDLE',
+      };
+    }
+  }
+
+  setContinuousMode(continuous: boolean): void {
+    this.continuousMode = continuous;
+  }
+
+  getMicState(): MicState {
+    return this.micState;
+  }
+
+  /**
+   * Starts or resumes microphone capture for speech recognition and VAD.
+   */
+  async startCapture(language?: string): Promise<boolean> {
+    this.isCapturingRequested = true;
+    this.currentLanguage = language;
+    this.micState = 'STARTING';
+
+    try {
+      const started = await this.speechEngine.startListening(language);
+      if (started) {
+        this.micState = 'CAPTURING';
+      } else {
+        this.micState = 'ERROR';
+      }
+      return started;
+    } catch (err) {
+      console.warn('[MicrophoneController] Error starting capture:', err);
+      this.micState = 'ERROR';
+      return false;
+    }
+  }
+
+  /**
+   * Ensures the microphone is actively monitoring during assistant playback
+   * so that barge-in can be reliably detected.
+   */
+  async ensureMonitoringForBargeIn(): Promise<void> {
+    if (!this.isCapturingRequested) return;
+
+    // Check if the underlying engine is currently capturing
+    const state = typeof this.speechEngine.getState === 'function' ? this.speechEngine.getState() : '';
+    if (state !== 'LISTENING' && state !== 'RECORDING') {
+      try {
+        await this.speechEngine.startListening(this.currentLanguage);
+        this.micState = 'CAPTURING';
+      } catch (err) {
+        console.warn('[MicrophoneController] Error re-arming mic for barge-in:', err);
+      }
+    }
+  }
+
+  /**
+   * Stops microphone capture.
+   */
+  async stopCapture(): Promise<boolean> {
+    this.isCapturingRequested = false;
+    this.micState = 'INACTIVE';
+    try {
+      return await this.speechEngine.stopListening();
+    } catch (err) {
+      console.warn('[MicrophoneController] Error stopping capture:', err);
+      return false;
+    }
+  }
+
+  /**
+   * Handles soft silence / no-match events in continuous mode without breaking the session.
+   */
+  async handleSoftSilence(): Promise<void> {
+    if (this.continuousMode && this.isCapturingRequested) {
+      try {
+        await this.speechEngine.startListening(this.currentLanguage);
+        this.micState = 'CAPTURING';
+      } catch (err) {
+        console.warn('[MicrophoneController] Error restarting capture after silence:', err);
+      }
+    }
+  }
+}

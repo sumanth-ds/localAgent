@@ -25,9 +25,14 @@ import { diagnosticsEnabled } from '../../config/featureFlags';
 interface SettingsScreenProps {
   initialCategory?: SettingsCategoryKey | null;
   onBackToChat?: () => void;
+  onExecutePrompt?: (prompt: string) => void;
 }
 
-export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory = null, onBackToChat }) => {
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  initialCategory = null,
+  onBackToChat,
+  onExecutePrompt,
+}) => {
   const [categoryStack, setCategoryStack] = useState<SettingsCategoryKey[]>(
     initialCategory ? [initialCategory] : []
   );
@@ -75,7 +80,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
       case 'backend-download':
         return <BackendDownloadScreen onBack={handleBack} />;
       case 'skills-hub':
-        return <SkillsHubScreen onBack={handleBack} />;
+        return <SkillsHubScreen onBack={handleBack} onExecutePrompt={onExecutePrompt} />;
       case 'model-health':
         return <ModelHealthScreen onBack={handleBack} />;
       case 'performance':
@@ -136,4 +141,3 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
-

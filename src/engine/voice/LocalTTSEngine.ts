@@ -90,22 +90,44 @@ export class LocalTTSEngine {
   }
 
   async speak(text: string, onDone?: () => void): Promise<void> {
+    // Clear any stale streaming state to ensure single-shot completion listeners fire
+    this.streamActive = false;
+    this.streamQueue = [];
+    this.streamFinished = true;
+    this.streamOnDone = undefined;
+    this.speechEngine.cancelQueuedSpeech();
+
     useVoiceSessionStore.getState().setCurrentSpokenSentence(text);
     let unsubscribe: (() => void) | undefined;
     let finished = false;
+    let fallbackTimer: NodeJS.Timeout | null = null;
+
     const finish = () => {
       if (finished) return;
       finished = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       useVoiceSessionStore.getState().setCurrentSpokenSentence('');
       unsubscribe?.();
       onDone?.();
     };
-    if (onDone) unsubscribe = this.speechEngine.onTtsComplete(finish);
+
+    if (onDone) {
+      unsubscribe = this.speechEngine.onTtsComplete(finish);
+      // Safety watchdog: estimated duration based on text length + 3s buffer, max 20s
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+      const estimatedMs = Math.max(3000, Math.min(20000, (wordCount / 2.0) * 1000 + 3000));
+      fallbackTimer = setTimeout(finish, estimatedMs);
+    }
+
     const started = await this.speechEngine.speak(text, this.speechRate, 1.0);
     if (!started) finish();
   }
 
   async stop(): Promise<void> {
+    this.cancelStreamingSpeech();
     useVoiceSessionStore.getState().setCurrentSpokenSentence('');
     await this.speechEngine.stopSpeaking();
   }

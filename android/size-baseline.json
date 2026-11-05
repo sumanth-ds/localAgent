@@ -1,20 +1,26 @@
 {
-  "baselineDate": "2026-11-01",
-  "measurement": "Locally measured release AAB after removing bundled GGUF model files",
-  "bundleBytes": 107684454,
+  "baselineDate": "2026-11-05",
+  "measurement": "CI verified release AAB with sherpa-onnx runtime and modular device automation",
+  "bundleBytes": 95966800,
   "maxGrowthPercent": 15,
   "categoryMaxGrowthPercent": {
     "nativeLibraries": 15,
     "resources": 20,
     "dex": 20,
     "assets": 20,
-    "optionalComponents": 20
+    "optionalComponents": 20,
+    "other": 20
   },
   "categories": {
     "nativeLibraries": {
       "compressedBytes": 59554318,
       "fileNames": [
         "base/lib/arm64-v8a/libappmodules.so",
+        "base/lib/arm64-v8a/libarchive.so",
+        "base/lib/arm64-v8a/libavcodec.so",
+        "base/lib/arm64-v8a/libavfilter.so",
+        "base/lib/arm64-v8a/libavformat.so",
+        "base/lib/arm64-v8a/libavutil.so",
         "base/lib/arm64-v8a/libc++_shared.so",
         "base/lib/arm64-v8a/libdatastore_shared_counter.so",
         "base/lib/arm64-v8a/libexpo-modules-core.so",
@@ -27,9 +33,12 @@
         "base/lib/arm64-v8a/libimagepipeline.so",
         "base/lib/arm64-v8a/libjsi.so",
         "base/lib/arm64-v8a/libmlkit_google_ocr_pipeline.so",
+        "base/lib/arm64-v8a/libmmkv.so",
         "base/lib/arm64-v8a/libnative-filters.so",
         "base/lib/arm64-v8a/libnative-imagetranscoder.so",
         "base/lib/arm64-v8a/libonnxruntime.so",
+        "base/lib/arm64-v8a/libonnxruntime4j_jni.so",
+        "base/lib/arm64-v8a/libopus.so",
         "base/lib/arm64-v8a/libreact_codegen_rnscreens.so",
         "base/lib/arm64-v8a/libreact_codegen_rnsvg.so",
         "base/lib/arm64-v8a/libreact_codegen_safeareacontext.so",
@@ -52,15 +61,19 @@
         "base/lib/arm64-v8a/libsherpa-onnx-c-api.so",
         "base/lib/arm64-v8a/libsherpa-onnx-cxx-api.so",
         "base/lib/arm64-v8a/libsherpa-onnx-jni.so",
+        "base/lib/arm64-v8a/libsherpaonnx.so",
+        "base/lib/arm64-v8a/libshine.so",
         "base/lib/arm64-v8a/libstatic-webp.so",
-        "base/lib/arm64-v8a/libzstd-kmp.so"
+        "base/lib/arm64-v8a/libswresample.so",
+        "base/lib/arm64-v8a/libzstd-kmp.so",
+        "base/lib/arm64-v8a/libzstd.so"
       ]
     },
     "resources": { "compressedBytes": 1813256 },
-    "dex": { "compressedBytes": 3536295 },
+    "dex": { "compressedBytes": 4618202 },
     "assets": { "compressedBytes": 19140844 },
     "models": { "compressedBytes": 0 },
     "optionalComponents": { "compressedBytes": 0, "fileNames": [] },
-    "other": { "compressedBytes": 23369803 }
+    "other": { "compressedBytes": 30817995 }
   }
 }

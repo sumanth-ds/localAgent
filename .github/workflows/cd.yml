@@ -31,6 +31,9 @@ permissions:
   packages: read
   actions: read
 
+env:
+  ACTIONS_RUNNER_FORCE_NODE24: "true"
+
 concurrency:
   group: cd-delivery-${{ github.ref }}
   cancel-in-progress: false

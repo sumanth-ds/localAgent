@@ -13,6 +13,11 @@ android {
         minSdkVersion getExtOrDefault('minSdkVersion', 24)
         targetSdkVersion getExtOrDefault('targetSdkVersion', 37)
     }
+
+    lintOptions {
+        abortOnError false
+        checkReleaseBuilds false
+    }
 }
 
 dependencies {

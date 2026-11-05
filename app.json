@@ -28,7 +28,8 @@
         "com.android.alarm.permission.SET_ALARM",
         "android.permission.CAMERA",
         "android.permission.READ_CALENDAR",
-        "android.permission.WRITE_CALENDAR"
+        "android.permission.WRITE_CALENDAR",
+        "android.permission.KILL_BACKGROUND_PROCESSES"
       ]
     },
     "plugins": [

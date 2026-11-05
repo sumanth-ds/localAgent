@@ -26,6 +26,9 @@ permissions:
   contents: write
   actions: read
 
+env:
+  ACTIONS_RUNNER_FORCE_NODE24: "true"
+
 concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: false

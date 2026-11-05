@@ -47,6 +47,12 @@ interface SettingCardItem {
   badge?: 'healthy' | string;
 }
 
+interface SettingsGroup {
+  id: string;
+  title: string;
+  items: SettingCardItem[];
+}
+
 export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   onSelectCategory,
   onBack,
@@ -55,75 +61,103 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   const modelStatus = useLLMHealthStore((s) => s.modelStatus);
   const isHealthy = modelStatus === 'Ready' || modelStatus === 'Unavailable';
 
-  const settingCards: SettingCardItem[] = [
+  const settingGroups: SettingsGroup[] = [
     {
-      key: 'llm-model',
-      icon: 'cpu',
-      title: 'AI Model',
-      description: 'Choose or manage the on-device model',
+      id: 'ai-group',
+      title: 'AI & Intelligence',
+      items: [
+        {
+          key: 'llm-model',
+          icon: 'cpu',
+          title: 'AI Model',
+          description: 'Choose or manage the on-device model',
+        },
+        {
+          key: 'skills-hub',
+          icon: 'apps',
+          title: 'Skills Hub',
+          description: 'Notes, tasks, reminders, files, translation & more',
+        },
+        {
+          key: 'model-health',
+          icon: 'activity',
+          title: 'Model Status',
+          description: 'Check model health and response speed',
+          badge: isHealthy ? 'healthy' : undefined,
+        },
+      ],
     },
     {
-      key: 'skills-hub',
-      icon: 'apps',
-      title: 'Skills',
-      description: 'Notes, reminders, files, translation & more',
+      id: 'voice-group',
+      title: 'Voice & Speech',
+      items: [
+        {
+          key: 'general',
+          icon: 'mic',
+          title: 'Voice Preferences',
+          description: 'Wake word, voice style and spoken replies',
+        },
+        {
+          key: 'speech-settings',
+          icon: 'sliders',
+          title: 'Speech Recognition',
+          description: 'Engine (Android / Sherpa), language & offline mode',
+        },
+        {
+          key: 'speech-models',
+          icon: 'hard-drive',
+          title: 'Speech Models',
+          description: 'Download and manage local offline ASR models',
+        },
+      ],
     },
     {
-      key: 'model-health',
-      icon: 'activity',
-      title: 'Model Status',
-      description: 'Check model health and response speed',
-      badge: isHealthy ? 'healthy' : undefined,
+      id: 'privacy-group',
+      title: 'Privacy & Security',
+      items: [
+        {
+          key: 'privacy-security',
+          icon: 'shield',
+          title: 'Privacy & Data',
+          description: 'Control your data, permissions and memory vault',
+        },
+      ],
     },
     {
-      key: 'speech-settings',
-      icon: 'sliders',
-      title: 'Speech Recognition',
-      description: 'Engine (Android / Sherpa), language & offline mode',
-    },
-    {
-      key: 'speech-models',
-      icon: 'hard-drive',
-      title: 'Speech Models',
-      description: 'Download and manage local offline ASR models',
-    },
-    {
-      key: 'general',
-      icon: 'mic',
-      title: 'Voice',
-      description: 'Wake word, voice style and spoken replies',
-    },
-    {
-      key: 'privacy-security',
-      icon: 'shield',
-      title: 'Privacy & Data',
-      description: 'Control your data and permissions',
-    },
-    {
-      key: 'appearance',
-      icon: 'palette',
-      title: 'Appearance',
-      description: 'Light, dark and theme color',
-    },
-    {
-      key: 'about',
-      icon: 'info',
-      title: 'About',
-      description: 'App version, updates and support',
+      id: 'system-group',
+      title: 'System & Preferences',
+      items: [
+        {
+          key: 'appearance',
+          icon: 'palette',
+          title: 'Appearance',
+          description: 'Light, dark and theme color',
+        },
+        {
+          key: 'about',
+          icon: 'info',
+          title: 'About',
+          description: 'App version, updates and support',
+        },
+      ],
     },
   ];
 
-  const debugCards: SettingCardItem[] = [];
   if (diagnosticsEnabled) {
-    debugCards.push({
-      key: 'debug-tools',
-      icon: 'activity',
-      title: 'Tool Diagnostics',
-      description: 'Registry health, execution errors, and attachment state',
+    settingGroups.push({
+      id: 'debug-group',
+      title: 'Developer Diagnostics',
+      items: [
+        {
+          key: 'debug-tools',
+          icon: 'activity',
+          title: 'Tool Diagnostics',
+          description: 'Registry health, execution errors, and attachment state',
+        },
+      ],
     });
   }
 
-  // Unified icon styling across all cards matching theme
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       {/* Top Navigation Bar */}
@@ -164,35 +198,38 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           </Text>
         </View>
 
-        {/* Grouped Settings List */}
-        <SettingsSection>
-          {settingCards.map((item, index) => (
-            <SettingsRow
-              key={item.key}
-              icon={item.icon}
-              title={item.title}
-              onPress={() => onSelectCategory(item.key)}
-              right={
-                item.badge === 'healthy' ? (
-                  <View style={[styles.healthyBadge, { backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7' }]}>
-                    <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
-                    <Text style={styles.healthyBadgeText}>Healthy</Text>
-                  </View>
-                ) : undefined
-              }
-              last={index === settingCards.length - 1 && debugCards.length === 0}
-            />
-          ))}
-          {debugCards.map((item, index) => (
-            <SettingsRow
-              key={item.key}
-              icon={item.icon}
-              title={item.title}
-              onPress={() => onSelectCategory(item.key)}
-              last={index === debugCards.length - 1}
-            />
-          ))}
-        </SettingsSection>
+        {/* Sub-Grouped Settings List */}
+        {settingGroups.map((group) => (
+          <SettingsSection key={group.id} title={group.title}>
+            {group.items.map((item, index) => (
+              <SettingsRow
+                key={item.key}
+                icon={item.icon}
+                title={item.title}
+                description={item.description}
+                onPress={() => onSelectCategory(item.key)}
+                right={
+                  item.badge === 'healthy' ? (
+                    <View
+                      style={[
+                        styles.healthyBadge,
+                        {
+                          backgroundColor: theme.isDark
+                            ? 'rgba(16, 185, 129, 0.12)'
+                            : '#DCFCE7',
+                        },
+                      ]}
+                    >
+                      <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
+                      <Text style={styles.healthyBadgeText}>Healthy</Text>
+                    </View>
+                  ) : undefined
+                }
+                last={index === group.items.length - 1}
+              />
+            ))}
+          </SettingsSection>
+        ))}
       </ScrollView>
     </View>
   );

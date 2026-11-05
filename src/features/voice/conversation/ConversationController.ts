@@ -47,6 +47,14 @@ export class ConversationController {
 
   private bindHandlers() {
     this.sessionController.onResult(async (text, isFinal) => {
+      // Barge-in detection while assistant is speaking or thinking:
+      const currentStoreStatus = useVoiceSessionStore.getState().status;
+      if ((currentStoreStatus === 'SPEAKING' || currentStoreStatus === 'THINKING') && text.trim()) {
+        await this.pipeline.interrupt();
+        useVoiceSessionStore.getState().setStatus('LISTENING');
+        return;
+      }
+
       useVoiceSessionStore.getState().setPartialTranscript(text);
 
       if (isFinal && text.trim()) {
@@ -59,9 +67,9 @@ export class ConversationController {
           },
           {
             onSpeakingEnd: async () => {
-              // FIX ISSUE-003: Re-arm microphone after TTS. Previously only a state
-              // transition was fired; the microphone was never restarted in this code path.
+              // Guaranteed exit from SPEAKING state
               if (this.isMultiTurnEnabled) {
+                useVoiceSessionStore.getState().setStatus('LISTENING');
                 this.sessionController.onTtsComplete(true);
                 // Re-start the listening session so audio capture resumes
                 try {
@@ -70,6 +78,7 @@ export class ConversationController {
                   // Best effort — if re-arm fails, session remains idle
                 }
               } else {
+                useVoiceSessionStore.getState().setStatus('IDLE');
                 this.sessionController.onTtsComplete(false);
               }
             },
