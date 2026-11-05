@@ -198,6 +198,11 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             if (context != null) {
                 speechEngineRegistry = expo.modules.voiceservice.speech.SpeechEngineRegistry(context)
                 voiceSessionManager = VoiceSessionManager(context) { eventName, payload ->
+                    if (eventName == "onBargeInTriggered") {
+                        mainHandler.post {
+                            try { tts?.stop() } catch (_: Exception) {}
+                        }
+                    }
                     sendEvent(eventName, payload)
                 }
             }
@@ -849,6 +854,12 @@ AsyncFunction("sendOverlayResponse") { response: String ->
 
                 override fun onBeginningOfSpeech() {
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onBeginningOfSpeech")
+                    if (tts?.isSpeaking == true) {
+                        Log.i("ExpoVoiceService", "Barge-in: speech detected while TTS is speaking; halting audio immediately")
+                        mainHandler.post {
+                            try { tts?.stop() } catch (_: Exception) {}
+                        }
+                    }
                     voiceSessionManager?.onSpeechDetected()
                     sendEvent("onSpeechStart", mapOf("started" to true))
                 }
@@ -923,6 +934,13 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val partial = matches?.firstOrNull() ?: ""
                     if (partial.isNotEmpty()) {
+                        if (tts?.isSpeaking == true) {
+                            Log.i("ExpoVoiceService", "Barge-in: partial transcript received while TTS is speaking; halting audio")
+                            mainHandler.post {
+                                try { tts?.stop() } catch (_: Exception) {}
+                            }
+                            voiceSessionManager?.onSpeechDetected()
+                        }
                         sendEvent("onSpeechPartialResults", mapOf("text" to partial))
                     }
                 }

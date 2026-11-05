@@ -16,7 +16,12 @@ import { z } from 'zod';
 const SMSSkillParamsSchema = z.object({
   contact: z.string().optional(),
   phoneNumber: z.string().optional(),
+  phone: z.string().optional(),
+  recipient: z.string().optional(),
+  to: z.string().optional(),
   message: z.string().optional(),
+  text: z.string().optional(),
+  body: z.string().optional(),
   requireConfirmation: z.boolean().optional().default(true),
 });
 
@@ -64,21 +69,12 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   }
 
   async validate(intent: AgentIntent, context: ToolContext): Promise<ValidationResult> {
-    const capabilityCheck = this.capabilityRegistry.checkCapability('sms_send');
-    
-    if (!capabilityCheck.supported) {
-      return {
-        isValid: false,
-        error: 'SMS sending is not supported on this device',
-        suggestedFix: 'Use a device with SMS capability',
-        needsConfirmation: false,
-      };
-    }
-    
-    const { contact, phoneNumber, message } = intent.params;
+    const rawPhone = intent.params.phoneNumber || intent.params.phone || intent.params.recipient || intent.params.to;
+    const contact = intent.params.contact;
+    const message = (intent.params.message || intent.params.text || intent.params.body || '').trim();
     
     // Check for target
-    if (!contact && !phoneNumber) {
+    if (!contact && !rawPhone) {
       return {
         isValid: false,
         missingFields: ['contact or phoneNumber'],
@@ -89,7 +85,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     }
     
     // Check for message if action is 'send'
-    if (intent.action === 'send' && (!message || message.trim().length === 0)) {
+    if (intent.action === 'send' && !message) {
       return {
         isValid: false,
         missingFields: ['message'],
@@ -99,9 +95,9 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       };
     }
     
-    if (phoneNumber) {
+    if (rawPhone) {
       // Validate phone number
-      const validation = await this.contactEngine.validatePhoneNumber(phoneNumber);
+      const validation = await this.contactEngine.validatePhoneNumber(rawPhone);
       if (!validation.isValid) {
         return {
           isValid: false,
@@ -113,10 +109,10 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       
       return {
         isValid: true,
-        needsConfirmation: true,
+        needsConfirmation: !context.isConfirmedByUser,
         confirmationPrompt: message 
-          ? `Send SMS to ${validation.formatted || phoneNumber}: "${message}"`
-          : `Open SMS composer for ${validation.formatted || phoneNumber}?`,
+          ? `Send SMS to ${validation.formatted || rawPhone}: "${message}"`
+          : `Open SMS composer for ${validation.formatted || rawPhone}?`,
       };
     }
     
@@ -156,7 +152,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       
       return {
         isValid: true,
-        needsConfirmation: true,
+        needsConfirmation: !context.isConfirmedByUser,
         confirmationPrompt: message
           ? `Send SMS to ${resolution.bestMatch.name} (${resolution.bestMatch.phone}): "${message}"`
           : `Open SMS composer for ${resolution.bestMatch.name}?`,
@@ -185,10 +181,11 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     
     let targetPhone: string;
     let targetName: string;
-    const message = params.message || '';
+    const message = params.message || params.text || params.body || '';
+    const directPhone = params.phoneNumber || params.phone || params.recipient || params.to;
     
     // Resolve contact if needed
-    if (params.contact && !params.phoneNumber) {
+    if (params.contact && !directPhone) {
       const resolution = await this.contactEngine.resolvePhoneNumber(params.contact);
       if (!resolution.success || !resolution.phoneNumber) {
         return {
@@ -199,9 +196,9 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       }
       targetPhone = resolution.phoneNumber;
       targetName = resolution.contactName || params.contact;
-    } else if (params.phoneNumber) {
-      targetPhone = params.phoneNumber;
-      targetName = params.contact || params.phoneNumber;
+    } else if (directPhone) {
+      targetPhone = directPhone;
+      targetName = params.contact || directPhone;
     } else {
       return {
         success: false,

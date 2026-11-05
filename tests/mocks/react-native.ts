@@ -28,6 +28,18 @@ export const PermissionsAndroid = {
   check: async () => true,
   request: async () => 'granted',
   requestMultiple: async () => ({}),
+  RESULTS: {
+    GRANTED: 'granted',
+    DENIED: 'denied',
+    NEVER_ASK_AGAIN: 'never_ask_again',
+  },
+};
+
+export const Linking = {
+  openURL: async (_url: string) => true,
+  canOpenURL: async (_url: string) => true,
+  addEventListener: () => ({ remove() {} }),
+  getInitialURL: async () => null,
 };
 
 export const NativeModules = {
@@ -56,6 +68,7 @@ export default {
   BackHandler,
   AppRegistry,
   PermissionsAndroid,
+  Linking,
   NativeModules,
   TurboModuleRegistry,
   NativeEventEmitter,

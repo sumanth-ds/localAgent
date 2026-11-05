@@ -56,61 +56,31 @@ export class InterruptionController {
   }
 
   /**
-   * Evaluates incoming user speech (VAD or partial transcript) to determine
-   * if a legitimate barge-in should be triggered.
+   * Evaluates incoming user speech (VAD onset or transcript text).
+   * Supports universal boundary-free barge-in: ANY word or phrase spoken by the user
+   * while the assistant is speaking triggers an immediate interruption without requiring
+   * specific keywords or boundary constraints.
    *
    * @param text The recognized user text (or empty string for raw VAD onset).
    * @param currentAssistantResponse The text currently being spoken by the assistant.
    * @param ttsStartedAt Timestamp when TTS playback began.
+   * @param forceSpeakingState True if the conversation state machine is in 'speaking'.
    */
   shouldTriggerBargeIn(
     text: string,
-    currentAssistantResponse: string,
-    ttsStartedAt: number
+    currentAssistantResponse?: string,
+    ttsStartedAt?: number,
+    forceSpeakingState = false
   ): boolean {
     if (!this.bargeInEnabled) return false;
 
-    const trimmed = text.trim();
-    const isPlaying = this.playbackController.getIsPlaying();
-
+    const isPlaying = forceSpeakingState || this.playbackController.getIsPlaying();
     if (!isPlaying) {
-      // If not currently playing audio, speech is not a barge-in against playback
+      // If not currently playing audio or in speaking state, speech is not a barge-in against playback
       return false;
     }
 
-    // Google Voice echo suppression: suppress raw audio pulses within 350ms of TTS start
-    if (Date.now() - ttsStartedAt < 350 && trimmed.length === 0) {
-      return false;
-    }
-
-    // Check for high-priority interruption keywords that ALWAYS trigger barge-in
-    const interruptionKeywords = [
-      'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
-      'hold on', 'enough', 'halt', 'nevermind', 'never mind', 'hey agent',
-      'no', 'exit', 'close', 'change', 'wrong'
-    ];
-    const lower = trimmed.toLowerCase();
-    if (interruptionKeywords.some((w) => lower === w || lower.startsWith(w + ' '))) {
-      return true;
-    }
-
-    // Common query starters that signal the user is speaking a new command
-    const queryStarters = [
-      'what', 'why', 'how', 'who', 'when', 'where', 'which', 'can', 'could',
-      'would', 'will', 'is', 'are', 'do', 'does', 'did', 'tell', 'show',
-      'open', 'check', 'please', 'help', 'search', 'play', 'call', 'set'
-    ];
-    if (queryStarters.some((w) => lower.startsWith(w + ' '))) {
-      return true;
-    }
-
-    // If text was recognized and is not an echo of the assistant's own response
-    if (trimmed.length > 0) {
-      const isEcho = this.isLikelyEcho(trimmed, currentAssistantResponse);
-      return !isEcho;
-    }
-
-    // Raw VAD onset after the initial 350ms echo suppression window
+    // Universal interruption: ANY word, partial transcript, or speech onset triggers immediate barge-in
     return true;
   }
 

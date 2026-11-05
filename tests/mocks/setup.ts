@@ -3,6 +3,13 @@
 (global as any).__DEV__ = false;
 process.env.EXPO_OS = 'android';
 
+if (typeof (globalThis as any).ErrorUtils === 'undefined') {
+  (globalThis as any).ErrorUtils = {
+    getGlobalHandler: () => () => {},
+    setGlobalHandler: () => {},
+  };
+}
+
 if (typeof (globalThis as any).expo === 'undefined') {
   class MockEventEmitter {
     addListener() {
@@ -20,14 +27,60 @@ if (typeof (globalThis as any).expo === 'undefined') {
     NativeModule: MockNativeModule,
     SharedObject: MockSharedObject,
     SharedRef: MockSharedRef,
-    modules: {
-      ExpoAsset: {},
-      ExpoSecureStore: {
-        getValueWithKeyAsync: async () => null,
-        setValueWithKeyAsync: async () => true,
-        deleteValueWithKeyAsync: async () => true,
+    modules: new Proxy(
+      {
+        ExpoAsset: {},
+        ExpoApplication: {
+          applicationId: 'com.localagent',
+          applicationName: 'KVoice',
+        },
+        ExpoAgentTools: {
+          executeTool: async (name: string, payload: string) => {
+            const data = payload ? JSON.parse(payload) : {};
+            if (name === 'toggle_torch') {
+              return JSON.stringify({ torchEnabled: data.enabled ?? true, status: 'success' });
+            }
+            if (name === 'get_battery') {
+              return JSON.stringify({ batteryLevel: 85, isCharging: false, status: 'success' });
+            }
+            if (name === 'direct_call_with_speaker') {
+              return JSON.stringify({ status: 'CALL_INITIATED', message: 'Call initiated' });
+            }
+            if (name === 'send_sms_direct') {
+              return JSON.stringify({ status: 'success', message: `SMS sent to ${data.phoneNumber || data.name || ''}` });
+            }
+            if (name === 'get_notifications') {
+              return JSON.stringify({ isListenerConnected: false, notifications: [] });
+            }
+            return JSON.stringify({ status: 'success' });
+          },
+        },
+        ExpoSecureStore: {
+          getValueWithKeyAsync: async () => null,
+          setValueWithKeyAsync: async () => true,
+          deleteValueWithKeyAsync: async () => true,
+        },
+        FileSystem: {
+          FileSystemFile: class MockFileSystemFile {},
+          FileSystemDirectory: class MockFileSystemDirectory {},
+        },
+        ExpoCryptoAES: {
+          EncryptionKey: class MockEncryptionKey {},
+          CryptoKey: class MockCryptoKey {},
+          SealedData: class MockSealedData {
+            static fromParts() {
+              return new MockSealedData();
+            }
+          },
+        },
       },
-    },
+      {
+        get(target: any, prop: string) {
+          if (prop in target) return target[prop];
+          return {};
+        },
+      }
+    ),
   };
 }
 

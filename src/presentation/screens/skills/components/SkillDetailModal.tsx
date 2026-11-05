@@ -80,7 +80,11 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
     }
 
     try {
-      const res = await skill.execute(selectedAction, parsedParams);
+      const res = await skill.execute(selectedAction, parsedParams, {
+        sessionId: `tester-${Date.now()}`,
+        timestamp: Date.now(),
+        isConfirmedByUser: true,
+      });
       setExecutionResult(res);
     } catch (err: any) {
       setExecutionResult({
@@ -356,7 +360,7 @@ function getDefaultParamForSkill(skillId: string, action: string): string {
     case 'contacts':
       return JSON.stringify({ name: 'Alice' }, null, 2);
     case 'calendar':
-      return JSON.stringify({ title: 'Design Review', startDate: 'tomorrow at 10am' }, null, 2);
+      return JSON.stringify({ title: 'Design Review', time: 'tomorrow at 10am' }, null, 2);
     case 'reminders':
       return JSON.stringify({ title: 'Pick up groceries', dueTime: 'in 2 hours' }, null, 2);
     case 'notes':
@@ -366,11 +370,11 @@ function getDefaultParamForSkill(skillId: string, action: string): string {
     case 'personal_memory':
       return JSON.stringify({ factText: 'Preferred language is English', category: 'PREFERENCE' }, null, 2);
     case 'meeting_notes':
-      return JSON.stringify({ title: 'Sprint Retrospective', notes: 'Discussed speed enhancements and offline models.' }, null, 2);
+      return JSON.stringify({ title: 'Sprint Retrospective', transcript: 'Discussed speed enhancements and offline models.\nAction item: Implement real calculator.\nAction item: Run integration tests.' }, null, 2);
     case 'device_commands':
-      return JSON.stringify({ command: 'flashlight_on' }, null, 2);
+      return JSON.stringify({ action: 'torch', enabled: true }, null, 2);
     case 'notifications':
-      return JSON.stringify({ title: 'Alert', body: 'This is a test notification.' }, null, 2);
+      return JSON.stringify({ action: 'post', title: 'Kyvanta Alert', body: 'Test notification from AI Skills Hub' }, null, 2);
     case 'phone':
       return JSON.stringify({ phoneNumber: '+1234567890' }, null, 2);
     case 'sms':
@@ -380,7 +384,29 @@ function getDefaultParamForSkill(skillId: string, action: string): string {
     case 'email':
       return JSON.stringify({ to: 'team@example.com', subject: 'Project Update', body: 'Progressing well!' }, null, 2);
     case 'agent_orchestrator':
-      return JSON.stringify({ task: 'Summarize notes and send a reminder tomorrow.' }, null, 2);
+      return JSON.stringify(
+        {
+          workflow: 'Budget Plan & Note',
+          steps: [
+            {
+              id: 'step_1',
+              skillId: 'calculator',
+              action: 'calculate',
+              params: { expression: '18% of 4500' },
+              dependsOn: [],
+            },
+            {
+              id: 'step_2',
+              skillId: 'notes',
+              action: 'create',
+              params: { title: 'Budget Plan', content: 'Calculation executed: 18% of 4500 = 810' },
+              dependsOn: ['step_1'],
+            },
+          ],
+        },
+        null,
+        2
+      );
     default:
       return JSON.stringify({ action }, null, 2);
   }

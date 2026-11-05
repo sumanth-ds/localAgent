@@ -206,7 +206,6 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                 key={item.key}
                 icon={item.icon}
                 title={item.title}
-                description={item.description}
                 onPress={() => onSelectCategory(item.key)}
                 right={
                   item.badge === 'healthy' ? (

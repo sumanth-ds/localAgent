@@ -85,8 +85,9 @@ export class MicrophoneController {
    * Ensures the microphone is actively monitoring during assistant playback
    * so that barge-in can be reliably detected.
    */
-  async ensureMonitoringForBargeIn(): Promise<void> {
-    if (!this.isCapturingRequested) return;
+  async ensureMonitoringForBargeIn(language?: string): Promise<void> {
+    this.isCapturingRequested = true;
+    if (language) this.currentLanguage = language;
 
     // Check if the underlying engine is currently capturing
     const state = typeof this.speechEngine.getState === 'function' ? this.speechEngine.getState() : '';

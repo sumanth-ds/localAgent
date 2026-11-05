@@ -51,6 +51,7 @@ export class NativeSpeechEngine {
   private currentTtsText = '';
   private ttsCompletionListeners = new Set<() => void>();
   private ttsProgressListeners = new Set<() => void>();
+  private bargeInListeners = new Set<() => void>();
   private isQueuedSpeechActive = false;
 
   private constructor() {
@@ -116,7 +117,6 @@ export class NativeSpeechEngine {
           if (data?.text) {
             this.notifyFinalResult(data.text);
           }
-          ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
         })
       );
 
@@ -172,6 +172,17 @@ export class NativeSpeechEngine {
             this.callbacks.onAssistantSpeechEnded?.();
             this.notifyTtsComplete();
           }
+        })
+      );
+
+      // Native barge-in trigger event
+      this.activeSubscriptions.push(
+        emitter.addListener('onBargeInTriggered', () => {
+          this.isSpeaking = false;
+          this.currentTtsText = '';
+          this.notifyTtsComplete();
+          this.callbacks.onAssistantSpeechEnded?.();
+          this.notifyBargeIn();
         })
       );
 
@@ -265,6 +276,21 @@ export class NativeSpeechEngine {
   onTtsProgress(listener: () => void): () => void {
     this.ttsProgressListeners.add(listener);
     return () => this.ttsProgressListeners.delete(listener);
+  }
+
+  onBargeIn(listener: () => void): () => void {
+    this.bargeInListeners.add(listener);
+    return () => this.bargeInListeners.delete(listener);
+  }
+
+  private notifyBargeIn() {
+    this.bargeInListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (e) {
+        console.warn('[NativeSpeechEngine] Barge-in listener threw:', e);
+      }
+    });
   }
 
   beginQueuedSpeech(): void {

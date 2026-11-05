@@ -157,16 +157,9 @@ export class VoiceSessionController {
         this.handleError('SPEECH_ERROR', err);
       },
       onSpeechStarted: () => {
-        // While thinking: immediate interruption
-        if (this.state.status === 'thinking') {
+        // Universal barge-in: any speech onset while thinking or speaking interrupts immediately without boundaries
+        if (this.state.status === 'thinking' || this.state.status === 'speaking') {
           void this.interruptAssistant('user_speech');
-        } else if (this.state.status === 'speaking') {
-          // While speaking: validate barge-in condition against speaker echo
-          const currentResponse = this.state.responseText;
-          const ttsStartTime = this.state.ttsStartedAt;
-          if (this.interruptionController.shouldTriggerBargeIn('', currentResponse, ttsStartTime)) {
-            void this.interruptAssistant('user_speech');
-          }
         }
       },
     };
@@ -175,6 +168,26 @@ export class VoiceSessionController {
       (this.speechEngine as any).registerCallbacks(callbacks);
     } else {
       this.speechEngine.setCallbacks(callbacks);
+    }
+
+    if (typeof (this.speechEngine as any).onBargeIn === 'function') {
+      (this.speechEngine as any).onBargeIn(() => {
+        if (this.state.status === 'speaking' || this.state.status === 'thinking') {
+          void this.interruptAssistant('user_speech');
+        }
+      });
+    }
+
+    if (!isNodeTestEnv) {
+      try {
+        const mod = require('../../../modules/expo-voice-service/src');
+        const emitter = mod.eventEmitter || mod.default;
+        emitter?.addListener?.('onBargeInTriggered', () => {
+          if (this.state.status === 'speaking' || this.state.status === 'thinking') {
+            void this.interruptAssistant('user_speech');
+          }
+        });
+      } catch {}
     }
   }
 
@@ -273,7 +286,7 @@ export class VoiceSessionController {
       this.dispatch({ type: 'START_SESSION', sessionId });
     }, 250);
 
-    const ok = await this.speechEngine.startListening(targetLanguage);
+    const ok = await this.microphoneController.startCapture(targetLanguage);
     if (!ok) {
       this.clearAttentionTimer();
       const err = mapInternalErrorToUserFacing('MIC_PERMISSION_ERROR', 'Microphone access denied or unavailable.');
@@ -298,7 +311,7 @@ export class VoiceSessionController {
     this.clearEndpointingTimer();
     this.abortActiveRequest();
     await Promise.all([
-      this.speechEngine.stopListening().catch(() => {}),
+      this.microphoneController.stopCapture().catch(() => {}),
       this.tts.stop().catch(() => {}),
     ]);
     this.dispatch({ type: 'END_SESSION' });
@@ -314,22 +327,10 @@ export class VoiceSessionController {
   handlePartialTranscript(text: string): void {
     const trimmed = text.trim();
 
-    // Barge-in detection with echo cancellation
+    // Universal barge-in: any word, transcript, or speech detected while speaking or thinking interrupts immediately without boundaries
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
-      if (this.state.status === 'thinking') {
-        this.clearFollowUpTimer();
-        void this.interruptAssistant('user_speech');
-        return;
-      }
-
-      const currentResponse = this.state.status === 'speaking' ? this.state.responseText : '';
-      const ttsStartTime = this.state.status === 'speaking' ? this.state.ttsStartedAt : 0;
-
-      if (this.interruptionController.shouldTriggerBargeIn(trimmed, currentResponse, ttsStartTime)) {
-        this.clearFollowUpTimer();
-        void this.interruptAssistant('user_speech');
-        return;
-      }
+      this.clearFollowUpTimer();
+      void this.interruptAssistant('user_speech', trimmed);
       return;
     }
 
@@ -523,7 +524,10 @@ export class VoiceSessionController {
    * Interrupts active speech output or thinking upon user speech or action.
    * Implements Google Voice smooth audio fade (150ms) instead of abrupt stop.
    */
-  async interruptAssistant(reason: 'user_speech' | 'user_action' | 'system' = 'user_speech'): Promise<void> {
+  async interruptAssistant(
+    reason: 'user_speech' | 'user_action' | 'system' = 'user_speech',
+    initialTranscript = ''
+  ): Promise<void> {
     this.clearFollowUpTimer();
     this.clearEndpointingTimer();
     if (this.state.status !== 'speaking' && this.state.status !== 'thinking') {
@@ -546,6 +550,11 @@ export class VoiceSessionController {
 
     // 3. Complete transition from 'interrupted' to 'listening'
     this.dispatch({ type: 'MICROPHONE_READY' });
+
+    // 4. Preserve any speech captured during the barge-in trigger for the new turn
+    if (initialTranscript) {
+      this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: initialTranscript });
+    }
   }
 
   /**

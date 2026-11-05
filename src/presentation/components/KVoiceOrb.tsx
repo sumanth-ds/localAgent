@@ -21,7 +21,7 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useTheme } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
 
-const K_LOGO_IMG = require('../../../assets/k_logo_transparent.png');
+const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
 
 export type KAssistantState =
   | 'idle'
@@ -455,7 +455,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
         {/* Central Source 'K' Vector Logo */}
         <Image
-          source={K_LOGO_IMG}
+          source={ASSISTANT_ICON_IMG}
           style={[styles.kLogoImage, { width: size * 0.54, height: size * 0.54 }]}
           resizeMode="contain"
         />

@@ -29,7 +29,7 @@ export const SkillCardRow: React.FC<SkillCardRowProps> = ({
         onPress={onPress}
         activeOpacity={0.7}
         accessibilityRole="button"
-        accessibilityLabel={`${skill.name}. ${skill.description}`}
+        accessibilityLabel={skill.name}
       >
         <View style={styles.mainRow}>
           {/* Skill Icon */}
@@ -54,9 +54,6 @@ export const SkillCardRow: React.FC<SkillCardRowProps> = ({
                 </View>
               )}
             </View>
-            <Text style={[styles.description, { color: theme.textMuted }]} numberOfLines={1}>
-              {skill.description}
-            </Text>
           </View>
 
           {/* Right badge & icons */}

@@ -27,10 +27,6 @@ export const SkillCategoryGroup: React.FC<SkillCategoryGroupProps> = ({ group, c
         </View>
       </View>
 
-      {group.subtitle ? (
-        <Text style={[styles.sectionSubtitle, { color: theme.textMuted }]}>{group.subtitle}</Text>
-      ) : null}
-
       {/* Cards List Body */}
       <View
         style={[

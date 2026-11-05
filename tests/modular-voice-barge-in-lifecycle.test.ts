@@ -167,46 +167,45 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
   });
 
   describe('3. InterruptionController & Barge-in Flow', () => {
-    it('detects user barge-in and suppresses speaker echo correctly', async () => {
+    it('triggers barge-in at ANY word without keyword or boundary restrictions', async () => {
+      let speaking = true;
       const mockTts: TTSEngineAdapter = {
-        speak: async () => true,
-        stop: async () => {},
-        isCurrentlySpeaking: () => true,
+        speak: async () => {
+          speaking = true;
+          return true;
+        },
+        stop: async () => {
+          speaking = false;
+        },
+        isCurrentlySpeaking: () => speaking,
       };
       const playback = new AudioPlaybackController(mockTts);
       const responseCtrl = ResponseController.getInstance();
       const interruption = new InterruptionController(playback, responseCtrl);
 
       // Start playing
-      playback.play('Your appointment is scheduled for tomorrow at two PM', { responseId: 'resp-1' });
+      await playback.play('Your appointment is scheduled for tomorrow at two PM', { responseId: 'resp-1' });
 
-      // Case A: High-priority interruption commands always trigger barge-in
-      assert.equal(
-        interruption.shouldTriggerBargeIn('stop', 'Your appointment is scheduled...', Date.now() - 1000),
-        true
-      );
-      assert.equal(
-        interruption.shouldTriggerBargeIn('no change it to friday', 'Your appointment is scheduled...', Date.now() - 1000),
-        true
-      );
-      assert.equal(
-        interruption.shouldTriggerBargeIn('wait a minute', 'Your appointment is scheduled...', Date.now() - 1000),
-        true
-      );
+      // Case A: Standard interruption words trigger barge-in
+      assert.equal(interruption.shouldTriggerBargeIn('stop'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('cancel'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('wait'), true);
 
-      // Case B: Query starters always trigger barge-in
-      assert.equal(
-        interruption.shouldTriggerBargeIn('what is the weather', 'Your appointment is scheduled...', Date.now() - 1000),
-        true
-      );
+      // Case B: Arbitrary words with NO keyword boundaries immediately trigger barge-in
+      assert.equal(interruption.shouldTriggerBargeIn('friday'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('actually'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('tomorrow'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('blue'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('pizza'), true);
+      assert.equal(interruption.shouldTriggerBargeIn('can we reschedule'), true);
 
-      // Case C: Echo of the assistant's own speech is suppressed
-      assert.equal(
-        interruption.shouldTriggerBargeIn('appointment is scheduled', 'Your appointment is scheduled for tomorrow', Date.now() - 1000),
-        false
-      );
+      // Case C: Raw speech onset (empty transcript) also triggers barge-in
+      assert.equal(interruption.shouldTriggerBargeIn(''), true);
 
       await playback.stop();
+
+      // Case D: When not playing, barge-in is not active
+      assert.equal(interruption.shouldTriggerBargeIn('pizza'), false);
     });
 
     it('executes 6-step barge-in sequence: audio stops, response cancelled, event emitted', async () => {
@@ -312,6 +311,71 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
       // Any late playback completion event for the old response must be safely ignored
       controller.handlePlaybackFinished('req-barge');
       assert.equal(controller.getState().status, 'listening', 'Late completion must not alter current listening state');
+    });
+
+    it('partial transcript with interruption keyword during speaking immediately triggers barge-in', async () => {
+      const controller = VoiceSessionController.getInstance();
+
+      // Setup speaking state
+      controller.dispatch({ type: 'END_SESSION' });
+      controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-keyword' });
+      controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Play music', requestId: 'req-music' });
+      controller.dispatch({ type: 'RESPONSE_READY', text: 'Now playing your favorite playlist on Spotify...', requestId: 'req-music' });
+
+      assert.equal(controller.getState().status, 'speaking');
+
+      // User says "Stop" while assistant is speaking
+      controller.handlePartialTranscript('stop');
+
+      // Allow async interruption to process
+      await new Promise((r) => setTimeout(r, 20));
+
+      const statusAfterKeyword = controller.getState().status;
+      assert.equal(statusAfterKeyword, 'listening', 'Interruption keyword must trigger transition to listening');
+      assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
+    });
+
+    it('partial transcript with new query during speaking immediately triggers barge-in', async () => {
+      const controller = VoiceSessionController.getInstance();
+
+      // Setup speaking state
+      controller.dispatch({ type: 'END_SESSION' });
+      controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-query' });
+      controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Check weather', requestId: 'req-weather' });
+      controller.dispatch({ type: 'RESPONSE_READY', text: 'The temperature today is seventy-five degrees with clear skies...', requestId: 'req-weather' });
+
+      assert.equal(controller.getState().status, 'speaking');
+
+      // User interrupts: "What about tomorrow?"
+      controller.handlePartialTranscript('what about tomorrow');
+
+      await new Promise((r) => setTimeout(r, 20));
+
+      const statusAfterQuery = controller.getState().status;
+      assert.equal(statusAfterQuery, 'listening', 'New user query must trigger transition to listening');
+      assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
+    });
+
+    it('partial transcript with ANY arbitrary word during speaking immediately triggers barge-in without boundaries', async () => {
+      const controller = VoiceSessionController.getInstance();
+
+      // Setup speaking state
+      controller.dispatch({ type: 'END_SESSION' });
+      controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-any-word' });
+      controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Schedule appointment', requestId: 'req-any' });
+      controller.dispatch({ type: 'RESPONSE_READY', text: 'Your appointment is scheduled for tomorrow at 2 PM...', requestId: 'req-any' });
+
+      assert.equal(controller.getState().status, 'speaking');
+
+      // User interrupts with an arbitrary word: "Friday"
+      controller.handlePartialTranscript('Friday');
+
+      await new Promise((r) => setTimeout(r, 20));
+
+      const statusAfterWord = controller.getState().status;
+      assert.equal(statusAfterWord, 'listening', 'Any arbitrary word must trigger transition to listening');
+      assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
+      assert.equal(useVoiceSessionStore.getState().partialTranscript, 'Friday', 'Spoken word must be preserved in transcript');
     });
   });
 });

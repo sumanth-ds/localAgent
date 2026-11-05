@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, Animated, Easing } from 'react-native';
+import { View, StyleSheet, Animated, Easing, Image } from 'react-native';
 import Svg, { Defs, RadialGradient, LinearGradient, Stop, Circle, Path, G } from 'react-native-svg';
 import { useTheme } from '../../constants/DesignTokens';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
@@ -548,6 +548,18 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({
             fill="none"
           />
         </Svg>
+        <Image
+          source={require('../../../assets/assistant-icon.png')}
+          style={{
+            position: 'absolute',
+            width: orbSize * 0.46,
+            height: orbSize * 0.46,
+            alignSelf: 'center',
+            top: (orbSize - orbSize * 0.46) / 2,
+            opacity: 0.95,
+          }}
+          resizeMode="contain"
+        />
       </Animated.View>
 
       {/* ── Real-time Audio Waveform Bars (Active when Listening) ── */}
