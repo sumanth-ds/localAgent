@@ -214,6 +214,15 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     const cleanPhone = validation.formatted || targetPhone;
     const speaker = params.speaker === true;
     
+    // Ensure Android CALL_PHONE permission is requested for direct calling
+    if (Platform.OS === 'android') {
+      try {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CALL_PHONE);
+      } catch (err) {
+        console.warn('[PhoneSkill] CALL_PHONE permission check error:', err);
+      }
+    }
+
     // Use native tool for direct call
     if (ExpoAgentTools && typeof (ExpoAgentTools as any).executeTool === 'function') {
       try {
@@ -223,6 +232,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
             phoneNumber: cleanPhone,
             name: targetName,
             speaker,
+            confirmed: true,
           })
         );
         

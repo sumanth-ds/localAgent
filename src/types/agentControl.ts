@@ -36,6 +36,7 @@ export interface ActionDetails {
   direction?: 'up' | 'down' | 'forward' | 'backward';
   index?: number;
   ordinal?: string;
+  speaker?: boolean;
 }
 
 export type PendingActionExecutor = () => Promise<{

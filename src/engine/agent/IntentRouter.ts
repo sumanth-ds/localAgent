@@ -473,17 +473,21 @@ export class IntentRouter {
       lower.startsWith('make a call to ') ||
       lower.startsWith('make a phone call to ')
     ) {
-      const target = cleaned.replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '').trim();
+      const isSpeaker = /\b(?:on speaker|in speaker|on speakerphone|in speakerphone|speakerphone|speaker|loudspeaker)\b/i.test(cleaned);
+      const target = cleaned
+        .replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '')
+        .replace(/\b(?:on speaker|in speaker|on speakerphone|in speakerphone|speakerphone|speaker|loudspeaker)\b/gi, '')
+        .trim();
       return {
         actionPayload: this.createPayload(
           'phone',
           'call',
-          'Phone · Direct Call',
+          isSpeaker ? 'Phone · Call on Speaker' : 'Phone · Direct Call',
           target,
-          { contact: target, phone: target },
+          { contact: target, phone: target, speaker: isSpeaker },
           'high',
           true,
-          `Call ${target}?`
+          isSpeaker ? `Call ${target} on speaker?` : `Call ${target}?`
         ),
       };
     }

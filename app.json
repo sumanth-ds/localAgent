@@ -35,13 +35,6 @@
     "plugins": [
       "expo-dev-client",
       [
-        "./plugins/withVoiceAgentService",
-        {
-          "foregroundServiceType": "microphone",
-          "enableWakeLock": true
-        }
-      ],
-      [
         "llama.rn",
         {
           "enableOpenCLAndHexagon": true

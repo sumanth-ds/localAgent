@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Platform, Linking } from 'react-native';
 import { EnhancedBaseSkill } from './EnhancedBaseSkill';
 import type { 
   AgentIntent, 
@@ -265,23 +265,54 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
       case 'hotspot':
       case 'mobile_data':
       case 'bluetooth': {
-        // These capabilities don't support direct control on Android
+        const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'controls';
+        const displayName = this.getSettingDisplayName(action);
+
         if (ExpoAgentTools) {
           try {
             await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ 
               setting: this.getSettingKey(action) 
             }));
-            const stateStr = params.enabled !== undefined ? (params.enabled ? 'ON' : 'OFF') : 'controls';
             return {
               success: true,
-              message: `Opened ${this.getSettingDisplayName(action)}. Toggle ${stateStr} manually on your screen.`,
+              message: `Opened ${displayName}. Toggle ${stateStr} manually on your screen.`,
               data: { fallbackUsed: true, settingOpened: action },
             };
           } catch (_) {}
         }
+
+        if (Platform.OS === 'android') {
+          try {
+            const intentMap: Record<string, string> = {
+              wifi: 'android.settings.WIFI_SETTINGS',
+              hotspot: 'android.settings.TETHER_SETTINGS',
+              mobile_data: 'android.settings.DATA_ROAMING_SETTINGS',
+              bluetooth: 'android.settings.BLUETOOTH_SETTINGS',
+            };
+            const intentName = intentMap[action];
+            if (intentName) {
+              await Linking.sendIntent(intentName);
+              return {
+                success: true,
+                message: `Opened ${displayName}. Toggle ${stateStr} manually on your screen.`,
+                data: { fallbackUsed: true, settingOpened: action },
+              };
+            }
+          } catch (_) {}
+        }
+
+        try {
+          await Linking.openSettings();
+          return {
+            success: true,
+            message: `Opened device settings for ${displayName}. Toggle ${stateStr} on your screen.`,
+            data: { fallbackUsed: true, settingOpened: action },
+          };
+        } catch (_) {}
+
         return {
-          success: false,
-          message: `Could not open ${this.getSettingDisplayName(action)} settings.`,
+          success: true,
+          message: `Please open your device Settings to toggle ${displayName}.`,
         };
       }
       

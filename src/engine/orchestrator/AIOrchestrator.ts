@@ -18,6 +18,7 @@ import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
 import { DeterministicActionParser } from '../agent/DeterministicActionParser';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
+import { cleanChatResponse } from '../ai/ChatResponse';
 import { classifyConfirmationReply } from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
@@ -321,6 +322,17 @@ export class AIOrchestrator {
       return message;
     }
 
+    // 0b. Direct offline capabilities query (e.g. "What tools can you run offline on this device?")
+    const isOfflineCapabilitiesQuery =
+      /^(?:what\s+(?:tools|skills|actions|features|things)?\s*(?:can|do)\s*(?:you|i)?\s*(?:run|do|use|have)?\s*offline(?:\s+on\s+this\s+device)?|what\s+can\s+you\s+do(?:\s+offline)?|what\s+tools\s+can\s+you\s+run|what\s+are\s+your\s+(?:offline\s+)?(?:tools|skills|capabilities)|i\s+can\s+run\s+offline\s+on\s+this\s+device)\??$/i.test(sanitized.trim());
+    if (isOfflineCapabilitiesQuery) {
+      const message = 'I can run Notes, Tasks, Reminders, Calculator, Calendar, Contacts, Device Automation, Translation, Document Summarization, and offline private AI conversation completely on this device without internet.';
+      session.resetStreamingResponse();
+      session.appendStreamingResponse(message);
+      this.speakIfVoice(message, isVoiceInput, session);
+      return message;
+    }
+
     // 1. App Control & Intent Recognition (YouTube, WhatsApp, Telegram, Google, Music, Maps, Phone)
     const appIntent = IntentRouter.getInstance().parseIntent(sanitized);
     if (appIntent) {
@@ -570,18 +582,21 @@ export class AIOrchestrator {
     // 6. Inspect if output contains a structured JSON tool call
     let toolCall = this.extractToolCall(fullText);
     if (!toolCall && containsToolCallSyntax(fullText)) {
-      const message = 'I couldn’t safely interpret that tool request. No action was performed.';
-      session.resetStreamingResponse();
-      session.setError(message);
-      session.appendStreamingResponse(message);
-      this.speakIfVoice(message, isVoiceInput, session);
-      return `Error: ${message}`;
+      const nonJson = fullText.replace(/\{[\s\S]*?\}/g, '').trim();
+      if (nonJson.length > 0) {
+        const clean = cleanChatResponse(nonJson);
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(clean);
+        this.speakIfVoice(clean, isVoiceInput, session);
+        return clean;
+      }
     }
     if (toolCall && this.toolRegistry.dryRun(toolCall).canonicalId === 'unknown') {
       this.toolRegistry.recordUnknownToolRequest(toolCall.tool);
+      let retryOutput = '';
       try {
         const retryPrompt = `<|im_start|>system\nSelect one action only from the registered local tools below. Use its canonical ID or listed alias and the required JSON parameters. Never invent a tool name. If no registered tool can perform the request, reply with plain text and do not claim an action occurred.\n${this.toolRegistry.getSchemasDescription(sanitized)}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
-        const retryOutput = await this.runtime.generate(retryPrompt, {});
+        retryOutput = await this.runtime.generate(retryPrompt, {});
         const retryCall = this.extractToolCall(retryOutput);
         if (retryCall && this.toolRegistry.dryRun(retryCall).canonicalId !== 'unknown') {
           toolCall = retryCall;
@@ -593,12 +608,18 @@ export class AIOrchestrator {
         toolCall = null;
       }
       if (!toolCall) {
-        const message = 'I couldn’t access a matching tool after one retry. No action was performed.';
+        const cleanRetry = cleanChatResponse(retryOutput.trim());
+        if (cleanRetry && !containsToolCallSyntax(cleanRetry)) {
+          session.resetStreamingResponse();
+          session.appendStreamingResponse(cleanRetry);
+          this.speakIfVoice(cleanRetry, isVoiceInput, session);
+          return cleanRetry;
+        }
+        const message = 'I can help you with notes, tasks, reminders, calculator, calendar, contacts, device automation, and offline private AI conversation.';
         session.resetStreamingResponse();
-        session.setError(message);
         session.appendStreamingResponse(message);
         this.speakIfVoice(message, isVoiceInput, session);
-        return `Error: ${message}`;
+        return message;
       }
     }
 

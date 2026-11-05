@@ -63,8 +63,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   // Screen and modal states
   const [activeSubView, setActiveSubView] = useState<SkillsActiveView>('hub');
   const [selectedSkillForModal, setSelectedSkillForModal] = useState<AgentSkill | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<SkillSubGroupId | 'all'>('all');
+  // Search and filter removed as requested
 
   // Handle hardware back button
   useEffect(() => {
@@ -111,21 +110,8 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
     const groups: SkillSubGroup[] = [];
 
     for (const catId of CATEGORY_ORDER) {
-      if (selectedCategoryFilter !== 'all' && selectedCategoryFilter !== catId) {
-        continue;
-      }
-
       const meta = SKILL_CATEGORY_META[catId];
-      const skillsInGroup = allSkills.filter((s) => {
-        if (s.category !== catId) return false;
-        if (!searchQuery.trim()) return true;
-        const q = searchQuery.toLowerCase();
-        return (
-          s.name.toLowerCase().includes(q) ||
-          s.description.toLowerCase().includes(q) ||
-          s.supportedActions.some((a) => a.toLowerCase().includes(q))
-        );
-      });
+      const skillsInGroup = allSkills.filter((s) => s.category === catId);
 
       if (skillsInGroup.length > 0) {
         groups.push({
@@ -139,7 +125,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
     }
 
     return groups;
-  }, [allSkills, selectedCategoryFilter, searchQuery]);
+  }, [allSkills]);
 
   // Handle clicking a skill row
   const handleSkillPress = (skill: AgentSkill) => {
@@ -190,87 +176,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   // Render the hub with sub-groups
   const renderHub = () => (
     <SettingsScrollView showsVerticalScrollIndicator={false}>
-      {/* Search Bar */}
-      <View
-        style={[
-          styles.searchBar,
-          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-        ]}
-      >
-        <AppIcon name="search" size={16} color={theme.textMuted} />
-        <TextInput
-          style={[styles.searchInput, { color: theme.textPrimary }]}
-          placeholder="Search skills by name, keyword or action..."
-          placeholderTextColor={theme.textMuted}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
-        {searchQuery.length > 0 && (
-          <TouchableOpacity
-            onPress={() => setSearchQuery('')}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <AppIcon name="close" size={16} color={theme.textMuted} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Category Filter Chips */}
-      <View style={styles.filterChipScroll}>
-        <TouchableOpacity
-          onPress={() => setSelectedCategoryFilter('all')}
-          style={[
-            styles.filterChip,
-            {
-              backgroundColor: selectedCategoryFilter === 'all' ? theme.activeTabBg : theme.chipBg,
-              borderColor: selectedCategoryFilter === 'all' ? theme.accentPrimary : theme.chipBorder,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.filterChipText,
-              {
-                color: selectedCategoryFilter === 'all' ? theme.accentPrimary : theme.textSecondary,
-                fontWeight: selectedCategoryFilter === 'all' ? '700' : '500',
-              },
-            ]}
-          >
-            All Skills ({allSkills.length})
-          </Text>
-        </TouchableOpacity>
-
-        {CATEGORY_ORDER.map((catId) => {
-          const isSelected = selectedCategoryFilter === catId;
-          const count = allSkills.filter((s) => s.category === catId).length;
-          return (
-            <TouchableOpacity
-              key={catId}
-              onPress={() => setSelectedCategoryFilter(catId)}
-              style={[
-                styles.filterChip,
-                {
-                  backgroundColor: isSelected ? theme.activeTabBg : theme.chipBg,
-                  borderColor: isSelected ? theme.accentPrimary : theme.chipBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterChipText,
-                  {
-                    color: isSelected ? theme.accentPrimary : theme.textSecondary,
-                    fontWeight: isSelected ? '700' : '500',
-                  },
-                ]}
-              >
-                {SKILL_CATEGORY_META[catId].title.split('&')[0].trim()} ({count})
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
       {/* Render Sub-Groups */}
       {groupedSkills.length > 0 ? (
         groupedSkills.map((group) => (
@@ -292,7 +197,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
           <AppIcon name="apps" size={40} color={theme.textMuted} />
           <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No skills found</Text>
           <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-            No skills matched "{searchQuery}". Try a different search term.
+            No offline skills currently loaded.
           </Text>
         </View>
       )}

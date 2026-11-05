@@ -143,6 +143,71 @@ describe('Presentation & Configuration Integrity', () => {
     assert.ok(actionCard.includes('FontSizes'), 'AgentActionCard must use FontSizes');
   });
 
+  it('Overlay permissions and background wakeup services are completely removed', () => {
+    const manifest = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+    assert.equal(
+      manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'),
+      false,
+      'SYSTEM_ALERT_WINDOW must be removed to prevent overlay error'
+    );
+    assert.equal(
+      manifest.includes('expo.modules.voiceservice.VoiceForegroundService'),
+      false,
+      'VoiceForegroundService must be removed'
+    );
+
+    const appJson = fs.readFileSync('app.json', 'utf8');
+    assert.equal(
+      appJson.includes('withVoiceAgentService'),
+      false,
+      'withVoiceAgentService plugin must be removed from app.json'
+    );
+  });
+
+  it('AI Skills Hub screen has search bar and filter chips removed', () => {
+    const skillsHub = fs.readFileSync('src/presentation/screens/skills/SkillsHubScreen.tsx', 'utf8');
+    assert.equal(skillsHub.includes('styles.searchBar'), false, 'searchBar must be removed');
+    assert.equal(skillsHub.includes('styles.filterChipScroll'), false, 'filterChipScroll must be removed');
+  });
+
+  it('Phone call handler and intent parser extract speakerphone and enable direct calls', async () => {
+    const { IntentRouter } = await import('../src/engine/agent/IntentRouter');
+    const router = IntentRouter.getInstance();
+
+    const standardCall = router.parseIntent('call Alice');
+    assert.ok(standardCall?.actionPayload);
+    assert.equal(standardCall.actionPayload.app, 'phone');
+    assert.equal(standardCall.actionPayload.details.contact, 'Alice');
+    assert.equal(standardCall.actionPayload.details.speaker, false);
+
+    const speakerCall = router.parseIntent('call on speaker Bob');
+    assert.ok(speakerCall?.actionPayload);
+    assert.equal(speakerCall.actionPayload.app, 'phone');
+    assert.equal(speakerCall.actionPayload.details.contact, 'Bob');
+    assert.equal(speakerCall.actionPayload.details.speaker, true);
+
+    const speakerCall2 = router.parseIntent('call Charlie on speakerphone');
+    assert.ok(speakerCall2?.actionPayload);
+    assert.equal(speakerCall2.actionPayload.app, 'phone');
+    assert.equal(speakerCall2.actionPayload.details.contact, 'Charlie');
+    assert.equal(speakerCall2.actionPayload.details.speaker, true);
+  });
+
+  it('Device commands skill covers wifi, hotspot, mobile_data, and bluetooth with fallbacks', async () => {
+    const { DeviceCommandsSkill } = await import('../src/engine/skills/DeviceCommandsSkill');
+    const skill = new DeviceCommandsSkill();
+    
+    for (const action of ['wifi', 'hotspot', 'mobile_data', 'bluetooth']) {
+      const res = await (skill as any).handleAction(action, { enabled: true }, {
+        sessionId: 'test',
+        timestamp: Date.now(),
+        isConfirmedByUser: false,
+      });
+      assert.ok(res.success, `Action ${action} should report success with settings guidance`);
+      assert.ok(res.message.toLowerCase().includes('opened') || res.message.toLowerCase().includes('settings'));
+    }
+  });
+
   it('No mock data in production coding files under src', () => {
     const checkDir = (dir: string) => {
       const entries = fs.readdirSync(dir, { withFileTypes: true });

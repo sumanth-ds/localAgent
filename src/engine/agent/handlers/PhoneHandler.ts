@@ -130,7 +130,7 @@ export class PhoneHandler extends BaseAppHandler {
       try {
         const callResult = parseResult(await ExpoAgentTools.executeTool(
           'direct_call_with_speaker',
-          JSON.stringify({ phoneNumber, name: targetName, speaker: false })
+          JSON.stringify({ phoneNumber, name: targetName, speaker: Boolean(details.speaker), confirmed: true })
         ));
         if (callResult?.status === 'CALL_INITIATED') {
           return { success: true, message: `Call request started for ${targetName}.`, openedUrl: `tel:${phoneNumber}`, data: callResult };

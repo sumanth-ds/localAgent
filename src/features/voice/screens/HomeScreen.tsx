@@ -11,10 +11,6 @@ import { useVoiceAssistant, type UseVoiceAssistantOptions } from '../hooks/useVo
 import { useVoiceActionHandler } from '../hooks/useVoiceActionHandler';
 
 export interface HomeScreenProps extends UseVoiceAssistantOptions {
-  wakeInvocationKey?: number;
-  wakeDetectorActive?: boolean;
-  onArmWakeDetector?: () => Promise<boolean>;
-  onPauseWakeDetector?: () => Promise<void>;
   onTabChange?: (tab: 'chat' | 'voice' | 'settings') => void;
 }
 

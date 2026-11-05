@@ -27,8 +27,6 @@ const overlayOrchestrator = new AIOrchestrator();
 export const AppNavigator: React.FC = () => {
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
   const [assistantTranscript, setAssistantTranscript] = useState('');
-  const [wakeInvocationKey] = useState(0);
-  const [wakeDetectorActive] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
@@ -119,9 +117,6 @@ export const AppNavigator: React.FC = () => {
     };
   }, [handleTabChange]);
 
-  const armWakeDetector = useCallback(async () => false, []);
-  const pauseWakeDetector = useCallback(async () => {}, []);
-
   useEffect(() => {
     const onBackPress = () => {
       // 1. If currently on Voice or Settings tab, smoothly animate back to Chat tab
@@ -180,10 +175,6 @@ export const AppNavigator: React.FC = () => {
                 assistantInvocationKey={assistantInvocationKey}
                 assistantTranscript={assistantTranscript}
                 onAssistantInvocationHandled={clearAssistantInvocation}
-                wakeInvocationKey={wakeInvocationKey}
-                wakeDetectorActive={wakeDetectorActive}
-                onArmWakeDetector={armWakeDetector}
-                onPauseWakeDetector={pauseWakeDetector}
                 onTabChange={handleTabChange}
               />
             </View>
