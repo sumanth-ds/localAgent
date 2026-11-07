@@ -9,6 +9,7 @@ import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { AvailableModels, type ModelInfo } from '../../../constants/ModelCatalog';
 import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
+import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
 import type { SelectedDocumentState } from './useChatAttachments';
 import type { AgentActionPayload } from '../../../types/agentControl';
 import type { HardwareAccelerationType } from '../../../engine/ai/HardwareAccelerationDetector';
@@ -119,9 +120,43 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       const inferenceCountBefore = useInferenceTelemetryStore.getState().totalInferenceCount;
       useAgentActionStore.getState().setActiveAction(null);
 
+      let promptToProcess = prompt;
+      let activeTurnId: string | null = null;
+      const convId = useConversationStore.getState().activeConversationId || 'conv_default';
+
+      try {
+        const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
+          userText: m.sender === 'user' ? m.text : '',
+          assistantText: m.sender === 'assistant' ? m.text : '',
+        }));
+        const resolution = await ConversationIntelligenceEngine.getInstance().resolveContext(
+          convId,
+          prompt,
+          historySnapshot
+        );
+        if (resolution.requiresClarification && resolution.clarificationQuestion) {
+          finalizeStreamingMessage(resolution.clarificationQuestion);
+          setIsGenerating(false);
+          return true;
+        }
+        if (resolution.intent !== 'DIRECT_QUERY' && resolution.resolvedUtterance) {
+          promptToProcess = resolution.resolvedUtterance;
+        }
+        const turnRecord = await ConversationIntelligenceEngine.getInstance().startTurn(
+          convId,
+          prompt,
+          options?.fromVoice ? 'VOICE_MIC' : 'TEXT_CHAT'
+        );
+        if (turnRecord) {
+          activeTurnId = turnRecord.id;
+        }
+      } catch (err) {
+        console.warn('[useChatConversation] Context resolution notice:', err);
+      }
+
       try {
         const reply = await orchestrator.processUtterance(
-          prompt,
+          promptToProcess,
           false,
           options?.fromVoice ?? false,
           (token) => {
@@ -129,6 +164,10 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
             triggerResponseWritingHaptic();
           }
         );
+
+        if (activeTurnId) {
+          void ConversationIntelligenceEngine.getInstance().completeTurn(activeTurnId, convId, reply);
+        }
 
         setTimeout(() => onScrollToBottom(true), 40);
 

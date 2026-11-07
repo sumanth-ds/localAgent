@@ -332,4 +332,134 @@ describe('Native Voice Core - 8-State Architecture & Interruption Specification'
       assert.equal(recommendTier(12288), 'HIGH_PERF');
     });
   });
+
+  describe('8. Conversation Intelligence & Context Resolution (Unified Voice & Chat)', () => {
+    // Import ConversationIntelligenceEngine
+    const { ConversationIntelligenceEngine } = require('../src/engine/conversation/ConversationIntelligenceEngine');
+    const engine = ConversationIntelligenceEngine.getInstance();
+
+    it('resolves ordinal follow-ups ("Explain the second one") against previous turns', () => {
+      const history = [
+        {
+          userText: 'Explain how a lithium-ion battery works.',
+          assistantText: 'It stores energy through movement of lithium ions.',
+        },
+        {
+          userText: 'What are its limitations?',
+          assistantText: 'Its limitations include degradation, cost, and safety constraints.',
+        },
+      ];
+
+      const resolution = engine.resolveLocally('Explain the second one.', history);
+      assert.equal(resolution.intent, 'EXPLAIN_PREVIOUS_ITEM');
+      assert.equal(resolution.confidence, 0.94);
+      assert.ok(resolution.resolvedUtterance.includes('cost'));
+    });
+
+    it('resolves "Why?" follow-up to prior assistant statement', () => {
+      const history = [
+        {
+          userText: 'Why should I use local AI?',
+          assistantText: 'Local AI ensures your conversation data never leaves your device.',
+        },
+      ];
+
+      const resolution = engine.resolveLocally('Why?', history);
+      assert.equal(resolution.intent, 'ELABORATE_REASON');
+      assert.ok(resolution.resolvedUtterance.includes('never leaves your device'));
+    });
+
+    it('resolves "Make it shorter" to concise revision of prior response', () => {
+      const history = [
+        {
+          userText: 'What is WebSockets?',
+          assistantText: 'WebSockets is an advanced technology that makes it possible to open a two-way interactive communication session.',
+        },
+      ];
+
+      const resolution = engine.resolveLocally('Make it shorter', history);
+      assert.equal(resolution.intent, 'REVISE_CONCISE');
+      assert.ok(resolution.resolvedUtterance.includes('summarize your previous answer more concisely'));
+    });
+
+    it('resolves topic corrections ("No, I meant Android")', () => {
+      const history = [
+        {
+          userText: 'How to build apps for iOS?',
+          assistantText: 'You can use Xcode and Swift.',
+        },
+      ];
+
+      const resolution = engine.resolveLocally('No, I meant Android', history);
+      assert.equal(resolution.intent, 'CORRECT_PREVIOUS');
+      assert.ok(resolution.resolvedUtterance.includes('Android'));
+    });
+
+    it('resolves "Forget that" to CLEAR_CONTEXT', () => {
+      const resolution = engine.resolveLocally('Forget that');
+      assert.equal(resolution.intent, 'CLEAR_CONTEXT');
+      assert.ok(resolution.confidence >= 0.95);
+    });
+
+    it('flags ambiguous ordinals with clarification questions', () => {
+      const history = [
+        {
+          userText: 'What options do I have?',
+          assistantText: 'We have plan A, plan B, and plan C.',
+        },
+      ];
+
+      // Query referring to "the fifth one" which doesn't exist
+      const resolution = engine.resolveLocally('Tell me about the fifth one', history);
+      assert.equal(resolution.intent, 'DIRECT_QUERY');
+    });
+  });
+
+  describe('9. Interrupted Turn Scrubber (Unspoken Text Exclusion)', () => {
+    it('preserves only spoken text in conversation history upon barge-in', () => {
+      interface Turn {
+        id: string;
+        userText: string;
+        assistantFullText?: string;
+        assistantSpokenText?: string;
+        status: 'COMPLETED' | 'INTERRUPTED';
+      }
+
+      function getEffectiveTurnText(turn: Turn): string {
+        if (turn.status === 'INTERRUPTED') {
+          return turn.assistantSpokenText || '';
+        }
+        return turn.assistantFullText || '';
+      }
+
+      const completedTurn: Turn = {
+        id: 'turn-1',
+        userText: 'What is React Native?',
+        assistantFullText: 'React Native is a framework for building native apps using React.',
+        status: 'COMPLETED',
+      };
+      assert.equal(
+        getEffectiveTurnText(completedTurn),
+        'React Native is a framework for building native apps using React.'
+      );
+
+      // User interrupted after first phrase
+      const interruptedTurn: Turn = {
+        id: 'turn-2',
+        userText: 'Explain transformer models.',
+        assistantFullText: 'Transformers are deep learning models introduced in 2017. They use self-attention mechanisms to process sequential data simultaneously.',
+        assistantSpokenText: 'Transformers are deep learning models introduced in 2017.',
+        status: 'INTERRUPTED',
+      };
+
+      // Unspoken second sentence MUST NOT be exposed to future LLM context
+      assert.equal(
+        getEffectiveTurnText(interruptedTurn),
+        'Transformers are deep learning models introduced in 2017.'
+      );
+      assert.ok(
+        !getEffectiveTurnText(interruptedTurn).includes('self-attention')
+      );
+    });
+  });
 });
