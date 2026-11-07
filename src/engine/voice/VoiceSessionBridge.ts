@@ -1,3 +1,4 @@
+import { NativeModules, NativeEventEmitter } from 'react-native';
 import type {
   ConversationState,
   AudioEngineState,
@@ -10,10 +11,14 @@ let VoiceService: any = null;
 let eventEmitter: any = null;
 
 try {
-   
-  const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
-  VoiceService = ExpoVoiceModule.default;
-  eventEmitter = ExpoVoiceModule.eventEmitter;
+  if (NativeModules?.VoiceNativeModule) {
+    VoiceService = NativeModules.VoiceNativeModule;
+    eventEmitter = new NativeEventEmitter(NativeModules.VoiceNativeModule);
+  } else {
+    const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
+    VoiceService = ExpoVoiceModule.default;
+    eventEmitter = ExpoVoiceModule.eventEmitter;
+  }
 } catch {
   VoiceService = null;
   eventEmitter = null;
@@ -53,6 +58,13 @@ export class VoiceSessionBridge {
   }
 
   async startNativeSession(continuous = true, triggerSource = 'MANUAL'): Promise<string | null> {
+    if (VoiceService?.startSession) {
+      try {
+        return await VoiceService.startSession(continuous);
+      } catch {
+        // Continue to legacy fallback
+      }
+    }
     if (!VoiceService?.startNativeVoiceSession) {
       return 'session-' + Date.now();
     }
@@ -64,6 +76,13 @@ export class VoiceSessionBridge {
   }
 
   async stopNativeSession(reason = 'User requested stop'): Promise<boolean> {
+    if (VoiceService?.stopSession) {
+      try {
+        return await VoiceService.stopSession(reason);
+      } catch {
+        // Continue to legacy fallback
+      }
+    }
     if (!VoiceService?.stopNativeVoiceSession) {
       return true;
     }
@@ -72,6 +91,17 @@ export class VoiceSessionBridge {
     } catch {
       return false;
     }
+  }
+
+  async interrupt(): Promise<boolean> {
+    if (VoiceService?.interrupt) {
+      try {
+        return await VoiceService.interrupt();
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
 
   async getSnapshot(): Promise<VoiceSessionSnapshot | null> {
