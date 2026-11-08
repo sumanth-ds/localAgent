@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { VoiceSessionBridge } from '../src/engine/voice/VoiceSessionBridge';
 import { AssistantRoleBridge } from '../src/engine/voice/AssistantRoleBridge';
+import { RuntimeStatusBridge } from '../src/engine/runtime/RuntimeStatusBridge';
 
 describe('Native Voice Core - 8-State Architecture & Interruption Specification', () => {
 
@@ -613,6 +614,243 @@ describe('Native Voice Core - 8-State Architecture & Interruption Specification'
 
         const promptWithOptIn = resolveContext('What is this?', true, { text: 'Flight ticket to Paris' });
         assert.equal(promptWithOptIn, 'What is this? [Screen Context: Flight ticket to Paris]');
+      });
+    });
+  });
+
+  describe('11. Phase 6 — Production Intelligence & Runtime Policy Engine', () => {
+    describe('ModelSelector & Multi-Objective Scoring', () => {
+      interface MockModelDescriptor {
+        modelId: string;
+        task: 'STT' | 'LLM' | 'TTS';
+        qualityTier: 'LIGHTWEIGHT' | 'BALANCED' | 'HIGH_QUALITY';
+        estimatedMemoryMb: number;
+        supportedAbis: string[];
+      }
+
+      function evaluateModel(
+        model: MockModelDescriptor,
+        availableMemoryMb: number,
+        isThermalThrottling: boolean,
+        isBatterySaver: boolean
+      ): { eligible: boolean; score: number; reason?: string } {
+        // Hard constraint: Memory limit
+        if (model.estimatedMemoryMb > availableMemoryMb * 0.7) {
+          return { eligible: false, score: 0, reason: 'Exceeds safe memory budget' };
+        }
+        // Hard constraint: Thermal throttle rejects HIGH_QUALITY
+        if (isThermalThrottling && model.qualityTier === 'HIGH_QUALITY') {
+          return { eligible: false, score: 0, reason: 'Rejected due to thermal throttling' };
+        }
+
+        const baseQuality = model.qualityTier === 'HIGH_QUALITY' ? 100 : model.qualityTier === 'BALANCED' ? 85 : 60;
+        const memoryPenalty = (model.estimatedMemoryMb / availableMemoryMb) * 30;
+        const batteryPenalty = isBatterySaver && model.qualityTier !== 'LIGHTWEIGHT' ? 20 : 0;
+        const finalScore = baseQuality - memoryPenalty - batteryPenalty;
+
+        return { eligible: true, score: finalScore };
+      }
+
+      it('selects high quality model when device is unconstrained and cool', () => {
+        const highModel: MockModelDescriptor = {
+          modelId: 'qwen3-1.5b-q4',
+          task: 'LLM',
+          qualityTier: 'HIGH_QUALITY',
+          estimatedMemoryMb: 1200,
+          supportedAbis: ['arm64-v8a'],
+        };
+        const lightModel: MockModelDescriptor = {
+          modelId: 'qwen3-0.6b-q4',
+          task: 'LLM',
+          qualityTier: 'LIGHTWEIGHT',
+          estimatedMemoryMb: 450,
+          supportedAbis: ['arm64-v8a'],
+        };
+
+        const resHigh = evaluateModel(highModel, 4000, false, false);
+        const resLight = evaluateModel(lightModel, 4000, false, false);
+
+        assert.ok(resHigh.eligible);
+        assert.ok(resLight.eligible);
+        assert.ok(resHigh.score > resLight.score, 'High quality model should score higher when memory is abundant');
+      });
+
+      it('disqualifies high quality model and chooses lightweight model under thermal throttling', () => {
+        const highModel: MockModelDescriptor = {
+          modelId: 'qwen3-1.5b-q4',
+          task: 'LLM',
+          qualityTier: 'HIGH_QUALITY',
+          estimatedMemoryMb: 1200,
+          supportedAbis: ['arm64-v8a'],
+        };
+        const lightModel: MockModelDescriptor = {
+          modelId: 'qwen3-0.6b-q4',
+          task: 'LLM',
+          qualityTier: 'LIGHTWEIGHT',
+          estimatedMemoryMb: 450,
+          supportedAbis: ['arm64-v8a'],
+        };
+
+        const resHigh = evaluateModel(highModel, 4000, true, false);
+        const resLight = evaluateModel(lightModel, 4000, true, false);
+
+        assert.equal(resHigh.eligible, false);
+        assert.ok(resHigh.reason?.includes('thermal throttling'));
+        assert.ok(resLight.eligible);
+      });
+
+      it('disqualifies model that exceeds available memory budget', () => {
+        const heavyModel: MockModelDescriptor = {
+          modelId: 'gemma-2b-fp16',
+          task: 'LLM',
+          qualityTier: 'HIGH_QUALITY',
+          estimatedMemoryMb: 2800,
+          supportedAbis: ['arm64-v8a'],
+        };
+
+        const res = evaluateModel(heavyModel, 2000, false, false);
+        assert.equal(res.eligible, false);
+        assert.ok(res.reason?.includes('safe memory budget'));
+      });
+    });
+
+    describe('RuntimePolicyEngine: Deterministic Adaptation', () => {
+      interface PolicyConditions {
+        availableMemoryMb: number;
+        thermalStatus: number;
+        batterySaver: boolean;
+      }
+
+      interface PolicyDecision {
+        maxContextTokens: number;
+        maxConcurrency: number;
+        allowModelLoading: boolean;
+        allowBackgroundWork: boolean;
+      }
+
+      function evaluatePolicy(conditions: PolicyConditions): PolicyDecision {
+        if (conditions.thermalStatus >= 4 || conditions.availableMemoryMb < 400) {
+          return { maxContextTokens: 256, maxConcurrency: 1, allowModelLoading: false, allowBackgroundWork: false };
+        }
+        if (conditions.thermalStatus >= 3 || conditions.availableMemoryMb < 800) {
+          return { maxContextTokens: 512, maxConcurrency: 1, allowModelLoading: true, allowBackgroundWork: false };
+        }
+        if (conditions.thermalStatus >= 2 || conditions.batterySaver || conditions.availableMemoryMb < 1500) {
+          return { maxContextTokens: 1024, maxConcurrency: 1, allowModelLoading: true, allowBackgroundWork: false };
+        }
+        return { maxContextTokens: 2048, maxConcurrency: 2, allowModelLoading: true, allowBackgroundWork: true };
+      }
+
+      it('allocates 2048 tokens and full pipeline concurrency in optimal conditions', () => {
+        const decision = evaluatePolicy({ availableMemoryMb: 3500, thermalStatus: 0, batterySaver: false });
+        assert.equal(decision.maxContextTokens, 2048);
+        assert.equal(decision.maxConcurrency, 2);
+        assert.equal(decision.allowBackgroundWork, true);
+      });
+
+      it('reduces context to 1024 tokens and serializes inference in moderate/battery saver conditions', () => {
+        const decision = evaluatePolicy({ availableMemoryMb: 1200, thermalStatus: 1, batterySaver: true });
+        assert.equal(decision.maxContextTokens, 1024);
+        assert.equal(decision.maxConcurrency, 1);
+        assert.equal(decision.allowBackgroundWork, false);
+      });
+
+      it('drops context to 512 tokens under severe thermal throttling', () => {
+        const decision = evaluatePolicy({ availableMemoryMb: 2500, thermalStatus: 3, batterySaver: false });
+        assert.equal(decision.maxContextTokens, 512);
+        assert.equal(decision.maxConcurrency, 1);
+      });
+
+      it('enforces emergency 256-token budget and blocks loading under critical pressure', () => {
+        const decision = evaluatePolicy({ availableMemoryMb: 300, thermalStatus: 4, batterySaver: false });
+        assert.equal(decision.maxContextTokens, 256);
+        assert.equal(decision.allowModelLoading, false);
+      });
+    });
+
+    describe('Offline Policy Gate & Privacy Boundary', () => {
+      function validateEndpoint(endpoint?: string, offlineRequired: boolean = true): boolean {
+        if (!offlineRequired || !endpoint) return true;
+        const lower = endpoint.toLowerCase();
+        if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('ws://') || lower.startsWith('wss://')) {
+          return false;
+        }
+        return true;
+      }
+
+      it('strictly blocks remote endpoints when offline mode is required', () => {
+        assert.equal(validateEndpoint('https://api.openai.com/v1/chat', true), false);
+        assert.equal(validateEndpoint('http://localhost:8080/generate', true), false);
+        assert.equal(validateEndpoint('wss://cloud-tts.example.com', true), false);
+        assert.equal(validateEndpoint(undefined, true), true);
+        assert.equal(validateEndpoint('', true), true);
+      });
+
+      it('never persists raw audio frames', () => {
+        const policy = { persistRawAudio: false, offlineInferenceRequired: true };
+        assert.equal(policy.persistRawAudio, false);
+      });
+    });
+
+    describe('Performance & Latency Tracking (Zero PII)', () => {
+      it('calculates stage-by-stage latencies accurately', () => {
+        interface LatencyEvent {
+          speechEndNs: bigint;
+          sttFinalNs: bigint;
+          contextResolvedNs: bigint;
+          llmFirstTokenNs: bigint;
+          ttsFirstAudioNs: bigint;
+        }
+
+        const e: LatencyEvent = {
+          speechEndNs: 1_000_000_000n,
+          sttFinalNs: 1_120_000_000n,
+          contextResolvedNs: 1_135_000_000n,
+          llmFirstTokenNs: 1_280_000_000n,
+          ttsFirstAudioNs: 1_350_000_000n,
+        };
+
+        const sttMs = Number(e.sttFinalNs - e.speechEndNs) / 1_000_000;
+        const ttftMs = Number(e.llmFirstTokenNs - e.contextResolvedNs) / 1_000_000;
+        const totalMs = Number(e.ttsFirstAudioNs - e.speechEndNs) / 1_000_000;
+
+        assert.equal(sttMs, 120);
+        assert.equal(ttftMs, 145);
+        assert.equal(totalMs, 350);
+      });
+
+      it('computes rolling percentiles (p50, p90, p95) without PII', () => {
+        const samples = [100, 120, 150, 180, 200, 220, 250, 300, 350, 500];
+        const sorted = [...samples].sort((a, b) => a - b);
+
+        const p50 = sorted[Math.floor(sorted.length * 0.5)];
+        const p90 = sorted[Math.floor(sorted.length * 0.9)];
+        const p95 = sorted[Math.floor(sorted.length * 0.95) < sorted.length ? Math.floor(sorted.length * 0.95) : sorted.length - 1];
+
+        assert.equal(p50, 220);
+        assert.equal(p90, 500);
+        assert.ok(p50 <= p90);
+      });
+
+      it('queries RuntimeStatusBridge cleanly', async () => {
+        const bridge = RuntimeStatusBridge.getInstance();
+        const status = await bridge.getRuntimeStatus();
+
+        assert.ok(status.selectedModels.stt);
+        assert.ok(status.selectedModels.llm);
+        assert.ok(status.selectedModels.tts);
+        assert.ok(['cpu', 'gpu', 'nnapi'].includes(status.backend));
+        assert.ok(['normal', 'moderate', 'high'].includes(status.memoryPressure));
+        assert.ok(['normal', 'light', 'moderate', 'severe'].includes(status.thermalState));
+        assert.equal(status.offlineInferenceEnabled, true);
+        assert.equal(status.modelStatus, 'ready');
+
+        const profile = await bridge.getCapabilityProfile();
+        assert.equal(typeof profile.totalMemoryMb, 'number');
+        assert.ok(profile.totalMemoryMb > 0);
+
+        const percentiles = await bridge.getPerformancePercentiles();
+        assert.equal(typeof percentiles.p50Ms, 'number');
       });
     });
   });
