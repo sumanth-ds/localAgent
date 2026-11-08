@@ -1,5 +1,6 @@
 package com.localagent.voice.bridge
 
+import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
 import com.facebook.react.bridge.*
@@ -41,7 +42,7 @@ class AssistantRoleNativeModule(
     @ReactMethod
     fun requestAssistantRole(promise: Promise) {
         try {
-            val activity = currentActivity
+            val activity: Activity? = reactApplicationContext.currentActivity
             val intent = roleManager.createRequestRoleIntent()
             if (intent != null) {
                 if (activity != null) {
@@ -49,7 +50,7 @@ class AssistantRoleNativeModule(
                     promise.resolve(true)
                 } else {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    reactContext.startActivity(intent)
+                    reactApplicationContext.startActivity(intent)
                     promise.resolve(true)
                 }
             } else {
@@ -66,7 +67,7 @@ class AssistantRoleNativeModule(
             val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            reactContext.startActivity(intent)
+            reactApplicationContext.startActivity(intent)
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("OPEN_SETTINGS_ERROR", e.message, e)

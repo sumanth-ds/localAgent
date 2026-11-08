@@ -77,6 +77,7 @@ class MemoryBudgetManager(
 
     // --- ComponentCallbacks2 Callbacks ---
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         val pressure = when (level) {
             ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
@@ -100,6 +101,8 @@ class MemoryBudgetManager(
 
     override fun onConfigurationChanged(newConfig: Configuration) {}
 
+    @Deprecated("Deprecated in Android API 34")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         Log.w(TAG, "System low memory callback triggered!")
         onMemoryPressureCallback?.invoke(MemoryPressureLevel.CRITICAL)

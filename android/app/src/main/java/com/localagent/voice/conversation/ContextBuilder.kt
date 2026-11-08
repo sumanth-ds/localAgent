@@ -15,7 +15,15 @@ class ContextBuilder(
         val historyMessages: List<LocalLlmEngine.ChatMessage>,
         val resolvedPrompt: String,
         val estimatedTokens: Int
-    )
+    ) {
+        val fullPrompt: String
+            get() = if (historyMessages.isEmpty()) {
+                resolvedPrompt
+            } else {
+                val historyStr = historyMessages.joinToString("\n") { "${it.role}: ${it.content}" }
+                "$historyStr\nuser: $resolvedPrompt"
+            }
+    }
 
     private val baseSystemPrompt =
         "You are Kyvanta, an offline, privacy-first local Android AI assistant. Be concise, direct, helpful, and conversational."

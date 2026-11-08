@@ -132,6 +132,8 @@ class LocalVoiceInteractionSession(
 
     // --- Privacy-by-Design Assist Callbacks ---
 
+    @Deprecated("Deprecated in Android API 29")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onHandleAssist(data: Bundle?, structure: AssistStructure?, content: AssistContent?) {
         super.onHandleAssist(data, structure, content)
         // Privacy rule: screen hierarchy is voice-only by default and never persisted to disk or logged.
@@ -139,6 +141,8 @@ class LocalVoiceInteractionSession(
         Log.d(TAG, "Assist data received: transient in-memory processing only")
     }
 
+    @Deprecated("Deprecated in Android API 29")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onHandleScreenshot(screenshot: Bitmap?) {
         super.onHandleScreenshot(screenshot)
         // Privacy rule: Raw bitmap is recycled immediately after analysis

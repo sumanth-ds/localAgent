@@ -10,6 +10,8 @@ import com.localagent.voice.runtime.bridge.RuntimeStatusNativeModule
  * ReactPackage registering voice and runtime native modules with React Native.
  */
 class VoicePackage : ReactPackage {
+    @Deprecated("Overriding deprecated ReactPackage member in React Native")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
         listOf(
             VoiceNativeModule(reactContext),

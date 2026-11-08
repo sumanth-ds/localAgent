@@ -344,7 +344,7 @@ class VoiceSessionManager(
         val resolvedPrompt = resolution.resolvedUtterance
 
         // 2. Start turn in conversation manager (persisting to encrypted database)
-        val turn = conversationManager.startTurn(conversationId, transcript, InputSource.VOICE)
+        val turn = conversationManager.startTurn(conversationId, transcript, InputSource.VOICE_MIC)
         currentTurnId = turn.id
         spokenPhrasesBuffer.clear()
 
@@ -358,6 +358,14 @@ class VoiceSessionManager(
             // Start streaming generation with LLM using bounded context
             generationController.startGeneration(contextPayload.fullPrompt, genId, this)
         }
+    }
+
+    /**
+     * Submits a response text from the UI or orchestrator to synthesize and play out.
+     */
+    fun onResponseAvailable(responseText: String) {
+        val genId = generationCounter.get()
+        dispatchPhraseToTts(responseText, genId, isLast = true)
     }
 
     /**
