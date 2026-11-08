@@ -8,6 +8,7 @@ import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
+import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
 import { statePresentation, type VoiceState } from '../../../types/voiceSessionState';
 
 const orchestrator = new AIOrchestrator();
@@ -46,9 +47,46 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
         'Local Speech-to-Text'
       );
       useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
-      const reply = await orchestrator.processUtterance(userUtterance, false, false);
+
+      const convId = useConversationStore.getState().activeConversationId || 'conv_default';
+      const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
+        userText: m.sender === 'user' ? m.text : '',
+        assistantText: m.sender === 'assistant' ? m.text : '',
+      }));
+
+      // Natural Conversation Intelligence resolution (ordinals, "why?", "make it shorter", topic corrections)
+      const resolution = await ConversationIntelligenceEngine.getInstance().resolveContext(
+        convId,
+        userUtterance,
+        historySnapshot
+      );
+
+      if (resolution.requiresClarification && resolution.clarificationQuestion) {
+        useConversationStore.getState().addMessage({
+          sender: 'assistant',
+          text: resolution.clarificationQuestion,
+        });
+        return resolution.clarificationQuestion;
+      }
+
+      const turn = await ConversationIntelligenceEngine.getInstance().startTurn(
+        convId,
+        userUtterance,
+        'VOICE_MIC'
+      );
+
+      const promptToProcess = resolution.resolvedUtterance || userUtterance;
+      const reply = await orchestrator.processUtterance(promptToProcess, false, false);
       if (reply && !reply.startsWith('Error:')) {
         useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+        if (turn?.id) {
+          await ConversationIntelligenceEngine.getInstance().completeTurn(
+            turn.id,
+            convId,
+            reply,
+            reply
+          );
+        }
       }
       return reply;
     });
