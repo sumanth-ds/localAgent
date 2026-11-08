@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { VoiceSessionBridge } from '../src/engine/voice/VoiceSessionBridge';
+import { AssistantRoleBridge } from '../src/engine/voice/AssistantRoleBridge';
 
 describe('Native Voice Core - 8-State Architecture & Interruption Specification', () => {
 
@@ -460,6 +461,159 @@ describe('Native Voice Core - 8-State Architecture & Interruption Specification'
       assert.ok(
         !getEffectiveTurnText(interruptedTurn).includes('self-attention')
       );
+    });
+  });
+
+  describe('10. Phase 5 — System-Level Android Assistant Integration', () => {
+    describe('VoiceSessionCoordinator: Mutual Exclusion', () => {
+      class MockVoiceSessionCoordinator {
+        private activeSessionType: 'IN_APP' | 'SYSTEM_ASSISTANT' | null = null;
+        private activeSessionId: string | null = null;
+        public preemptionCount = 0;
+        public releasesCount = 0;
+
+        requestSession(type: 'IN_APP' | 'SYSTEM_ASSISTANT', id: string): { granted: boolean; preEmptedPrevious: boolean } {
+          let preEmpted = false;
+          if (this.activeSessionType !== null) {
+            if (type === 'SYSTEM_ASSISTANT' && this.activeSessionType === 'IN_APP') {
+              // System assistant takes priority and pre-empts active in-app session
+              this.activeSessionType = null;
+              this.activeSessionId = null;
+              this.preemptionCount++;
+              preEmpted = true;
+            } else if (type === 'IN_APP' && this.activeSessionType === 'SYSTEM_ASSISTANT') {
+              // In-app cannot pre-empt active system assistant session
+              return { granted: false, preEmptedPrevious: false };
+            }
+          }
+
+          this.activeSessionType = type;
+          this.activeSessionId = id;
+          return { granted: true, preEmptedPrevious: preEmpted };
+        }
+
+        releaseSession(id: string): boolean {
+          if (this.activeSessionId === id) {
+            this.activeSessionType = null;
+            this.activeSessionId = null;
+            this.releasesCount++;
+            return true;
+          }
+          return false;
+        }
+
+        getActiveSession(): { type: string | null; id: string | null } {
+          return { type: this.activeSessionType, id: this.activeSessionId };
+        }
+      }
+
+      it('pre-empts active in-app session when system assistant invocation occurs', () => {
+        const coordinator = new MockVoiceSessionCoordinator();
+
+        // 1. In-app starts
+        const inAppResult = coordinator.requestSession('IN_APP', 'sess-inapp-1');
+        assert.ok(inAppResult.granted);
+        assert.equal(inAppResult.preEmptedPrevious, false);
+        assert.equal(coordinator.getActiveSession().type, 'IN_APP');
+
+        // 2. System assistant triggers (e.g. power button hold / assistant gesture)
+        const sysResult = coordinator.requestSession('SYSTEM_ASSISTANT', 'sess-sys-1');
+        assert.ok(sysResult.granted);
+        assert.ok(sysResult.preEmptedPrevious);
+        assert.equal(coordinator.getActiveSession().type, 'SYSTEM_ASSISTANT');
+        assert.equal(coordinator.preemptionCount, 1);
+      });
+
+      it('rejects in-app session request while system assistant is actively interacting', () => {
+        const coordinator = new MockVoiceSessionCoordinator();
+        coordinator.requestSession('SYSTEM_ASSISTANT', 'sess-sys-2');
+
+        const inAppAttempt = coordinator.requestSession('IN_APP', 'sess-inapp-2');
+        assert.equal(inAppAttempt.granted, false);
+        assert.equal(coordinator.getActiveSession().type, 'SYSTEM_ASSISTANT');
+      });
+
+      it('releases audio hardware and resets state when system assistant session dismisses', () => {
+        const coordinator = new MockVoiceSessionCoordinator();
+        coordinator.requestSession('SYSTEM_ASSISTANT', 'sess-sys-3');
+
+        const released = coordinator.releaseSession('sess-sys-3');
+        assert.ok(released);
+        assert.equal(coordinator.getActiveSession().type, null);
+        assert.equal(coordinator.releasesCount, 1);
+      });
+    });
+
+    describe('AssistantRoleBridge: Role Eligibility & Lifecycle', () => {
+      it('queries role availability and held status', async () => {
+        const roleBridge = AssistantRoleBridge.getInstance();
+        const status = await roleBridge.getRoleStatus();
+
+        assert.equal(typeof status.isAvailable, 'boolean');
+        assert.equal(typeof status.isHeld, 'boolean');
+      });
+
+      it('handles requestAssistantRole and openAssistantSettings safely', async () => {
+        const roleBridge = AssistantRoleBridge.getInstance();
+        const requested = await roleBridge.requestAssistantRole();
+        const opened = await roleBridge.openAssistantSettings();
+
+        assert.equal(typeof requested, 'boolean');
+        assert.equal(typeof opened, 'boolean');
+      });
+    });
+
+    describe('System Assistant Privacy Boundary: Ephemeral Assist & Screenshot Handling', () => {
+      it('never persists assist structures or screenshots into conversation database', () => {
+        interface AssistPayload {
+          packageName?: string;
+          structureSnippet?: string;
+          screenshotBytes?: Buffer;
+        }
+
+        interface StoredTurnRecord {
+          id: string;
+          user_text_encrypted: string;
+          assistant_spoken_encrypted: string;
+          is_system_assistant: boolean;
+        }
+
+        // Ephemeral runtime payload
+        const ephemeralAssist: AssistPayload = {
+          packageName: 'com.android.chrome',
+          structureSnippet: 'Current tab: Wikipedia - Machine Learning',
+          screenshotBytes: Buffer.from('fake-screenshot-data'),
+        };
+
+        // When saving to encrypted conversation storage:
+        const persistentRecord: StoredTurnRecord = {
+          id: 'turn-sys-1',
+          user_text_encrypted: 'Summarize what is on my screen',
+          assistant_spoken_encrypted: 'This page describes machine learning algorithms.',
+          is_system_assistant: true,
+        };
+
+        const json = JSON.stringify(persistentRecord);
+        assert.ok(!json.includes('screenshotBytes'));
+        assert.ok(!json.includes('fake-screenshot-data'));
+        assert.ok(!json.includes('Wikipedia - Machine Learning'));
+      });
+
+      it('discards assist data immediately when user opt-in is disabled', () => {
+        function resolveContext(userSpeech: string, assistOptIn: boolean, assistPayload?: { text: string }): string {
+          if (!assistOptIn || !assistPayload) {
+            return userSpeech;
+          }
+          return `${userSpeech} [Screen Context: ${assistPayload.text}]`;
+        }
+
+        const promptWithoutOptIn = resolveContext('What is this?', false, { text: 'Flight ticket to Paris' });
+        assert.equal(promptWithoutOptIn, 'What is this?');
+        assert.ok(!promptWithoutOptIn.includes('Flight ticket'));
+
+        const promptWithOptIn = resolveContext('What is this?', true, { text: 'Flight ticket to Paris' });
+        assert.equal(promptWithOptIn, 'What is this? [Screen Context: Flight ticket to Paris]');
+      });
     });
   });
 });

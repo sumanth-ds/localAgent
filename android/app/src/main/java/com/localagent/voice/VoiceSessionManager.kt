@@ -12,6 +12,8 @@ import com.localagent.voice.stt.SpeechRecognitionEngine
 import com.localagent.voice.stt.VadEngine
 import com.localagent.voice.tts.LocalTtsEngine
 import com.localagent.voice.tts.SentenceChunker
+import com.localagent.voice.conversation.ConversationManager
+import com.localagent.voice.conversation.InputSource
 import com.localagent.voice.tts.SherpaOnnxTtsEngine
 import com.localagent.voice.tts.TtsPlaybackQueue
 import kotlinx.coroutines.*
@@ -106,8 +108,11 @@ class VoiceSessionManager(
     val ttsEngine: LocalTtsEngine = SherpaOnnxTtsEngine(context)
     val ttsPlaybackQueue = TtsPlaybackQueue(ttsEngine, audioPlaybackManager, sessionScope)
     val sentenceChunker = SentenceChunker()
+    val conversationManager: ConversationManager = ConversationManager.getInstance(context)
 
     private var activeSessionId: String? = null
+    private var currentTurnId: String? = null
+    private val spokenPhrasesBuffer = StringBuilder()
     private val generationCounter = AtomicLong(100L)
     private var activeGenerationJob: Job? = null
     private val isBargeInActive = AtomicBoolean(false)
@@ -207,6 +212,17 @@ class VoiceSessionManager(
     fun stopSession(reason: String = "User requested stop") {
         Log.i(TAG, "Stopping voice session: $reason")
 
+        // Scrub and save interrupted turn if active
+        currentTurnId?.let { turnId ->
+            val convId = activeSessionId ?: "default_voice_session"
+            val spoken = spokenPhrasesBuffer.toString().trim()
+            if (spoken.isNotEmpty()) {
+                conversationManager.interruptTurn(turnId, convId, spoken)
+            }
+            currentTurnId = null
+            spokenPhrasesBuffer.clear()
+        }
+
         generationController.cancelGeneration(reason = reason)
         ttsPlaybackQueue.cancel()
         sentenceChunker.reset()
@@ -249,6 +265,15 @@ class VoiceSessionManager(
 
         Log.i(TAG, "Executing barge-in interruption from ${current.name}: $reason")
         isBargeInActive.set(true)
+
+        // Interrupted turn scrubber: commit ONLY text actually spoken so far
+        currentTurnId?.let { turnId ->
+            val convId = activeSessionId ?: "default_voice_session"
+            val spoken = spokenPhrasesBuffer.toString().trim()
+            conversationManager.interruptTurn(turnId, convId, spoken)
+            currentTurnId = null
+            spokenPhrasesBuffer.clear()
+        }
 
         val interruptedGen = generationCounter.get()
 
@@ -312,12 +337,26 @@ class VoiceSessionManager(
             "generationId" to genId
         ))
 
+        val conversationId = activeSessionId ?: "default_voice_session"
+
+        // 1. Natural Conversation Intelligence: resolve ordinals, follow-ups, and context
+        val resolution = conversationManager.resolveContext(conversationId, transcript)
+        val resolvedPrompt = resolution.resolvedUtterance
+
+        // 2. Start turn in conversation manager (persisting to encrypted database)
+        val turn = conversationManager.startTurn(conversationId, transcript, InputSource.VOICE)
+        currentTurnId = turn.id
+        spokenPhrasesBuffer.clear()
+
+        // 3. Build bounded context
+        val contextPayload = conversationManager.buildContext(conversationId, resolvedPrompt)
+
         // Transition LISTENING -> THINKING
         val thinking = stateMachine.transition(VoiceStateMachine.VoiceEvent.FinalTranscript(transcript, genId))
         if (thinking) {
             sentenceChunker.reset()
-            // Start streaming generation with LLM
-            generationController.startGeneration(transcript, genId, this)
+            // Start streaming generation with LLM using bounded context
+            generationController.startGeneration(contextPayload.fullPrompt, genId, this)
         }
     }
 
@@ -426,6 +465,9 @@ class VoiceSessionManager(
     }
 
     private fun dispatchPhraseToTts(phrase: String, generationId: Long, isLast: Boolean) {
+        // Track spoken phrases for interrupted turn scrubbing
+        spokenPhrasesBuffer.append(phrase).append(" ")
+
         // If still in THINKING, transition to SPEAKING
         if (stateMachine.currentState is VoiceStateMachine.VoiceState.Thinking) {
             stateMachine.transition(VoiceStateMachine.VoiceEvent.ResponseAvailable(phrase))
@@ -453,6 +495,15 @@ class VoiceSessionManager(
     override fun onPlaybackCompleted(generationId: Long) {
         Log.i(TAG, "Audio playback completed naturally for gen $generationId")
         if (generationId == generationCounter.get()) {
+            // Commit completed turn to encrypted storage
+            currentTurnId?.let { turnId ->
+                val convId = activeSessionId ?: "default_voice_session"
+                val spoken = spokenPhrasesBuffer.toString().trim()
+                conversationManager.completeTurn(turnId, convId, spoken, spoken)
+                currentTurnId = null
+                spokenPhrasesBuffer.clear()
+            }
+
             // Transition SPEAKING -> LISTENING for hands-free continuous loop
             stateMachine.transition(VoiceStateMachine.VoiceEvent.ResponseCompleted)
             sttEngine.reset()

@@ -5,6 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
+import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface GeneralSettingsScreenProps {
@@ -21,15 +22,53 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
 
   React.useEffect(() => {
-    const refresh = () => setIsDefaultAssistant(ExpoVoiceService?.isDefaultVoiceAssistant?.() || false);
+    let isMounted = true;
+    const refresh = async () => {
+      try {
+        const roleBridge = AssistantRoleBridge.getInstance();
+        const status = await roleBridge.getRoleStatus();
+        if (isMounted) {
+          setIsDefaultAssistant(status.isHeld);
+        }
+      } catch {
+        if (isMounted) {
+          setIsDefaultAssistant(ExpoVoiceService?.isDefaultVoiceAssistant?.() || false);
+        }
+      }
+    };
+
     refresh();
-    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') refresh(); });
-    return () => subscription.remove();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refresh();
+      }
+    });
+    return () => {
+      isMounted = false;
+      subscription.remove();
+    };
   }, []);
 
   const chooseSystemAssistant = async () => {
-    const opened = await ExpoVoiceService?.openVoiceAssistantSettings?.();
-    if (!opened) Alert.alert('Assistant settings unavailable', 'This Android version does not expose voice assistant selection.');
+    const roleBridge = AssistantRoleBridge.getInstance();
+    if (isDefaultAssistant) {
+      const opened = await roleBridge.openAssistantSettings();
+      if (!opened) {
+        ExpoVoiceService?.openVoiceAssistantSettings?.();
+      }
+      return;
+    }
+
+    const requested = await roleBridge.requestAssistantRole();
+    if (!requested) {
+      const opened = await roleBridge.openAssistantSettings();
+      if (!opened && !ExpoVoiceService?.openVoiceAssistantSettings?.()) {
+        Alert.alert(
+          'Assistant settings unavailable',
+          'This Android version does not expose voice assistant selection.'
+        );
+      }
+    }
   };
 
   return (
@@ -70,17 +109,26 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({ on
               title="Default digital assistant"
               right={
                 <TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button">
-                  <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
-                    {isDefaultAssistant ? 'Manage' : 'Set Default'}
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: isDefaultAssistant ? '#10B981' : theme.accentPrimary },
+                    ]}
+                  >
+                    {isDefaultAssistant ? 'Selected' : 'Set Default'}
                   </Text>
                 </TouchableOpacity>
               }
               footer={
                 !isDefaultAssistant ? (
                   <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                    Open Default apps → Digital assistant app → choose K Voice. Required for hands-free wake-up and lock screen invocation.
+                    Set as system assistant to enable power button, home button, and lock screen voice invocation.
                   </Text>
-                ) : undefined
+                ) : (
+                  <Text style={[styles.rowSubtitle, { color: '#10B981' }]}>
+                    Active as system assistant. Can be launched from lock screen and system assistant triggers.
+                  </Text>
+                )
               }
               last
             />
