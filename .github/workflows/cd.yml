@@ -31,9 +31,6 @@ permissions:
   packages: read
   actions: read
 
-env:
-  ACTIONS_RUNNER_FORCE_NODE24: "true"
-
 concurrency:
   group: cd-delivery-${{ github.ref }}
   cancel-in-progress: false
@@ -57,10 +54,10 @@ jobs:
       # ─────────────────────────────────────────────────────────────
       # 2. RUNTIME ENVIRONMENTS (NODE 24 & JAVA 17)
       # ─────────────────────────────────────────────────────────────
-      - name: Setup Node.js 24
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "22"
           cache: npm
 
       - name: Setup Java 17
