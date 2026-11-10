@@ -19,6 +19,7 @@ export type SettingsCategoryKey =
   | 'speech-settings'
   | 'speech-models'
   | 'llm-model'
+  | 'hardware-services'
   | 'backend-download'
   | 'model-health'
   | 'skills-hub'
@@ -64,50 +65,44 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   const settingGroups: SettingsGroup[] = [
     {
       id: 'ai-group',
-      title: 'AI & Intelligence',
+      title: 'AI & Speech Engines',
       items: [
         {
           key: 'llm-model',
           icon: 'cpu',
-          title: 'AI Model',
-          description: 'Choose or manage the on-device model',
+          title: 'AI Models & Inference',
+          description: 'On-device LLM models, parameters & hardware modes',
+          badge: isHealthy ? 'healthy' : undefined,
+        },
+        {
+          key: 'speech-settings',
+          icon: 'mic',
+          title: 'Speech & Voice Engine',
+          description: 'Sherpa-ONNX offline ASR, language & voice replies',
         },
         {
           key: 'skills-hub',
           icon: 'apps',
           title: 'Skills Hub',
-          description: 'Notes, tasks, reminders, files, translation & more',
-        },
-        {
-          key: 'model-health',
-          icon: 'activity',
-          title: 'Model Status',
-          description: 'Check model health and response speed',
-          badge: isHealthy ? 'healthy' : undefined,
+          description: '14 offline skills, device automation & tools',
         },
       ],
     },
     {
-      id: 'voice-group',
-      title: 'Voice & Speech',
+      id: 'hardware-group',
+      title: 'Hardware & System Telemetry',
       items: [
         {
-          key: 'general',
-          icon: 'mic',
-          title: 'Voice Preferences',
-          description: 'Wake word, voice style and spoken replies',
+          key: 'hardware-services',
+          icon: 'zap',
+          title: 'Hardware & Active Services',
+          description: 'SoC, GPU/NPU delegates, RAM & live service mapping',
         },
         {
-          key: 'speech-settings',
-          icon: 'sliders',
-          title: 'Speech Recognition',
-          description: 'Engine (Android / Sherpa), language & offline mode',
-        },
-        {
-          key: 'speech-models',
+          key: 'storage',
           icon: 'hard-drive',
-          title: 'Speech Models',
-          description: 'Download and manage local offline ASR models',
+          title: 'Storage & Memory',
+          description: 'Model weights, private vault & device disk space',
         },
       ],
     },
@@ -118,26 +113,44 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         {
           key: 'privacy-security',
           icon: 'shield',
-          title: 'Privacy & Data',
-          description: 'Control your data, permissions and memory vault',
+          title: 'Privacy & Data Vault',
+          description: 'Network air-gap, memory controls & data shredder',
+        },
+        {
+          key: 'audit-log',
+          icon: 'activity',
+          title: 'Activity & Audit Log',
+          description: 'Local event timeline, privacy checks & export',
+        },
+        {
+          key: 'app-lock',
+          icon: 'shield',
+          title: 'Biometric App Lock',
+          description: 'Fingerprint lock & Android Keystore gating',
+        },
+        {
+          key: 'app-permissions',
+          icon: 'settings',
+          title: 'App Permissions',
+          description: 'WhatsApp, Phone, SMS & device automation policies',
         },
       ],
     },
     {
       id: 'system-group',
-      title: 'System & Preferences',
+      title: 'Preferences & Device',
       items: [
         {
           key: 'appearance',
           icon: 'palette',
           title: 'Appearance',
-          description: 'Light, dark and theme color',
+          description: 'Color themes, dark mode & layout contrast',
         },
         {
           key: 'about',
           icon: 'info',
-          title: 'About',
-          description: 'App version, updates and support',
+          title: 'About Device & App',
+          description: 'Version, hardware specs & offline verification',
         },
       ],
     },
@@ -194,7 +207,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           </Text>
 
           <Text style={[styles.heroSubtitle, { color: theme.textSecondary }]}>
-            Manage your assistant, privacy, and preferences
+            100% Private, On-Device AI & System Controls
           </Text>
         </View>
 

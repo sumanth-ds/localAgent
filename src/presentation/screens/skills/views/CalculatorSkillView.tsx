@@ -88,7 +88,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
       return;
     }
     try {
-      let sanitized = expr
+      const sanitized = expr
         .replace(/×/g, '*')
         .replace(/÷/g, '/')
         .replace(/−/g, '-')
@@ -132,7 +132,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
     } else if (key.type === 'equals') {
       if (!expression.trim()) return;
       try {
-        let sanitized = expression
+        const sanitized = expression
           .replace(/×/g, '*')
           .replace(/÷/g, '/')
           .replace(/−/g, '-')

@@ -1,134 +1,84 @@
-import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useLLMModelManagement } from '../../../features/settings/hooks/useLLMModelManagement';
-import { View, Text, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, TouchableOpacity, Linking } from 'react-native';
-import { SettingsScrollView } from './SettingsScrollView';
+import React from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  TouchableOpacity,
+} from 'react-native';
+import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
-import { useModelStore } from '../../../state/useModelStore';
+import { useLLMModelManagement } from '../../../features/settings/hooks/useLLMModelManagement';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography, DesignTokens } from '../../../constants/DesignTokens';
 import {
   AvailableModels,
-  getRecommendedModelForDevice,
-  isModelSupportedByDevice,
   type ModelInfo,
-  type BackendSuitability,
 } from '../../../constants/ModelCatalog';
-import {
-  ModelDownloader,
-  MODEL_STORAGE_LIMIT,
-  PRIMARY_MODEL_ID,
-  type DownloadProgress,
-} from '../../../engine/ai/ModelDownloader';
-import {
-  HardwareAccelerationDetector,
-  type HardwareDetectionResult,
-} from '../../../engine/ai/HardwareAccelerationDetector';
-import { getGpuAvailabilityStatus } from '../../../engine/ai/GpuAvailabilityStatus';
-import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
+import { MODEL_STORAGE_LIMIT } from '../../../engine/ai/ModelDownloader';
+import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
 
 interface LLMModelSettingsScreenProps {
   onBack: () => void;
 }
 
-type ModelFilter = 'ALL' | 'RECOMMENDED' | 'GPU' | 'CPU' | 'NPU';
-
-const FILTER_INFO: Record<ModelFilter, { title: string; subtitle: string }> = {
-  ALL: {
-    title: 'All models',
-    subtitle: 'Browse all on-device mobile models',
-  },
-  RECOMMENDED: {
-    title: 'Recommended models',
-    subtitle: 'Optimal models for your device hardware',
-  },
-  GPU: {
-    title: 'GPU acceleration',
-    subtitle: 'Adreno / Mali GPU layer offload',
-  },
-  CPU: {
-    title: 'CPU low power',
-    subtitle: 'Lightweight models with low battery consumption',
-  },
-  NPU: {
-    title: 'NPU / Hexagon',
-    subtitle: 'Quantized INT8 models for neural processing',
-  },
-};
-
-const modelDownloader = new ModelDownloader();
-
 export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ onBack }) => {
   const theme = useTheme();
+
   const {
     modelStatus,
     lastInferenceLatencyMs,
-    lastError,
-    recoverySuggestion,
     healthCheckResponse,
     healthCheckPassed,
-    healthCheckBackend,
     healthCheckLatencyMs,
-    healthCheckTimeToFirstTokenMs,
     healthCheckTokensPerSecond,
     runHealthCheck,
   } = useLLMHealthStore();
 
-  const { activeBackend, backendName, userPreference, setUserPreference } = useInferenceTelemetryStore();
+  const { activeBackend, backendName, userPreference, setUserPreference } =
+    useInferenceTelemetryStore();
   const generationConfig = useSettingsStore((state) => state.config);
   const updateConfig = useSettingsStore((state) => state.updateConfig);
-  const batterySaverThrottling = useSettingsStore((state) => state.batterySaverThrottling);
 
   const {
     activeModelId,
     isModelLoaded,
     isHealthChecking,
-    selectedFilter,
-    setSelectedFilter,
-    selectedModelId,
-    setSelectedModelId,
     actionLoading,
     installedModels,
     downloadProgress,
     downloadError,
-    hwInfo,
-    deleteConfirmModel,
-    setDeleteConfirmModel,
-    replaceTargetModel,
-    setReplaceTargetModel,
-    hwProfile,
-    hasGpuBackend,
-    hasNpuBackend,
     recommended,
     supportedModels,
-    filteredModels,
     handleDownloadWithLimit,
     confirmReplaceAndDownload,
     handleCancelDownload,
     handleSelectPrimary,
     handleToggleLoadActive: toggleLoadActiveFromHook,
     handleDeleteModel,
+    deleteConfirmModel,
+    setDeleteConfirmModel,
+    replaceTargetModel,
+    setReplaceTargetModel,
   } = useLLMModelManagement();
 
   const activeModel =
     AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
   const modelInstalled = !!installedModels[activeModel.id];
-
-  const countAll = supportedModels.length;
-  const countRecommended = supportedModels.filter((m) => m.isRecommended).length;
-  const countGpu = supportedModels.filter(
-    (m) => m.preferredHardware === 'GPU' || m.preferredHardware === 'BALANCED'
-  ).length;
-  const countCpu = supportedModels.filter((m) => m.preferredHardware === 'CPU').length;
-  const countNpu = supportedModels.filter((m) => m.preferredHardware === 'NPU').length;
   const installedCount = Object.values(installedModels).filter(Boolean).length;
 
-  const handleToggleLoadActive = async () => {
+  const isDownloading =
+    downloadProgress?.modelId === activeModel.id &&
+    ['downloading', 'verifying'].includes(downloadProgress.status);
+
+  const handleToggleLoad = async () => {
     if (!modelInstalled) {
       await handleDownloadWithLimit(activeModel);
     } else {
@@ -136,275 +86,297 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     }
   };
 
-  const handleDelete = (model: ModelInfo) => {
-    setDeleteConfirmModel(model);
-  };
-
-  const confirmDeleteModel = async () => {
+  const confirmDelete = async () => {
     if (!deleteConfirmModel) return;
     await handleDeleteModel(deleteConfirmModel);
   };
 
-  const renderModals = () => (
-    <>
-      {/* Delete Confirmation Modal */}
-      <CustomPopupModal
-        visible={!!deleteConfirmModel}
-        title="Remove model file?"
-        message={
-          deleteConfirmModel
-            ? `Delete ${deleteConfirmModel.name} (${deleteConfirmModel.formattedSize}) from this device? You can download it again later.`
-            : ''
-        }
-        icon="trash"
-        iconColor={theme.accentDanger}
-        onDismiss={() => setDeleteConfirmModel(null)}
-        actions={[
-          {
-            text: 'Cancel',
-            style: 'cancel',
-            onPress: () => setDeleteConfirmModel(null),
-          },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: confirmDeleteModel,
-          },
-        ]}
+  return (
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <SettingsHeader
+        title="AI Models"
+        subtitle={`On-device LLM inference · ${installedCount}/${MODEL_STORAGE_LIMIT} downloaded`}
+        onBack={onBack}
       />
 
-      {/* Storage Limit Replacement Modal */}
-      <CustomPopupModal
-        visible={!!replaceTargetModel}
-        title={`Storage limit (max ${MODEL_STORAGE_LIMIT} models)`}
-        message={
-          replaceTargetModel
-            ? `To preserve device storage, a maximum of 2 models can be kept offline. Select which model to remove before downloading ${replaceTargetModel.target.name}:`
-            : ''
-        }
-        icon="alert"
-        iconColor={theme.accentWarning}
-        onDismiss={() => setReplaceTargetModel(null)}
-        actions={[
-          {
-            text: 'Cancel',
-            style: 'cancel',
-            onPress: () => setReplaceTargetModel(null),
-          },
-        ]}
-      >
-        {replaceTargetModel?.installed.map((installedModel) => (
-          <TouchableOpacity
-            key={installedModel.id}
+      <ScrollView contentContainerStyle={styles.content}>
+        {/* Active Model & Hardware Status Card */}
+        <SettingsSection>
+          <View
             style={[
-              styles.replaceChoiceCard,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              styles.activeCard,
+              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
             ]}
-            onPress={() =>
-              confirmReplaceAndDownload(installedModel, replaceTargetModel.target)
-            }
-            activeOpacity={0.7}
           >
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.replaceChoiceTitle, { color: theme.textPrimary }]}>
-                {installedModel.name}
+            <View style={styles.cardTopRow}>
+              <View style={[styles.modelIconBox, { backgroundColor: '#3B82F6' }]}>
+                <AppIcon name="cpu" size={20} color="#FFFFFF" />
+              </View>
+              <View style={styles.cardTitleCol}>
+                <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                  {activeModel.name}
+                </Text>
+                <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
+                  {activeModel.parameterCount} · {activeModel.quantization} · {activeModel.formattedSize}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor: isModelLoaded
+                      ? theme.isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7'
+                      : theme.isDark ? 'rgba(59, 130, 246, 0.15)' : '#DBEAFE',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    { color: isModelLoaded ? '#10B981' : '#3B82F6' },
+                  ]}
+                >
+                  {isModelLoaded ? 'In Memory' : modelInstalled ? 'On Disk' : 'Available'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            <View style={styles.cardStatsRow}>
+              <View style={styles.statCol}>
+                <Text style={[styles.statLabel, { color: theme.textMuted }]}>Hardware Delegate</Text>
+                <Text style={[styles.statValue, { color: theme.accentPrimary }]}>
+                  {activeBackend === 'GPU'
+                    ? 'OpenCL GPU'
+                    : activeBackend === 'NPU'
+                    ? 'Hexagon NPU'
+                    : 'ARM NEON CPU'}
+                </Text>
+              </View>
+              <View style={[styles.statCol, { alignItems: 'flex-end' }]}>
+                <Text style={[styles.statLabel, { color: theme.textMuted }]}>Inference Speed</Text>
+                <Text style={[styles.statValue, { color: theme.textSecondary }]}>
+                  {lastInferenceLatencyMs ? `${lastInferenceLatencyMs} ms` : 'Ready'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Quick Action Buttons */}
+            <View style={styles.actionBtnRow}>
+              <TouchableOpacity
+                onPress={handleToggleLoad}
+                disabled={actionLoading}
+                style={[
+                  styles.actionButton,
+                  {
+                    backgroundColor: isModelLoaded ? 'rgba(239, 68, 68, 0.12)' : theme.accentPrimary,
+                  },
+                ]}
+              >
+                {actionLoading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={[
+                      styles.actionButtonText,
+                      { color: isModelLoaded ? theme.accentDanger : theme.primaryActionText },
+                    ]}
+                  >
+                    {isModelLoaded ? 'Unload from RAM' : modelInstalled ? 'Load Model' : 'Download & Load'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              {isModelLoaded ? (
+                <TouchableOpacity
+                  onPress={runHealthCheck}
+                  disabled={isHealthChecking}
+                  style={[
+                    styles.testButton,
+                    { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                  ]}
+                >
+                  {isHealthChecking ? (
+                    <ActivityIndicator size="small" color={theme.accentPrimary} />
+                  ) : (
+                    <Text style={[styles.testButtonText, { color: theme.textPrimary }]}>
+                      Test Speed
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            {/* Health Test Result Banner */}
+            {healthCheckResponse ? (
+              <View
+                style={[
+                  styles.testResultBox,
+                  {
+                    backgroundColor: healthCheckPassed
+                      ? theme.isDark ? 'rgba(16, 185, 129, 0.1)' : '#F0FDF4'
+                      : theme.isDark ? 'rgba(239, 68, 68, 0.1)' : '#FEF2F2',
+                    borderColor: healthCheckPassed ? '#10B981' : '#EF4444',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.testResultTitle,
+                    { color: healthCheckPassed ? '#10B981' : '#EF4444' },
+                  ]}
+                >
+                  {healthCheckPassed ? '✓ Health Check Passed' : '⚠ Health Issue'}
+                </Text>
+                <Text style={[styles.testResultDetails, { color: theme.textSecondary }]}>
+                  {healthCheckLatencyMs ? `Latency: ${healthCheckLatencyMs}ms · ` : ''}
+                  {healthCheckTokensPerSecond ? `${healthCheckTokensPerSecond} tokens/sec · ` : ''}
+                  {healthCheckResponse}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </SettingsSection>
+
+        {/* Hardware Acceleration Target */}
+        <SettingsSection title="Hardware Acceleration Delegate">
+          <View
+            style={[
+              styles.delegateCard,
+              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
+            ]}
+          >
+            <View style={styles.delegateHeader}>
+              <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
+                Inference Target
               </Text>
-              <Text style={[styles.replaceChoiceMeta, { color: theme.textMuted }]}>
-                {installedModel.formattedSize} · {installedModel.hardwareTag}
+              <Text style={[styles.delegateActive, { color: theme.accentPrimary }]}>
+                Active: {backendName}
               </Text>
             </View>
-            <Text style={[styles.replaceChoiceBtn, { color: theme.accentDanger }]}>
-              Replace
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </CustomPopupModal>
-    </>
-  );
-
-  // ── DETAIL / INFO VIEW FOR A SELECTED MODEL ────────────────────────────
-  if (selectedModelId) {
-    const inspectedModel = AvailableModels.find((m) => m.id === selectedModelId) || activeModel;
-    const isInspectedInstalled = !!installedModels[inspectedModel.id];
-    const isInspectedCurrent = inspectedModel.id === activeModelId;
-    const gpuStatus = getGpuAvailabilityStatus(hwInfo?.physicalGpuName, hasGpuBackend);
-    const hasNpu = hwInfo?.availableBackends.some((backend) => backend.type === 'NPU' && backend.isAvailable) ?? false;
-    const hardwareMatch =
-      inspectedModel.preferredHardware === 'GPU'
-        ? gpuStatus.label
-        : inspectedModel.preferredHardware === 'NPU'
-          ? hasNpu ? 'Runtime available' : 'CPU fallback'
-          : 'CPU supported';
-    const isInspectedDownloading =
-      downloadProgress?.modelId === inspectedModel.id &&
-      ['downloading', 'verifying'].includes(downloadProgress.status);
-    const isInspectedVerifying =
-      isInspectedDownloading && downloadProgress?.status === 'verifying';
-    const verificationPercent =
-      isInspectedVerifying &&
-      downloadProgress?.verificationTotalBytes &&
-      downloadProgress.verificationTotalBytes > 0
-        ? Math.min(
-            100,
-            Math.floor(
-              ((downloadProgress.verificationBytes ?? 0) / downloadProgress.verificationTotalBytes) * 100
-            )
-          )
-        : null;
-    const displayedPercent = isInspectedVerifying
-      ? verificationPercent ?? 0
-      : downloadProgress?.percentage ?? 0;
-
-    return (
-      <KeyboardAvoidingView
-        style={[styles.container, { backgroundColor: theme.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <SettingsHeader
-          title={inspectedModel.name}
-          subtitle="Model details and actions"
-          onBack={() => setSelectedModelId(null)}
-        />
-        <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {/* Overview Section */}
-          <SettingsSection>
-            <SettingsRow
-              icon="cpu"
-              title={inspectedModel.name}
-              value={inspectedModel.parameterCount}
-            />
-            <SettingsRow
-              icon="zap"
-              title="Hardware target"
-              value={inspectedModel.hardwareTag}
-            />
-            <SettingsRow
-              icon="database"
-              title="Download size"
-              value={inspectedModel.formattedSize}
-            />
-            <SettingsRow
-              icon="shield"
-              title="Quantization format"
-              value={inspectedModel.quantization}
-            />
-            <SettingsRow
-              title="Context window"
-              value={`${inspectedModel.contextWindow} tokens`}
-            />
-            <SettingsRow
-              title="Recommended RAM"
-              value={`~${Math.ceil(inspectedModel.minRamRequirementMb / 1024)} GB`}
-            />
-            <SettingsRow
-              title="Languages"
-              value={inspectedModel.languages}
-            />
-            <SettingsRow
-              title="License"
-              value={inspectedModel.license}
-              last
-            />
-          </SettingsSection>
-
-          {/* Hardware Backend Information */}
-          <SettingsSection>
-            <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
-              <View style={styles.controlHeader}>
-                <View style={[styles.controlIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
-                  <AppIcon name="zap" size={20} color={theme.accentPrimary} />
-                </View>
-                <View style={styles.controlHeaderInfo}>
-                  <Text style={[styles.controlTitle, { color: theme.textPrimary }]}>Active acceleration</Text>
-                  <View style={[styles.infoBadge, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
-                    <Text style={[styles.infoBadgeText, { color: theme.textSecondary }]}>
-                      Active: <Text style={[styles.infoBadgeValue, { color: theme.accentPrimary }]}>{backendName}</Text>
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Segmented Selector for Acceleration */}
-              <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
-                {(['AUTO', 'GPU', 'NPU', 'CPU'] as const).map((pref) => {
-                  const isSelected = userPreference === pref;
-                  return (
-                    <TouchableOpacity
-                      key={pref}
-                      onPress={() => {
-                        setUserPreference(pref);
-                        void RuntimeFactory.getRuntime().unload?.().catch(() => {});
-                      }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
+            <View
+              style={[
+                styles.segmentedContainer,
+                { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+              ]}
+            >
+              {(['AUTO', 'GPU', 'NPU', 'CPU'] as const).map((pref) => {
+                const isSelected = userPreference === pref;
+                return (
+                  <TouchableOpacity
+                    key={pref}
+                    onPress={() => {
+                      setUserPreference(pref);
+                      void RuntimeFactory.getRuntime().unload?.().catch(() => {});
+                    }}
+                    style={[
+                      styles.segmentedButton,
+                      isSelected && [
+                        styles.segmentedButtonActive,
+                        { backgroundColor: theme.accentPrimary },
+                      ],
+                    ]}
+                  >
+                    <Text
                       style={[
-                        styles.segmentedButton,
-                        isSelected && [
-                          styles.segmentedButtonActive,
-                          { backgroundColor: theme.accentPrimary },
-                        ],
+                        styles.segmentedButtonText,
+                        { color: isSelected ? theme.primaryActionText : theme.textSecondary },
+                        isSelected && { fontWeight: '700' },
+                      ]}
+                    >
+                      {pref === 'AUTO' ? 'Auto' : pref}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </SettingsSection>
+
+        {/* Available On-Device Models */}
+        <SettingsSection title={`Available Models (${supportedModels.length})`}>
+          {supportedModels.map((model, idx) => {
+            const isCurrent = model.id === activeModelId;
+            const isInstalled = !!installedModels[model.id];
+            const isRecommended = model.id === recommended.model.id;
+
+            return (
+              <SettingsRow
+                key={model.id}
+                icon="cpu"
+                title={model.name}
+                description={`${model.formattedSize} · ${model.hardwareTag} · ${model.parameterCount}`}
+                value={
+                  isCurrent
+                    ? 'Primary ✓'
+                    : isInstalled
+                    ? 'Downloaded'
+                    : isRecommended
+                    ? 'Recommended'
+                    : undefined
+                }
+                right={
+                  !isCurrent ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (isInstalled) {
+                          void handleSelectPrimary(model);
+                        } else {
+                          void handleDownloadWithLimit(model);
+                        }
+                      }}
+                      style={[
+                        styles.actionPill,
+                        { backgroundColor: isInstalled ? theme.accentPrimary : theme.chipBg },
                       ]}
                     >
                       <Text
                         style={[
-                          styles.segmentedButtonText,
-                          { color: isSelected ? theme.primaryActionText : theme.textSecondary },
-                          isSelected && { fontWeight: '700' },
+                          styles.actionPillText,
+                          { color: isInstalled ? theme.primaryActionText : theme.accentPrimary },
                         ]}
                       >
-                        {pref}
+                        {isInstalled ? 'Set Primary' : 'Download'}
                       </Text>
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-            {userPreference !== 'GPU' && !hasGpuBackend && hwInfo?.physicalGpuName && (
-              <View style={[styles.infoCard, { backgroundColor: theme.isDark ? '#1E3A8A' : '#DBEAFE', borderColor: theme.isDark ? '#3B82F6' : '#60A5FA' }]}>
-                <Text style={[styles.infoTitle, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
-                  💡 GPU Detected: {hwInfo.physicalGpuName}
-                </Text>
-                <Text style={[styles.infoText, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
-                  Your device has a GPU, but this app build doesn't include GPU acceleration yet.
-                </Text>
-                <TouchableOpacity
-                  onPress={() => Linking.openURL('https://github.com/llama-cpp/llama.rn')}
-                  style={[styles.infoLink, { borderColor: theme.isDark ? '#3B82F6' : '#60A5FA' }]}
-                >
-                  <Text style={[styles.infoLinkText, { color: theme.isDark ? '#93C5FD' : '#1E40AF' }]}>
-                    Download GPU-enabled build →
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-            {!hasGpuBackend && !hwInfo?.physicalGpuName && (
-              <SettingsRow
-                title="Get GPU support"
-                onPress={() => Linking.openURL('https://github.com/llama-cpp/llama.rn')}
+                  ) : isInstalled && !isModelLoaded ? (
+                    <TouchableOpacity
+                      onPress={() => setDeleteConfirmModel(model)}
+                      style={styles.deleteBtn}
+                    >
+                      <AppIcon name="trash" size={16} color={theme.accentDanger} />
+                    </TouchableOpacity>
+                  ) : undefined
+                }
+                last={idx === supportedModels.length - 1}
               />
-            )}
-          </SettingsSection>
+            );
+          })}
+        </SettingsSection>
 
-          <SettingsSection>
-            <View style={[styles.controlCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder, marginBottom: 12 }]}>
-              <View style={styles.controlHeaderInfoOnly}>
-                <Text style={[styles.controlTitle, { color: theme.textPrimary }]}>Reasoning mode</Text>
-                <Text style={[styles.controlSubtitle, { color: theme.textSecondary }]}>
-                  Controls when the model reasons internally. Private reasoning is never shown in chat.
-                </Text>
-              </View>
-
-              {/* Segmented Selector for Reasoning */}
-              <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+        {/* Generation Response Tuning */}
+        <SettingsSection title="Response Tuning">
+          <SettingsRow
+            icon="zap"
+            title="Reasoning Mode"
+            value={generationConfig.reasoningMode}
+            footer={
+              <View
+                style={[
+                  styles.segmentedContainer,
+                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder, marginTop: 8 },
+                ]}
+              >
                 {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
                   const isSelected = generationConfig.reasoningMode === mode;
                   return (
                     <TouchableOpacity
                       key={mode}
                       onPress={() => updateConfig({ reasoningMode: mode })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Set reasoning mode to ${mode.toLowerCase()}`}
-                      accessibilityState={{ selected: isSelected }}
                       style={[
                         styles.segmentedButton,
                         isSelected && [
@@ -426,588 +398,272 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                   );
                 })}
               </View>
-            </View>
-            <SettingsRow
-              title="Maximum output tokens"
-              value={`${generationConfig.maxTokens}`}
-              right={
-                <View style={styles.generationStepper}>
-                  <TouchableOpacity
-                    onPress={() => updateConfig({ maxTokens: Math.max(32, generationConfig.maxTokens - 32) })}
-                    accessibilityRole="button"
-                    accessibilityLabel="Decrease maximum output tokens"
-                    disabled={generationConfig.maxTokens <= 32}
-                  >
-                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>−</Text>
-                  </TouchableOpacity>
-                  <Text style={[styles.stepperValue, { color: theme.textPrimary }]}>{generationConfig.maxTokens}</Text>
-                  <TouchableOpacity
-                    onPress={() => updateConfig({
-                      maxTokens: Math.min(Math.min(2048, inspectedModel.contextWindow), generationConfig.maxTokens + 32),
-                    })}
-                    accessibilityRole="button"
-                    accessibilityLabel="Increase maximum output tokens"
-                    disabled={generationConfig.maxTokens >= Math.min(2048, inspectedModel.contextWindow)}
-                  >
-                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>+</Text>
-                  </TouchableOpacity>
-                </View>
-              }
-            />
-            <SettingsRow
-              title="Temperature"
-              value={generationConfig.temperature.toFixed(1)}
-              right={
-                <View style={styles.generationStepper}>
-                  <TouchableOpacity
-                    onPress={() => updateConfig({ temperature: Math.max(0, Number((generationConfig.temperature - 0.1).toFixed(1))) })}
-                    accessibilityRole="button"
-                    accessibilityLabel="Decrease temperature"
-                    disabled={generationConfig.temperature <= 0}
-                  >
-                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>−</Text>
-                  </TouchableOpacity>
-                  <Text style={[styles.stepperValue, { color: theme.textPrimary }]}>{generationConfig.temperature.toFixed(1)}</Text>
-                  <TouchableOpacity
-                    onPress={() => updateConfig({ temperature: Math.min(2, Number((generationConfig.temperature + 0.1).toFixed(1))) })}
-                    accessibilityRole="button"
-                    accessibilityLabel="Increase temperature"
-                    disabled={generationConfig.temperature >= 2}
-                  >
-                    <Text style={[styles.stepperButton, { color: theme.accentPrimary }]}>+</Text>
-                  </TouchableOpacity>
-                </View>
-              }
-              last
-            />
-          </SettingsSection>
-
-          {/* Storage Limit Warning Card */}
-          {installedCount >= 2 && !isInspectedInstalled ? (
-            <View
-              style={[
-                styles.warningCard,
-                {
-                  backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
-                  borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.warningIconBox,
-                  { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
-                ]}
-              >
-                <AppIcon name="alert" size={18} color={theme.accentWarning} />
-              </View>
-              <View style={styles.warningContent}>
-                <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
-                  Storage limit reached (max {MODEL_STORAGE_LIMIT} models)
-                </Text>
-                <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
-                  2 models are already stored on this phone. Downloading this model will ask you to remove one existing model first.
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {/* Model Actions */}
-          <SettingsSection>
-            {!isInspectedInstalled ? (
-              <SettingsRow
-                title="Download model"
-                onPress={() => handleDownloadWithLimit(inspectedModel)}
-                right={
-                  actionLoading ? (
-                    <ActivityIndicator size="small" color={theme.accentPrimary} />
-                  ) : (
-                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Download</Text>
-                  )
-                }
-                last={!isInspectedDownloading && !downloadError}
-              />
-            ) : (
-              <SettingsRow
-                icon="check-circle"
-                title="Status on device"
-                value="Installed"
-                last={isInspectedCurrent}
-              />
-            )}
-
-            {isInspectedDownloading ? (
-              <SettingsRow
-                title={
-                  isInspectedVerifying
-                    ? `Verifying GGUF format and SHA-256${verificationPercent !== null ? ` · ${verificationPercent}%` : '…'}`
-                    : `Downloading · ${downloadProgress?.percentage ?? 0}%`
-                }
-                footer={
-                  <View style={[styles.progressTrack, { backgroundColor: theme.border }]}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        {
-                          width: `${displayedPercent}%`,
-                          backgroundColor: theme.accentPrimary,
-                        },
-                      ]}
-                    />
-                  </View>
-                }
-                right={
-                  <Text
-                    style={[styles.action, { color: theme.accentDanger }]}
-                    onPress={() => handleCancelDownload(inspectedModel.id)}
-                  >
-                    Cancel
-                  </Text>
-                }
-                last={!downloadError}
-              />
-            ) : null}
-
-            {isInspectedInstalled && !isInspectedCurrent ? (
-              <SettingsRow
-                icon="sparkles"
-                title="Set as Primary Model"
-                onPress={() => handleSelectPrimary(inspectedModel)}
-                right={
-                  actionLoading ? (
-                    <ActivityIndicator size="small" color={theme.accentPrimary} />
-                  ) : (
-                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Set Primary</Text>
-                  )
-                }
-              />
-            ) : null}
-
-            {isInspectedCurrent ? (
-              <SettingsRow
-                icon="sparkles"
-                title="Active Primary Model"
-                value={isModelLoaded ? 'Active' : 'Standby'}
-                onPress={handleToggleLoadActive}
-                right={
-                  actionLoading ? (
-                    <ActivityIndicator size="small" color={theme.accentPrimary} />
-                  ) : (
-                    <Text
-                      style={[
-                        styles.action,
-                        { color: isModelLoaded ? theme.accentDanger : theme.accentPrimary },
-                      ]}
-                    >
-                      {isModelLoaded ? 'Unload' : 'Load'}
-                    </Text>
-                  )
-                }
-              />
-            ) : null}
-
-            {isInspectedCurrent && isModelLoaded ? (
-              <SettingsRow
-                icon="activity"
-                title={isHealthChecking ? 'Testing speed…' : 'Test model response'}
-                onPress={runHealthCheck}
-                right={
-                  isHealthChecking ? (
-                    <ActivityIndicator size="small" color={theme.accentPrimary} />
-                  ) : (
-                    <Text style={[styles.action, { color: theme.accentPrimary }]}>Test</Text>
-                  )
-                }
-                last={!healthCheckResponse && !lastError}
-              />
-            ) : null}
-
-            {healthCheckResponse ? (
-              <SettingsRow
-                title={healthCheckPassed ? 'Test response verified' : 'Test issue'}
-                description={[
-                  healthCheckResponse,
-                  healthCheckBackend ? `Backend: ${healthCheckBackend}` : null,
-                  healthCheckLatencyMs !== null ? `Inference: ${healthCheckLatencyMs} ms` : null,
-                  healthCheckTimeToFirstTokenMs !== null ? `First token: ${healthCheckTimeToFirstTokenMs} ms` : null,
-                  healthCheckTokensPerSecond !== null ? `${healthCheckTokensPerSecond} tokens/sec` : null,
-                ].filter(Boolean).join('\n')}
-                danger={!healthCheckPassed}
-                last={!lastError}
-              />
-            ) : null}
-
-            {isInspectedInstalled && !isInspectedCurrent ? (
-              <SettingsRow
-                icon="trash"
-                title="Remove model file"
-                onPress={() => handleDelete(inspectedModel)}
-                danger
-                last={!downloadError}
-              />
-            ) : null}
-
-            {downloadError ? (
-              <SettingsRow
-                icon="alert"
-                title="Notice"
-                description={downloadError}
-                danger
-                last
-              />
-            ) : null}
-          </SettingsSection>
-
-          {/* Compatibility & Best Use */}
-          <SettingsSection>
-            <SettingsRow icon="sparkles" title="Best suited for" value={inspectedModel.bestFor} />
-            <SettingsRow
-              title="Device RAM check"
-              value={
-                hwProfile.availableRamMb !== null
-                  ? hwProfile.availableRamMb + 500 >= inspectedModel.minRamRequirementMb
-                    ? 'Compatible'
-                    : 'Tight Memory'
-                  : 'Unknown'
-              }
-            />
-            <SettingsRow
-              title="Hardware match"
-              value={hardwareMatch}
-              last
-            />
-          </SettingsSection>
-        </SettingsScrollView>
-        {renderModals()}
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── CATEGORY MODEL LIST VIEW ──────────────────────────────────────────
-  if (selectedFilter) {
-    const filterInfo = FILTER_INFO[selectedFilter];
-    return (
-      <KeyboardAvoidingView
-        style={[styles.container, { backgroundColor: theme.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <SettingsHeader
-          title={filterInfo.title}
-          subtitle={filterInfo.subtitle}
-          onBack={() => setSelectedFilter(null)}
-        />
-        <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {/* Storage Limit Warning Card */}
-          {installedCount >= 2 ? (
-            <View
-              style={[
-                styles.warningCard,
-                {
-                  backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
-                  borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.warningIconBox,
-                  { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
-                ]}
-              >
-                <AppIcon name="alert" size={18} color={theme.accentWarning} />
-              </View>
-              <View style={styles.warningContent}>
-                <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
-                  Storage limit reached (max 2 models)
-                </Text>
-                <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
-                  2 models are currently stored. Downloading another model requires replacing one of your existing models.
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          <SettingsSection>
-            {filteredModels.map((model, index) => {
-              const isCurrent = model.id === activeModelId;
-              const isInstalled = !!installedModels[model.id];
-              const isBest = model.id === recommended.model.id;
-              return (
-                <SettingsRow
-                  key={model.id}
-                  icon="cpu"
-                  title={model.name}
-                  value={
-                    isCurrent
-                      ? 'Primary'
-                      : isInstalled
-                      ? 'Downloaded'
-                      : isBest
-                      ? 'Recommended'
-                      : undefined
-                  }
-                  onPress={() => setSelectedModelId(model.id)}
-                  last={index === filteredModels.length - 1}
-                />
-              );
-            })}
-          </SettingsSection>
-        </SettingsScrollView>
-        {renderModals()}
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // ── MAIN AI MODELS VIEW ────────────────────────────────────────────────
-  return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      <SettingsHeader
-        title="AI models"
-        subtitle={`Choose from ${AvailableModels.length} local models (${installedCount}/${MODEL_STORAGE_LIMIT} downloaded)`}
-        onBack={onBack}
-      />
-      <SettingsScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {/* Storage Limit Warning Card */}
-        <View
-          style={[
-            styles.warningCard,
-            {
-              backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(217, 119, 6, 0.08)',
-              borderColor: theme.isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(217, 119, 6, 0.25)',
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.warningIconBox,
-              { backgroundColor: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.15)' },
-            ]}
-          >
-            <AppIcon name="alert" size={18} color={theme.accentWarning} />
-          </View>
-          <View style={styles.warningContent}>
-            <Text style={[styles.warningTitle, { color: theme.accentWarning }]}>
-              Storage limit (max {MODEL_STORAGE_LIMIT} models)
-            </Text>
-            <Text style={[styles.warningDescription, { color: theme.textSecondary }]}>
-              {installedCount >= 2
-                ? `Limit reached (${MODEL_STORAGE_LIMIT} of ${MODEL_STORAGE_LIMIT} models downloaded). You must remove an existing model to download a new one.`
-                : `${installedCount} of ${MODEL_STORAGE_LIMIT} models downloaded. You can store up to ${MODEL_STORAGE_LIMIT} models offline to preserve private storage.`}
-            </Text>
-          </View>
-        </View>
-
-        {/* Model Selection and Configuration Grouped */}
-        <SettingsSection>
-          <SettingsRow
-            icon="cpu"
-            title={activeModel.name}
-            value={isModelLoaded ? 'Active' : modelInstalled ? 'Downloaded' : 'Available'}
-            onPress={() => setSelectedModelId(activeModel.id)}
-          />
-          <SettingsRow
-            title={
-              isModelLoaded
-                ? 'Unload model'
-                : modelInstalled
-                ? 'Load into hardware'
-                : 'Download and load'
             }
-            onPress={handleToggleLoadActive}
+          />
+
+          <SettingsRow
+            icon="sliders"
+            title="Creativity (Temperature)"
+            value={generationConfig.temperature.toFixed(1)}
             right={
-              actionLoading ? (
-                <ActivityIndicator size="small" color={theme.accentPrimary} />
-              ) : (
-                <Text
-                  style={[
-                    styles.action,
-                    { color: isModelLoaded ? theme.accentDanger : theme.accentPrimary },
-                  ]}
+              <View style={styles.stepperRow}>
+                <TouchableOpacity
+                  onPress={() =>
+                    updateConfig({
+                      temperature: Math.max(0, Number((generationConfig.temperature - 0.1).toFixed(1))),
+                    })
+                  }
+                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
                 >
-                  {isModelLoaded ? 'Unload' : modelInstalled ? 'Load' : 'Download'}
+                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
+                </TouchableOpacity>
+                <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
+                  {generationConfig.temperature.toFixed(1)}
                 </Text>
-              )
+                <TouchableOpacity
+                  onPress={() =>
+                    updateConfig({
+                      temperature: Math.min(2, Number((generationConfig.temperature + 0.1).toFixed(1))),
+                    })
+                  }
+                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                >
+                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
+                </TouchableOpacity>
+              </View>
             }
           />
+
           <SettingsRow
-            icon="zap"
-            title={recommended.model.name}
-            value={recommended.model.id === activeModelId ? 'Active' : installedModels[recommended.model.id] ? 'Installed' : 'Optimal'}
-            onPress={() => setSelectedModelId(recommended.model.id)}
+            icon="file-text"
+            title="Max Reply Tokens"
+            value={`${generationConfig.maxTokens}`}
+            right={
+              <View style={styles.stepperRow}>
+                <TouchableOpacity
+                  onPress={() =>
+                    updateConfig({
+                      maxTokens: Math.max(64, generationConfig.maxTokens - 64),
+                    })
+                  }
+                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                >
+                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
+                </TouchableOpacity>
+                <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
+                  {generationConfig.maxTokens}
+                </Text>
+                <TouchableOpacity
+                  onPress={() =>
+                    updateConfig({
+                      maxTokens: Math.min(2048, generationConfig.maxTokens + 64),
+                    })
+                  }
+                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                >
+                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
+                </TouchableOpacity>
+              </View>
+            }
+            last
           />
-          <SettingsRow
-            title="Supported models"
-            value={`${countAll} models`}
-            onPress={() => setSelectedFilter('ALL')}
-          />
-          <SettingsRow
-            title="Recommended"
-            value={`${countRecommended} models`}
-            onPress={() => setSelectedFilter('RECOMMENDED')}
-          />
-          {hasGpuBackend && (
-            <SettingsRow
-              title="GPU acceleration"
-              value={`${countGpu} models`}
-              onPress={() => setSelectedFilter('GPU')}
-            />
-          )}
-          <SettingsRow
-            title="CPU low power"
-            value={`${countCpu} models`}
-            onPress={() => setSelectedFilter('CPU')}
-            last={!hasNpuBackend}
-          />
-          {hasNpuBackend && (
-            <SettingsRow
-              title="NPU / Hexagon"
-              value={`${countNpu} models`}
-              onPress={() => setSelectedFilter('NPU')}
-              last
-            />
-          )}
         </SettingsSection>
-      </SettingsScrollView>
-      {renderModals()}
+      </ScrollView>
+
+      {/* Popups and Modals */}
+      <CustomPopupModal
+        visible={!!deleteConfirmModel}
+        title="Remove Model File?"
+        message={
+          deleteConfirmModel
+            ? `Delete ${deleteConfirmModel.name} (${deleteConfirmModel.formattedSize}) from device storage?`
+            : ''
+        }
+        icon="trash"
+        iconColor={theme.accentDanger}
+        onDismiss={() => setDeleteConfirmModel(null)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setDeleteConfirmModel(null),
+          },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: confirmDelete,
+          },
+        ]}
+      />
+
+      <CustomPopupModal
+        visible={!!replaceTargetModel}
+        title={`Storage Limit (${MODEL_STORAGE_LIMIT} models)`}
+        message="Select an existing model to remove before downloading:"
+        icon="alert"
+        iconColor={theme.accentWarning}
+        onDismiss={() => setReplaceTargetModel(null)}
+        actions={[
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setReplaceTargetModel(null),
+          },
+        ]}
+      >
+        {replaceTargetModel?.installed.map((item) => (
+          <TouchableOpacity
+            key={item.id}
+            style={[
+              styles.replaceCard,
+              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+            ]}
+            onPress={() => confirmReplaceAndDownload(item, replaceTargetModel.target)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.replaceTitle, { color: theme.textPrimary }]}>{item.name}</Text>
+              <Text style={[styles.replaceMeta, { color: theme.textMuted }]}>
+                {item.formattedSize}
+              </Text>
+            </View>
+            <Text style={[styles.replaceBtn, { color: theme.accentDanger }]}>Replace</Text>
+          </TouchableOpacity>
+        ))}
+      </CustomPopupModal>
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  action: { fontSize: 13, fontWeight: '600' },
-  generationStepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepperButton: { fontSize: 22, fontWeight: '600', minWidth: 24, textAlign: 'center' },
-  stepperValue: { fontSize: 13, fontWeight: '700', minWidth: 38, textAlign: 'center' },
-  progressTrack: { height: 7, borderRadius: 4, overflow: 'hidden', marginTop: 8 },
-  progressFill: { height: '100%', borderRadius: 4 },
-  warningCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 13,
-    marginBottom: 16,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  warningIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  warningContent: {
+  container: {
     flex: 1,
   },
-  warningTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: -0.1,
-    marginBottom: 3,
+  content: {
+    padding: DesignTokens.spacing.md,
+    paddingBottom: 110,
   },
-  warningDescription: {
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  replaceChoiceCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 8,
-    gap: 10,
-  },
-  replaceChoiceTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  replaceChoiceMeta: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-  infoCard: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    marginTop: 8,
-    marginBottom: 8,
-  },
-  infoTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  infoText: {
-    fontSize: 12,
-    lineHeight: 16,
-    marginBottom: 8,
-  },
-  infoLink: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignSelf: 'flex-start',
-  },
-  infoLinkText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  replaceChoiceBtn: {
-    ...SettingsTypography.actionText,
-  },
-  controlCard: {
+  activeCard: {
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,
-    marginBottom: 8,
+    marginBottom: 6,
   },
-  controlHeader: {
+  cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
   },
-  controlIconBox: {
-    width: 36,
-    height: 36,
+  modelIconBox: {
+    width: 38,
+    height: 38,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
-  controlHeaderInfo: {
+  cardTitleCol: {
     flex: 1,
   },
-  controlHeaderInfoOnly: {
-    marginBottom: 12,
+  cardTitle: {
+    fontSize: 14,
+    fontWeight: '700',
   },
-  controlTitle: {
-    ...SettingsTypography.cardTitle,
-    marginBottom: 4,
+  cardSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
   },
-  controlSubtitle: {
-    ...SettingsTypography.rowSubtitle,
-  },
-  infoBadge: {
+  statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
+    borderRadius: 10,
   },
-  infoBadgeText: {
-    ...SettingsTypography.caption,
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  divider: {
+    height: 1,
+    marginVertical: 10,
+  },
+  cardStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  statCol: {
+    flex: 1,
+  },
+  statLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    marginBottom: 2,
+  },
+  statValue: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  actionBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  actionButton: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  testButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  testButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  testResultBox: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  testResultTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  testResultDetails: {
+    fontSize: 11,
     lineHeight: 16,
   },
-  infoBadgeValue: {
+  delegateCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 6,
+  },
+  delegateHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  delegateTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  delegateActive: {
+    fontSize: 12,
     fontWeight: '700',
   },
   segmentedContainer: {
@@ -1033,5 +689,59 @@ const styles = StyleSheet.create({
   },
   segmentedButtonText: {
     ...SettingsTypography.segmentedText,
+  },
+  actionPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  actionPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  deleteBtn: {
+    padding: 6,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stepperBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperBtnText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  stepperVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    minWidth: 32,
+    textAlign: 'center',
+  },
+  replaceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginVertical: 4,
+  },
+  replaceTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  replaceMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  replaceBtn: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

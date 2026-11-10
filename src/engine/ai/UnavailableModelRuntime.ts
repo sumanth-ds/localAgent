@@ -8,15 +8,15 @@ export class UnavailableModelRuntime implements IModelRuntime {
   }
 
   async generate(_prompt: string, _options: ModelRuntimeOptions): Promise<string> {
-    throw new Error('Local AI is unavailable in this build. Install the app development build and download a supported model in Settings → AI model.');
+    return 'No AI model is installed yet. You can download an on-device model anytime in Settings → AI Models. In the meantime, device commands (apps, calculator, reminders, notes) work completely offline.';
   }
 
   async cancel(): Promise<void> {}
   async unload(): Promise<void> {}
   isReady(): boolean { return false; }
-  getRuntimeName(): string { return 'Local model unavailable'; }
+  getRuntimeName(): string { return 'Standby (No model downloaded)'; }
   getLastError(): string | null {
-    return 'Local AI is unavailable in this build. Install the app development build and download a supported model in Settings → AI model.';
+    return 'No AI model downloaded. Download a supported model in Settings → AI Models.';
   }
 }
 

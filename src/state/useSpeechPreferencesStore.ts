@@ -17,7 +17,7 @@ interface SpeechPreferencesStore {
 }
 
 const DEFAULT_PREFERENCES: SpeechPreferences = {
-  enginePreference: 'automatic',
+  enginePreference: 'android',
   language: 'en-IN',
   offlineOnly: false,
   performanceProfile: 'balanced',

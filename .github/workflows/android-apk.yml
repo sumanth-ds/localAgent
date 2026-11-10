@@ -121,7 +121,7 @@ jobs:
       - name: Build Debug APK
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
 
       # ─────────────────────────────────────────────────────────────
       # 11. CONFIGURE RELEASE SIGNING (Push to main/chatbot, Tags, or Release Dispatch)
@@ -179,7 +179,7 @@ jobs:
       - name: Build Signed Release APK
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
 
       # ─────────────────────────────────────────────────────────────
       # 13. VERIFY APK INTEGRITY & SIGNATURE

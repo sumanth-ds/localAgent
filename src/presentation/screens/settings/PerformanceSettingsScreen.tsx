@@ -13,6 +13,11 @@ import {
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
 import { BackendDownloadManager, type BackendType } from '../../../engine/ai/BackendDownloadManager';
+import {
+  RuntimeStatusBridge,
+  type PerformancePercentiles,
+  type RuntimeStatus,
+} from '../../../engine/runtime/RuntimeStatusBridge';
 
 interface PerformanceSettingsScreenProps {
   onBack: () => void;
@@ -27,6 +32,8 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
   const [runtimeConditions, setRuntimeConditions] = useState<RuntimeExecutionConditions | null>(null);
   const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
   const [installedBackends, setInstalledBackends] = useState<BackendType[]>(['CPU']);
+  const [nativeStatus, setNativeStatus] = useState<RuntimeStatus | null>(null);
+  const [nativePercentiles, setNativePercentiles] = useState<PerformancePercentiles | null>(null);
   const {
     agentTurnP50Ms,
     agentTurnP95Ms,
@@ -49,6 +56,20 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
         .catch((error) => {
           console.warn('[PerformanceSettingsScreen] Could not refresh device conditions:', error);
         });
+
+      void RuntimeStatusBridge.getInstance()
+        .getRuntimeStatus()
+        .then((status) => {
+          if (active) setNativeStatus(status);
+        })
+        .catch(() => {});
+
+      void RuntimeStatusBridge.getInstance()
+        .getPerformancePercentiles()
+        .then((p) => {
+          if (active) setNativePercentiles(p);
+        })
+        .catch(() => {});
     };
     refreshConditions();
     const refreshTimer = setInterval(refreshConditions, 30_000);
@@ -157,14 +178,31 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
             }
           />
           <SettingsRow
+            icon="hard-drive"
+            title="Memory budget pressure"
+            value={nativeStatus?.memoryPressure ? nativeStatus.memoryPressure.toUpperCase() : 'NORMAL'}
+          />
+          <SettingsRow
             icon="clock"
             title="Request latency p50"
-            value={agentTurnP50Ms === null ? 'Not measured' : `${agentTurnP50Ms} ms`}
+            value={
+              agentTurnP50Ms !== null
+                ? `${agentTurnP50Ms} ms`
+                : nativePercentiles?.p50Ms !== undefined
+                ? `${nativePercentiles.p50Ms} ms`
+                : 'Not measured'
+            }
           />
           <SettingsRow
             icon="clock"
             title="Request latency p95"
-            value={agentTurnP95Ms === null ? 'Not measured' : `${agentTurnP95Ms} ms`}
+            value={
+              agentTurnP95Ms !== null
+                ? `${agentTurnP95Ms} ms`
+                : nativePercentiles?.p95Ms !== undefined
+                ? `${nativePercentiles.p95Ms} ms`
+                : 'Not measured'
+            }
             last
           />
         </SettingsSection>

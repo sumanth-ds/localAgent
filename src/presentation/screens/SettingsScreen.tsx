@@ -15,6 +15,7 @@ import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
 import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
 import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
 import { BackendDownloadScreen } from './settings/BackendDownloadScreen';
+import { HardwareServicesScreen } from './settings/HardwareServicesScreen';
 import { NetworkActivityHistoryScreen } from './settings/NetworkActivityHistoryScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
@@ -77,6 +78,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         return <ModelManagerScreen onBack={handleBack} />;
       case 'llm-model':
         return <LLMModelSettingsScreen onBack={handleBack} />;
+      case 'hardware-services':
+        return (
+          <HardwareServicesScreen
+            onBack={handleBack}
+            onOpenModelSettings={() => pushCategory('llm-model')}
+            onOpenSpeechSettings={() => pushCategory('speech-settings')}
+          />
+        );
       case 'backend-download':
         return <BackendDownloadScreen onBack={handleBack} />;
       case 'skills-hub':

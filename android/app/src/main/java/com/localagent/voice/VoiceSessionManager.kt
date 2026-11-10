@@ -9,7 +9,9 @@ import com.localagent.voice.llm.LiteRtLlmEngine
 import com.localagent.voice.llm.LocalLlmEngine
 import com.localagent.voice.stt.SherpaOnnxSttEngine
 import com.localagent.voice.stt.SpeechRecognitionEngine
+import com.localagent.voice.stt.SpeechRecognizerEngine
 import com.localagent.voice.stt.VadEngine
+import com.localagent.voice.tts.AndroidSystemTtsEngine
 import com.localagent.voice.tts.LocalTtsEngine
 import com.localagent.voice.tts.SentenceChunker
 import com.localagent.voice.conversation.ConversationManager
@@ -100,12 +102,12 @@ class VoiceSessionManager(
         silenceEndpointMs = 500L,
         onVadEventListener = this
     )
-    val sttEngine: SpeechRecognitionEngine = SherpaOnnxSttEngine(context).apply {
+    val sttEngine: SpeechRecognitionEngine = SpeechRecognizerEngine(context).apply {
         setListener(this@VoiceSessionManager)
     }
     val llmEngine: LocalLlmEngine = LiteRtLlmEngine(context)
     val generationController = GenerationController(llmEngine, sessionScope)
-    val ttsEngine: LocalTtsEngine = SherpaOnnxTtsEngine(context)
+    val ttsEngine: LocalTtsEngine = AndroidSystemTtsEngine(context)
     val ttsPlaybackQueue = TtsPlaybackQueue(ttsEngine, audioPlaybackManager, sessionScope)
     val sentenceChunker = SentenceChunker()
     val conversationManager: ConversationManager = ConversationManager.getInstance(context)
