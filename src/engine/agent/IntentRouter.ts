@@ -213,9 +213,9 @@ export class IntentRouter {
         clarificationQuestion: 'What would you like to listen to?',
       };
     }
-    if (/^(message|send message to|text)\s+([a-z0-9]+)$/i.test(lower) && !lower.includes('whatsapp') && !lower.includes('telegram') && !lower.includes('sms')) {
-      const match = lower.match(/^(?:message|send message to|text)\s+([a-z0-9]+)$/i);
-      const contact = match ? match[1] : 'contact';
+    if (/^(message|send message to|text)\s+([a-z0-9.\s'-]+)$/i.test(lower) && !lower.includes('whatsapp') && !lower.includes('telegram') && !lower.includes('sms') && !/\b(?:saying|that|with\s+message)\b|[:,-]/i.test(lower)) {
+      const match = cleaned.match(/^(?:message|send message to|text)\s+([a-z0-9.\s'-]+)$/i);
+      const contact = match ? match[1].replace(/^(?:to|my)\s+/i, '').trim() : 'contact';
       return {
         clarificationQuestion: `Would you like to message ${contact} on WhatsApp or Telegram?`,
       };
@@ -434,8 +434,10 @@ export class IntentRouter {
       let contact = '';
       let message = '';
 
-      const match1 = cleaned.match(/(?:send\s+(?:an?\s+)?sms\s+to|sms|send\s+(?:a\s+)?text\s+(?:message\s+)?to|text)\s+([a-zA-Z0-9_\s+]+?)\s+(?:saying|that|message|with)?\s*[:,-]?\s*(.*)/i);
-      const match2 = cleaned.match(/(?:message|send message to)\s+([a-zA-Z0-9_\s+]+?)\s+(?:on|via)\s+sms\s*[:,-]?\s*(.*)/i);
+      const smsPrefix = '(?:send\\s+(?:an?\\s+)?sms\\s+to|sms\\s+to|sms|send\\s+(?:a\\s+)?text\\s+(?:message\\s+)?to|text)';
+      const match1 = cleaned.match(new RegExp(`${smsPrefix}\\s+(.+?)\\s+(?:saying|that|with\\s+message|message)\\s*[:,-]?\\s*(.*)$`, 'i'))
+        || cleaned.match(new RegExp(`${smsPrefix}\\s+(.+?)\\s*[:,-]\\s*(.+)$`, 'i'));
+      const match2 = cleaned.match(/(?:message|send message to)\s+(.+?)\s+(?:on|via)\s+sms\s*[:,-]?\s*(.*)/i);
 
       if (match1) {
         contact = match1[1].trim();
@@ -446,6 +448,8 @@ export class IntentRouter {
       } else {
         contact = cleaned.replace(/.*(?:sms|text)\s*(?:to\s*)?/i, '').trim();
       }
+
+      contact = contact.replace(/^(?:to|my)\s+/i, '').trim();
 
       if (!message) {
         message = "Hello! I'll call you later.";
@@ -477,6 +481,8 @@ export class IntentRouter {
       const target = cleaned
         .replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '')
         .replace(/\b(?:on speaker|in speaker|on speakerphone|in speakerphone|speakerphone|speaker|loudspeaker)\b/gi, '')
+        .replace(/^(?:to|my)\s+/i, '')
+        .replace(/\s+(?:please|now)$/i, '')
         .trim();
       return {
         actionPayload: this.createPayload(

@@ -3,14 +3,14 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  Platform,
 } from 'react-native';
-import { useTheme, DesignTokens } from '../../../constants/DesignTokens';
-import { AppIcon, type IconName } from '../../components/AppIcon';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
+import { type IconName } from '../../components/AppIcon';
 import { KVoiceOrb } from '../../components/KVoiceOrb';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
+import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { SettingsStatusBadge } from './components';
 import { diagnosticsEnabled } from '../../../config/featureFlags';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 
@@ -173,24 +173,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* Top Navigation Bar */}
-      <View style={styles.topNavRow}>
-        <View style={styles.topNavLeft}>
-          {onBack && (
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={onBack}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
-            </TouchableOpacity>
-          )}
-          <Text style={[styles.navTitle, { color: theme.textPrimary }]}>Settings</Text>
-        </View>
-      </View>
+      <SettingsHeader title="Settings" onBack={onBack} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -222,19 +205,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                 onPress={() => onSelectCategory(item.key)}
                 right={
                   item.badge === 'healthy' ? (
-                    <View
-                      style={[
-                        styles.healthyBadge,
-                        {
-                          backgroundColor: theme.isDark
-                            ? 'rgba(16, 185, 129, 0.12)'
-                            : '#DCFCE7',
-                        },
-                      ]}
-                    >
-                      <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
-                      <Text style={styles.healthyBadgeText}>Healthy</Text>
-                    </View>
+                    <SettingsStatusBadge label="Healthy" tone="secondary" showDot />
                   ) : undefined
                 }
                 last={index === group.items.length - 1}
@@ -250,33 +221,6 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  topNavRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.sm : DesignTokens.spacing.sm + 2,
-    paddingBottom: DesignTokens.spacing.sm,
-    minHeight: 52,
-    zIndex: 10,
-  },
-  topNavLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.md,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -DesignTokens.spacing.sm,
-  },
-  navTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
   },
   content: {
     paddingHorizontal: DesignTokens.spacing.md,
@@ -295,32 +239,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    ...SettingsTypography.screenTitle,
     textAlign: 'center',
     marginTop: DesignTokens.spacing.md,
     marginBottom: DesignTokens.spacing.xs,
   },
   heroSubtitle: {
-    fontSize: 13,
-    fontWeight: '400',
+    ...SettingsTypography.rowSubtitle,
     textAlign: 'center',
-    lineHeight: 18,
     paddingHorizontal: DesignTokens.spacing.lg,
     maxWidth: 320,
-  },
-  healthyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: DesignTokens.spacing.sm,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  healthyBadgeText: {
-    color: '#10B981',
-    fontSize: 11,
-    fontWeight: '600',
   },
 });

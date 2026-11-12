@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme, VoiceTypography } from '../../../shared/theme';
 import { VoiceOrb } from '../../../presentation/components/VoiceOrb';
@@ -22,6 +22,7 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
   const isListening = status === 'listening';
   const isThinking = status === 'thinking';
   const isSpeaking = status === 'speaking';
+  const isActive = isListening || isSpeaking || isThinking;
 
   const statusColor = isSpeaking
     ? theme.accentSecondary
@@ -40,6 +41,88 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
     : status === 'interrupted'
     ? 'Interrupted'
     : 'Tap orb to talk';
+
+  // --- Inner aura pulse (1200ms) ---
+  const auraOpacity = useRef(new Animated.Value(0.1)).current;
+  // --- Outer aura pulse (2000ms) ---
+  const outerAuraOpacity = useRef(new Animated.Value(0.05)).current;
+  // --- Status dot pulse (800ms) ---
+  const dotOpacity = useRef(new Animated.Value(0.4)).current;
+  // --- Three thinking dots ---
+  const dot1 = useRef(new Animated.Value(0.3)).current;
+  const dot2 = useRef(new Animated.Value(0.3)).current;
+  const dot3 = useRef(new Animated.Value(0.3)).current;
+
+  // Inner aura animation
+  useEffect(() => {
+    if (isListening || isSpeaking) {
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(auraOpacity, { toValue: 0.3, duration: 1200, useNativeDriver: true }),
+          Animated.timing(auraOpacity, { toValue: 0.1, duration: 1200, useNativeDriver: true }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    } else {
+      auraOpacity.setValue(0.05);
+    }
+  }, [isListening, isSpeaking]);
+
+  // Outer aura animation
+  useEffect(() => {
+    if (isListening || isSpeaking) {
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(outerAuraOpacity, { toValue: 0.12, duration: 2000, useNativeDriver: true }),
+          Animated.timing(outerAuraOpacity, { toValue: 0.03, duration: 2000, useNativeDriver: true }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    } else {
+      outerAuraOpacity.setValue(0.03);
+    }
+  }, [isListening, isSpeaking]);
+
+  // Status dot pulse
+  useEffect(() => {
+    if (isActive) {
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(dotOpacity, { toValue: 1.0, duration: 800, useNativeDriver: true }),
+          Animated.timing(dotOpacity, { toValue: 0.4, duration: 800, useNativeDriver: true }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    } else {
+      dotOpacity.setValue(1.0);
+    }
+  }, [isActive]);
+
+  // Thinking dots staggered pulse
+  useEffect(() => {
+    if (isThinking) {
+      const makePulse = (val: Animated.Value, delay: number) =>
+        Animated.loop(
+          Animated.sequence([
+            Animated.delay(delay),
+            Animated.timing(val, { toValue: 1.0, duration: 400, useNativeDriver: true }),
+            Animated.timing(val, { toValue: 0.3, duration: 400, useNativeDriver: true }),
+          ])
+        );
+      const a1 = makePulse(dot1, 0);
+      const a2 = makePulse(dot2, 150);
+      const a3 = makePulse(dot3, 300);
+      a1.start(); a2.start(); a3.start();
+      return () => { a1.stop(); a2.stop(); a3.stop(); };
+    } else {
+      dot1.setValue(0.3);
+      dot2.setValue(0.3);
+      dot3.setValue(0.3);
+    }
+  }, [isThinking]);
 
   const handlePress = async () => {
     try {
@@ -63,40 +146,57 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
             : 'Start voice conversation'
         }
       >
-        {/* Soft Ambient Halo Aura */}
-        <View
+        {/* Outer Aura Ring — 200px, very transparent, slow 2000ms pulse */}
+        <Animated.View
+          style={[
+            styles.outerAura,
+            {
+              backgroundColor: statusColor,
+              opacity: outerAuraOpacity,
+            },
+          ]}
+        />
+
+        {/* Inner Ambient Halo Aura — 160px, 1200ms pulse */}
+        <Animated.View
           style={[
             styles.ambientAura,
             {
               backgroundColor: statusColor,
-              opacity: isListening ? 0.18 : isSpeaking ? 0.15 : isThinking ? 0.12 : 0.05,
-              transform: [{ scale: isListening || isSpeaking ? 1.25 : 1 }],
+              opacity: auraOpacity,
             },
           ]}
         />
+
         <VoiceOrb status={status} wakeWordEnabled={false} size={size} isStatic={false} />
       </TouchableOpacity>
 
-      {/* Status Badge with Live Pulsing Dot */}
+      {/* Status Pill — Siri-style frosted glass with theme tokens */}
       <View
         style={[
           styles.statusPill,
           {
-            backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
-            borderColor: theme.isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
+            backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
+            borderColor: theme.border,
           },
         ]}
       >
-        <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-        <Text style={[styles.statusLabelText, { color: theme.textPrimary }]}>
-          {statusLabel}
-        </Text>
+        <Animated.View
+          style={[
+            styles.statusDot,
+            { backgroundColor: statusColor, opacity: dotOpacity },
+          ]}
+        />
+        <Text style={[styles.statusLabelText, { color: theme.textPrimary }]}>{statusLabel}</Text>
         {isThinking && (
-          <ActivityIndicator
-            size="small"
-            color={theme.accentWarning}
-            style={{ marginLeft: 6, transform: [{ scale: 0.75 }] }}
-          />
+          <View style={styles.thinkingDots}>
+            {[dot1, dot2, dot3].map((val, i) => (
+              <Animated.View
+                key={i}
+                style={[styles.thinkingDot, { backgroundColor: theme.accentWarning, opacity: val }]}
+              />
+            ))}
+          </View>
         )}
       </View>
     </View>
@@ -107,12 +207,18 @@ const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 20,
+    // marginTop removed per spec
   },
   orbTouchable: {
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 20,
+  },
+  outerAura: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+    borderRadius: 100,
   },
   ambientAura: {
     position: 'absolute',
@@ -127,6 +233,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 20,
     borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   statusDot: {
     width: 8,
@@ -136,5 +244,18 @@ const styles = StyleSheet.create({
   },
   statusLabelText: {
     ...VoiceTypography.statusLabel,
+    fontSize: 14,
+    letterSpacing: 0.3,
+  },
+  thinkingDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+    gap: 4,
+  },
+  thinkingDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
 });

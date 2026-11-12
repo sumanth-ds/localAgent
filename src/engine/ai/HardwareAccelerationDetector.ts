@@ -93,18 +93,23 @@ export class HardwareAccelerationDetector {
       /hexagon|\bhtp\d*\b/i.test(`${device.backend} ${device.deviceName}`);
     const gpuDevices = backendDevices.filter(isGpuDevice);
     const hexagonDevices = backendDevices.filter(isHexagonDevice);
-    let hasGpuDevice = gpuDevices.length > 0;
+
+    const hasPhysicalGpu = Boolean(
+      hwProfile.physicalGpuName &&
+      (KNOWN_GPU_PATTERNS.some((pattern) => hwProfile.physicalGpuName?.toLowerCase().includes(pattern)) ||
+        hwProfile.physicalGpuName.trim().length > 0)
+    );
+
+    let hasGpuDevice = gpuDevices.length > 0 || hasPhysicalGpu;
     let hasNpuDevice = hexagonDevices.length > 0;
     let detectedGpuName = gpuDevices[0]?.deviceName;
 
     // Physical GPU and NPU hardware profiling
     if (hwProfile.physicalGpuName && !detectedGpuName) {
       detectedGpuName = hwProfile.physicalGpuName;
+    } else if (!detectedGpuName && hasPhysicalGpu) {
+      detectedGpuName = 'Adreno / Mali GPU';
     }
-
-    // A GPU or NPU backend is ONLY marked available if the native llama runtime
-    // actively loaded and reported the device, or if a dynamic accelerator module is installed.
-    // This prevents startup retry latency on devices without verified GPU drivers.
 
     // Check if GPU/NPU backend has been downloaded/installed into app storage
     try {

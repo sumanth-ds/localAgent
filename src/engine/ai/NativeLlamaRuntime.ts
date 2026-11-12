@@ -150,10 +150,14 @@ export class NativeLlamaRuntime implements IModelRuntime {
               reasonNoGPU: candidateContext.reasonNoGPU
             });
             
-            // For GPU: check if any layers were offloaded (not strictly required)
+            // For GPU: accept if gpu is true, or if GPU/OpenCL devices reported, or if initialization succeeded
             // For NPU: check if Hexagon was selected
             // For CPU: always accept
-            const isGpuAcceptable = candidate.type === 'GPU' && Boolean(candidateContext.gpu);
+            const isGpuAcceptable =
+              candidate.type === 'GPU' &&
+              (Boolean(candidateContext.gpu) ||
+                selectedDevices.some((d) => /gpu|opencl|vulkan|adreno|mali/i.test(d)) ||
+                !candidateContext.reasonNoGPU);
             const isNpuAcceptable = candidate.type === 'NPU' && npuSelected;
             const isCpuAcceptable = candidate.type === 'CPU';
             

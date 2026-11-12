@@ -13,6 +13,12 @@ import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
+import {
+  SettingsSegmentedControl,
+  SettingsStatusBadge,
+  type SegmentedOption,
+} from './components';
+import { getSemanticToneColors } from './themeHelpers';
 import { useLLMModelManagement } from '../../../features/settings/hooks/useLLMModelManagement';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
@@ -112,8 +118,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             ]}
           >
             <View style={styles.cardTopRow}>
-              <View style={[styles.modelIconBox, { backgroundColor: '#3B82F6' }]}>
-                <AppIcon name="cpu" size={20} color="#FFFFFF" />
+              <View style={[styles.modelIconBox, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon name="cpu" size={20} color={theme.accentPrimary} />
               </View>
               <View style={styles.cardTitleCol}>
                 <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
@@ -123,25 +129,10 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                   {activeModel.parameterCount} · {activeModel.quantization} · {activeModel.formattedSize}
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor: isModelLoaded
-                      ? theme.isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7'
-                      : theme.isDark ? 'rgba(59, 130, 246, 0.15)' : '#DBEAFE',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusBadgeText,
-                    { color: isModelLoaded ? '#10B981' : '#3B82F6' },
-                  ]}
-                >
-                  {isModelLoaded ? 'In Memory' : modelInstalled ? 'On Disk' : 'Available'}
-                </Text>
-              </View>
+              <SettingsStatusBadge
+                label={isModelLoaded ? 'In Memory' : modelInstalled ? 'On Disk' : 'Available'}
+                tone={isModelLoaded ? 'secondary' : 'primary'}
+              />
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
@@ -173,12 +164,17 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 style={[
                   styles.actionButton,
                   {
-                    backgroundColor: isModelLoaded ? 'rgba(239, 68, 68, 0.12)' : theme.accentPrimary,
+                    backgroundColor: isModelLoaded
+                      ? getSemanticToneColors(theme, 'danger').background
+                      : theme.accentPrimary,
                   },
                 ]}
               >
                 {actionLoading ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator
+                    size="small"
+                    color={isModelLoaded ? theme.accentDanger : theme.primaryActionText}
+                  />
                 ) : (
                   <Text
                     style={[
@@ -217,17 +213,18 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 style={[
                   styles.testResultBox,
                   {
-                    backgroundColor: healthCheckPassed
-                      ? theme.isDark ? 'rgba(16, 185, 129, 0.1)' : '#F0FDF4'
-                      : theme.isDark ? 'rgba(239, 68, 68, 0.1)' : '#FEF2F2',
-                    borderColor: healthCheckPassed ? '#10B981' : '#EF4444',
+                    backgroundColor: getSemanticToneColors(
+                      theme,
+                      healthCheckPassed ? 'secondary' : 'danger'
+                    ).background,
+                    borderColor: healthCheckPassed ? theme.accentSecondary : theme.accentDanger,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.testResultTitle,
-                    { color: healthCheckPassed ? '#10B981' : '#EF4444' },
+                    { color: healthCheckPassed ? theme.accentSecondary : theme.accentDanger },
                   ]}
                 >
                   {healthCheckPassed ? '✓ Health Check Passed' : '⚠ Health Issue'}
@@ -258,42 +255,21 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 Active: {backendName}
               </Text>
             </View>
-            <View
-              style={[
-                styles.segmentedContainer,
-                { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
-              ]}
-            >
-              {(['AUTO', 'GPU', 'NPU', 'CPU'] as const).map((pref) => {
-                const isSelected = userPreference === pref;
-                return (
-                  <TouchableOpacity
-                    key={pref}
-                    onPress={() => {
-                      setUserPreference(pref);
-                      void RuntimeFactory.getRuntime().unload?.().catch(() => {});
-                    }}
-                    style={[
-                      styles.segmentedButton,
-                      isSelected && [
-                        styles.segmentedButtonActive,
-                        { backgroundColor: theme.accentPrimary },
-                      ],
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentedButtonText,
-                        { color: isSelected ? theme.primaryActionText : theme.textSecondary },
-                        isSelected && { fontWeight: '700' },
-                      ]}
-                    >
-                      {pref === 'AUTO' ? 'Auto' : pref}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <SettingsSegmentedControl
+              options={
+                [
+                  { value: 'AUTO', label: 'Auto' },
+                  { value: 'GPU', label: 'GPU' },
+                  { value: 'NPU', label: 'NPU' },
+                  { value: 'CPU', label: 'CPU' },
+                ] as readonly SegmentedOption<'AUTO' | 'GPU' | 'NPU' | 'CPU'>[]
+              }
+              value={userPreference}
+              onChange={(pref) => {
+                setUserPreference(pref);
+                void RuntimeFactory.getRuntime().unload?.().catch(() => {});
+              }}
+            />
           </View>
         </SettingsSection>
 
@@ -681,7 +657,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   segmentedButtonActive: {
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
     shadowRadius: 2,

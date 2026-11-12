@@ -29,6 +29,13 @@ export class InterruptionController {
   private listeners = new Set<InterruptionListener>();
   private bargeInEnabled = true;
 
+  /** Minimum number of words required in detected speech to treat it as a real barge-in. */
+  private readonly minWordCount = 2;
+  /** Minimum character length required (alternative to word count) for a barge-in. */
+  private readonly minCharCount = 8;
+  /** Cooldown window (ms) after TTS starts during which barge-in is suppressed to avoid echo bleed. */
+  private readonly bargeInCooldownMs = 500;
+
   static getInstance(
     playbackController?: AudioPlaybackController,
     responseController?: ResponseController
@@ -57,13 +64,12 @@ export class InterruptionController {
 
   /**
    * Evaluates incoming user speech (VAD onset or transcript text).
-   * Supports universal boundary-free barge-in: ANY word or phrase spoken by the user
-   * while the assistant is speaking triggers an immediate interruption without requiring
-   * specific keywords or boundary constraints.
+   * Applies echo-cancellation, cooldown window, and minimum confidence guards
+   * before allowing a barge-in to fire.
    *
    * @param text The recognized user text (or empty string for raw VAD onset).
    * @param currentAssistantResponse The text currently being spoken by the assistant.
-   * @param ttsStartedAt Timestamp when TTS playback began.
+   * @param ttsStartedAt Timestamp when TTS playback began (used for cooldown guard).
    * @param forceSpeakingState True if the conversation state machine is in 'speaking'.
    */
   shouldTriggerBargeIn(
@@ -76,11 +82,32 @@ export class InterruptionController {
 
     const isPlaying = forceSpeakingState || this.playbackController.getIsPlaying();
     if (!isPlaying) {
-      // If not currently playing audio or in speaking state, speech is not a barge-in against playback
+      // Not currently playing audio — speech is not a barge-in against playback
       return false;
     }
 
-    // Universal interruption: ANY word, partial transcript, or speech onset triggers immediate barge-in
+    // Guard 1: Cooldown — suppress raw speech onset for the first `bargeInCooldownMs` ms of TTS playback
+    // to avoid microphone echo bleed from speaker onset triggering a false interruption.
+    if (ttsStartedAt !== undefined) {
+      const elapsed = Date.now() - ttsStartedAt;
+      if (elapsed < this.bargeInCooldownMs) {
+        // Only allow explicit interruption keywords during early cooldown
+        const isInterruptionKeyword = /^(stop|cancel|wait|pause|quiet|shut up|hold on)$/i.test(text.trim());
+        if (!isInterruptionKeyword) {
+          return false;
+        }
+      }
+    }
+
+    // Guard 2: Echo detection — if the detected speech matches what the assistant
+    // is currently saying, treat it as speaker bleed rather than a real barge-in.
+    const trimmed = text.trim();
+    if (trimmed && currentAssistantResponse) {
+      if (this.isLikelyEcho(trimmed, currentAssistantResponse)) {
+        return false;
+      }
+    }
+
     return true;
   }
 

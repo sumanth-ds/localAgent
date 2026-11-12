@@ -149,15 +149,19 @@ android {
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-            def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
+            // AGP 9 no longer accepts proguard-android.txt (it disables R8 optimizations).
+            def r8OptimizeFile = (findProperty('android.enableR8Optimize') ?: 'true').toBoolean() ? "proguard-android-optimize.txt" : "proguard-android.txt"
+            proguardFiles getDefaultProguardFile(r8OptimizeFile), "proguard-rules.pro"
+            def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'false'
             crunchPngs enablePngCrunchInRelease.toBoolean()
         }
     }
 
     packagingOptions {
         jniLibs {
-            useLegacyPackaging true
+            // Keep this property-driven, but assign explicitly: AGP 9's DSL rejects the
+            // Groovy method-call form and fails with "Value is null".
+            useLegacyPackaging = (findProperty('expo.useLegacyPackaging') ?: 'false').toString().toBoolean()
             pickFirsts += [
                 '**/libonnxruntime.so',
                 '**/libonnxruntime4j_jni.so',
@@ -174,8 +178,6 @@ android {
                 'lib/arm64-v8a/librnllama_jni_v8_2_i8mm.so',
                 'lib/arm64-v8a/librnllama_v8_2_dotprod_i8mm.so',
                 'lib/arm64-v8a/librnllama_jni_v8_2_dotprod_i8mm.so',
-                'lib/arm64-v8a/librnllama_v8_2_dotprod_i8mm_hexagon_opencl.so',
-                'lib/arm64-v8a/librnllama_jni_v8_2_dotprod_i8mm_hexagon_opencl.so',
             ]
         }
         resources {

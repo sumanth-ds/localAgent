@@ -96,6 +96,8 @@ export class VoiceSessionController {
   private attentionTimer?: ReturnType<typeof setTimeout>;
   private endpointingTimer?: ReturnType<typeof setTimeout>;
   private lastTranscriptLength = 0;
+  /** Timestamp set when the state machine transitions to 'speaking'. Used to enforce barge-in cooldown. */
+  private ttsPlaybackStartedAt: number | null = null;
   
   // Hybrid STT Engine for advanced quality
   private hybridSTT: HybridSTTEngine;
@@ -157,8 +159,14 @@ export class VoiceSessionController {
         this.handleError('SPEECH_ERROR', err);
       },
       onSpeechStarted: () => {
-        // Universal barge-in: any speech onset while thinking or speaking interrupts immediately without boundaries
-        if (this.state.status === 'thinking' || this.state.status === 'speaking') {
+        // Barge-in guard: only interrupt if in 'speaking' state AND playback has been
+        // running for at least 600ms (avoids false triggers from echo at TTS onset).
+        if (this.state.status === 'speaking') {
+          const elapsed = this.ttsPlaybackStartedAt !== null ? Date.now() - this.ttsPlaybackStartedAt : Infinity;
+          if (elapsed >= 600) {
+            void this.interruptAssistant('user_speech');
+          }
+        } else if (this.state.status === 'thinking') {
           void this.interruptAssistant('user_speech');
         }
       },
@@ -327,10 +335,19 @@ export class VoiceSessionController {
   handlePartialTranscript(text: string): void {
     const trimmed = text.trim();
 
-    // Universal barge-in: any word, transcript, or speech detected while speaking or thinking interrupts immediately without boundaries
+    // Barge-in while speaking or thinking: apply echo and cooldown guards before interrupting
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
       this.clearFollowUpTimer();
-      void this.interruptAssistant('user_speech', trimmed);
+      const currentAssistantText = 'responseText' in this.state ? (this.state as any).responseText : undefined;
+      const shouldBarge = this.interruptionController.shouldTriggerBargeIn(
+        trimmed,
+        currentAssistantText,
+        this.ttsPlaybackStartedAt ?? undefined,
+        this.state.status === 'speaking'
+      );
+      if (this.state.status === 'thinking' || shouldBarge) {
+        void this.interruptAssistant('user_speech', trimmed);
+      }
       return;
     }
 
@@ -453,6 +470,9 @@ export class VoiceSessionController {
       requestId: reqId,
     });
 
+    // Record when TTS playback begins so barge-in cooldown can be enforced
+    this.ttsPlaybackStartedAt = Date.now();
+
     if (!isAudioFeedbackEnabled()) {
       // Silent mode: skip audio but maintain conversational flow
       if (this.continuousMode) {
@@ -535,6 +555,8 @@ export class VoiceSessionController {
     }
 
     const previousStatus = this.state.status;
+    // Reset TTS start timestamp since playback is being interrupted
+    this.ttsPlaybackStartedAt = null;
 
     this.dispatch({
       type: 'INTERRUPTED',

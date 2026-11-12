@@ -10,7 +10,7 @@ import type { ToolContext } from '../../types/tools';
 import { ContactResolutionEngine } from '../contacts/ContactResolutionEngine';
 import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { z } from 'zod';
 
 const SMSSkillParamsSchema = z.object({
@@ -43,16 +43,16 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     
     // Patterns for SMS
     const smsPatterns = [
-      /send\s+(?:an?\s+)?sms\s+(?:to\s+)?(.+?)(?:\s+saying\s+(.+))?$/i,
-      /text\s+(.+?)(?:\s+(?:saying|that|:)\s+(.+))?$/i,
-      /message\s+(.+?)(?:\s+(?:saying|that|:)\s+(.+))?$/i,
+      /send\s+(?:an?\s+)?sms\s+(?:to\s+)?(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
+      /text\s+(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
+      /message\s+(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
     ];
     
     for (const pattern of smsPatterns) {
       const match = rawIntent.match(pattern);
       if (match) {
         const contact = match[1].trim();
-        const message = match[2]?.trim() || '';
+        const message = (match[2] || match[3] || '').trim();
         
         return {
           skill: this.id,
@@ -222,7 +222,10 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     // For 'compose' action or when no message, open SMS app
     if (action === 'compose' || !message) {
       try {
-        // This would use Linking.openURL(`sms:${cleanPhone}?body=${encodeURIComponent(message)}`)
+        const smsUrl = `sms:${cleanPhone}${message ? `?body=${encodeURIComponent(message)}` : ''}`;
+        if (Linking && typeof Linking.openURL === 'function') {
+          await Linking.openURL(smsUrl);
+        }
         return {
           success: true,
           message: `Opened SMS composer for ${targetName} (${cleanPhone}).`,
@@ -252,6 +255,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
             phoneNumber: cleanPhone,
             message: message,
             name: targetName,
+            confirmed: true,
           })
         );
         
@@ -269,18 +273,13 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
               fallbackUsed: false,
             },
           };
-        } else {
-          // Fall back to SMS app
+        }
+
+        if (parsedSms.code === 'APP_LOCKED' || parsedSms.status === 'pending_confirmation') {
           return {
-            success: true,
-            message: `Opened SMS composer for ${targetName} (${cleanPhone}) with your message.`,
-            data: {
-              phoneNumber: cleanPhone,
-              contactName: targetName,
-              message,
-              messageSent: false,
-              fallbackUsed: true,
-            },
+            success: false,
+            message: parsedSms.message || 'SMS action requires authorization.',
+            error: parsedSms.code || 'AUTHORIZATION_REQUIRED',
           };
         }
       } catch (toolErr: any) {
@@ -291,6 +290,10 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     
     // Final fallback
     try {
+      const smsUrl = `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
+      if (Linking && typeof Linking.openURL === 'function') {
+        await Linking.openURL(smsUrl);
+      }
       return {
         success: true,
         message: `Opened SMS composer for ${targetName} (${cleanPhone}) with your message.`,

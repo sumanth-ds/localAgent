@@ -105,24 +105,33 @@ export class ContactResolutionEngine {
             }
           }
 
-          // Determine if ambiguous
-          const ambiguous = filteredContacts.length > 1;
-          const bestMatch = this.selectBestMatch(filteredContacts, query);
+          // Determine if ambiguous:
+          // Do not flag as ambiguous when there is a single exact match or a clear dominant top match.
+          const sortedContacts = [...filteredContacts].sort(
+            (a, b) => b.matchConfidence - a.matchConfidence
+          );
+          const bestMatch = this.selectBestMatch(sortedContacts, query);
+          const exactMatches = sortedContacts.filter(c => c.matchType === 'exact');
+          const hasClearLead =
+            sortedContacts.length > 1 &&
+            sortedContacts[0].matchConfidence - sortedContacts[1].matchConfidence >= 0.15;
+          const ambiguous =
+            sortedContacts.length > 1 && exactMatches.length !== 1 && !hasClearLead;
 
           if (ambiguous && !requireExactMatch) {
             return {
               success: true,
-              contacts: filteredContacts.slice(0, maxResults),
+              contacts: sortedContacts.slice(0, maxResults),
               bestMatch,
               ambiguous: true,
               clarificationNeeded: true,
-              clarificationQuestion: this.generateClarificationQuestion(filteredContacts, query),
+              clarificationQuestion: this.generateClarificationQuestion(sortedContacts, query),
             };
           }
 
           return {
             success: true,
-            contacts: filteredContacts.slice(0, maxResults),
+            contacts: sortedContacts.slice(0, maxResults),
             bestMatch,
             ambiguous: false,
             clarificationNeeded: false,
@@ -208,29 +217,59 @@ export class ContactResolutionEngine {
   }
 
   private convertNativeContacts(nativeContacts: any[], query: string): Contact[] {
-    return nativeContacts.map((nativeContact: any, index: number) => {
+    const queryLower = query.trim().toLowerCase();
+    const seenPhones = new Set<string>();
+    const results: Contact[] = [];
+
+    for (let index = 0; index < nativeContacts.length; index++) {
+      const nativeContact = nativeContacts[index];
       const name = nativeContact.name || 'Unknown';
       const phone = nativeContact.phone || '';
-      const matchType = nativeContact.matchType || 'partial';
-      
-      // Calculate confidence based on match type and position
-      let confidence = 0.8;
-      if (matchType === 'exact') confidence = 0.95;
-      if (index === 0) confidence += 0.1;
-      
-      // Boost confidence if name contains query (case insensitive)
-      const nameLower = name.toLowerCase();
-      const queryLower = query.toLowerCase();
-      if (nameLower === queryLower) confidence = 1.0;
-      else if (nameLower.includes(queryLower)) confidence += 0.1;
-      
-      return {
+      const digits = phone.replace(/[^\d]/g, '');
+      const dedupeKey = digits.length >= 10 ? digits.slice(-10) : digits;
+      if (dedupeKey && seenPhones.has(dedupeKey)) {
+        continue;
+      }
+      if (dedupeKey) {
+        seenPhones.add(dedupeKey);
+      }
+
+      const rawType: string = nativeContact.matchType || 'partial';
+      const nameLower = name.trim().toLowerCase();
+
+      let matchType: Contact['matchType'] = 'partial';
+      if (rawType === 'exact' || nameLower === queryLower) {
+        matchType = 'exact';
+      } else if (rawType === 'fuzzy' || rawType === 'phonetic' || rawType === 'phonetic_token') {
+        matchType = 'fuzzy';
+      } else if (rawType === 'call_history') {
+        matchType = 'call_history';
+      }
+
+      let confidence: number;
+      if (typeof nativeContact.score === 'number' && nativeContact.score > 0) {
+        confidence = Math.min(1.0, Math.max(0.1, nativeContact.score / 1000));
+      } else {
+        confidence = 0.8;
+        if (matchType === 'exact') confidence = 0.95;
+        if (index === 0) confidence += 0.1;
+        if (nameLower === queryLower) confidence = 1.0;
+        else if (queryLower && nameLower.includes(queryLower)) confidence += 0.1;
+      }
+
+      if (nameLower === queryLower) {
+        confidence = 1.0;
+      }
+
+      results.push({
         name,
         phone,
         matchType,
         matchConfidence: Math.min(confidence, 1.0),
-      };
-    });
+      });
+    }
+
+    return results;
   }
 
   private selectBestMatch(contacts: Contact[], query: string): Contact {

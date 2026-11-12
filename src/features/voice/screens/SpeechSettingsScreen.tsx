@@ -13,6 +13,12 @@ import { SettingsHeader } from '../../../presentation/screens/settings/SettingsH
 import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
 import {
+  SettingsSegmentedControl,
+  SettingsStatusBadge,
+  SettingsSwitch,
+  type SegmentedOption,
+} from '../../../presentation/screens/settings/components';
+import {
   useSpeechPreferencesStore,
   type EnginePreference,
   type PerformanceProfile,
@@ -244,8 +250,8 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             ]}
           >
             <View style={styles.bannerTop}>
-              <View style={[styles.iconBox, { backgroundColor: '#10B981' }]}>
-                <AppIcon name="mic" size={20} color="#FFFFFF" />
+              <View style={[styles.iconBox, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon name="mic" size={20} color={theme.accentPrimary} />
               </View>
               <View style={styles.bannerInfo}>
                 <Text style={[styles.bannerTitle, { color: theme.textPrimary }]}>
@@ -255,16 +261,10 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                   {isSherpa ? '100% On-Device · Strict Air-Gap' : 'System Native Recognizer'}
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.verifiedBadge,
-                  {
-                    backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
-                  },
-                ]}
-              >
-                <Text style={styles.verifiedText}>{isSherpa ? 'Offline' : 'System'}</Text>
-              </View>
+              <SettingsStatusBadge
+                label={isSherpa ? 'Offline' : 'System'}
+                tone={isSherpa ? 'secondary' : 'primary'}
+              />
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
@@ -288,51 +288,18 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 
         {/* Engine Switcher */}
         <SettingsSection title="Recognition Engine">
-          <View
-            style={[
-              styles.segmentedCard,
-              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
-            ]}
-          >
-            <View
-              style={[
-                styles.segmentedContainer,
-                { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
-              ]}
-            >
-              {(
+          <View style={styles.segmentedWrapper}>
+            <SettingsSegmentedControl
+              options={
                 [
-                  { key: 'automatic', label: 'Auto' },
-                  { key: 'sherpa-onnx', label: 'Offline Sherpa' },
-                  { key: 'android', label: 'Android' },
-                ] as const
-              ).map((engine) => {
-                const isSelected = preferences.enginePreference === engine.key;
-                return (
-                  <TouchableOpacity
-                    key={engine.key}
-                    onPress={() => setPreferences({ enginePreference: engine.key })}
-                    style={[
-                      styles.segmentedButton,
-                      isSelected && [
-                        styles.segmentedButtonActive,
-                        { backgroundColor: theme.accentPrimary },
-                      ],
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentedButtonText,
-                        { color: isSelected ? theme.primaryActionText : theme.textSecondary },
-                        isSelected && { fontWeight: '700' },
-                      ]}
-                    >
-                      {engine.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                  { value: 'automatic', label: 'Auto' },
+                  { value: 'sherpa-onnx', label: 'Offline Sherpa' },
+                  { value: 'android', label: 'Android' },
+                ] as readonly SegmentedOption<EnginePreference>[]
+              }
+              value={preferences.enginePreference}
+              onChange={(engine) => setPreferences({ enginePreference: engine })}
+            />
           </View>
 
           <SettingsRow
@@ -340,7 +307,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             title="Enforce Offline Only"
             description="Prevent all network audio streaming fallback"
             right={
-              <Switch
+              <SettingsSwitch
                 value={preferences.offlineOnly}
                 onValueChange={(val) => {
                   setPreferences({ offlineOnly: val });
@@ -348,8 +315,6 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                     setPreferences({ enginePreference: 'sherpa-onnx' });
                   }
                 }}
-                thumbColor={preferences.offlineOnly ? theme.accentPrimary : '#666'}
-                trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
           />
@@ -416,11 +381,9 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             title="Read Replies Aloud"
             description="Synthesize spoken response using on-device VITS"
             right={
-              <Switch
+              <SettingsSwitch
                 value={audioFeedbackEnabled}
                 onValueChange={setAudioFeedback}
-                thumbColor={audioFeedbackEnabled ? theme.accentPrimary : '#666'}
-                trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
           />
@@ -512,15 +475,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  verifiedBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  verifiedText: {
-    color: '#10B981',
-    fontSize: 11,
-    fontWeight: '700',
+  segmentedWrapper: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 12,
   },
   divider: {
     height: 1,
@@ -566,7 +524,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   segmentedButtonActive: {
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
     shadowRadius: 2,

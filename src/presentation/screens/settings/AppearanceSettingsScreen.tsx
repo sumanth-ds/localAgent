@@ -1,11 +1,10 @@
 import React from 'react';
 import { View, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { SettingsScrollView as ScrollView } from './SettingsScrollView';
-import { SettingsHeader } from './SettingsHeader';
 import { useSettingsStore, type ThemeId } from '../../../state/useSettingsStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, getTheme, SettingsTypography } from '../../../constants/DesignTokens';
 import { SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
+import { SettingsPageLayout, SettingsStatusBadge } from './components';
 
 interface AppearanceSettingsScreenProps {
   onBack: () => void;
@@ -15,8 +14,6 @@ interface ThemeOption {
   id: ThemeId;
   title: string;
   subtitle: string;
-  bgPreview: string;
-  textPreview: string;
   badge?: string;
 }
 
@@ -25,32 +22,24 @@ const THEME_OPTIONS: ThemeOption[] = [
     id: 'white_blue',
     title: 'White & Blue',
     subtitle: 'Clean White background with Royal & Navy Blue typography',
-    bgPreview: '#FFFFFF',
-    textPreview: '#2563EB',
     badge: 'Light',
   },
   {
     id: 'navy_silver',
     title: 'Navy Blue & Silver',
     subtitle: 'Thin light Navy Blue canvas with Strong Silver typography',
-    bgPreview: '#131D33',
-    textPreview: '#F8FAFC',
     badge: 'Popular',
   },
   {
     id: 'teal_silver',
     title: 'Teal & Silver',
     subtitle: 'Thin light Oceanic Teal canvas with Strong Silver typography',
-    bgPreview: '#10272D',
-    textPreview: '#F8FAFC',
     badge: 'Popular',
   },
   {
     id: 'dark',
     title: 'Dark (Obsidian)',
     subtitle: 'Deep charcoal canvas, comfortable in low light',
-    bgPreview: '#090A0F',
-    textPreview: '#94A3B8',
   },
 ];
 
@@ -60,160 +49,120 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
   const setThemeId = useSettingsStore((s) => s.setThemeId);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SettingsHeader
-        title="Appearance"
-        subtitle="Theme mode, contrast & visual layout"
-        onBack={onBack}
-      />
-
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Live Preview - Keep as special visual element */}
-        <View style={styles.previewWrapper}>
-          <Text style={[styles.previewLabel, { color: theme.textMuted }]}>Live Preview</Text>
-          <View
-            style={[
-              styles.previewContainer,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
-            <View style={styles.previewHeader}>
-              <View style={[styles.statusDot, { backgroundColor: theme.accentSecondary }]} />
-              <Text style={[styles.previewTag, { color: theme.textSecondary }]}>
-                {THEME_OPTIONS.find((t) => t.id === themeId)?.title}
-              </Text>
-              <View
-                style={[
-                  styles.chip,
-                  { backgroundColor: theme.chipBg, borderColor: theme.border },
-                ]}
-              >
-                <Text style={[styles.chipText, { color: theme.accentPrimary }]}>On-Device AI</Text>
-              </View>
-            </View>
-
-            {/* Assistant message */}
+    <SettingsPageLayout
+      title="Appearance"
+      subtitle="Theme mode, contrast & visual layout"
+      onBack={onBack}
+    >
+      {/* Live Preview */}
+      <View style={styles.previewWrapper}>
+        <Text style={[styles.previewLabel, { color: theme.textMuted }]}>Live Preview</Text>
+        <View
+          style={[
+            styles.previewContainer,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.previewHeader}>
+            <View style={[styles.statusDot, { backgroundColor: theme.accentSecondary }]} />
+            <Text style={[styles.previewTag, { color: theme.textSecondary }]}>
+              {THEME_OPTIONS.find((t) => t.id === themeId)?.title}
+            </Text>
             <View
               style={[
-                styles.previewBubbleAssistant,
-                { backgroundColor: theme.card, borderColor: theme.border },
+                styles.chip,
+                { backgroundColor: theme.chipBg, borderColor: theme.border },
               ]}
             >
-              <Text style={[styles.previewRole, { color: theme.textMuted }]}>ASSISTANT</Text>
-              <Text style={[styles.previewText, { color: theme.textPrimary }]}>
-                Offline AI active. Your messages remain 100% private.
-              </Text>
-            </View>
-
-            {/* User message */}
-            <View
-              style={[
-                styles.previewBubbleUser,
-                { backgroundColor: theme.accentPrimary },
-              ]}
-            >
-              <Text style={[styles.previewUserText, { color: theme.primaryActionText }]}>
-                Check memory status.
-              </Text>
+              <Text style={[styles.chipText, { color: theme.accentPrimary }]}>On-Device AI</Text>
             </View>
           </View>
+
+          <View
+            style={[
+              styles.previewBubbleAssistant,
+              { backgroundColor: theme.card, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.previewRole, { color: theme.textMuted }]}>ASSISTANT</Text>
+            <Text style={[styles.previewText, { color: theme.textPrimary }]}>
+              Offline AI active. Your messages remain 100% private.
+            </Text>
+          </View>
+
+          <View style={[styles.previewBubbleUser, { backgroundColor: theme.accentPrimary }]}>
+            <Text style={[styles.previewUserText, { color: theme.primaryActionText }]}>
+              Check memory status.
+            </Text>
+          </View>
         </View>
+      </View>
 
-        {/* Theme Options - Grouped flat design */}
-        <SettingsSection>
-          {THEME_OPTIONS.map((option, index) => {
-            const isSelected = themeId === option.id;
-            const isLast = index === THEME_OPTIONS.length - 1;
+      {/* Theme Options */}
+      <SettingsSection>
+        {THEME_OPTIONS.map((option, index) => {
+          const isSelected = themeId === option.id;
+          const isLast = index === THEME_OPTIONS.length - 1;
+          const swatchTheme = getTheme(option.id);
 
-            return (
-              <TouchableOpacity
-                key={option.id}
-                style={styles.themeRow}
-                onPress={() => setThemeId(option.id)}
-                activeOpacity={0.7}
-              >
-                {/* Color Swatch */}
-                <View style={styles.swatchContainer}>
-                  <View
-                    style={[
-                      styles.swatchCircle,
-                      { backgroundColor: option.bgPreview, borderColor: theme.border },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.swatchCircleInner,
-                      { backgroundColor: option.textPreview, borderColor: theme.border },
-                    ]}
-                  />
+          return (
+            <TouchableOpacity
+              key={option.id}
+              style={styles.themeRow}
+              onPress={() => setThemeId(option.id)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.swatchContainer}>
+                <View
+                  style={[
+                    styles.swatchCircle,
+                    { backgroundColor: swatchTheme.background, borderColor: theme.border },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.swatchCircleInner,
+                    { backgroundColor: swatchTheme.accentPrimary, borderColor: theme.border },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.themeInfo}>
+                <View style={styles.titleRow}>
+                  <Text style={[styles.themeTitle, { color: theme.textPrimary }]}>
+                    {option.title}
+                  </Text>
+                  {option.badge ? (
+                    <SettingsStatusBadge label={option.badge} tone="primary" />
+                  ) : null}
                 </View>
+              </View>
 
-                {/* Details */}
-                <View style={styles.themeInfo}>
-                  <View style={styles.titleRow}>
-                    <Text style={[styles.themeTitle, { color: theme.textPrimary }]}>
-                      {option.title}
-                    </Text>
-                    {option.badge && (
-                      <View
-                        style={[
-                          styles.badge,
-                          { backgroundColor: theme.activeTabBg },
-                        ]}
-                      >
-                        <Text style={[styles.badgeText, { color: theme.accentPrimary }]}>
-                          {option.badge}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
+              {isSelected ? (
+                <View style={[styles.radioSelected, { backgroundColor: theme.accentPrimary }]}>
+                  <AppIcon name="check" size={14} color={theme.primaryActionText} strokeWidth={2.5} />
                 </View>
+              ) : (
+                <View style={[styles.radioUnselected, { borderColor: theme.border }]} />
+              )}
 
-                {/* Selection Checkmark */}
-                {isSelected ? (
-                  <View
-                    style={[
-                      styles.radioSelected,
-                      { backgroundColor: theme.accentPrimary },
-                    ]}
-                  >
-                    <AppIcon name="check" size={14} color={theme.primaryActionText} strokeWidth={2.5} />
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.radioUnselected,
-                      { borderColor: theme.border },
-                    ]}
-                  />
-                )}
-
-                {!isLast && <View style={[styles.separator, { backgroundColor: theme.border }]} />}
-              </TouchableOpacity>
-            );
-          })}
-        </SettingsSection>
-      </ScrollView>
-    </View>
+              {!isLast && <View style={[styles.separator, { backgroundColor: theme.border }]} />}
+            </TouchableOpacity>
+          );
+        })}
+      </SettingsSection>
+    </SettingsPageLayout>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 100,
-  },
   previewWrapper: {
     marginBottom: 24,
   },
   previewLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.sectionHeader,
     marginBottom: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
   },
   previewContainer: {
     borderRadius: 16,
@@ -314,14 +263,6 @@ const styles = StyleSheet.create({
   },
   themeTitle: {
     ...SettingsTypography.rowTitle,
-  },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  badgeText: {
-    ...SettingsTypography.badgeText,
   },
   radioSelected: {
     width: 24,

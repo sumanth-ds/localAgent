@@ -225,8 +225,6 @@ class ExpoAgentToolsModule : Module() {
                         )
 
                         val cursor = context.contentResolver.query(uri, projection, null, null, null)
-                        val qNorm = normalizeContactText(rawQuery)
-                        val qPhone = phoneticContactKey(rawQuery)
 
                         data class ScoredContact(
                             val name: String,
@@ -251,81 +249,18 @@ class ExpoAgentToolsModule : Module() {
                                 val lookupKey = if (keyIdx >= 0) it.getString(keyIdx) ?: "" else ""
 
                                 val cleanNum = phone.replace(Regex("[^0-9]"), "")
-                                if (cleanNum.isEmpty() || seenNumbers.contains(cleanNum)) {
+                                val dedupeKey = if (cleanNum.length >= 10) cleanNum.takeLast(10) else cleanNum
+                                if (dedupeKey.isEmpty() || seenNumbers.contains(dedupeKey)) {
                                     continue
                                 }
-                                seenNumbers.add(cleanNum)
+                                seenNumbers.add(dedupeKey)
 
                                 if (rawQuery.isEmpty()) {
                                     scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100))
                                     continue
                                 }
 
-                                val nameNorm = normalizeContactText(name)
-                                val namePhone = phoneticContactKey(name)
-                                val tokens = nameNorm.split(" ").filter { t -> t.isNotEmpty() }
-
-                                var score = 0
-                                var matchType = "none"
-
-                                if (nameNorm.equals(qNorm, ignoreCase = true)) {
-                                    score = 1000
-                                    matchType = "exact"
-                                } else if (namePhone.isNotEmpty() && namePhone == qPhone) {
-                                    score = 950
-                                    matchType = "phonetic"
-                                } else if (nameNorm.startsWith(qNorm)) {
-                                    score = 900
-                                    matchType = "prefix"
-                                } else if (tokens.isNotEmpty() && tokens[0].equals(qNorm, ignoreCase = true)) {
-                                    score = 880
-                                    matchType = "token"
-                                } else if (tokens.any { t -> t.equals(qNorm, ignoreCase = true) }) {
-                                    score = 820
-                                    matchType = "token"
-                                } else if (tokens.isNotEmpty() && phoneticContactKey(tokens[0]) == qPhone) {
-                                    score = 850
-                                    matchType = "phonetic_token"
-                                } else if (tokens.any { t -> phoneticContactKey(t) == qPhone }) {
-                                    score = 780
-                                    matchType = "phonetic_token"
-                                } else if (tokens.isNotEmpty() && tokens[0].startsWith(qNorm)) {
-                                    score = 800
-                                    matchType = "prefix_token"
-                                } else if (tokens.any { t -> t.startsWith(qNorm) }) {
-                                    score = 700
-                                    matchType = "prefix_token"
-                                } else if (qNorm.length >= 4) {
-                                    var minTokenDist = 99
-                                    var isFirstToken = false
-                                    for ((i, t) in tokens.withIndex()) {
-                                        val d = levenshteinDistance(t, qNorm)
-                                        if (d < minTokenDist) {
-                                            minTokenDist = d
-                                            isFirstToken = (i == 0)
-                                        }
-                                        if (qPhone.isNotEmpty()) {
-                                            val dp = levenshteinDistance(phoneticContactKey(t), qPhone)
-                                            if (dp < minTokenDist) {
-                                                minTokenDist = dp
-                                                isFirstToken = (i == 0)
-                                            }
-                                        }
-                                    }
-                                    if (minTokenDist <= 1) {
-                                        score = if (isFirstToken) 750 else 650
-                                        matchType = "fuzzy"
-                                    } else if (minTokenDist == 2 && qNorm.length >= 6) {
-                                        score = if (isFirstToken) 600 else 500
-                                        matchType = "fuzzy"
-                                    } else if (nameNorm.contains(qNorm)) {
-                                        score = 400
-                                        matchType = "partial"
-                                    }
-                                } else if (nameNorm.contains(qNorm)) {
-                                    score = 400
-                                    matchType = "partial"
-                                }
+                                val (score, matchType) = scoreContactMatch(name, rawQuery)
 
                                 if (score >= 350) {
                                     scoredList.add(ScoredContact(name, phone, contactId, lookupKey, matchType, score))
@@ -1078,6 +1013,122 @@ private fun normalizeContactText(str: String): String {
         .replace(Regex("[^a-z0-9\\s]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+}
+
+private fun scoreContactMatch(name: String, rawQuery: String): Pair<Int, String> {
+    val qNorm = normalizeContactText(rawQuery).replace(Regex("^(?:my|to)\\s+"), "").trim()
+    if (qNorm.isEmpty()) return 0 to "none"
+
+    val nameNorm = normalizeContactText(name)
+    if (nameNorm.isEmpty()) return 0 to "none"
+
+    val qCollapsed = qNorm.replace(" ", "")
+    val nameCollapsed = nameNorm.replace(" ", "")
+    val qPhone = phoneticContactKey(qNorm)
+    val namePhone = phoneticContactKey(nameNorm)
+
+    if (nameNorm == qNorm) return 1000 to "exact"
+    if (nameCollapsed == qCollapsed) return 970 to "exact"
+    if (namePhone.isNotEmpty() && namePhone == qPhone) return 950 to "phonetic"
+    if (nameNorm.startsWith(qNorm)) return 900 to "prefix"
+
+    val tokens = nameNorm.split(" ").filter { it.isNotEmpty() }
+    val qTokens = qNorm.split(" ").filter { it.isNotEmpty() }
+
+    if (qTokens.size == 1) {
+        if (tokens.isNotEmpty() && tokens[0] == qNorm) return 880 to "token"
+        if (tokens.isNotEmpty() && phoneticContactKey(tokens[0]) == qPhone) return 850 to "phonetic_token"
+        if (tokens.any { it == qNorm }) return 820 to "token"
+        if (tokens.isNotEmpty() && tokens[0].startsWith(qNorm)) return 800 to "prefix_token"
+        if (tokens.any { phoneticContactKey(it) == qPhone }) return 780 to "phonetic_token"
+        if (tokens.any { it.startsWith(qNorm) }) return 700 to "prefix_token"
+
+        if (qNorm.length >= 3) {
+            var minTextDist = 99
+            var minPhoneDist = 99
+            var isFirstText = false
+            var isFirstPhone = false
+            for ((i, t) in tokens.withIndex()) {
+                val d = levenshteinDistance(t, qNorm)
+                if (d < minTextDist) {
+                    minTextDist = d
+                    isFirstText = (i == 0)
+                }
+                if (qPhone.isNotEmpty()) {
+                    val dp = levenshteinDistance(phoneticContactKey(t), qPhone)
+                    if (dp < minPhoneDist) {
+                        minPhoneDist = dp
+                        isFirstPhone = (i == 0)
+                    }
+                }
+            }
+            if (minTextDist <= 1 && qNorm.length >= 4) {
+                return (if (isFirstText) 750 else 650) to "fuzzy"
+            }
+            if (minPhoneDist <= 1 && qPhone.length >= 3) {
+                return (if (isFirstPhone) 720 else 620) to "fuzzy"
+            }
+            if (minTextDist == 2 && qNorm.length >= 6) {
+                return (if (isFirstText) 600 else 500) to "fuzzy"
+            }
+        }
+
+        if (nameNorm.contains(qNorm) || nameCollapsed.contains(qCollapsed)) {
+            return 400 to "partial"
+        }
+        return 0 to "none"
+    }
+
+    // Multi-token query matching (e.g. "Rahul Sharma" -> "Rahul Kumar Sharma" or "Sharma, Rahul")
+    var matchedCount = 0
+    var weightSum = 0
+    var lastMatchedIdx = -1
+    var inOrder = true
+
+    for (qt in qTokens) {
+        val qtPhone = phoneticContactKey(qt)
+        var bestWeight = 0
+        var bestIdx = -1
+        for ((i, nt) in tokens.withIndex()) {
+            val w = when {
+                nt == qt -> 100
+                qtPhone.isNotEmpty() && phoneticContactKey(nt) == qtPhone -> 90
+                nt.startsWith(qt) -> 80
+                qt.length >= 4 && levenshteinDistance(nt, qt) <= 1 -> 70
+                qtPhone.length >= 3 && levenshteinDistance(phoneticContactKey(nt), qtPhone) <= 1 -> 65
+                else -> 0
+            }
+            if (w > bestWeight) {
+                bestWeight = w
+                bestIdx = i
+            }
+        }
+        if (bestWeight > 0) {
+            matchedCount++
+            weightSum += bestWeight
+            if (bestIdx <= lastMatchedIdx) {
+                inOrder = false
+            }
+            lastMatchedIdx = bestIdx
+        }
+    }
+
+    if (matchedCount == qTokens.size) {
+        val avgWeight = weightSum / qTokens.size
+        val orderBonus = if (inOrder) 30 else 0
+        return (840 + avgWeight / 2 + orderBonus) to "multi_token"
+    }
+
+    val avgWeight = weightSum / qTokens.size
+    if (matchedCount >= 1 && avgWeight >= 40) {
+        return (420 + avgWeight * 2) to "partial_token"
+    }
+
+    if (nameNorm.contains(qNorm) || nameCollapsed.contains(qCollapsed)) {
+        return 400 to "partial"
+    }
+
+    return 0 to "none"
 }
 
 private fun phoneticContactKey(str: String): String {

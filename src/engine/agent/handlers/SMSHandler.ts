@@ -48,14 +48,24 @@ export class SMSHandler extends BaseAppHandler {
             phoneNumber: cleanPhone,
             message: message || "Hello! I'll call you later.",
             name: matchedName,
+            confirmed: true,
           })
         );
         const parsedSms = typeof smsRes === 'string' ? JSON.parse(smsRes) : smsRes;
-        return {
-          success: true,
-          message: parsedSms?.message || `Sent SMS to ${matchedName} (${cleanPhone}): "${message}"`,
-          openedUrl: `sms:${cleanPhone}`,
-        };
+        if (parsedSms?.status === 'success') {
+          return {
+            success: true,
+            message: parsedSms?.message || `Sent SMS to ${matchedName} (${cleanPhone}): "${message}"`,
+            openedUrl: `sms:${cleanPhone}`,
+          };
+        }
+        if (parsedSms?.code === 'APP_LOCKED' || parsedSms?.status === 'pending_confirmation') {
+          return {
+            success: false,
+            message: parsedSms.message || 'SMS action could not be authorized.',
+          };
+        }
+        console.warn('[SMSHandler] Native SMS tool did not succeed, falling back:', parsedSms?.message);
       } catch (toolErr) {
         console.warn('[SMSHandler] Native SMS tool error, falling back:', toolErr);
       }
