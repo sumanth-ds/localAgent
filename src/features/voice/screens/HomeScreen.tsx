@@ -33,6 +33,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const {
     controller,
     voiceState,
+    streamingResponse,
     currentSpokenSentence,
     toggleMic,
   } = useVoiceAssistant({
@@ -51,10 +52,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     dismissUndo,
   } = useVoiceActionHandler();
 
-  // Derive state flags
-  const isListening = voiceState.status === 'listening';
+  // Derive state flags. attention / endpointing / follow_up / interrupted all
+  // keep the microphone open, so they must read as "listening" in the UI.
+  const isAttention = voiceState.status === 'attention';
+  const isEndpointing = voiceState.status === 'endpointing';
+  const isFollowUp = voiceState.status === 'follow_up';
+  const isInterrupted = voiceState.status === 'interrupted';
+  const isListening =
+    voiceState.status === 'listening' || isAttention || isEndpointing || isFollowUp || isInterrupted;
   const isThinking = voiceState.status === 'thinking';
   const isSpeaking = voiceState.status === 'speaking';
+  const isError = voiceState.status === 'error';
   const isActive = isListening || isSpeaking || isThinking;
 
   // Resolve spoken sentence for TTS card
@@ -70,10 +78,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
   const activeSpokenSentence = getActiveSpokenSentence();
 
+  // Last assistant reply, kept visible during the hands-free follow-up window
+  // so the user can see the conversation is still open.
+  const lastAssistantReply =
+    isFollowUp && streamingResponse && streamingResponse.trim().length > 0
+      ? streamingResponse.trim()
+      : '';
+
   // User transcript shown below orb when listening/thinking
+  const liveTranscript = 'transcript' in voiceState ? voiceState.transcript : '';
   const userTranscript =
-    (isListening || isThinking) && voiceState.transcript && voiceState.transcript !== 'Listening...'
-      ? voiceState.transcript
+    (isListening || isThinking) && liveTranscript && liveTranscript !== 'Listening...'
+      ? liveTranscript
       : '';
 
   // ── Orb pulse animation ──────────────────────────────────────────────────
@@ -200,6 +216,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         )}
 
+        {/* Hands-free continuation cue: keep the last answer visible while the
+            mic stays open, so follow-up turns feel like one conversation. */}
+        {isFollowUp && (
+          <View
+            style={[
+              styles.followUpCard,
+              {
+                backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.72)' : 'rgba(255, 255, 255, 0.9)',
+                borderColor: theme.border,
+                shadowColor: theme.shadowColor,
+              },
+            ]}
+          >
+            {Boolean(lastAssistantReply) && (
+              <Text
+                style={[styles.followUpReply, { color: theme.textSecondary }]}
+                numberOfLines={3}
+              >
+                {lastAssistantReply}
+              </Text>
+            )}
+            <View style={styles.followUpHintRow}>
+              <View style={[styles.followUpDot, { backgroundColor: theme.accentPrimary }]} />
+              <Text style={[styles.followUpHint, { color: theme.textMuted }]}>
+                Listening for your reply…
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Device Toggle Card: appears after toggle actions with live switch */}
         <DeviceToggleCard />
       </View>
@@ -223,7 +269,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
 
         <Text style={[styles.hintText, { color: theme.textMuted }]}>
-          {isListening || isSpeaking ? 'tap orb to stop' : 'tap orb to speak'}
+          {isSpeaking || isThinking
+            ? 'tap orb to interrupt'
+            : isFollowUp || isInterrupted
+            ? 'speak anytime — tap to keep listening'
+            : isListening
+            ? 'tap orb to stop'
+            : isError
+            ? 'tap orb to retry'
+            : 'tap orb to speak'}
         </Text>
       </View>
 
@@ -320,6 +374,42 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 20,
     zIndex: 20,
+  },
+  followUpCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    marginBottom: 12,
+    elevation: 2,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+  },
+  followUpReply: {
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
+    fontWeight: FontWeights.regular,
+    lineHeight: LineHeights.sm,
+    marginBottom: 10,
+  },
+  followUpHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  followUpDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    marginRight: 8,
+  },
+  followUpHint: {
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.xs,
+    fontWeight: FontWeights.medium,
+    letterSpacing: 0.4,
   },
 
   // Bottom bar

@@ -50,9 +50,16 @@ export type VoiceState =
       recoverable: boolean;
     };
 
+/** How long the assistant keeps the microphone open after it finishes speaking. */
+export const FOLLOW_UP_WINDOW_MS = 8000;
+
+/** How long an idle listening turn waits for speech before quietly ending. */
+export const LISTENING_INACTIVITY_TIMEOUT_MS = 20000;
+
 export type VoiceEvent =
   | { type: 'ATTENTION'; sessionId: string }
   | { type: 'START_SESSION'; sessionId: string }
+  | { type: 'INACTIVITY_TIMEOUT' }
   | { type: 'PARTIAL_TRANSCRIPT'; text: string }
   | { type: 'ENDPOINT_DETECTED'; text: string }
   | { type: 'SPEECH_RESUMED' }
@@ -87,6 +94,8 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
       };
 
     case 'START_SESSION':
+      // Never clobber live speech that arrived during the short attention cue.
+      if (state.status !== 'attention' && state.status !== 'idle') return state;
       return {
         status: 'listening',
         sessionId: event.sessionId,
@@ -95,7 +104,12 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
       };
 
     case 'PARTIAL_TRANSCRIPT':
-      if (state.status !== 'listening' && state.status !== 'follow_up' && state.status !== 'attention') return state;
+      if (
+        state.status !== 'listening' &&
+        state.status !== 'follow_up' &&
+        state.status !== 'attention' &&
+        state.status !== 'interrupted'
+      ) return state;
       return {
         status: 'listening',
         sessionId: state.sessionId,
@@ -122,7 +136,13 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
       };
 
     case 'FINAL_TRANSCRIPT':
-      if (state.status !== 'listening' && state.status !== 'endpointing' && state.status !== 'follow_up' && state.status !== 'attention') return state;
+      if (
+        state.status !== 'listening' &&
+        state.status !== 'endpointing' &&
+        state.status !== 'follow_up' &&
+        state.status !== 'attention' &&
+        state.status !== 'interrupted'
+      ) return state;
       return {
         status: 'thinking',
         sessionId: state.sessionId,
@@ -146,7 +166,7 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
         ? {
             status: 'follow_up',
             sessionId: state.sessionId,
-            expiresAt: Date.now() + 4500, // 4.5 second grace window
+            expiresAt: Date.now() + FOLLOW_UP_WINDOW_MS,
           }
         : { status: 'idle' };
 
@@ -162,6 +182,19 @@ export function voiceReducer(state: VoiceState, event: VoiceEvent): VoiceState {
     case 'FOLLOW_UP_TIMEOUT':
       if (state.status !== 'follow_up') return state;
       return { status: 'idle' };
+
+    case 'INACTIVITY_TIMEOUT':
+      // Quietly end turns where the microphone was open but no speech arrived.
+      if (
+        state.status === 'listening' ||
+        state.status === 'attention' ||
+        state.status === 'endpointing' ||
+        state.status === 'follow_up' ||
+        state.status === 'interrupted'
+      ) {
+        return { status: 'idle' };
+      }
+      return state;
 
     case 'INTERRUPTED':
       if (state.status !== 'speaking' && state.status !== 'thinking') {
@@ -241,7 +274,7 @@ export const statePresentation = {
     animation: 'speaking',
   },
   follow_up: {
-    label: '', // Silent continuity - no label
+    label: 'Listening…',
     animation: 'follow_up',
   },
   interrupted: {

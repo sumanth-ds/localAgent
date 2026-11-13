@@ -18,10 +18,17 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
   size = 118,
 }) => {
   const theme = useTheme();
+  const normalizedStatus = String(status || '').toLowerCase();
 
-  const isListening = status === 'listening';
-  const isThinking = status === 'thinking';
-  const isSpeaking = status === 'speaking';
+  const isAttention = normalizedStatus === 'attention';
+  const isEndpointing = normalizedStatus === 'endpointing';
+  const isFollowUp = normalizedStatus === 'follow_up';
+  const isInterrupted = normalizedStatus === 'interrupted';
+  const isListening =
+    normalizedStatus === 'listening' || isAttention || isEndpointing || isFollowUp || isInterrupted;
+  const isThinking = normalizedStatus === 'thinking';
+  const isSpeaking = normalizedStatus === 'speaking';
+  const isError = normalizedStatus === 'error';
   const isActive = isListening || isSpeaking || isThinking;
 
   const statusColor = isSpeaking
@@ -36,11 +43,25 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
     ? 'Speaking'
     : isThinking
     ? 'Thinking…'
+    : isEndpointing
+    ? 'Got it…'
+    : isFollowUp || isInterrupted
+    ? 'Listening…'
     : isListening
     ? 'Listening…'
-    : status === 'interrupted'
-    ? 'Interrupted'
+    : isError
+    ? 'Tap to retry'
     : 'Tap orb to talk';
+
+  const accessibilityLabel = isSpeaking || isThinking
+    ? 'Tap to interrupt'
+    : isFollowUp || isInterrupted
+    ? 'Keep listening'
+    : isListening
+    ? 'Stop listening'
+    : isError
+    ? 'Tap to retry'
+    : 'Start voice conversation';
 
   // --- Inner aura pulse (1200ms) ---
   const auraOpacity = useRef(new Animated.Value(0.1)).current;
@@ -138,13 +159,7 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
         onPress={handlePress}
         activeOpacity={0.9}
         accessibilityRole="button"
-        accessibilityLabel={
-          isListening
-            ? 'Stop listening'
-            : isSpeaking || isThinking
-            ? 'Tap to interrupt'
-            : 'Start voice conversation'
-        }
+        accessibilityLabel={accessibilityLabel}
       >
         {/* Outer Aura Ring — 200px, very transparent, slow 2000ms pulse */}
         <Animated.View

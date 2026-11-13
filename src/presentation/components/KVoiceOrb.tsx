@@ -427,6 +427,20 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
               <Stop offset="50%" stopColor="#818CF8" stopOpacity="0.3" />
               <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
             </RadialGradient>
+
+            {/* Brand Badge — light disc keeps the navy K legible and makes the
+                mark read like an organization logo rather than a decal. */}
+            <RadialGradient id="badgeGrad" cx="38%" cy="30%" r="72%">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+              <Stop offset="55%" stopColor="#F1F5F9" stopOpacity="1" />
+              <Stop offset="82%" stopColor="#DBEAFE" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#BFDBFE" stopOpacity="1" />
+            </RadialGradient>
+            <LinearGradient id="badgeHighlight" x1="20%" y1="0%" x2="60%" y2="100%">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <Stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.18" />
+              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </LinearGradient>
           </Defs>
 
           {/* Outer Halo Glow */}
@@ -437,6 +451,31 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
           {/* Bottom Caustic Glow */}
           <Circle cx="60" cy="60" r="54" fill="url(#bottomRim)" />
+
+          {/* Brand Badge: soft shadow ring + illuminated disc + hairline rim.
+              Drawn beneath the glass reflection so the mark appears embedded
+              inside the sphere rather than pasted on top. */}
+          <Circle cx="60" cy="60" r="34.5" fill="#0B1C3D" opacity="0.28" />
+          <Circle
+            cx="60"
+            cy="60"
+            r="33"
+            fill="url(#badgeGrad)"
+            stroke="#FFFFFF"
+            strokeWidth="1.2"
+            strokeOpacity="0.9"
+          />
+          <Circle
+            cx="60"
+            cy="60"
+            r="36.4"
+            stroke="#BFDBFE"
+            strokeWidth="1"
+            strokeOpacity="0.55"
+            fill="none"
+          />
+          {/* Curved top highlight across the badge */}
+          <Ellipse cx="52" cy="48" rx="21" ry="11" fill="url(#badgeHighlight)" />
 
           {/* Top Glass Lens Reflection */}
           <Ellipse cx="54" cy="28" rx="32" ry="16" fill="url(#specularGrad)" />
@@ -453,10 +492,10 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           />
         </Svg>
 
-        {/* Central Source 'K' Vector Logo */}
+        {/* Central Source 'K' Vector Logo — enlarged inside the brand badge */}
         <Image
           source={ASSISTANT_ICON_IMG}
-          style={[styles.kLogoImage, { width: size * 0.54, height: size * 0.54 }]}
+          style={[styles.kLogoImage, { width: size * 0.56, height: size * 0.56 }]}
           resizeMode="contain"
         />
 

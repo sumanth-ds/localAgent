@@ -31,6 +31,7 @@ const mapVoiceStateToStatus = (vs: VoiceState): ConversationStatus => {
       return 'IDLE';
     case 'attention':
     case 'listening':
+    case 'endpointing':
     case 'follow_up':
       return 'LISTENING';
     case 'thinking':
@@ -66,6 +67,15 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set, get) => ({
     let err = get().error;
 
     if (voiceState.status === 'listening') {
+      transcript = voiceState.transcript;
+      streaming = voiceState.transcript;
+      err = null;
+    } else if (voiceState.status === 'attention') {
+      // Fresh attention cue: clear the previous turn's transcript.
+      transcript = '';
+      streaming = '';
+      err = null;
+    } else if (voiceState.status === 'endpointing') {
       transcript = voiceState.transcript;
       streaming = voiceState.transcript;
       err = null;

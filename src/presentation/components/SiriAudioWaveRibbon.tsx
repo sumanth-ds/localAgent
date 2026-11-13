@@ -19,7 +19,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
 
   const statusUpper = (status || '').toUpperCase();
   const isSpeaking = statusUpper === 'SPEAKING';
-  const isListening = statusUpper === 'LISTENING' || statusUpper === 'ATTENTION';
+  const isListening = statusUpper === 'LISTENING' || statusUpper === 'ATTENTION' || statusUpper === 'INTERRUPTED';
   const isThinking = statusUpper === 'THINKING';
   const isEndpointing = statusUpper === 'ENDPOINTING';
   const isFollowUp = statusUpper === 'FOLLOW_UP';

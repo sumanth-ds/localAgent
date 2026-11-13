@@ -60,6 +60,16 @@ function redactToolResult(result: unknown): Record<string, any> {
   return redactToolParameters(result as Record<string, any>);
 }
 
+export interface ProcessUtteranceOptions {
+  /**
+   * When false, the orchestrator will not write to the global voice-session
+   * store. The authoritative VoiceSessionController owns that state during
+   * hands-free voice turns; letting the orchestrator overwrite it causes
+   * transcript flicker, synthetic request IDs, and broken follow-up turns.
+   */
+  manageVoiceSessionState?: boolean;
+}
+
 export class AIOrchestrator {
   private toolRegistry = ToolRegistry.getInstance();
   private runtime = RuntimeFactory.getRuntime();
@@ -113,14 +123,22 @@ export class AIOrchestrator {
     userInput: string,
     isConfirmedByUser = false,
     isVoiceInput = false,
-    onResponseToken?: (token: string) => void
+    onResponseToken?: (token: string) => void,
+    options: ProcessUtteranceOptions = {}
   ): Promise<string> {
     const startedAt = Date.now();
     this.activeTurnController?.abort();
     const controller = new AbortController();
     this.activeTurnController = controller;
     try {
-      return await this.processUtteranceInternal(userInput, isConfirmedByUser, isVoiceInput, onResponseToken, controller.signal);
+      return await this.processUtteranceInternal(
+        userInput,
+        isConfirmedByUser,
+        isVoiceInput,
+        onResponseToken,
+        controller.signal,
+        options.manageVoiceSessionState !== false
+      );
     } finally {
       if (this.activeTurnController === controller) this.activeTurnController = null;
       useInferenceTelemetryStore.getState().recordAgentTurnDuration(Date.now() - startedAt);
@@ -133,9 +151,24 @@ export class AIOrchestrator {
     isVoiceInput = false,
     onResponseToken: ((token: string) => void) | undefined,
     signal: AbortSignal,
+    manageVoiceSessionState = true,
   ): Promise<string> {
     const turnVersion = ++this.turnVersion;
-    const session = useVoiceSessionStore.getState();
+    const storeSession = useVoiceSessionStore.getState();
+    // In voice mode the VoiceSessionController is the single owner of the
+    // session store. Use a read-through facade so tool history still records
+    // while status/streaming mutations are ignored.
+    const session = manageVoiceSessionState
+      ? storeSession
+      : {
+          ...storeSession,
+          setStatus: () => {},
+          setStreamingResponse: () => {},
+          appendStreamingResponse: () => {},
+          resetStreamingResponse: () => {},
+          setActiveTool: () => {},
+          setError: () => {},
+        };
     const audit = usePrivacyAuditStore.getState();
 
     session.setStatus('THINKING');

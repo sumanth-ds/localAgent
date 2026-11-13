@@ -257,6 +257,13 @@ export class NativeSpeechEngine {
 
   registerCallbacks(callbacks: STTCallbacks): () => void {
     this.callbackListeners.add(callbacks);
+    // Keep the offline Sherpa engine wired to the same consumer so both
+    // recognition backends drive one voice session.
+    try {
+      SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
+    } catch {
+      // Sherpa is optional.
+    }
     return () => {
       this.callbackListeners.delete(callbacks);
     };
