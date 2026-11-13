@@ -12,6 +12,7 @@ import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { z } from 'zod';
+import { useSettingsStore } from '../../state/useSettingsStore';
 
 const SMSSkillParamsSchema = z.object({
   contact: z.string().optional(),
@@ -54,12 +55,17 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
         const contact = match[1].trim();
         const message = (match[2] || match[3] || '').trim();
         
+        let needsConfirm = true;
+        try {
+          needsConfirm = useSettingsStore.getState().appPermissions?.sms !== 'FULL';
+        } catch {}
+
         return {
           skill: this.id,
           action: message ? 'send' : 'compose',
           params: { contact, message },
           confidence: 0.90,
-          requiresConfirmation: true,
+          requiresConfirmation: needsConfirm,
           entities: { contact, message },
         };
       }

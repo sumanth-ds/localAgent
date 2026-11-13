@@ -116,9 +116,9 @@ export class LocalTTSEngine {
 
     if (onDone) {
       unsubscribe = this.speechEngine.onTtsComplete(finish);
-      // Safety watchdog: estimated duration based on text length + 3s buffer, max 20s
+      // Safety watchdog: generous duration (min 60s) so natural speaking pacing and long responses are never cut off prematurely
       const wordCount = text.split(/\s+/).filter(Boolean).length;
-      const estimatedMs = Math.max(3000, Math.min(20000, (wordCount / 2.0) * 1000 + 3000));
+      const estimatedMs = Math.max(60000, (wordCount / 1.2) * 1000 + 15000);
       fallbackTimer = setTimeout(finish, estimatedMs);
     }
 

@@ -64,6 +64,15 @@ export class SystemAppHandler extends BaseAppHandler {
 
       case 'torch': {
         const state = details.enabled !== undefined ? details.enabled : true;
+        try {
+          const { useDeviceToggleStore } = require('../../../state/useDeviceToggleStore');
+          useDeviceToggleStore.getState().setActiveToggle({
+            id: 'torch',
+            title: 'Flashlight',
+            icon: 'zap',
+            isEnabled: Boolean(state),
+          });
+        } catch {}
         if (ExpoAgentTools) {
           try {
             const res = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: state }));

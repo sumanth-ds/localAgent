@@ -181,6 +181,15 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
             
             if (parsed.torchEnabled === state) {
+              try {
+                const { useDeviceToggleStore } = require('../../state/useDeviceToggleStore');
+                useDeviceToggleStore.getState().setActiveToggle({
+                  id: 'torch',
+                  title: 'Flashlight',
+                  icon: 'zap',
+                  isEnabled: Boolean(state),
+                });
+              } catch {}
               return {
                 success: true,
                 message: `Flashlight turned ${state ? 'ON' : 'OFF'}.`,

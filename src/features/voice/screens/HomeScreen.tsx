@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,29 +13,12 @@ import { AgentActionCard } from '../../../presentation/components/AgentActionCar
 import { UndoSnackbar } from '../../../shared/ui/Feedback/UndoSnackbar';
 import { InteractiveVoiceOrb } from '../components/InteractiveVoiceOrb';
 import { HighlightedTTSCard } from '../components/HighlightedTTSCard';
+import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleCard';
 import { useVoiceAssistant, type UseVoiceAssistantOptions } from '../hooks/useVoiceAssistant';
 import { useVoiceActionHandler } from '../hooks/useVoiceActionHandler';
 
 export interface HomeScreenProps extends UseVoiceAssistantOptions {
   onTabChange?: (tab: 'chat' | 'voice' | 'settings') => void;
-}
-
-/** Returns "Good morning", "Good afternoon", or "Good evening" based on current hour */
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
-}
-
-/** Returns HH:MM formatted current time (12h, no seconds) */
-function getFormattedTime(): string {
-  const now = new Date();
-  let hours = now.getHours();
-  const minutes = now.getMinutes().toString().padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12 || 12;
-  return `${hours}:${minutes} ${ampm}`;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -46,13 +29,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-
-  // Live time ticker
-  const [currentTime, setCurrentTime] = useState(getFormattedTime());
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(getFormattedTime()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
 
   const {
     controller,
@@ -94,7 +70,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
   const activeSpokenSentence = getActiveSpokenSentence();
 
-  // User transcript shown above orb when listening/thinking
+  // User transcript shown below orb when listening/thinking
   const userTranscript =
     (isListening || isThinking) && voiceState.transcript && voiceState.transcript !== 'Listening...'
       ? voiceState.transcript
@@ -171,47 +147,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ]}
       />
 
-      {/* ── Top: Greeting pill ──────────────────────────────────── */}
-      <View style={[styles.topBar, { paddingTop: insets.top > 0 ? insets.top + 8 : 20 }]}>
-        <View
-          style={[
-            styles.greetingPill,
-            {
-              backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
-              borderColor: theme.border,
-            },
-          ]}
-        >
-          <Text style={[styles.greetingTime, { color: theme.textPrimary }]}>{currentTime}</Text>
-          <View style={[styles.greetingDivider, { backgroundColor: theme.border }]} />
-          <Text style={[styles.greetingText, { color: theme.textSecondary }]}>
-            {getGreeting()}, Kyvanta
-          </Text>
-        </View>
-      </View>
-
-      {/* ── Center region: transcript pill + orb + pulse ────────── */}
-      <View style={styles.centerRegion}>
-
-        {/* User transcript pill — fades in above the orb while listening */}
-        <Animated.View style={[styles.transcriptPillWrap, { opacity: transcriptOpacity }]}>
-          <View
-            style={[
-              styles.transcriptPill,
-              {
-                backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.9)',
-                borderColor: theme.border,
-                shadowColor: theme.shadowColor,
-              },
-            ]}
-          >
-            <Text style={[styles.transcriptPillText, { color: theme.textPrimary }]} numberOfLines={2}>
-              {userTranscript}
-            </Text>
-          </View>
-        </Animated.View>
-
-        {/* Pulsing aura ring behind orb */}
+      {/* ── Top region: Voice Orb + Pulse ──────────────────────── */}
+      <View style={[styles.topRegion, { paddingTop: insets.top > 0 ? insets.top + 16 : 28 }]}>
         <View style={styles.orbRegion}>
           <Animated.View
             style={[
@@ -229,28 +166,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <InteractiveVoiceOrb
             status={voiceState.status}
             onPress={toggleMic}
-            size={148}
+            size={132}
           />
         </View>
 
-        {/* Wave ribbon — always rendered, opacity-driven */}
-        <Animated.View style={[styles.waveRibbonWrap, { opacity: waveOpacity }]}>
-          <SiriAudioWaveRibbon status={voiceState.status} />
+        {/* User transcript pill — fades in below orb while listening / thinking */}
+        <Animated.View style={[styles.transcriptPillWrap, { opacity: transcriptOpacity }]}>
+          {Boolean(userTranscript) && (
+            <View
+              style={[
+                styles.transcriptPill,
+                {
+                  backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.92)',
+                  borderColor: theme.border,
+                  shadowColor: theme.shadowColor,
+                },
+              ]}
+            >
+              <Text style={[styles.transcriptPillText, { color: theme.textPrimary }]} numberOfLines={2}>
+                {userTranscript}
+              </Text>
+            </View>
+          )}
         </Animated.View>
       </View>
 
-      {/* ── TTS card — absolute overlay, center of screen ───────── */}
-      {isSpeaking && (
-        <View style={styles.ttsCardOverlay}>
+      {/* ── Center region: Active TTS sentence card & Device Toggle Card ─ */}
+      <View style={styles.centerRegion}>
+        {isSpeaking && (
           <HighlightedTTSCard
             sentence={activeSpokenSentence}
             isVisible={isSpeaking && Boolean(activeSpokenSentence)}
           />
-        </View>
-      )}
+        )}
+
+        {/* Device Toggle Card: appears after toggle actions with live switch */}
+        <DeviceToggleCard />
+      </View>
+
+      {/* ── Wave ribbon kept down at the bottom of the screen ──────── */}
+      <Animated.View style={[styles.bottomWaveRibbonWrap, { opacity: waveOpacity }]}>
+        <SiriAudioWaveRibbon status={voiceState.status} />
+      </Animated.View>
 
       {/* ── Bottom action bar ────────────────────────────────────── */}
-      <View style={[styles.bottomBar, { paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 24 }]}>
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom > 0 ? insets.bottom + 12 : 28 }]}>
         {/* AgentActionCard as absolute bottom overlay when confirmation needed */}
         {activeAction && activeAction.state === 'CONFIRMATION_REQUIRED' && (
           <View style={styles.agentCardWrap}>
@@ -288,52 +248,50 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
 
-  // Top greeting
-  topBar: {
+  // Top region hosting the Voice Orb
+  topRegion: {
     alignItems: 'center',
     paddingHorizontal: 24,
     zIndex: 10,
   },
-  greetingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    gap: 10,
-  },
-  greetingTime: {
-    fontFamily: FontFamily.sans,
-    fontSize: FontSizes.sm,
-    fontWeight: FontWeights.semibold,
-    letterSpacing: 0.4,
-  },
-  greetingDivider: {
-    width: 1,
-    height: 12,
-  },
-  greetingText: {
-    fontFamily: FontFamily.sans,
-    fontSize: FontSizes.sm,
-    fontWeight: FontWeights.regular,
-    letterSpacing: 0.1,
-  },
 
-  // Center region
-  centerRegion: {
-    flex: 1,
+  // Orb + pulse layers
+  orbRegion: {
     alignItems: 'center',
     justifyContent: 'center',
+    width: 190,
+    height: 190,
+  },
+  pulseRing: {
+    position: 'absolute',
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+  },
+  staticGlow: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    opacity: 0.08,
   },
 
-  // Transcript pill above orb
-  transcriptPillWrap: {
-    position: 'absolute',
-    top: '10%',
-    left: 32,
-    right: 32,
+  // Bottom Wave Ribbon
+  bottomWaveRibbonWrap: {
     alignItems: 'center',
+    justifyContent: 'center',
+    height: 44,
+    width: '100%',
+    marginBottom: 4,
+    zIndex: 10,
+  },
+
+  // Transcript pill below orb
+  transcriptPillWrap: {
+    marginTop: 10,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    width: '100%',
   },
   transcriptPill: {
     borderRadius: 16,
@@ -355,45 +313,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
 
-  // Orb + pulse layers
-  orbRegion: {
+  // Center region (TTS card overlay)
+  centerRegion: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    width: 220,
-    height: 220,
-  },
-  pulseRing: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-  },
-  staticGlow: {
-    position: 'absolute',
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    opacity: 0.07,
-  },
-
-  // Wave ribbon
-  waveRibbonWrap: {
-    position: 'absolute',
-    bottom: -50,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  // TTS frosted card overlay — vertically centered on screen
-  ttsCardOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 120,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 20,
     zIndex: 20,
   },
 

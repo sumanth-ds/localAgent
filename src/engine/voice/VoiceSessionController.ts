@@ -159,14 +159,10 @@ export class VoiceSessionController {
         this.handleError('SPEECH_ERROR', err);
       },
       onSpeechStarted: () => {
-        // Barge-in guard: only interrupt if in 'speaking' state AND playback has been
-        // running for at least 600ms (avoids false triggers from echo at TTS onset).
-        if (this.state.status === 'speaking') {
-          const elapsed = this.ttsPlaybackStartedAt !== null ? Date.now() - this.ttsPlaybackStartedAt : Infinity;
-          if (elapsed >= 600) {
-            void this.interruptAssistant('user_speech');
-          }
-        } else if (this.state.status === 'thinking') {
+        // Only interrupt if in 'thinking' state (before TTS audio begins).
+        // While 'speaking', audio is playing through the device speaker; acoustic energy onset
+        // is NOT an interruption. Only recognized words or user taps can interrupt.
+        if (this.state.status === 'thinking') {
           void this.interruptAssistant('user_speech');
         }
       },
@@ -487,8 +483,9 @@ export class VoiceSessionController {
       return;
     }
 
-    // Keep microphone monitoring while speaking so user can barge in!
-    void this.microphoneController.ensureMonitoringForBargeIn();
+    // Temporarily pause microphone during speech playback so speaker output and
+    // outside ambient sounds do not trigger false interruptions while speaking.
+    await this.microphoneController.stopCapture().catch(() => {});
 
     // Play the response using the modular AudioPlaybackController
     await this.playbackController.play(responseText, { responseId: reqId });

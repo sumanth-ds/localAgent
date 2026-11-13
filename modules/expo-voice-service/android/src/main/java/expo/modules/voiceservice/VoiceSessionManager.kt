@@ -120,12 +120,6 @@ class VoiceSessionManager(
     @Synchronized
     fun onSpeechDetected() {
         cancelInactivityTimer()
-        if (conversationState == ConversationState.SPEAKING) {
-            Log.i(TAG, "Barge-in detected during SPEAKING! Interrupting TTS and transitioning to LISTENING.")
-            isBargeInActive.set(true)
-            emitEvent("onBargeInTriggered", mapOf("sessionId" to currentSessionId))
-            transitionConversation(ConversationState.LISTENING, "Barge-in speech detected")
-        }
     }
 
     @Synchronized

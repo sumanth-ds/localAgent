@@ -86,13 +86,19 @@ export class InterruptionController {
       return false;
     }
 
+    const trimmed = text.trim();
+
     // Guard 1: Cooldown — suppress raw speech onset for the first `bargeInCooldownMs` ms of TTS playback
     // to avoid microphone echo bleed from speaker onset triggering a false interruption.
     if (ttsStartedAt !== undefined) {
+      if (!trimmed) {
+        // Raw empty onset during active TTS playback is never a barge-in
+        return false;
+      }
       const elapsed = Date.now() - ttsStartedAt;
       if (elapsed < this.bargeInCooldownMs) {
         // Only allow explicit interruption keywords during early cooldown
-        const isInterruptionKeyword = /^(stop|cancel|wait|pause|quiet|shut up|hold on)$/i.test(text.trim());
+        const isInterruptionKeyword = /^(stop|cancel|wait|pause|quiet|shut up|hold on)$/i.test(trimmed);
         if (!isInterruptionKeyword) {
           return false;
         }
@@ -101,7 +107,6 @@ export class InterruptionController {
 
     // Guard 2: Echo detection — if the detected speech matches what the assistant
     // is currently saying, treat it as speaker bleed rather than a real barge-in.
-    const trimmed = text.trim();
     if (trimmed && currentAssistantResponse) {
       if (this.isLikelyEcho(trimmed, currentAssistantResponse)) {
         return false;

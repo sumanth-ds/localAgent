@@ -462,8 +462,8 @@ export class IntentRouter {
           'Messages · Send SMS',
           contact ? `To: ${contact}` : undefined,
           { contact, phone: contact, message },
-          'high',
-          true,
+          useSettingsStore.getState().appPermissions?.sms === 'CONFIRM' ? 'high' : 'low',
+          useSettingsStore.getState().appPermissions?.sms === 'CONFIRM',
           `Send SMS to ${contact || 'contact'}?`
         ),
       };

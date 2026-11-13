@@ -19,7 +19,7 @@ import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
 import { DeterministicActionParser } from '../agent/DeterministicActionParser';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { cleanChatResponse } from '../ai/ChatResponse';
-import { classifyConfirmationReply } from '../security/ConfirmationPolicy';
+import { classifyConfirmationReply, shouldRequireActionConfirmation } from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
@@ -354,7 +354,14 @@ export class AIOrchestrator {
         useAgentActionStore.getState().setActiveAction(payload);
         audit.logEvent('TOOL_EXEC', `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`);
 
-        if (payload.requiresConfirmation && !isConfirmedByUser) {
+        const appPermission = useSettingsStore.getState().appPermissions[payload.app] ?? 'CONFIRM';
+        const needsConfirmation = shouldRequireActionConfirmation(
+          payload.riskLevel,
+          payload.requiresConfirmation,
+          appPermission
+        );
+
+        if (needsConfirmation && !isConfirmedByUser) {
           useAgentActionStore.getState().setPendingAction(payload);
           const confirmMsg = payload.confirmationPrompt || `Please confirm: ${payload.title}.`;
           session.setStatus('IDLE');
@@ -765,6 +772,15 @@ export class AIOrchestrator {
         } else if (toolCall.tool === 'toggle_torch') {
           const isEnabled = result?.torchEnabled !== undefined ? result.torchEnabled : toolCall.params.enabled;
           confirmationMsg = `Flashlight is now turned ${isEnabled ? 'ON' : 'OFF'}.`;
+          try {
+            const { useDeviceToggleStore } = require('../../state/useDeviceToggleStore');
+            useDeviceToggleStore.getState().setActiveToggle({
+              id: 'torch',
+              title: 'Flashlight',
+              icon: 'zap',
+              isEnabled: Boolean(isEnabled),
+            });
+          } catch {}
         } else if (toolCall.tool === 'create_note') {
           confirmationMsg = result?.message || `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
         } else if (toolCall.tool === 'create_calendar_event') {

@@ -117,7 +117,7 @@ export class AudioPlaybackController {
     // Allow ample margin + base 2500ms buffer so normal speech is never cut off,
     // but a dropped native event will safely recover within bounded time.
     const wordCount = cleanText.split(/\s+/).length;
-    const estimatedDurationMs = Math.max(3000, (wordCount / 2.5) * 1000 * 2.0 + 2500);
+    const estimatedDurationMs = Math.max(60000, (wordCount / 1.5) * 1000 * 2.0 + 15000);
     const watchdogDuration = options.watchdogTimeoutMs || estimatedDurationMs;
 
     this.clearWatchdog();

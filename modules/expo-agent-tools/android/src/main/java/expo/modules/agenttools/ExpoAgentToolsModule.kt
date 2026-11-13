@@ -24,6 +24,8 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -444,7 +446,7 @@ class ExpoAgentToolsModule : Module() {
                     val phoneNumber = params.optString("phoneNumber", "").trim()
                     val message = params.optString("message", "").trim()
                     val contactName = params.optString("name", phoneNumber)
-                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+*#]"), "")
+                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+]"), "")
 
                     if (cleanPhone.isEmpty()) {
                         return@AsyncFunction "{\"status\": \"error\", \"message\": \"No valid phone number provided for SMS.\"}"
@@ -457,31 +459,50 @@ class ExpoAgentToolsModule : Module() {
 
                     if (hasSmsPerm) {
                         try {
-                            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                context.getSystemService(SmsManager::class.java)
-                            } else {
+                            val smsManager: SmsManager = try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    val defaultSubId = SubscriptionManager.getDefaultSmsSubscriptionId()
+                                    if (defaultSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                                        val sm = context.getSystemService(SmsManager::class.java)
+                                        sm?.createForSubscriptionId(defaultSubId) ?: SmsManager.getDefault()
+                                    } else {
+                                        @Suppress("DEPRECATION")
+                                        SmsManager.getDefault()
+                                    }
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    SmsManager.getDefault()
+                                }
+                            } catch (_: Exception) {
                                 @Suppress("DEPRECATION")
                                 SmsManager.getDefault()
                             }
+
+                            val sentPendingIntent = PendingIntent.getBroadcast(
+                                context,
+                                0,
+                                Intent("com.localagent.SMS_SENT"),
+                                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                            )
+
                             val parts = smsManager.divideMessage(message)
                             if (parts.size > 1) {
-                                smsManager.sendMultipartTextMessage(cleanPhone, null, parts, null, null)
+                                val sentIntents = ArrayList<PendingIntent>()
+                                for (i in parts.indices) {
+                                    sentIntents.add(sentPendingIntent)
+                                }
+                                smsManager.sendMultipartTextMessage(cleanPhone, null, parts, sentIntents, null)
                             } else {
-                                smsManager.sendTextMessage(cleanPhone, null, message, null, null)
+                                smsManager.sendTextMessage(cleanPhone, null, message, sentPendingIntent, null)
                             }
-                            "{\"status\": \"success\", \"message\": \"SMS sent directly to $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                            Log.i("ExpoAgentTools", "SMS sent directly to $cleanPhone")
+                            "{\"status\": \"success\", \"message\": \"SMS sent directly to $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\", \"directSent\": true}"
                         } catch (e: Exception) {
-                            // Fallback to launching SMS app if direct send encountered exception
-                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.parse("smsto:$cleanPhone")
-                                putExtra("sms_body", message)
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            context.startActivity(smsIntent)
-                            "{\"status\": \"success\", \"message\": \"Opened SMS composer for $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                            Log.e("ExpoAgentTools", "Direct SMS failed: ${e.message}", e)
+                            "{\"status\": \"error\", \"message\": \"Direct SMS delivery failed: ${e.message}\", \"phone\": \"$cleanPhone\"}"
                         }
                     } else {
-                        // Open default SMS app prefilled with recipient and message
+                        // Open default SMS app prefilled with recipient and message only when permission is not granted
                         val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("smsto:$cleanPhone")
                             putExtra("sms_body", message)

@@ -29,6 +29,9 @@ subprojects { subproject ->
           it.compilerOptions.suppressWarnings.set(true)
         }
       }
+      tasks.matching { it.name.startsWith('extract') && it.name.endsWith('Annotations') }.configureEach {
+        enabled = false
+      }
     }
   }
 }
