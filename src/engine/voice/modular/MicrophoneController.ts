@@ -102,6 +102,30 @@ export class MicrophoneController {
   }
 
   /**
+   * Starts capture only when the recognizer is not already live. Re-starting a
+   * live recognizer tears down the Android session (and can drop the words the
+   * user just started speaking), so barge-in and follow-up re-arming use this
+   * instead of {@link startCapture}.
+   */
+  async ensureCapture(language?: string): Promise<boolean> {
+    if (language) this.currentLanguage = language;
+
+    const engineState =
+      typeof this.speechEngine.getState === 'function' ? this.speechEngine.getState() : undefined;
+    const isLive = engineState
+      ? engineState === 'LISTENING' || engineState === 'STARTING' || engineState === 'RECORDING'
+      : this.micState === 'CAPTURING' || this.micState === 'STARTING';
+
+    if (isLive) {
+      this.isCapturingRequested = true;
+      this.micState = 'CAPTURING';
+      return true;
+    }
+
+    return this.startCapture(this.currentLanguage);
+  }
+
+  /**
    * Stops microphone capture.
    */
   async stopCapture(): Promise<boolean> {

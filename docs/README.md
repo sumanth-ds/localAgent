@@ -148,6 +148,7 @@ Every document adheres to a standardized **Document Control Header** containing 
 | `DOC-NAT-004` | Background Execution Architecture | [04_background_execution_architecture.md](05_android_native/04_background_execution_architecture.md) | Approved | 1.0.0 |
 | `DOC-NAT-005` | Device Capability Detection | [05_device_capability_detection.md](05_android_native/05_device_capability_detection.md) | Approved | 1.0.0 |
 | `DOC-NAT-006` | Android Tool Integration | [06_android_tool_integration.md](05_android_native/06_android_tool_integration.md) | Approved | 1.0.0 |
+| `DOC-NAT-007` | In-App Update & Release APK Delivery | [07_app_update_and_apk_delivery.md](05_android_native/07_app_update_and_apk_delivery.md) | Approved | 1.0.0 |
 
 ---
 

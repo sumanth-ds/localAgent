@@ -11,6 +11,7 @@ import { AppLockSettingsScreen } from './settings/AppLockSettingsScreen';
 import { AppPermissionsSettingsScreen } from './settings/AppPermissionsSettingsScreen';
 import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
+import { AppUpdateScreen } from './settings/AppUpdateScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
 import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
 import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
@@ -130,7 +131,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           />
         );
       case 'about':
-        return <AboutSettingsScreen onBack={handleBack} />;
+        return (
+          <AboutSettingsScreen
+            onBack={handleBack}
+            onOpenAppUpdate={() => pushCategory('app-update')}
+          />
+        );
+      case 'app-update':
+        return <AppUpdateScreen onBack={handleBack} />;
       case 'memory':
         return <MemorySettingsScreen onBack={handleBack} />;
       default:

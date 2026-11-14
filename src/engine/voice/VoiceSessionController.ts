@@ -98,6 +98,9 @@ export class VoiceSessionController {
   private attentionTimer?: ReturnType<typeof setTimeout>;
   private endpointingTimer?: ReturnType<typeof setTimeout>;
   private inactivityTimer?: ReturnType<typeof setTimeout>;
+  private playbackWatchdog?: ReturnType<typeof setTimeout>;
+  /** In-flight barge-in transition. A final result must wait for it so it is not aborted by its own interruption. */
+  private interruptionTask: Promise<void> | null = null;
   private lastTranscriptLength = 0;
   private lastFinalTranscript = '';
   private lastFinalAt = 0;
@@ -316,6 +319,76 @@ export class VoiceSessionController {
     }
   }
 
+  private clearPlaybackWatchdog(): void {
+    if (this.playbackWatchdog) {
+      clearTimeout(this.playbackWatchdog);
+      this.playbackWatchdog = undefined;
+    }
+  }
+
+  /**
+   * Safety net for sentence-streaming playback. If the native TTS driver drops
+   * its completion event the session must still leave `speaking` instead of
+   * looking like it is talking forever.
+   */
+  private armPlaybackWatchdog(responseId: string, text: string): void {
+    this.clearPlaybackWatchdog();
+    const wordCount = text.split(/\s+/).filter(Boolean).length;
+    const estimatedMs = Math.max(60000, (wordCount / 1.2) * 1000 + 15000);
+    this.playbackWatchdog = setTimeout(() => {
+      this.playbackWatchdog = undefined;
+      if (this.state.status === 'speaking' && this.state.requestId === responseId) {
+        console.warn(
+          `[VoiceSessionController] Playback watchdog fired for ${responseId}; recovering to listening.`
+        );
+        this.cancelStreamingPlayback();
+        this.handlePlaybackFinished(responseId);
+      }
+    }, estimatedMs);
+  }
+
+  private cancelStreamingPlayback(): void {
+    try {
+      this.tts.cancelStreamingSpeech?.();
+    } catch {}
+  }
+
+  /**
+   * Splits an assistant response into speakable sentences so playback (and the
+   * on-screen transcription) advances sentence by sentence instead of dumping
+   * the whole answer at once.
+   */
+  private splitIntoSentences(text: string): string[] {
+    const normalized = text.replace(/\s+/g, ' ').trim();
+    if (!normalized) return [];
+
+    const parts = normalized.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [normalized];
+    const sentences: string[] = [];
+
+    for (const part of parts) {
+      const sentence = part.trim();
+      if (!sentence) continue;
+      if (sentence.length <= 220) {
+        sentences.push(sentence);
+        continue;
+      }
+      // Long run-on: break at natural clause boundaries so audio starts sooner.
+      const clauses = sentence.match(/[^,;:]+[,;:]*/g) ?? [sentence];
+      let chunk = '';
+      for (const clause of clauses) {
+        if (chunk && (chunk + clause).length > 180) {
+          sentences.push(chunk.trim());
+          chunk = clause;
+        } else {
+          chunk += clause;
+        }
+      }
+      if (chunk.trim()) sentences.push(chunk.trim());
+    }
+
+    return sentences.length > 0 ? sentences : [normalized];
+  }
+
   /**
    * Guards an open microphone turn from staying live forever when the user
    * walks away. Any real speech resets this window.
@@ -380,6 +453,8 @@ export class VoiceSessionController {
     this.clearAttentionTimer();
     this.clearEndpointingTimer();
     this.clearInactivityTimer();
+    this.clearPlaybackWatchdog();
+    this.cancelStreamingPlayback();
     this.continuousMode = continuous;
     this.abortActiveRequest();
     this.lastTranscriptLength = 0;
@@ -437,7 +512,7 @@ export class VoiceSessionController {
       status === 'follow_up' ||
       status === 'interrupted'
     ) {
-      const ok = await this.microphoneController.startCapture(this.currentLanguage);
+      const ok = await this.microphoneController.ensureCapture(this.currentLanguage);
       if (ok) {
         // 'interrupted' is a transient barge-in state; complete the transition
         // so subsequent final transcripts are accepted by the reducer.
@@ -501,6 +576,8 @@ export class VoiceSessionController {
     this.clearAttentionTimer();
     this.clearEndpointingTimer();
     this.clearInactivityTimer();
+    this.clearPlaybackWatchdog();
+    this.cancelStreamingPlayback();
     this.abortActiveRequest();
     await Promise.all([
       this.microphoneController.stopCapture().catch(() => {}),
@@ -527,12 +604,15 @@ export class VoiceSessionController {
     if (this.state.status === 'speaking' || this.state.status === 'thinking') {
       if (!trimmed) return;
       // A trailing partial from the utterance we just finalized is not a new turn.
-      if (
-        this.state.status === 'thinking' &&
-        this.lastFinalTranscript &&
-        trimmed.toLowerCase() === this.lastFinalTranscript.toLowerCase()
-      ) {
-        return;
+      if (this.state.status === 'thinking' && this.lastFinalTranscript) {
+        const lowerTrimmed = trimmed.toLowerCase();
+        const lowerLast = this.lastFinalTranscript.toLowerCase();
+        if (
+          lowerTrimmed === lowerLast ||
+          (lowerTrimmed.length >= 3 && lowerLast.startsWith(lowerTrimmed))
+        ) {
+          return;
+        }
       }
       this.clearFollowUpTimer();
       const currentAssistantText = 'responseText' in this.state ? (this.state as any).responseText : undefined;
@@ -619,6 +699,44 @@ export class VoiceSessionController {
     text: string,
     processUtteranceHandler?: UtteranceProcessor
   ): Promise<void> {
+    const trimmedInput = text.trim();
+
+    // Barge-in path: a final result can arrive while the assistant is still
+    // thinking or speaking (the mic stays live during playback). Treat a
+    // non-echo final exactly like a new user turn: stop the audio, cancel the
+    // stale response, and continue with this transcript.
+    if (this.state.status === 'speaking' || this.state.status === 'thinking') {
+      if (!trimmedInput) return;
+
+      const status = this.state.status;
+      const assistantText = status === 'speaking' ? this.state.responseText : '';
+      const isDuplicateOfCurrentTurn =
+        status === 'thinking' &&
+        Boolean(this.lastFinalTranscript) &&
+        trimmedInput.toLowerCase() === this.lastFinalTranscript.toLowerCase();
+      const isEcho =
+        isDuplicateOfCurrentTurn ||
+        (status === 'speaking' && this.interruptionController.isLikelyEcho(trimmedInput, assistantText));
+
+      if (isEcho) {
+        // Speaker bleed, not a new question: keep speaking, but make sure the
+        // recognizer is still armed so a real barge-in can be heard.
+        if (status === 'speaking') {
+          void this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
+        }
+        return;
+      }
+
+      await this.interruptAssistant('user_speech', trimmedInput);
+    }
+
+    // A barge-in detected from a partial transcript may still be mid-flight
+    // when the final result lands. Wait for it so the fresh turn is not
+    // cancelled by the tail end of its own interruption.
+    if (this.state.status === 'interrupted' && this.interruptionTask) {
+      await this.interruptionTask.catch(() => {});
+    }
+
     if (
       this.state.status !== 'listening' &&
       this.state.status !== 'follow_up' &&
@@ -706,7 +824,7 @@ export class VoiceSessionController {
     if (this.state.status !== 'thinking') return;
     this.dispatch({ type: 'INTERRUPTED', reason: 'system' });
     const ok = await this.microphoneController
-      .startCapture(this.currentLanguage)
+      .ensureCapture(this.currentLanguage)
       .catch(() => false);
     if (!ok) {
       this.dispatch({ type: 'INACTIVITY_TIMEOUT' });
@@ -749,11 +867,50 @@ export class VoiceSessionController {
       return;
     }
 
-    // Temporarily pause microphone during speech playback so speaker output and
-    // outside ambient sounds do not trigger false interruptions while speaking.
-    await this.microphoneController.stopCapture().catch(() => {});
+    // Keep the microphone live during playback so the user can barge in at any
+    // word (Siri / Google Assistant behaviour). Echo detection in the
+    // interruption path filters the assistant's own voice bleeding back in.
+    await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
 
-    // Play the response using the modular AudioPlaybackController
+    // A barge-in may land while the microphone is being re-armed.
+    const armedState = this.getState();
+    if (armedState.status !== 'speaking' || armedState.requestId !== reqId) {
+      this.clearPlaybackWatchdog();
+      return;
+    }
+
+    this.armPlaybackWatchdog(reqId, cleanResponse);
+
+    const canStream =
+      typeof this.tts.beginStreamingSpeech === 'function' &&
+      typeof this.tts.enqueueStreamingSpeech === 'function' &&
+      typeof this.tts.finishStreamingSpeech === 'function';
+
+    if (canStream) {
+      try {
+        // Speak and display one sentence at a time so the transcript tracks
+        // the voice instead of revealing the whole answer at once.
+        await this.tts.beginStreamingSpeech(() => this.handlePlaybackFinished(reqId));
+        const streamingState = this.getState();
+        if (streamingState.status !== 'speaking' || streamingState.requestId !== reqId) {
+          this.clearPlaybackWatchdog();
+          this.cancelStreamingPlayback();
+          return;
+        }
+        for (const sentence of this.splitIntoSentences(cleanResponse)) {
+          this.tts.enqueueStreamingSpeech(sentence);
+        }
+        this.tts.finishStreamingSpeech();
+      } catch (err) {
+        console.warn('[VoiceSessionController] Streaming TTS failed, falling back:', err);
+        this.clearPlaybackWatchdog();
+        await this.playbackController.play(cleanResponse, { responseId: reqId });
+      }
+      return;
+    }
+
+    // Engines without streaming support still get the guaranteed-completion
+    // playback controller watchdog.
     await this.playbackController.play(cleanResponse, { responseId: reqId });
   }
 
@@ -768,7 +925,9 @@ export class VoiceSessionController {
       return;
     }
 
+    this.clearPlaybackWatchdog();
     this.clearFollowUpTimer();
+    useVoiceSessionStore.getState().setCurrentSpokenSentence('');
 
     this.dispatch({
       type: 'PLAYBACK_FINISHED',
@@ -789,13 +948,13 @@ export class VoiceSessionController {
    * conversation.
    */
   private async rearmListening(): Promise<boolean> {
-    const ok = await this.microphoneController.startCapture(this.currentLanguage).catch(() => false);
+    const ok = await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
     if (!ok) {
       this.rearmAttempts += 1;
       if (this.rearmAttempts <= 1) {
         await new Promise((resolve) => setTimeout(resolve, 300));
         const retried = await this.microphoneController
-          .startCapture(this.currentLanguage)
+          .ensureCapture(this.currentLanguage)
           .catch(() => false);
         if (retried) {
           this.rearmAttempts = 0;
@@ -846,8 +1005,24 @@ export class VoiceSessionController {
     reason: 'user_speech' | 'user_action' | 'system' = 'user_speech',
     initialTranscript = ''
   ): Promise<void> {
+    const task = this.runInterruption(reason, initialTranscript);
+    this.interruptionTask = task;
+    try {
+      await task;
+    } finally {
+      if (this.interruptionTask === task) {
+        this.interruptionTask = null;
+      }
+    }
+  }
+
+  private async runInterruption(
+    reason: 'user_speech' | 'user_action' | 'system',
+    initialTranscript: string
+  ): Promise<void> {
     this.clearFollowUpTimer();
     this.clearEndpointingTimer();
+    this.clearPlaybackWatchdog();
     if (this.state.status !== 'speaking' && this.state.status !== 'thinking') {
       return;
     }
@@ -864,18 +1039,32 @@ export class VoiceSessionController {
       reason,
     });
 
+    // Sentence-streaming playback bypasses AudioPlaybackController, so the
+    // queue must be cancelled explicitly before the interruption sequence.
+    this.cancelStreamingPlayback();
+
     // 1. Delegate barge-in audio stopping and response cancellation to modular controllers
     await this.interruptionController.triggerBargeIn(previousStatus, reason);
     this.abortActiveRequest();
+    await this.tts.stop().catch(() => {});
 
     // 2. Re-arm or keep microphone capture running for user input
-    await this.microphoneController.startCapture(this.currentLanguage).catch(() => false);
+    await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
 
-    // 3. Complete transition from 'interrupted' to 'listening'
-    this.dispatch({ type: 'MICROPHONE_READY' });
-
-    // 4. Preserve any speech captured during the barge-in trigger for the new turn
-    if (initialTranscript) {
+    // 3. Complete transition from 'interrupted' to 'listening'. Newer partials
+    // may already have arrived while the mic was re-arming; never overwrite
+    // their longer transcript with the stale barge-in fragment.
+    const afterCapture = this.getState();
+    if (afterCapture.status === 'interrupted') {
+      this.dispatch({ type: 'MICROPHONE_READY' });
+      if (initialTranscript) {
+        this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: initialTranscript });
+      }
+    } else if (
+      initialTranscript &&
+      afterCapture.status === 'listening' &&
+      !afterCapture.transcript
+    ) {
       this.dispatch({ type: 'PARTIAL_TRANSCRIPT', text: initialTranscript });
     }
 
@@ -906,7 +1095,7 @@ export class VoiceSessionController {
 
     const currentState = this.getState();
     if (recoverable && currentState.status === 'listening') {
-      await this.microphoneController.startCapture(this.currentLanguage).catch(() => false);
+      await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
       this.armInactivityTimer(LISTENING_INACTIVITY_TIMEOUT_MS);
     }
   }

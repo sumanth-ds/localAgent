@@ -30,6 +30,7 @@ export type SettingsCategoryKey =
   | 'app-permissions'
   | 'storage'
   | 'about'
+  | 'app-update'
   | 'memory'
   | 'audit-log'
   | 'debug-tools'
@@ -152,6 +153,12 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           title: 'About Device & App',
           description: 'Version, hardware specs & offline verification',
         },
+        {
+          key: 'app-update',
+          icon: 'download',
+          title: 'App Updates',
+          description: 'Download the latest signed release APK',
+        },
       ],
     },
   ];
@@ -179,10 +186,11 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section: Minimalist Orb + Title */}
+        {/* Hero Section: Blended Orb + Title (matches reference image style) */}
         <View style={styles.heroSection}>
           <View style={styles.orbContainer}>
-            <KVoiceOrb size={84} isStatic={true} />
+            {/* isStatic=false so orbital ring, aura glow, and waveform bars are visible */}
+            <KVoiceOrb size={96} isStatic={false} state="idle" />
           </View>
 
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
@@ -234,9 +242,12 @@ const styles = StyleSheet.create({
     paddingBottom: DesignTokens.spacing.lg,
   },
   orbContainer: {
-    marginVertical: DesignTokens.spacing.xs,
+    marginVertical: DesignTokens.spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
+    // Extra width/height to accommodate orbital ring + flanking waveform bars
+    minWidth: 240,
+    minHeight: 160,
   },
   heroTitle: {
     ...SettingsTypography.screenTitle,

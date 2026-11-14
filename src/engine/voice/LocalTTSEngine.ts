@@ -71,13 +71,22 @@ export class LocalTTSEngine {
         this.streamActive = false;
         this.pumpStreamingSpeech();
       });
-      void this.speechEngine.speak(next, this.speechRate, 1.0).then((started) => {
-        if (!started) {
+      void this.speechEngine
+        .speak(next, this.speechRate, 1.0)
+        .then((started) => {
+          if (!started) {
+            unsubscribe();
+            this.streamActive = false;
+            this.pumpStreamingSpeech();
+          }
+        })
+        .catch((err) => {
+          // A rejected native speak() must never wedge the queue in streamActive.
+          console.warn('[LocalTTSEngine] Streaming speak failed:', err);
           unsubscribe();
           this.streamActive = false;
           this.pumpStreamingSpeech();
-        }
-      });
+        });
       return;
     }
     if (this.streamFinished) {
@@ -100,7 +109,7 @@ export class LocalTTSEngine {
     useVoiceSessionStore.getState().setCurrentSpokenSentence(text);
     let unsubscribe: (() => void) | undefined;
     let finished = false;
-    let fallbackTimer: NodeJS.Timeout | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = () => {
       if (finished) return;

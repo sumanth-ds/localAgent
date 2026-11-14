@@ -21,7 +21,45 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useTheme } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
 
+// ─── Blended Waveform Bar (gradient glow that blends with the light UI) ───────
+interface WaveBarProps {
+  animValue: Animated.Value;
+  baseHeight: number;
+  mirror?: boolean;
+}
+const WaveBarBlended: React.FC<WaveBarProps> = ({ animValue, baseHeight, mirror = false }) => {
+  const h = Animated.multiply(animValue, baseHeight);
+  return (
+    <Animated.View
+      style={{
+        height: h,
+        width: 4,
+        borderRadius: 3,
+        // Gradient effect using shadow glow on Android / shadow on iOS
+        backgroundColor: '#38BDF8',
+        marginHorizontal: 2,
+        opacity: 0.85,
+        ...Platform.select({
+          ios: {
+            shadowColor: '#38BDF8',
+            shadowOffset: { width: 0, height: 0 },
+            shadowOpacity: 0.9,
+            shadowRadius: 4,
+          },
+          android: {
+            elevation: 3,
+          },
+        }),
+      }}
+    />
+  );
+};
+
 const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
+
+// Waveform bar heights for the blended static bars shown in all states
+// Heights follow the image: short–medium–tall–medium on each side
+const IDLE_BAR_HEIGHTS = [0.35, 0.60, 0.90, 0.60]; // left & right symmetric
 
 export type KAssistantState =
   | 'idle'
@@ -52,6 +90,9 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   const breathAnim = useRef(new Animated.Value(1)).current;
   const audioScale = useRef(new Animated.Value(1)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
+
+  // Always-spinning orbital (blended style from reference image)
+  const orbitalAnim = useRef(new Animated.Value(0)).current;
 
   // Listening Expanding Rings (Concentric circles)
   const ring1 = useRef(new Animated.Value(0)).current;
@@ -91,6 +132,25 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
       breathAnim.setValue(1);
     };
   }, [breathAnim, isStatic]);
+
+  // ─── 1b. Always-On Orbital Spin (matches reference image style) ───────────
+  useEffect(() => {
+    if (isStatic) return;
+
+    const orbLoop = Animated.loop(
+      Animated.timing(orbitalAnim, {
+        toValue: 1,
+        duration: state === 'processing' ? 1200 : 4000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    orbLoop.start();
+
+    return () => {
+      orbLoop.stop();
+    };
+  }, [orbitalAnim, isStatic, state]);
 
   // ─── 2. Listening Expanding Rings ─────────────────────────────────────────
   useEffect(() => {
@@ -222,7 +282,13 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     }
   }, [audioLevel, state, audioScale, isStatic]);
 
-  // Orbital rotation interpolation
+  // Orbital rotation interpolation (always-on orbital from reference image)
+  const orbitalSpin = orbitalAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  // Legacy processing spin (kept for compatibility)
   const spinInterpolation = rotateAnim.interpolate({
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
@@ -300,33 +366,101 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     );
   };
 
-  // Waveform Bar heights (flanking speaking bars)
+  // Waveform Bar heights (flanking speaking bars - animated)
   const leftBars = [0, 1, 2, 3];
   const rightBars = [4, 5, 6, 7];
   const baseBarHeight = size * 0.45;
 
+  // Static idle bar heights (from reference image: short-mid-tall-mid)
+  const idleBarScale = [0.35, 0.60, 0.90, 0.60];
+
   return (
-    <View style={[styles.root, { width: size * 1.8, height: size * 1.5 }]}>
-      {/* ── 1. Speaking State: Left Flanking Audio Waveform Bars ── */}
-      {!isStatic && state === 'speaking' && (
-        <View style={[styles.flankingWaveform, { right: size * 0.9 + 10 }]}>
-          {leftBars.map((idx) => {
-            const h = Animated.multiply(waveBars[idx], baseBarHeight);
-            return (
-              <Animated.View
-                key={idx}
+    <View style={[styles.root, { width: size * 2.0, height: size * 1.6 }]}>
+
+      {/* ── BACKGROUND AURA: Soft radial glow blending with light UI ── */}
+      <View
+        style={[
+          styles.centerAbsolute,
+          {
+            width: size * 2.0,
+            height: size * 2.0,
+            borderRadius: size,
+            backgroundColor: 'transparent',
+            // On iOS use shadow for glow; on Android it won't show (acceptable)
+            ...Platform.select({
+              ios: {
+                shadowColor: '#38BDF8',
+                shadowOffset: { width: 0, height: 0 },
+                shadowOpacity: halo.opacity * 0.4,
+                shadowRadius: size * 0.6,
+              },
+            }),
+          },
+        ]}
+        pointerEvents="none"
+      />
+
+      {/* ── CONCENTRIC BACKGROUND RINGS (always visible, blends with UI) ── */}
+      <View style={styles.centerAbsolute} pointerEvents="none">
+        {[1.55, 1.30, 1.10].map((scale, i) => (
+          <View
+            key={`static-ring-${i}`}
+            style={{
+              position: 'absolute',
+              width: size * scale,
+              height: size * scale,
+              borderRadius: (size * scale) / 2,
+              borderWidth: 1,
+              borderColor: '#38BDF8',
+              opacity: 0.08 + i * 0.04,
+            }}
+          />
+        ))}
+      </View>
+
+      {/* ── 1. Speaking/Listening State: Left Flanking Audio Waveform Bars ── */}
+      <View
+        style={[
+          styles.flankingWaveform,
+          { right: size * 1.0 + 6 },
+        ]}
+      >
+        {(!isStatic && (state === 'speaking' || state === 'listening'))
+          ? leftBars.map((idx) => {
+              const h = Animated.multiply(waveBars[idx], baseBarHeight);
+              return (
+                <Animated.View
+                  key={idx}
+                  style={[
+                    styles.waveformBar,
+                    {
+                      height: h,
+                      backgroundColor: '#38BDF8',
+                      shadowColor: '#38BDF8',
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.8,
+                      shadowRadius: 4,
+                    },
+                  ]}
+                />
+              );
+            })
+          : idleBarScale.map((scale, idx) => (
+              // Static blended bars always visible (matches reference image)
+              <View
+                key={`idle-left-${idx}`}
                 style={[
                   styles.waveformBar,
                   {
-                    height: h,
-                    backgroundColor: '#1D66F5',
+                    height: baseBarHeight * scale,
+                    backgroundColor: '#60A5FA',
+                    opacity: 0.5 + scale * 0.2,
                   },
                 ]}
               />
-            );
-          })}
-        </View>
-      )}
+            ))
+        }
+      </View>
 
       {/* ── 2. Listening State: Concentric Radiating Rings ── */}
       {!isStatic && state === 'listening' && (
@@ -337,41 +471,58 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         </View>
       )}
 
-      {/* ── 3. Processing State: Rotating Orbital Arc / Light Sweep ── */}
-      {!isStatic && state === 'processing' && (
+      {/* ── 3. Always-On Orbital Ring (blended, matches reference image) ── */}
+      {!isStatic && (
         <Animated.View
           style={[
             styles.centerAbsolute,
             {
-              transform: [{ rotate: spinInterpolation }],
+              transform: [{ rotate: orbitalSpin }],
             },
           ]}
           pointerEvents="none"
         >
-          <Svg width={size * 1.35} height={size * 1.35} viewBox="0 0 140 140">
+          <Svg width={size * 1.45} height={size * 1.45} viewBox="0 0 160 160">
             <Defs>
-              <LinearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#38BDF8" stopOpacity="1" />
-                <Stop offset="60%" stopColor="#2563EB" stopOpacity="0.4" />
+              {/* Bright glowing arc — cyan/white like the reference */}
+              <LinearGradient id="orbitalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+                <Stop offset="25%" stopColor="#38BDF8" stopOpacity="0.85" />
+                <Stop offset="55%" stopColor="#2563EB" stopOpacity="0.4" />
                 <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
               </LinearGradient>
             </Defs>
-            {/* Primary rotating progress arc */}
+            {/* Main glowing orbital arc */}
             <Path
-              d="M 70 8 A 62 62 0 0 1 132 70"
-              stroke="url(#sweepGrad)"
-              strokeWidth="3.5"
+              d="M 80 10 A 70 30 0 0 1 150 80"
+              stroke="url(#orbitalGrad)"
+              strokeWidth={state === 'processing' ? 3.5 : 2.5}
               strokeLinecap="round"
               fill="none"
             />
-            {/* Counter minor arc */}
+            {/* Counter accent arc (subtle, bottom-left) */}
             <Path
-              d="M 70 132 A 62 62 0 0 1 20 95"
+              d="M 80 150 A 70 30 0 0 1 20 90"
               stroke="#60A5FA"
-              strokeWidth="2.5"
+              strokeWidth="1.5"
               strokeLinecap="round"
-              strokeOpacity="0.75"
+              strokeOpacity="0.4"
               fill="none"
+            />
+            {/* Satellite dot at the leading tip of the orbital (top-right) */}
+            <Circle
+              cx="148"
+              cy="82"
+              r="5"
+              fill="#38BDF8"
+              fillOpacity="0.95"
+            />
+            <Circle
+              cx="148"
+              cy="82"
+              r="8"
+              fill="#38BDF8"
+              fillOpacity="0.25"
             />
           </Svg>
         </Animated.View>
@@ -514,26 +665,49 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         )}
       </Animated.View>
 
-      {/* ── 7. Speaking State: Right Flanking Audio Waveform Bars ── */}
-      {!isStatic && state === 'speaking' && (
-        <View style={[styles.flankingWaveform, { left: size * 0.9 + 10 }]}>
-          {rightBars.map((idx) => {
-            const h = Animated.multiply(waveBars[idx], baseBarHeight);
-            return (
-              <Animated.View
-                key={idx}
+      {/* ── 7. Speaking/Listening State: Right Flanking Audio Waveform Bars ── */}
+      <View
+        style={[
+          styles.flankingWaveform,
+          { left: size * 1.0 + 6 },
+        ]}
+      >
+        {(!isStatic && (state === 'speaking' || state === 'listening'))
+          ? rightBars.map((idx) => {
+              const h = Animated.multiply(waveBars[idx], baseBarHeight);
+              return (
+                <Animated.View
+                  key={idx}
+                  style={[
+                    styles.waveformBar,
+                    {
+                      height: h,
+                      backgroundColor: '#38BDF8',
+                      shadowColor: '#38BDF8',
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.8,
+                      shadowRadius: 4,
+                    },
+                  ]}
+                />
+              );
+            })
+          : idleBarScale.map((scale, idx) => (
+              // Static blended bars always visible (matches reference image)
+              <View
+                key={`idle-right-${idx}`}
                 style={[
                   styles.waveformBar,
                   {
-                    height: h,
-                    backgroundColor: '#1D66F5',
+                    height: baseBarHeight * scale,
+                    backgroundColor: '#60A5FA',
+                    opacity: 0.5 + scale * 0.2,
                   },
                 ]}
               />
-            );
-          })}
-        </View>
-      )}
+            ))
+        }
+      </View>
     </View>
   );
 };
@@ -555,11 +729,11 @@ const styles = StyleSheet.create({
       ios: {
         shadowColor: '#2563EB',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.35,
-        shadowRadius: 14,
+        shadowOpacity: 0.4,
+        shadowRadius: 18,
       },
       android: {
-        elevation: 6,
+        elevation: 8,
       },
     }),
   },
@@ -599,11 +773,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3.5,
+    gap: 3,
   },
   waveformBar: {
-    width: 3.5,
-    borderRadius: 2,
+    width: 4,
+    borderRadius: 3,
     minHeight: 4,
   },
 });

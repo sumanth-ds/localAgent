@@ -59,6 +59,7 @@ import {
   Paperclip,
   ChevronRight,
   Maximize2,
+  Download,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -128,7 +129,8 @@ export type IconName =
   | 'paperclip'
   | 'chevron-right'
   | 'maximize'
-  | 'maximize-2';
+  | 'maximize-2'
+  | 'download';
 
 interface AppIconProps {
   name: IconName;
@@ -273,6 +275,8 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'maximize':
     case 'maximize-2':
       return <Maximize2 size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'download':
+      return <Download size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

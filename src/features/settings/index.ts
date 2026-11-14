@@ -1,6 +1,7 @@
 export * from './hooks/useLLMModelManagement';
 export * from './hooks/useHardwareBackends';
 export * from './hooks/useAboutSettings';
+export * from './hooks/useAppUpdate';
 export * from '../../presentation/screens/SettingsScreen';
 export * from '../../presentation/screens/settings/LLMModelSettingsScreen';
 export * from '../../presentation/screens/settings/BackendDownloadScreen';
@@ -11,6 +12,7 @@ export * from '../../presentation/screens/settings/AppLockSettingsScreen';
 export * from '../../presentation/screens/settings/AppPermissionsSettingsScreen';
 export * from '../../presentation/screens/settings/GeneralSettingsScreen';
 export * from '../../presentation/screens/settings/AboutSettingsScreen';
+export * from '../../presentation/screens/settings/AppUpdateScreen';
 export * from '../../presentation/screens/settings/StorageSettingsScreen';
 export * from '../../presentation/screens/settings/AuditLogSettingsScreen';
 export * from '../../presentation/screens/settings/ToolDiagnosticsScreen';

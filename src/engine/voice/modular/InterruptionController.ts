@@ -165,18 +165,53 @@ export class InterruptionController {
     });
   }
 
-  private isLikelyEcho(userSpeech: string, assistantSpeech: string): boolean {
-    const normalize = (val: string) => val.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  /**
+   * Returns true when recognized speech is probably the assistant's own TTS
+   * output bleeding back into the microphone. Used both by the barge-in guard
+   * and by final-transcript routing while the assistant is speaking.
+   */
+  isLikelyEcho(userSpeech: string, assistantSpeech?: string): boolean {
+    const normalize = (val: string) => val.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
     const u = normalize(userSpeech);
-    const a = normalize(assistantSpeech);
+    const a = normalize(assistantSpeech || '');
 
-    if (!u || !a) return false;
+    if (!u) return true;
+    if (!a) return false;
 
-    // Direct containment check
-    if (a.includes(u) && u.length > 5) {
+    // Explicit interruptions always win, even if the words appear in the answer.
+    const interruptionWords = [
+      'stop', 'cancel', 'pause', 'quiet', 'shut up', 'silence', 'wait',
+      'enough', 'halt', 'nevermind', 'never mind', 'no', 'exit', 'close',
+    ];
+    if (interruptionWords.some((word) => u === word || u.startsWith(`${word} `))) {
+      return false;
+    }
+
+    // Direct containment is the strongest echo signal: the recognizer heard a
+    // verbatim slice of what the speaker is currently saying.
+    if (u.length > 4 && (a.includes(u) || (u.length > 8 && u.includes(a)))) {
       return true;
     }
 
-    return false;
+    // Fresh questions are user intent, not speaker bleed.
+    const queryStarters = [
+      'what', 'why', 'how', 'who', 'when', 'where', 'which', 'whose', 'can',
+      'could', 'would', 'will', 'should', 'is', 'are', 'do', 'does', 'did',
+      'tell', 'show', 'open', 'check', 'please', 'help', 'search', 'play',
+      'call', 'set', 'add', 'remind', 'send', 'give', 'find', 'make',
+    ];
+    if (queryStarters.some((word) => u === word || u.startsWith(`${word} `))) {
+      return false;
+    }
+
+    // Fuzzy token overlap catches recognizer variations of the spoken answer.
+    const userWords = u.split(' ').filter(Boolean);
+    const assistantWords = new Set(a.split(' ').filter(Boolean));
+    if (userWords.length === 0) return true;
+    const overlap = userWords.filter((word) => assistantWords.has(word)).length / userWords.length;
+    if (userWords.length >= 3 && overlap >= 0.7) return true;
+
+    // Multi-word fragments that only match the start of the assistant response.
+    return userWords.length >= 2 && userWords.length <= 4 && overlap === 1 && u.length > 3;
   }
 }

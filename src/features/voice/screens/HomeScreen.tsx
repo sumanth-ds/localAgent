@@ -65,14 +65,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const isError = voiceState.status === 'error';
   const isActive = isListening || isSpeaking || isThinking;
 
-  // Resolve spoken sentence for TTS card
+  // Resolve the sentence currently being spoken. Streaming TTS publishes one
+  // sentence at a time through `currentSpokenSentence`; if playback has not
+  // started yet, fall back to the first sentence of the full answer so the
+  // whole response is never revealed at once.
   const getActiveSpokenSentence = (): string => {
     if (currentSpokenSentence && currentSpokenSentence.trim().length > 0) {
       return currentSpokenSentence.trim();
     }
     if (isSpeaking && voiceState.responseText) {
-      const firstSentence = voiceState.responseText.split(/(?<=[.?!])\s+/)[0];
-      return firstSentence || voiceState.responseText;
+      const firstSentence = voiceState.responseText.trim().split(/(?<=[.?!])\s+/)[0];
+      return (firstSentence || voiceState.responseText).trim();
     }
     return '';
   };
@@ -186,23 +189,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         </View>
 
-        {/* User transcript pill — fades in below orb while listening / thinking */}
+        {/* User transcript — plain, centered text that blends into the orb
+            area instead of a floating card. */}
         <Animated.View style={[styles.transcriptPillWrap, { opacity: transcriptOpacity }]}>
           {Boolean(userTranscript) && (
-            <View
-              style={[
-                styles.transcriptPill,
-                {
-                  backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-                  borderColor: theme.border,
-                  shadowColor: theme.shadowColor,
-                },
-              ]}
+            <Text
+              style={[styles.transcriptPillText, { color: theme.textSecondary }]}
+              numberOfLines={2}
             >
-              <Text style={[styles.transcriptPillText, { color: theme.textPrimary }]} numberOfLines={2}>
-                {userTranscript}
-              </Text>
-            </View>
+              {userTranscript}
+            </Text>
           )}
         </Animated.View>
       </View>
@@ -340,23 +336,12 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
 
-  // Transcript pill below orb
+  // User transcript below orb
   transcriptPillWrap: {
-    marginTop: 10,
+    marginTop: 14,
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 32,
     width: '100%',
-  },
-  transcriptPill: {
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    maxWidth: 340,
-    borderWidth: 1,
-    elevation: 3,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
   },
   transcriptPillText: {
     fontFamily: FontFamily.sans,
@@ -365,6 +350,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: LineHeights.base,
     letterSpacing: 0.1,
+    opacity: 0.9,
   },
 
   // Center region (TTS card overlay)

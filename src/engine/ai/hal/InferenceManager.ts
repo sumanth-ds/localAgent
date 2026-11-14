@@ -200,9 +200,9 @@ export class InferenceManager {
         this.activeBackend = null;
       }
       // Force native garbage collection in JS engine to prevent memory fragmentation
-      if (typeof global !== 'undefined' && typeof (global as any).gc === 'function') {
+      if (typeof globalThis !== 'undefined' && typeof (globalThis as any).gc === 'function') {
         try {
-          (global as any).gc();
+          (globalThis as any).gc();
         } catch {}
       }
       return true;

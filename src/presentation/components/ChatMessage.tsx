@@ -36,7 +36,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
         <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
           {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
             <View style={styles.assistantMetaRow}>
-              <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
+              <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="brain" size={13} color={theme.accentPrimary} /></View>
               <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
               {message.inferenceBackend ? (
                 <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>

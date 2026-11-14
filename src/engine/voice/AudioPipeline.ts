@@ -2,7 +2,7 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 
 export class AudioPipeline {
   private isCapturing = false;
-  private simulatedInterval: NodeJS.Timeout | null = null;
+  private simulatedInterval: ReturnType<typeof setInterval> | null = null;
 
   async startCapture(): Promise<boolean> {
     if (this.isCapturing) return true;

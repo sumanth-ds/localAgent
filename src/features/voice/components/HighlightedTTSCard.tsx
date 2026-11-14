@@ -1,18 +1,40 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Animated,
-} from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, Animated } from 'react-native';
 import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
 
 export interface HighlightedTTSCardProps {
+  /** The sentence currently being spoken (not the whole answer). */
   sentence: string;
   isVisible: boolean;
   onWordChange?: (word: string) => void;
 }
 
+/** Remove markdown so spoken text reads like natural prose. */
+const formatSpokenText = (value: string): string =>
+  value
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[\s>*+\-]+/gm, '')
+    .replace(/[*_~#>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Approximate how long a word takes to speak. Gives the highlight a natural,
+ * speech-like cadence instead of a mechanical fixed tick.
+ */
+const wordDurationMs = (word: string): number => {
+  const letters = word.replace(/[^A-Za-z0-9']/g, '').length;
+  return Math.min(420, Math.max(150, 70 + letters * 55));
+};
+
+/**
+ * Shows only the sentence that is currently being spoken and walks a highlight
+ * across its words. Deliberately chrome-free so it blends into the voice UI
+ * rather than looking like a floating notification card.
+ */
 export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
   sentence,
   isVisible,
@@ -20,128 +42,99 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
 }) => {
   const theme = useTheme();
   const [currentWordIndex, setCurrentWordIndex] = useState(0);
-  const cardAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.92)).current;
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const riseAnim = useRef(new Animated.Value(10)).current;
 
-  const words = sentence
-    ? sentence.trim().split(/\s+/).filter((w) => w.length > 0)
-    : [];
+  const spokenSentence = useMemo(() => formatSpokenText(sentence || ''), [sentence]);
+  const words = useMemo(
+    () => (spokenSentence ? spokenSentence.split(/\s+/).filter(Boolean) : []),
+    [spokenSentence]
+  );
 
-  // Reset word index when sentence changes
+  // Fade/slide the active sentence in and out with the voice.
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: isVisible && words.length > 0 ? 1 : 0,
+        duration: isVisible ? 200 : 160,
+        useNativeDriver: true,
+      }),
+      Animated.timing(riseAnim, {
+        toValue: isVisible && words.length > 0 ? 0 : 8,
+        duration: isVisible ? 220 : 160,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [isVisible, words.length, fadeAnim, riseAnim]);
+
+  // Word-by-word highlight ticker driven by estimated speech pacing.
   useEffect(() => {
     setCurrentWordIndex(0);
-  }, [sentence]);
-
-  // Animate card in/out
-  useEffect(() => {
-    if (isVisible) {
-      Animated.parallel([
-        Animated.spring(cardAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-          damping: 18,
-          stiffness: 180,
-          mass: 0.8,
-        }),
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-          damping: 18,
-          stiffness: 180,
-          mass: 0.8,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(cardAnim, {
-          toValue: 0,
-          duration: 220,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scaleAnim, {
-          toValue: 0.92,
-          duration: 220,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [isVisible, cardAnim, scaleAnim]);
-
-  // Word-by-word highlight ticker
-  useEffect(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-
     if (!isVisible || words.length === 0) return;
 
-    intervalRef.current = setInterval(() => {
-      setCurrentWordIndex((prev) => {
-        const next = prev + 1;
-        if (next < words.length) {
-          onWordChange?.(words[next]);
-          return next;
-        }
-        // Stop at last word
-        if (intervalRef.current) {
-          clearInterval(intervalRef.current);
-          intervalRef.current = null;
-        }
-        return prev;
-      });
-    }, 300);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let index = 0;
+
+    onWordChange?.(words[0]);
+
+    const advance = () => {
+      if (cancelled || index >= words.length - 1) return;
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        index += 1;
+        setCurrentWordIndex(index);
+        onWordChange?.(words[index]);
+        advance();
+      }, wordDurationMs(words[index]));
+    };
+
+    advance();
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      cancelled = true;
+      if (timer) clearTimeout(timer);
     };
-    // Restart ticker when sentence or visibility changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sentence, isVisible]);
+  }, [spokenSentence, isVisible]);
 
   if (words.length === 0) return null;
 
   return (
     <Animated.View
       style={[
-        styles.card,
+        styles.container,
         {
-          opacity: cardAnim,
-          transform: [{ scale: scaleAnim }],
-          backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.82)' : 'rgba(255, 255, 255, 0.92)',
-          borderColor: theme.border,
-          shadowColor: theme.shadowColor,
+          opacity: fadeAnim,
+          transform: [{ translateY: riseAnim }],
         },
       ]}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={spokenSentence}
     >
       <View style={styles.wordsRow}>
         {words.map((word, index) => {
-          const isCurrentWord = index === currentWordIndex;
-          const isPastWord = index < currentWordIndex;
+          const isCurrent = index === currentWordIndex;
+          const isSpoken = index < currentWordIndex;
           return (
-            <Animated.Text
+            <Text
               key={`${word}-${index}`}
               style={[
                 styles.word,
                 {
-                  color: isCurrentWord
-                    ? theme.textPrimary
-                    : isPastWord
+                  color: isCurrent
+                    ? theme.accentPrimary
+                    : isSpoken
                     ? theme.textSecondary
                     : theme.textMuted,
-                  fontWeight: isCurrentWord ? (FontWeights.bold as any) : (FontWeights.regular as any),
-                },
-                isCurrentWord && {
-                  transform: [{ scale: 1.05 }],
+                  opacity: isCurrent ? 1 : isSpoken ? 0.9 : 0.55,
+                  fontWeight: isCurrent
+                    ? (FontWeights.semibold as any)
+                    : (FontWeights.regular as any),
                 },
               ]}
             >
-              {word}{' '}
-            </Animated.Text>
+              {word}
+            </Text>
           );
         })}
       </View>
@@ -150,15 +143,12 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
 };
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 16,
+  container: {
+    maxWidth: 380,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     marginHorizontal: 20,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 8,
+    marginBottom: 8,
   },
   wordsRow: {
     flexDirection: 'row',
@@ -171,5 +161,6 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.lg,
     lineHeight: LineHeights.lg,
     letterSpacing: 0.2,
+    marginRight: 5,
   },
 });
