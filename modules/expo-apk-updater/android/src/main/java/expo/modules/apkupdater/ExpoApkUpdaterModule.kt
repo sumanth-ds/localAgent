@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -30,9 +31,9 @@ class ExpoApkUpdaterModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoApkUpdater")
 
-    Function("isSupported") { true }
+    AsyncFunction("isSupported") { true }
 
-    Function("enqueue") { url: String, fileName: String, title: String, description: String ->
+    AsyncFunction("enqueue") { url: String, fileName: String, title: String, description: String ->
       val safeName = sanitizeFileName(fileName)
       val downloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
       val destination = File(downloadsDir, safeName)
@@ -54,21 +55,21 @@ class ExpoApkUpdaterModule : Module() {
       }
     }
 
-    Function("query") { downloadId: Long -> query(downloadId) }
+    AsyncFunction("query") { downloadId: Long -> query(downloadId) }
 
-    Function("cancel") { downloadId: Long ->
+    AsyncFunction("cancel") { downloadId: Long ->
       downloadManager.remove(downloadId)
       true
     }
 
-    Function("install") { downloadId: Long -> install(downloadId) }
+    AsyncFunction("install") { downloadId: Long -> install(downloadId) }
 
-    Function("canInstallPackages") { canInstallPackages() }
+    AsyncFunction("canInstallPackages") { canInstallPackages() }
 
-    Function("openInstallPermissionSettings") { openInstallPermissionSettings() }
+    AsyncFunction("openInstallPermissionSettings") { openInstallPermissionSettings() }
   }
 
-  private fun query(downloadId: Long): Map<String, Any?> {
+  private fun query(downloadId: Long): Bundle {
     val cursor = downloadManager.query(DownloadManager.Query().setFilterById(downloadId))
       ?: return unknownSnapshot(downloadId)
 
@@ -83,29 +84,33 @@ class ExpoApkUpdaterModule : Module() {
       val title = if (fileNameIndex >= 0 && !it.isNull(fileNameIndex)) it.getString(fileNameIndex) else null
       val localUri = resolveLocalUri(downloadId)
 
-      return mapOf(
-        "downloadId" to downloadId,
-        "status" to mapStatus(status),
-        "bytesDownloaded" to maxOf(0L, downloaded),
-        "totalBytes" to maxOf(0L, totalRaw),
-        "reason" to if (status == DownloadManager.STATUS_FAILED && reasonIndex >= 0) mapReason(it.getInt(reasonIndex)) else null,
-        "localUri" to localUri,
-        "fileName" to title,
-        "canInstall" to canInstallPackages()
-      )
+      return Bundle().apply {
+        putDouble("downloadId", downloadId.toDouble())
+        putString("status", mapStatus(status))
+        putDouble("bytesDownloaded", maxOf(0L, downloaded).toDouble())
+        putDouble("totalBytes", maxOf(0L, totalRaw).toDouble())
+        if (status == DownloadManager.STATUS_FAILED && reasonIndex >= 0) {
+          putString("reason", mapReason(it.getInt(reasonIndex)))
+        } else {
+          putString("reason", null)
+        }
+        putString("localUri", localUri)
+        putString("fileName", title)
+        putBoolean("canInstall", canInstallPackages())
+      }
     }
   }
 
-  private fun unknownSnapshot(downloadId: Long) = mapOf(
-    "downloadId" to downloadId,
-    "status" to "unknown",
-    "bytesDownloaded" to 0L,
-    "totalBytes" to 0L,
-    "reason" to "The system download record is no longer available.",
-    "localUri" to null,
-    "fileName" to null,
-    "canInstall" to canInstallPackages()
-  )
+  private fun unknownSnapshot(downloadId: Long): Bundle = Bundle().apply {
+    putDouble("downloadId", downloadId.toDouble())
+    putString("status", "unknown")
+    putDouble("bytesDownloaded", 0.0)
+    putDouble("totalBytes", 0.0)
+    putString("reason", "The system download record is no longer available.")
+    putString("localUri", null)
+    putString("fileName", null)
+    putBoolean("canInstall", canInstallPackages())
+  }
 
   private fun install(downloadId: Long): String {
     val cursor = downloadManager.query(DownloadManager.Query().setFilterById(downloadId))

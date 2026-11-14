@@ -26,11 +26,11 @@ export type NativeApkInstallResult =
   | 'failed';
 
 export interface ExpoApkUpdaterModuleContract {
-  isSupported(): boolean;
-  enqueue(url: string, fileName: string, title: string, description: string): number;
-  query(downloadId: number): NativeApkDownloadSnapshot;
-  cancel(downloadId: number): boolean;
-  install(downloadId: number): NativeApkInstallResult;
-  canInstallPackages(): boolean;
-  openInstallPermissionSettings(): boolean;
+  isSupported(): Promise<boolean>;
+  enqueue(url: string, fileName: string, title: string, description: string): Promise<number>;
+  query(downloadId: number): Promise<NativeApkDownloadSnapshot>;
+  cancel(downloadId: number): Promise<boolean>;
+  install(downloadId: number): Promise<NativeApkInstallResult>;
+  canInstallPackages(): Promise<boolean>;
+  openInstallPermissionSettings(): Promise<boolean>;
 }

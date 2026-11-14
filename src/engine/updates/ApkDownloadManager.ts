@@ -50,11 +50,7 @@ class ApkDownloadManagerImpl {
   private lastSampleBytes = 0;
 
   isNativeSupported(): boolean {
-    try {
-      return Boolean(NativeApkUpdater?.isSupported());
-    } catch {
-      return false;
-    }
+    return Boolean(NativeApkUpdater != null);
   }
 
   async hydrate(): Promise<void> {
@@ -139,7 +135,7 @@ class ApkDownloadManagerImpl {
 
       if (this.isNativeSupported() && NativeApkUpdater) {
         try {
-          const downloadId = NativeApkUpdater.enqueue(
+          const downloadId = await NativeApkUpdater.enqueue(
             input.downloadUrl,
             fileName,
             `K Voice ${version}`,
@@ -224,7 +220,7 @@ class ApkDownloadManagerImpl {
 
     if (job.downloadId !== null && this.isNativeSupported() && NativeApkUpdater) {
       try {
-        const result = NativeApkUpdater.install(job.downloadId);
+        const result = await NativeApkUpdater.install(job.downloadId);
         if (result === 'permission_required') {
           this.patch({ needsInstallPermission: true });
         } else if (result === 'launched') {
@@ -242,7 +238,7 @@ class ApkDownloadManagerImpl {
 
   async openInstallPermissionSettings(): Promise<boolean> {
     try {
-      return Boolean(NativeApkUpdater?.openInstallPermissionSettings());
+      return Boolean(await NativeApkUpdater?.openInstallPermissionSettings());
     } catch {
       return false;
     }
@@ -269,7 +265,7 @@ class ApkDownloadManagerImpl {
     this.pollInFlight = true;
 
     try {
-      const snapshot = NativeApkUpdater.query(job.downloadId);
+      const snapshot = await NativeApkUpdater.query(job.downloadId);
       const mappedStatus = mapNativeStatus(snapshot.status);
 
       if (mappedStatus === 'completed') {
@@ -512,12 +508,12 @@ class ApkDownloadManagerImpl {
   }
 
   /** Clears the install-permission flag once Android reports it is granted. */
-  private syncInstallPermission(): void {
+  private async syncInstallPermission(): Promise<void> {
     const job = useApkUpdateStore.getState().job;
     if (!job?.needsInstallPermission || !this.isNativeSupported() || !NativeApkUpdater) return;
 
     try {
-      if (NativeApkUpdater.canInstallPackages()) {
+      if (await NativeApkUpdater.canInstallPackages()) {
         this.patch({ needsInstallPermission: false });
         void this.persistCurrent();
       }
@@ -530,7 +526,7 @@ class ApkDownloadManagerImpl {
     const job = useApkUpdateStore.getState().job;
     if (job?.downloadId !== null && job?.downloadId !== undefined && NativeApkUpdater) {
       try {
-        NativeApkUpdater.cancel(job.downloadId);
+        await NativeApkUpdater.cancel(job.downloadId);
       } catch (error) {
         console.warn('[ApkUpdater] Could not cancel the system download:', error);
       }

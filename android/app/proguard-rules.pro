@@ -37,6 +37,8 @@
 
 # Expo Modules & React Native
 -keep class expo.modules.** { *; }
+-keep class expo.modules.apkupdater.** { *; }
+-keepclassmembers class expo.modules.apkupdater.** { *; }
 -keep class com.facebook.react.** { *; }
 
 # Strip verbose and debug logging in production release builds to prevent credential and PII leaks

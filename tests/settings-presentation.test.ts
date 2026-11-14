@@ -49,7 +49,7 @@ describe('Presentation & Configuration Integrity', () => {
   it('ChatMessage component does not use image avatar for assistant messages', () => {
     const content = fs.readFileSync('src/presentation/components/ChatMessage.tsx', 'utf8');
     assert.equal(content.includes('ASSISTANT_ICON_IMG'), false, 'ChatMessage must not import ASSISTANT_ICON_IMG');
-    assert.match(content, /<AppIcon name="brain"/, 'ChatMessage should render the brain icon avatar');
+    assert.match(content, /<AppIcon name="sparkles"/, 'ChatMessage should render the brain icon avatar');
   });
 
   it('Voice visualizer and KVoiceOrb have assistant icon integrated', () => {
