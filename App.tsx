@@ -9,6 +9,8 @@ import { useLLMHealthStore } from './src/state/useLLMHealthStore';
 import { settingsHydration } from './src/state/useSettingsStore';
 import { useTheme } from './src/constants/DesignTokens';
 import { initializeNetworkActivityTracking } from './src/engine/ai/NetworkActivityTracker';
+import { downloadManager } from './src/engine/downloads/DownloadManager';
+import { modelDownloader } from './src/engine/ai/ModelDownloader';
 
 export default function App() {
   const theme = useTheme();
@@ -24,15 +26,23 @@ export default function App() {
       console.warn('[App] Network activity tracking init error:', err);
     });
 
-    // Restore the selected model first, then load it only if its file exists.
-    settingsHydration.then(() => useModelStore.getState().hydrateActiveModel()).then(async (modelId) => {
-      const model = AvailableModels.find((item) => item.id === modelId) || AvailableModels[0];
-      const ready = await useLLMHealthStore.getState().loadModel(model.name, model.id);
-      useModelStore.getState().setModelLoaded(ready);
-      if (ready) console.log('[App] On-device local LLM ready for offline inference');
-    }).catch((err) => {
-      console.warn('[App] LLM background init error:', err);
-    });
+    // Restore background downloads first so interrupted model transfers can be
+    // finalized, then load the selected model if its file exists.
+    settingsHydration
+      .then(async () => {
+        await downloadManager.hydrate();
+        await modelDownloader.recoverPendingDownloads();
+        return useModelStore.getState().hydrateActiveModel();
+      })
+      .then(async (modelId) => {
+        const model = AvailableModels.find((item) => item.id === modelId) || AvailableModels[0];
+        const ready = await useLLMHealthStore.getState().loadModel(model.name, model.id);
+        useModelStore.getState().setModelLoaded(ready);
+        if (ready) console.log('[App] On-device local LLM ready for offline inference');
+      })
+      .catch((err) => {
+        console.warn('[App] LLM background init error:', err);
+      });
   }, []);
 
   return (

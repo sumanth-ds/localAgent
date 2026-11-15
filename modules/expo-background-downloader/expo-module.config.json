@@ -1,0 +1,8 @@
+{
+  "name": "expo-background-downloader",
+  "platforms": ["android"],
+  "android": {
+    "package": "expo.modules.backgrounddownloader",
+    "modules": ["expo.modules.backgrounddownloader.ExpoBackgroundDownloaderModule"]
+  }
+}

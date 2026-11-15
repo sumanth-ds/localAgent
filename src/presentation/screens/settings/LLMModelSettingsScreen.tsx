@@ -14,10 +14,12 @@ import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
 import {
+  SettingsDownloadProgress,
   SettingsSegmentedControl,
   SettingsStatusBadge,
   type SegmentedOption,
 } from './components';
+import { isDownloadActive } from '../../../engine/downloads/downloadUtils';
 import { getSemanticToneColors } from './themeHelpers';
 import { useLLMModelManagement } from '../../../features/settings/hooks/useLLMModelManagement';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
@@ -60,12 +62,15 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     actionLoading,
     installedModels,
     downloadProgress,
+    getDownloadJob,
     downloadError,
     recommended,
     supportedModels,
     handleDownloadWithLimit,
     confirmReplaceAndDownload,
     handleCancelDownload,
+    handlePauseDownload,
+    handleResumeDownload,
     handleSelectPrimary,
     handleToggleLoadActive: toggleLoadActiveFromHook,
     handleDeleteModel,
@@ -80,9 +85,10 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   const modelInstalled = !!installedModels[activeModel.id];
   const installedCount = Object.values(installedModels).filter(Boolean).length;
 
+  const activeJob = getDownloadJob(activeModel.id);
   const isDownloading =
     downloadProgress?.modelId === activeModel.id &&
-    ['downloading', 'verifying'].includes(downloadProgress.status);
+    ['queued', 'downloading', 'verifying', 'installing'].includes(downloadProgress.status);
 
   const handleToggleLoad = async () => {
     if (!modelInstalled) {
@@ -137,6 +143,26 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
+            {activeJob ? (
+              <SettingsDownloadProgress
+                job={activeJob}
+                label={
+                  activeJob.status === 'paused'
+                    ? 'Download paused'
+                    : activeJob.status === 'verifying'
+                    ? 'Verifying download'
+                    : activeJob.status === 'failed'
+                    ? 'Download failed'
+                    : 'Downloading model'
+                }
+                style={styles.activeDownload}
+                onPause={() => handlePauseDownload(activeModel.id)}
+                onResume={() => handleResumeDownload(activeModel.id)}
+                onCancel={() => handleCancelDownload(activeModel.id)}
+                onRetry={() => handleDownloadWithLimit(activeModel)}
+              />
+            ) : null}
+
             <View style={styles.cardStatsRow}>
               <View style={styles.statCol}>
                 <Text style={[styles.statLabel, { color: theme.textMuted }]}>Hardware Delegate</Text>
@@ -160,7 +186,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             <View style={styles.actionBtnRow}>
               <TouchableOpacity
                 onPress={handleToggleLoad}
-                disabled={actionLoading}
+                disabled={actionLoading || isDownloading}
                 style={[
                   styles.actionButton,
                   {
@@ -279,6 +305,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
             const isCurrent = model.id === activeModelId;
             const isInstalled = !!installedModels[model.id];
             const isRecommended = model.id === recommended.model.id;
+            const job = getDownloadJob(model.id);
+            const jobActive = job ? isDownloadActive(job.status) || job.status === 'paused' : false;
 
             return (
               <SettingsRow
@@ -296,7 +324,19 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     : undefined
                 }
                 right={
-                  !isCurrent ? (
+                  jobActive ? (
+                    <SettingsStatusBadge
+                      label={
+                        job?.status === 'paused'
+                          ? 'Paused'
+                          : job?.status === 'verifying'
+                          ? 'Verifying'
+                          : 'Downloading'
+                      }
+                      tone="neutral"
+                      showDot
+                    />
+                  ) : !isCurrent ? (
                     <TouchableOpacity
                       onPress={() => {
                         if (isInstalled) {
@@ -326,6 +366,17 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     >
                       <AppIcon name="trash" size={16} color={theme.accentDanger} />
                     </TouchableOpacity>
+                  ) : undefined
+                }
+                footer={
+                  job ? (
+                    <SettingsDownloadProgress
+                      job={job}
+                      onPause={() => handlePauseDownload(model.id)}
+                      onResume={() => handleResumeDownload(model.id)}
+                      onCancel={() => handleCancelDownload(model.id)}
+                      onRetry={() => handleDownloadWithLimit(model)}
+                    />
                   ) : undefined
                 }
                 last={idx === supportedModels.length - 1}
@@ -559,6 +610,9 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     marginVertical: 10,
+  },
+  activeDownload: {
+    marginTop: 10,
   },
   cardStatsRow: {
     flexDirection: 'row',
