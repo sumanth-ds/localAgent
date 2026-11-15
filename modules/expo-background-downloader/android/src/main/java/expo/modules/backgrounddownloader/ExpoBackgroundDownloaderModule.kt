@@ -49,26 +49,27 @@ class ExpoBackgroundDownloaderModule : Module() {
 
     AsyncFunction("pause") { id: String ->
       DownloadRegistry.ensureLoaded(context)
-      startService(DownloadService.ACTION_PAUSE, id)
       DownloadRegistry.pause(context, id)
+      stopServiceIfIdle()
     }
 
     AsyncFunction("resume") { id: String ->
       DownloadRegistry.ensureLoaded(context)
+      // A resume must start the service so the process survives backgrounding.
       startService(DownloadService.ACTION_RESUME, id)
       DownloadRegistry.resume(context, id)
     }
 
     AsyncFunction("cancel") { id: String ->
       DownloadRegistry.ensureLoaded(context)
-      startService(DownloadService.ACTION_CANCEL, id)
       DownloadRegistry.cancel(context, id)
+      stopServiceIfIdle()
     }
 
     AsyncFunction("remove") { id: String ->
       DownloadRegistry.ensureLoaded(context)
-      startService(DownloadService.ACTION_CANCEL, id)
       DownloadRegistry.remove(context, id)
+      stopServiceIfIdle()
     }
   }
 
@@ -91,6 +92,16 @@ class ExpoBackgroundDownloaderModule : Module() {
       putDouble("totalBytes", job.totalBytes.toDouble())
       putString("localUri", job.localUri)
       putString("error", job.error)
+    }
+  }
+
+  private fun stopServiceIfIdle() {
+    if (DownloadRegistry.activeCount() > 0) return
+    // Leave a quiet notification-free state once nothing is transferring.
+    try {
+      context.stopService(Intent(context, DownloadService::class.java))
+    } catch (error: Exception) {
+      android.util.Log.w("BackgroundDownloader", "Could not stop download service", error)
     }
   }
 

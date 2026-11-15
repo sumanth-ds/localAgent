@@ -51,6 +51,11 @@ internal object DownloadNotifier {
     jobs: List<DownloadJob>,
     ongoing: Boolean,
   ): Notification {
+    // startForeground() rejects notifications whose channel does not exist yet.
+    // Create it here so the service can enter the foreground on the very first
+    // download (and after the user clears app data).
+    ensureChannel(context)
+
     val active = jobs.filter {
       it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
     }
@@ -98,7 +103,7 @@ internal object DownloadNotifier {
     return builder.build()
   }
 
-  private fun ensureChannel(context: Context) {
+  fun ensureChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (manager.getNotificationChannel(CHANNEL_ID) != null) return

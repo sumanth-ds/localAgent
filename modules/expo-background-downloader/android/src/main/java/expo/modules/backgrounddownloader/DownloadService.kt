@@ -23,19 +23,27 @@ class DownloadService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     DownloadRegistry.ensureLoaded(this)
+    DownloadNotifier.ensureChannel(this)
     val jobId = intent?.getStringExtra(EXTRA_JOB_ID)
 
-    when (intent?.action) {
-      ACTION_START, ACTION_RESUME -> jobId?.let { DownloadRegistry.start(this, it) }
-      ACTION_PAUSE -> jobId?.let { DownloadRegistry.pause(this, it) }
-      ACTION_CANCEL -> jobId?.let { DownloadRegistry.cancel(this, it) }
-      ACTION_PAUSE_ALL -> DownloadRegistry.pauseAll(this)
-      ACTION_RESUME_ALL -> DownloadRegistry.resumeAll(this)
-      ACTION_CANCEL_ALL -> DownloadRegistry.cancelAll(this)
-      null -> DownloadRegistry.resumeInterrupted(this)
+    try {
+      when (intent?.action) {
+        ACTION_START, ACTION_RESUME -> jobId?.let { DownloadRegistry.start(this, it) }
+        ACTION_PAUSE -> jobId?.let { DownloadRegistry.pause(this, it) }
+        ACTION_CANCEL -> jobId?.let { DownloadRegistry.cancel(this, it) }
+        ACTION_PAUSE_ALL -> DownloadRegistry.pauseAll(this)
+        ACTION_RESUME_ALL -> DownloadRegistry.resumeAll(this)
+        ACTION_CANCEL_ALL -> DownloadRegistry.cancelAll(this)
+        null -> DownloadRegistry.resumeInterrupted(this)
+      }
+    } catch (error: Exception) {
+      android.util.Log.w("BackgroundDownloader", "Download action failed", error)
     }
 
-    ensureForeground()
+    if (!ensureForeground()) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
 
     if (DownloadRegistry.activeCount() == 0) {
       stopSelf()
@@ -50,14 +58,22 @@ class DownloadService : Service() {
     super.onDestroy()
   }
 
-  private fun ensureForeground() {
-    val notification = DownloadNotifier.build(this, DownloadRegistry.all(), ongoing = true)
-    val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-    } else {
-      0
+  private fun ensureForeground(): Boolean {
+    return try {
+      val notification = DownloadNotifier.build(this, DownloadRegistry.all(), ongoing = true)
+      val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+      } else {
+        0
+      }
+      ServiceCompat.startForeground(this, DownloadNotifier.NOTIFICATION_ID, notification, type)
+      true
+    } catch (error: Exception) {
+      // A failing notification must never take the whole app down; the worker
+      // can still be resumed from the UI on the next launch.
+      android.util.Log.e("BackgroundDownloader", "Could not enter foreground", error)
+      false
     }
-    ServiceCompat.startForeground(this, DownloadNotifier.NOTIFICATION_ID, notification, type)
   }
 
   companion object {
