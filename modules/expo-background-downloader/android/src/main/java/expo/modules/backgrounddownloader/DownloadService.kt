@@ -40,10 +40,7 @@ class DownloadService : Service() {
       android.util.Log.w("BackgroundDownloader", "Download action failed", error)
     }
 
-    if (!ensureForeground()) {
-      stopSelf()
-      return START_NOT_STICKY
-    }
+    ensureForeground()
 
     if (DownloadRegistry.activeCount() == 0) {
       stopSelf()
