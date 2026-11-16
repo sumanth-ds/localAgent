@@ -1,6 +1,7 @@
 package expo.modules.voiceservice
 
 import android.app.ActivityManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -46,6 +47,17 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         private const val HASH_BUFFER_BYTES = 1024 * 1024
         private const val HASH_PROGRESS_INTERVAL_MS = 250L
 
+        /**
+         * Streams that may carry a recognition start/stop earcon. The Google app
+         * uses media usage on most devices while AOSP services use the
+         * system/notification streams, so all three are muted during the window.
+         */
+        private val RECOGNITION_EARCON_STREAMS = intArrayOf(
+            AudioManager.STREAM_SYSTEM,
+            AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_MUSIC,
+        )
+
         private var instance: ExpoVoiceServiceModule? = null
 
         fun dispatchOverlayQuery(query: String) {
@@ -63,6 +75,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private var isTtsInitialized = false
     private var voiceSessionManager: VoiceSessionManager? = null
     private var speechEngineRegistry: SpeechEngineRegistry? = null
+    /** Tracks which streams we muted so recognition earcons never alter the user's volume. */
+    private var mutedRecognitionStreams: MutableList<Pair<Int, Boolean>>? = null
+    private var restoreRecognitionSoundTask: Runnable? = null
 
     private fun readRuntimeConditions(context: Context): Map<String, Any?> {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -149,6 +164,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
      * so the Android speech framework can fully release its binder before we create a new one.
      */
     private fun destroyRecognizerThen(delayMs: Long = 200L, onReady: () -> Unit) {
+        suppressRecognitionEarcons()
         try {
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
@@ -157,6 +173,81 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         isListening = false
         isRecognizerBusy = false
         mainHandler.postDelayed({ onReady() }, delayMs)
+    }
+
+    /**
+     * The platform recognition service (for example the Google app) plays a
+     * start/stop "ding" every time a recognizer session opens or closes. Which
+     * stream carries that earcon depends on the OEM/Google app version, so we
+     * mute every candidate for a brief window around each transition:
+     *
+     *  - STREAM_SYSTEM / STREAM_NOTIFICATION: AOSP style earcons.
+     *  - STREAM_MUSIC: the Google app routes its earcon through an AudioTrack
+     *    with media usage on most Pixel and OEM builds.
+     *
+     * STREAM_MUSIC is also where assistant speech plays, so it is restored the
+     * instant we are asked to speak (see the native `speak` function). Speech
+     * must never be swallowed by the earcon muting.
+     */
+    private fun suppressRecognitionEarcons(restoreAfterMs: Long = 700L) {
+        try {
+            val context = appContext.reactContext ?: return
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+
+            if (mutedRecognitionStreams == null) {
+                val states = mutableListOf<Pair<Int, Boolean>>()
+                for (stream in RECOGNITION_EARCON_STREAMS) {
+                    try {
+                        states.add(stream to audio.isStreamMute(stream))
+                    } catch (_: Exception) {
+                        states.add(stream to false)
+                    }
+                }
+                mutedRecognitionStreams = states
+            }
+
+            mutedRecognitionStreams?.forEach { (stream, _) ->
+                // Never mute the media stream while the assistant itself is
+                // talking: that would silence playback for the whole window.
+                // The mic usually starts during `thinking`, when TTS is idle.
+                val isMediaMuteWhileSpeaking =
+                    stream == AudioManager.STREAM_MUSIC && isTtsSpeaking()
+                if (isMediaMuteWhileSpeaking) return@forEach
+                try {
+                    audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                } catch (_: Exception) {}
+            }
+
+            restoreRecognitionSoundTask?.let { mainHandler.removeCallbacks(it) }
+            val restoreTask = Runnable { restoreRecognitionEarconStreams() }
+            restoreRecognitionSoundTask = restoreTask
+            mainHandler.postDelayed(restoreTask, restoreAfterMs)
+        } catch (_: Exception) {
+            // Never let audio-routing cosmetics break recognition.
+        }
+    }
+
+    private fun isTtsSpeaking(): Boolean = try {
+        tts?.isSpeaking == true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun restoreRecognitionEarconStreams() {
+        val states = mutedRecognitionStreams ?: return
+        mutedRecognitionStreams = null
+        restoreRecognitionSoundTask = null
+        try {
+            val context = appContext.reactContext ?: return
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            states.forEach { (stream, wasMuted) ->
+                if (!wasMuted) {
+                    try {
+                        audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     override fun definition() = ModuleDefinition {
@@ -211,6 +302,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         OnDestroy {
             if (instance == this@ExpoVoiceServiceModule) instance = null
             mainHandler.post {
+                restoreRecognitionEarconStreams()
                 try {
                     speechRecognizer?.cancel()
                     speechRecognizer?.destroy()
@@ -324,8 +416,15 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             val context = appContext.reactContext ?: return@AsyncFunction false
 
             mainHandler.post {
-                // Tear down any previous session first, then start fresh after a delay
-                destroyRecognizerThen(delayMs = 250L) {
+                // Reuse the existing recognizer when it is idle. Tearing down and
+                // recreating the binder cost hundreds of milliseconds per turn
+                // and makes the platform speech service replay its start earcon.
+                if (isRecognizerBusy) {
+                    try { speechRecognizer?.cancel() } catch (_: Exception) {}
+                    isListening = false
+                    isRecognizerBusy = false
+                    mainHandler.postDelayed({ startRecognitionSession(context, language) }, 60L)
+                } else {
                     startRecognitionSession(context, language)
                 }
             }
@@ -334,6 +433,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("stopSpeechRecognition") {
             mainHandler.post {
+                suppressRecognitionEarcons(restoreAfterMs = 400L)
                 try {
                     speechRecognizer?.cancel()
                 } catch (_: Exception) {}
@@ -345,6 +445,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("cancelSpeechRecognition") {
             mainHandler.post {
+                suppressRecognitionEarcons(restoreAfterMs = 300L)
                 try {
                     speechRecognizer?.cancel()
                 } catch (_: Exception) {}
@@ -652,6 +753,10 @@ AsyncFunction("sendOverlayResponse") { response: String ->
         // ─── Real Native Android Text-To-Speech ──────────────────────────────────
         AsyncFunction("speak") { text: String, rate: Double, pitch: Double ->
             mainHandler.post {
+                // Assistant speech plays on STREAM_MUSIC, which is muted while we
+                // hide the recognition earcons. Restore it before every utterance
+                // so a fast first chunk is never swallowed by the mute window.
+                restoreRecognitionEarconStreams()
                 ensureTts()
                 if (tts != null) {
                     try {
@@ -814,14 +919,19 @@ AsyncFunction("sendOverlayResponse") { response: String ->
             val isOnDevice = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                 SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-            val recognizer = if (isOnDevice) {
-                Log.i("ExpoVoiceService", "Initializing on-device SpeechRecognizer")
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                Log.i("ExpoVoiceService", "Initializing platform SpeechRecognizer")
-                SpeechRecognizer.createSpeechRecognizer(context)
+            // Reuse an existing recognizer whenever possible: creating one binds
+            // to the speech service and adds 250-500 ms to every turn.
+            val recognizer = speechRecognizer ?: run {
+                val created = if (isOnDevice) {
+                    Log.i("ExpoVoiceService", "Initializing on-device SpeechRecognizer")
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    Log.i("ExpoVoiceService", "Initializing platform SpeechRecognizer")
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+                speechRecognizer = created
+                created
             }
-            speechRecognizer = recognizer
 
             val langTag: String = when {
                 !requestedLanguage.isNullOrBlank() -> requestedLanguage
@@ -839,9 +949,11 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+                // Shorter end-of-speech window keeps the turn snappy while still
+                // tolerating a natural breath between phrases.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
 
@@ -865,17 +977,22 @@ AsyncFunction("sendOverlayResponse") { response: String ->
 
                 override fun onEndOfSpeech() {
                     isListening = false
+                    suppressRecognitionEarcons(restoreAfterMs = 500L)
                     sendEvent("onSpeechEndpoint", mapOf("ended" to true))
                 }
 
                 override fun onError(error: Int) {
                     isListening = false
                     isRecognizerBusy = false
+                    suppressRecognitionEarcons(restoreAfterMs = 350L)
                     Log.w("ExpoVoiceService", "SpeechRecognizer: onError code=$error")
 
-                    // ERROR_CLIENT (5): recognizer is briefly busy — retry once after a delay
-                    if (error == SpeechRecognizer.ERROR_CLIENT && clientRetryAttempt < 1) {
-                        destroyRecognizerThen(delayMs = 400L) {
+                    // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY: recognizer is briefly
+                    // busy, so recreate it once after a short delay.
+                    val retryable = error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                    if (retryable && clientRetryAttempt < 1) {
+                        destroyRecognizerThen(delayMs = 250L) {
                             startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1, languageFallbackAttempt)
                         }
                         return
@@ -911,6 +1028,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     isRecognizerBusy = false
+                    suppressRecognitionEarcons(restoreAfterMs = 400L)
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                     val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
@@ -942,6 +1060,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
+            suppressRecognitionEarcons(restoreAfterMs = 700L)
             recognizer.startListening(intent)
         } catch (e: Exception) {
             isListening = false

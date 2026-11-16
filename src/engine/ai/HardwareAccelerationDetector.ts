@@ -201,11 +201,12 @@ export class HardwareAccelerationDetector {
     const vectorExtensions = detectCpuVectorExtensions(hwProfile.cpuFeatures);
 
     // Recommend only a backend that llama.cpp reported as available on this build.
+// Priority for lowest latency on mobile: NPU (fastest quantized) > GPU > CPU
     let recommended: HardwareAccelerationType = 'CPU';
-    if (backends.find((backend) => backend.type === 'GPU')?.isAvailable) {
-      recommended = 'GPU';
-    } else if (hasNpuDevice) {
+    if (hasNpuDevice) {
       recommended = 'NPU';
+    } else if (backends.find((backend) => backend.type === 'GPU')?.isAvailable) {
+      recommended = 'GPU';
     } else {
       recommended = 'CPU';
     }

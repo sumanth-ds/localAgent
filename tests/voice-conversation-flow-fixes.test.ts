@@ -404,4 +404,65 @@ describe('ISSUE-016 & A11y: Configurable silence endpoint and event-driven readi
   });
 });
 
+// ─── ISSUE-017: Microphone earcons & recognizer reuse ─────────────────────────
+describe('ISSUE-017: recognition earcons are muted and the recognizer is reused', () => {
+  const readModule = () =>
+    require('fs').readFileSync(
+      require('path').join(
+        __dirname,
+        '../modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/ExpoVoiceServiceModule.kt'
+      ),
+      'utf8'
+    ) as string;
+
+  it('mutes every earcon stream around recognition start/stop and restores them', () => {
+    const src = readModule();
+    assert.ok(src.includes('suppressRecognitionEarcons'), 'must suppress platform recognition earcons');
+    assert.ok(src.includes('AudioManager.STREAM_SYSTEM'), 'system stream earcon must be muted');
+    assert.ok(src.includes('AudioManager.STREAM_NOTIFICATION'), 'notification stream earcon must be muted');
+    assert.ok(
+      src.includes('AudioManager.STREAM_MUSIC'),
+      'media stream must be muted: the Google recognition beep routes through it on most devices'
+    );
+    assert.ok(src.includes('AudioManager.ADJUST_MUTE'), 'must mute while recognition starts/stops');
+    assert.ok(src.includes('restoreRecognitionEarconStreams'), 'must restore the user volume state afterwards');
+  });
+
+  it('never silences assistant speech with the earcon mute window', () => {
+    const src = readModule();
+    // Media muting must be skipped while TTS is talking...
+    assert.ok(
+      src.includes('isTtsSpeaking()'),
+      'earcon muting must check whether the assistant is currently speaking'
+    );
+    // ...and unmuted before every native utterance.
+    const speakIdx = src.indexOf('AsyncFunction("speak")');
+    assert.ok(speakIdx !== -1, 'native speak must exist');
+    const speakBlock = src.slice(speakIdx, speakIdx + 1200);
+    assert.ok(
+      speakBlock.includes('restoreRecognitionEarconStreams()'),
+      'native speak must restore the media stream before starting TTS'
+    );
+    assert.ok(
+      speakBlock.indexOf('restoreRecognitionEarconStreams()') < speakBlock.indexOf('tts?.speak'),
+      'the media stream must be restored before tts.speak is called'
+    );
+  });
+
+  it('startSpeechRecognition reuses the live recognizer instead of recreating it each turn', () => {
+    const src = readModule();
+    const startIdx = src.indexOf('AsyncFunction("startSpeechRecognition")');
+    assert.ok(startIdx !== -1, 'startSpeechRecognition must exist');
+    const block = src.slice(startIdx, startIdx + 900);
+    assert.ok(
+      !block.includes('destroyRecognizerThen'),
+      'a normal turn start must not destroy and recreate the recognizer'
+    );
+    assert.ok(
+      src.includes('val recognizer = speechRecognizer ?: run {'),
+      'startRecognitionSession must reuse an existing recognizer'
+    );
+  });
+});
+
 

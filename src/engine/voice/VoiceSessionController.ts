@@ -9,6 +9,7 @@ import {
 } from '../../types/voiceSessionState';
 
 import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
+import { SentenceChunker } from './SentenceChunker';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import {
   ResponseController,
@@ -76,7 +77,26 @@ function isAudioFeedbackEnabled(): boolean {
 }
 
 export type VoiceStateListener = (state: VoiceState) => void;
-export type UtteranceProcessor = (transcript: string, signal: AbortSignal) => Promise<string>;
+/**
+ * Receives incremental text (tokens or fragments) for the turn currently being
+ * generated. The controller converts these into sentences and starts speaking
+ * as soon as the first phrase is complete, instead of waiting for the whole
+ * answer.
+ */
+export type UtteranceChunkHandler = (chunk: string) => void;
+export type UtteranceProcessor = (
+  transcript: string,
+  signal: AbortSignal,
+  onChunk: UtteranceChunkHandler
+) => Promise<string>;
+
+interface ActiveTurnStream {
+  requestId: string;
+  queue: string[];
+  starting: boolean;
+  started: boolean;
+  startPromise: Promise<void> | null;
+}
 
 /**
  * Authoritative controller for Kyvanta Voice Assistant.
@@ -104,6 +124,10 @@ export class VoiceSessionController {
   private lastTranscriptLength = 0;
   private lastFinalTranscript = '';
   private lastFinalAt = 0;
+  /** Live streaming turn so TTS can begin before the full answer is generated. */
+  private activeTurnStream: ActiveTurnStream | null = null;
+  /** Text accumulated for the current spoken response (used for echo detection). */
+  private activeResponseText = '';
   private currentLanguage?: string;
   private rearmAttempts = 0;
   private callbacksAttached = false;
@@ -389,6 +413,96 @@ export class VoiceSessionController {
     return sentences.length > 0 ? sentences : [normalized];
   }
 
+  private canStreamSpeech(): boolean {
+    return (
+      typeof this.tts.beginStreamingSpeech === 'function' &&
+      typeof this.tts.enqueueStreamingSpeech === 'function' &&
+      typeof this.tts.finishStreamingSpeech === 'function'
+    );
+  }
+
+  private appendResponseText(sentence: string): void {
+    this.activeResponseText = this.activeResponseText
+      ? `${this.activeResponseText} ${sentence}`
+      : sentence;
+  }
+
+  private clearActiveTurnStream(): void {
+    this.activeTurnStream = null;
+    this.activeResponseText = '';
+  }
+
+  /**
+   * Accepts an incremental fragment from the utterance processor. The first
+   * complete phrase flips the session into `speaking` and starts TTS right away;
+   * later fragments are appended to the same playback queue.
+   */
+  private handleStreamedChunk(stream: ActiveTurnStream, chunk: string): void {
+    if (this.activeTurnStream !== stream) return;
+    const state = this.state;
+    if (state.status !== 'thinking' && state.status !== 'speaking') return;
+    if (state.requestId !== stream.requestId) return;
+
+    if (state.status === 'thinking') {
+      stream.queue.push(chunk);
+      if (!stream.starting && !stream.started && this.canStreamSpeech()) {
+        stream.starting = true;
+        stream.startPromise = this.startStreamedPlayback(stream);
+      }
+      return;
+    }
+
+    // Already speaking: keep the queue and the visible transcript in step.
+    this.appendResponseText(chunk);
+    this.tts.enqueueStreamingSpeech(chunk);
+    useVoiceSessionStore.getState().setStreamingResponse(this.activeResponseText);
+  }
+
+  private async startStreamedPlayback(stream: ActiveTurnStream): Promise<void> {
+    const requestId = stream.requestId;
+    try {
+      // Prepare playback while still in `thinking`; nothing is audible until a
+      // sentence is enqueued below.
+      await this.tts.beginStreamingSpeech(() => this.handlePlaybackFinished(requestId));
+    } catch (err) {
+      console.warn('[VoiceSessionController] Early streaming TTS failed; falling back:', err);
+      stream.starting = false;
+      stream.started = false;
+      stream.startPromise = null;
+      return;
+    } finally {
+      stream.starting = false;
+    }
+
+    // The turn may have been interrupted (or replaced) while the engine warmed up.
+    const state = this.state;
+    if (
+      this.activeTurnStream !== stream ||
+      state.status !== 'thinking' ||
+      state.requestId !== requestId
+    ) {
+      this.cancelStreamingPlayback();
+      return;
+    }
+
+    const queued = stream.queue.splice(0);
+    for (const sentence of queued) this.appendResponseText(sentence);
+
+    this.ttsPlaybackStartedAt = Date.now();
+    this.dispatch({
+      type: 'RESPONSE_READY',
+      text: this.activeResponseText,
+      requestId,
+    });
+    stream.started = true;
+
+    // Keep capture live during playback for barge-in; not on the critical path.
+    void this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
+
+    for (const sentence of queued) this.tts.enqueueStreamingSpeech(sentence);
+    this.armPlaybackWatchdog(requestId, this.activeResponseText || queued.join(' '));
+  }
+
   /**
    * Guards an open microphone turn from staying live forever when the user
    * walks away. Any real speech resets this window.
@@ -615,7 +729,9 @@ export class VoiceSessionController {
         }
       }
       this.clearFollowUpTimer();
-      const currentAssistantText = 'responseText' in this.state ? (this.state as any).responseText : undefined;
+      const currentAssistantText =
+        this.activeResponseText ||
+        ('responseText' in this.state ? (this.state as any).responseText : undefined);
       const shouldBarge = this.interruptionController.shouldTriggerBargeIn(
         trimmed,
         currentAssistantText,
@@ -709,7 +825,10 @@ export class VoiceSessionController {
       if (!trimmedInput) return;
 
       const status = this.state.status;
-      const assistantText = status === 'speaking' ? this.state.responseText : '';
+      const assistantText =
+        status === 'speaking'
+          ? this.activeResponseText || this.state.responseText
+          : '';
       const isDuplicateOfCurrentTurn =
         status === 'thinking' &&
         Boolean(this.lastFinalTranscript) &&
@@ -787,31 +906,61 @@ export class VoiceSessionController {
       requestId,
     });
 
+    // Stream the response: as soon as the model emits a complete phrase, speak
+    // it instead of waiting for the full generation to finish.
+    const stream: ActiveTurnStream = {
+      requestId,
+      queue: [],
+      starting: false,
+      started: false,
+      startPromise: null,
+    };
+    this.activeTurnStream = stream;
+    this.activeResponseText = '';
+    const chunker = new SentenceChunker((sentence) =>
+      this.handleStreamedChunk(stream, sentence)
+    );
+
     const handler = processUtteranceHandler || this.utteranceProcessor;
     if (handler) {
       try {
-        const responseText = await handler(trimmed, token.abortController.signal);
+        const responseText = await handler(
+          trimmed,
+          token.abortController.signal,
+          (chunk: string) => chunker.appendToken(chunk)
+        );
+        chunker.flush();
+        if (stream.startPromise) {
+          await stream.startPromise.catch(() => {});
+        }
         const currentState = this.getState();
+        const isThisTurn =
+          (currentState.status === 'thinking' || currentState.status === 'speaking') &&
+          currentState.requestId === requestId;
         if (
           !token.abortController.signal.aborted &&
           this.responseController.validateAsyncResult(requestId) &&
-          currentState.status === 'thinking' &&
-          currentState.requestId === requestId
+          isThisTurn
         ) {
           if (responseText && responseText.trim()) {
             await this.handleResponseReady(responseText, requestId);
-          } else {
+          } else if (currentState.status === 'thinking') {
             // Nothing to say (aborted/empty turn): return to listening instead
             // of leaving the session stuck in 'thinking'.
             await this.returnToListening();
           }
         }
       } catch (err: any) {
+        if (stream.started || stream.starting) {
+          this.cancelStreamingPlayback();
+        }
+        this.clearActiveTurnStream();
         if (!token.abortController.signal.aborted) {
           this.handleError('INFERENCE_ERROR', err?.message || 'Processing failed');
         }
       }
     } else {
+      this.clearActiveTurnStream();
       await this.returnToListening();
     }
   }
@@ -821,6 +970,7 @@ export class VoiceSessionController {
    * without speaking anything.
    */
   private async returnToListening(): Promise<void> {
+    this.clearActiveTurnStream();
     if (this.state.status !== 'thinking') return;
     this.dispatch({ type: 'INTERRUPTED', reason: 'system' });
     const ok = await this.microphoneController
@@ -838,14 +988,45 @@ export class VoiceSessionController {
    * Transitions to 'speaking' and begins audio playback of the assistant's answer.
    */
   async handleResponseReady(responseText: string, requestId?: string): Promise<void> {
-    if (this.state.status !== 'thinking') return;
-    const reqId = requestId || this.state.requestId;
     const cleanResponse = responseText.trim();
+    const stream = this.activeTurnStream;
+    const reqId = requestId || ('requestId' in this.state ? this.state.requestId : undefined);
+
+    // The response was already being spoken while it streamed in. Just publish
+    // the final text and let the queue drain naturally.
+    if (stream && reqId && stream.requestId === reqId) {
+      if (stream.startPromise) {
+        await stream.startPromise.catch(() => {});
+      }
+      const streamedState = this.state;
+      if (
+        stream.started &&
+        streamedState.status === 'speaking' &&
+        streamedState.requestId === reqId
+      ) {
+        if (cleanResponse) {
+          this.activeResponseText = cleanResponse;
+          useVoiceSessionStore.getState().setStreamingResponse(cleanResponse);
+        }
+        this.armPlaybackWatchdog(reqId, this.activeResponseText || cleanResponse);
+        this.activeTurnStream = null;
+        this.tts.finishStreamingSpeech();
+        return;
+      }
+      // The stream never became audible (engine error / interruption): fall
+      // through and play the completed response normally.
+      this.clearActiveTurnStream();
+    }
+
+    if (this.state.status !== 'thinking') return;
+    if (!reqId) return;
 
     if (!cleanResponse) {
       await this.returnToListening();
       return;
     }
+
+    this.activeResponseText = cleanResponse;
 
     this.dispatch({
       type: 'RESPONSE_READY',
@@ -881,12 +1062,7 @@ export class VoiceSessionController {
 
     this.armPlaybackWatchdog(reqId, cleanResponse);
 
-    const canStream =
-      typeof this.tts.beginStreamingSpeech === 'function' &&
-      typeof this.tts.enqueueStreamingSpeech === 'function' &&
-      typeof this.tts.finishStreamingSpeech === 'function';
-
-    if (canStream) {
+    if (this.canStreamSpeech()) {
       try {
         // Speak and display one sentence at a time so the transcript tracks
         // the voice instead of revealing the whole answer at once.
@@ -927,6 +1103,7 @@ export class VoiceSessionController {
 
     this.clearPlaybackWatchdog();
     this.clearFollowUpTimer();
+    this.clearActiveTurnStream();
     useVoiceSessionStore.getState().setCurrentSpokenSentence('');
 
     this.dispatch({
@@ -1033,6 +1210,7 @@ export class VoiceSessionController {
     // Allow the user to repeat the same phrase after a barge-in.
     this.lastFinalTranscript = '';
     this.lastFinalAt = 0;
+    this.clearActiveTurnStream();
 
     this.dispatch({
       type: 'INTERRUPTED',
@@ -1101,6 +1279,7 @@ export class VoiceSessionController {
   }
 
   private abortActiveRequest(): void {
+    this.clearActiveTurnStream();
     this.responseController.cancelCurrentResponse('Aborted active request');
     if (this.activeRequestController) {
       try {

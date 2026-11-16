@@ -140,4 +140,51 @@ describe('Voice streaming playback & barge-in', () => {
       'Stale sentence must not linger after playback'
     );
   });
+
+  it('starts speaking on the first streamed phrase before generation finishes', async () => {
+    controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-early' });
+    controller.dispatch({
+      type: 'FINAL_TRANSCRIPT',
+      text: 'Tell me about batteries',
+      requestId: 'req-early',
+    });
+
+    let finishTurn!: () => void;
+    const task = controller.handleFinalTranscript(
+      'Tell me about batteries',
+      (_text, _signal, onChunk) => {
+        onChunk('Batteries store chemical energy. ');
+        return new Promise<string>((resolve) => {
+          finishTurn = () => {
+            onChunk('They power devices.');
+            resolve('Batteries store chemical energy. They power devices.');
+          };
+        });
+      }
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(
+      controller.getState().status,
+      'speaking',
+      'TTS must begin before the full response resolves'
+    );
+    assert.deepEqual(tts.enqueued, ['Batteries store chemical energy.']);
+
+    finishTurn();
+    await task;
+
+    assert.equal(controller.getState().status, 'speaking');
+    assert.equal(
+      useVoiceSessionStore.getState().streamingResponse,
+      'Batteries store chemical energy. They power devices.',
+      'The UI must reveal the full answer once generation completes'
+    );
+    assert.deepEqual(
+      tts.enqueued,
+      ['Batteries store chemical energy.', 'They power devices.'],
+      'The final response must not restart playback from the beginning'
+    );
+  });
 });

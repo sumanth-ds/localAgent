@@ -27,7 +27,13 @@ export class LocalTTSEngine {
   }
 
   async beginStreamingSpeech(onDone?: () => void): Promise<void> {
-    await this.stop();
+    // Avoid an unnecessary native stop round-trip on the response critical
+    // path when nothing is playing.
+    if (this.streamActive || this.streamQueue.length > 0 || this.speechEngine.isCurrentlySpeaking()) {
+      await this.stop();
+    } else {
+      this.speechEngine.cancelQueuedSpeech();
+    }
     this.streamQueue = [];
     this.streamActive = false;
     this.streamFinished = false;
