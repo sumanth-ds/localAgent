@@ -54,6 +54,12 @@ export const TurboModuleRegistry = {
   get: () => null,
 };
 
+export const DeviceEventEmitter = {
+  addListener: () => ({ remove() {} }),
+  emit: () => {},
+  removeAllListeners: () => {},
+};
+
 export const NativeEventEmitter = class {
   addListener() {
     return { remove() {} };
@@ -72,4 +78,5 @@ export default {
   NativeModules,
   TurboModuleRegistry,
   NativeEventEmitter,
+  DeviceEventEmitter,
 };

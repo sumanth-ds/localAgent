@@ -34,6 +34,18 @@ if (typeof (globalThis as any).expo === 'undefined') {
           applicationId: 'com.localagent',
           applicationName: 'KVoice',
         },
+        ExponentFileSystem: {
+          getInfoAsync: async (uri: string) => ({
+            exists: false,
+            isDirectory: false,
+            size: 0,
+            uri,
+          }),
+          readAsStringAsync: async () => '',
+          writeAsStringAsync: async () => {},
+          deleteAsync: async () => {},
+          makeDirectoryAsync: async () => {},
+        },
         ExpoAgentTools: {
           executeTool: async (name: string, payload: string) => {
             const data = payload ? JSON.parse(payload) : {};

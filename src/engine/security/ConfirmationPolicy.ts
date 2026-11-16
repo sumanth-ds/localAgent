@@ -32,9 +32,10 @@ export function shouldRequireActionConfirmation(
   riskLevel: 'low' | 'medium' | 'high',
   requiresConfirmation: boolean,
   appPermission: 'FULL' | 'CONFIRM' | 'BLOCKED',
+  securityTier?: SecurityTier,
 ): boolean {
-  if (appPermission === 'FULL') {
-    return false;
+  if (riskLevel === 'high' || (securityTier !== undefined && securityTier >= 3)) {
+    return true; // Tier 3 & 4 or high-risk actions ALWAYS require explicit physical confirmation
   }
   if (appPermission === 'BLOCKED') {
     return false;
@@ -42,7 +43,10 @@ export function shouldRequireActionConfirmation(
   if (appPermission === 'CONFIRM') {
     return true;
   }
-  return riskLevel === 'high' || requiresConfirmation;
+  if (appPermission === 'FULL') {
+    return false;
+  }
+  return requiresConfirmation;
 }
 
 export function classifyConfirmationReply(input: string): 'confirm' | 'cancel' | null {

@@ -12,9 +12,8 @@
     "build:qa": "eas build --profile qa --platform android",
     "build:preview": "eas build --profile preview --platform android",
     "build:prod": "eas build --profile production --platform android",
-    "postinstall": "patch-package",
     "lint": "eslint src tests",
-    "test": "node --require ./tests/mocks/node-test-setup.cjs --import tsx --test tests/native-voice-core.test.ts tests/audit-reliability-matrix.test.ts tests/production-voice-architecture.test.ts tests/speech-recognition.test.ts tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts tests/content-refinement.test.ts tests/hardware-capability.test.ts tests/model-file-validator.test.ts tests/wake-word-engine.test.ts tests/DeviceAutomation.test.ts tests/hal-hardware-orchestration.test.ts tests/voice-session-state-machine.test.ts tests/modular-voice-barge-in-lifecycle.test.ts tests/voice-streaming-barge-in.test.ts tests/voice-conversation-flow-fixes.test.ts tests/apk-update.test.ts tests/download-engine.test.ts tests/skills-hub-integration.test.ts tests/settings-presentation.test.ts && node --test tests/run_feature_tests.mjs tests/test_skills_14.mjs tests/test_intent_router.mjs",
+    "test": "node --require ./tests/mocks/node-test-setup.cjs --import tsx --test tests/native-voice-core.test.ts tests/audit-reliability-matrix.test.ts tests/production-voice-architecture.test.ts tests/speech-recognition.test.ts tests/memory.test.ts tests/security.test.ts tests/orchestration.test.ts tests/orchestrator.test.ts tests/skillContract.test.ts tests/content-refinement.test.ts tests/hardware-capability.test.ts tests/model-file-validator.test.ts tests/wake-word-engine.test.ts tests/DeviceAutomation.test.ts tests/hal-hardware-orchestration.test.ts tests/voice-session-state-machine.test.ts tests/modular-voice-barge-in-lifecycle.test.ts tests/voice-streaming-barge-in.test.ts tests/voice-conversation-flow-fixes.test.ts tests/apk-update.test.ts tests/download-engine.test.ts tests/skills-hub-integration.test.ts tests/settings-presentation.test.ts && node --test tests/run_feature_tests.mjs tests/test_skills_14.mjs tests/test_intent_router.mjs",
     "test:backend": "vitest run tests/engine/ai/BackendDownloadManager.test.ts",
     "test:backend:watch": "vitest tests/engine/ai/BackendDownloadManager.test.ts",
     "test:integration": "npm run test:backend -- --reporter=verbose",
@@ -25,7 +24,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dr.pogodin/react-native-fs": "^2.41.0",
     "@paul_sizon/expo-pdf-text-extract": "^1.0.1",
     "crypto-js": "^4.2.0",
     "expo": "~58.0.25",

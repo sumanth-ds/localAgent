@@ -45,6 +45,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     // Patterns for SMS
     const smsPatterns = [
       /send\s+(?:an?\s+)?sms\s+(?:to\s+)?(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
+      /send\s+(.+?)\s+(?:an?\s+)?sms(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
       /text\s+(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
       /message\s+(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
     ];

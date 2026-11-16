@@ -826,6 +826,25 @@ export class AIOrchestrator {
           confirmationMsg = result?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
         }
 
+        // Multi-Step ReAct Reasoning Loop (ARC-002 / AUDIT-ORCH-002):
+        // If the user request is an analytical or compound inquiry requiring contextual reasoning over the tool result,
+        // feed the observation back to the local model to synthesize a cohesive answer.
+        const isCompoundInquiry = /(?:and tell me|check if|is it|what about|should i|if it is|and let me know)/i.test(sanitized);
+        if (isCompoundInquiry && this.runtime && this.runtime.isReady && this.runtime.isReady()) {
+          try {
+            const followUpPrompt = `<|im_start|>system\nYou are a concise, helpful on-device AI assistant. Answer the user's question directly using the tool observation.\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>tool\n${confirmationMsg}\n<|im_end|>\n<|im_start|>assistant\n`;
+            const reasoningResponse = await this.runtime.generate(followUpPrompt, {
+              maxTokens: 120,
+              temperature: 0.3,
+            });
+            if (reasoningResponse && reasoningResponse.trim().length > 0) {
+              confirmationMsg = cleanChatResponse(reasoningResponse.trim());
+            }
+          } catch {
+            // Retain clean deterministic confirmationMsg on failure
+          }
+        }
+
         session.resetStreamingResponse();
         session.appendStreamingResponse(confirmationMsg);
         this.speakIfVoice(confirmationMsg, isVoiceInput, session);

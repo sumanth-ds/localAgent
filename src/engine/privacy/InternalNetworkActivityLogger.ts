@@ -29,53 +29,9 @@ export function logBackendDownload(backendType: 'GPU' | 'NPU', bytesDownloaded: 
   );
 }
 
-/**
- * Log memory sync/upload activity
- */
-export function logMemorySync(bytesUsed: number): void {
-  usePrivacyAuditStore.getState().logNetworkActivity(
-    'Memory Sync',
-    'sync',
-    'Synchronized saved memories with encryption',
-    bytesUsed
-  );
-}
-
-/**
- * Log API call activity
- */
-export function logAPICall(apiName: string, bytesUsed: number): void {
-  usePrivacyAuditStore.getState().logNetworkActivity(
-    `API: ${apiName}`,
-    'api_call',
-    `Made API request to ${apiName}`,
-    bytesUsed
-  );
-}
-
-/**
- * Log inference activity (if using cloud or remote inference)
- */
-export function logInferenceCall(modelName: string, bytesUsed: number): void {
-  usePrivacyAuditStore.getState().logNetworkActivity(
-    `Inference: ${modelName}`,
-    'inference',
-    `Ran inference with ${modelName} model`,
-    bytesUsed
-  );
-}
-
-/**
- * Log file upload activity
- */
-export function logFileUpload(fileName: string, bytesUsed: number): void {
-  usePrivacyAuditStore.getState().logNetworkActivity(
-    `Upload: ${fileName}`,
-    'upload',
-    `Uploaded file (${fileName})`,
-    bytesUsed
-  );
-}
+// NOTE: In strict local-first zero-egress architecture, cloud sync, remote inference,
+// and background file uploads are disallowed by policy. Only genuine local download activities
+// (models, acceleration libraries) or user-configured BYOK endpoints are tracked.
 
 /**
  * Log generic app activity

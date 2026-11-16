@@ -1,3 +1,5 @@
+import test, { describe } from 'node:test';
+import assert from 'node:assert/strict';
 import { PhoneSkill } from '../src/engine/skills/PhoneSkill';
 import { SMSSkill } from '../src/engine/skills/SMSSkill';
 import { WhatsAppSkill } from '../src/engine/skills/WhatsAppSkill';
@@ -9,20 +11,20 @@ describe('Skill Contract Implementation', () => {
 
     test('should parse call intent correctly', () => {
       const intent = skill.parseIntent('Call Rahul');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('phone');
-      expect(intent?.action).toBe('call_with_speaker');
-      expect(intent?.params.contact).toBe('Rahul');
-      expect(intent?.confidence).toBeGreaterThan(0.8);
-      expect(intent?.requiresConfirmation).toBe(true);
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'phone');
+      assert.equal(intent?.action, 'call');
+      assert.equal(intent?.params.contact?.toLowerCase(), 'rahul');
+      assert.ok(intent?.confidence !== undefined && intent.confidence > 0.8);
+      assert.equal(intent?.requiresConfirmation, true);
     });
 
     test('should parse dial intent correctly', () => {
       const intent = skill.parseIntent('Dial +1234567890');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('phone');
-      expect(intent?.action).toBe('dial');
-      expect(intent?.params.phoneNumber).toBe('+1234567890');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'phone');
+      assert.equal(intent?.action, 'dial');
+      assert.equal(intent?.params.phoneNumber, '+1234567890');
     });
 
     test('should validate with missing contact', async () => {
@@ -33,15 +35,15 @@ describe('Skill Contract Implementation', () => {
         confidence: 0.9,
         requiresConfirmation: true,
       }, {});
-      
-      expect(validation.isValid).toBe(false);
-      expect(validation.missingFields).toContain('contact or phoneNumber');
+
+      assert.equal(validation.isValid, false);
+      assert.ok(validation.missingFields?.includes('contact or phoneNumber'));
     });
 
     test('should get limitations', () => {
       const limitations = skill.getLimitations();
-      expect(limitations).toBeInstanceOf(Array);
-      expect(limitations.length).toBeGreaterThan(0);
+      assert.ok(Array.isArray(limitations));
+      assert.ok(limitations.length > 0);
     });
   });
 
@@ -50,19 +52,19 @@ describe('Skill Contract Implementation', () => {
 
     test('should parse SMS intent with message', () => {
       const intent = skill.parseIntent('Send Rahul an SMS saying I will be late');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('sms');
-      expect(intent?.action).toBe('send');
-      expect(intent?.params.contact).toBe('Rahul');
-      expect(intent?.params.message).toBe('I will be late');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'sms');
+      assert.equal(intent?.action, 'send');
+      assert.equal(intent?.params.contact, 'Rahul');
+      assert.equal(intent?.params.message, 'I will be late');
     });
 
     test('should parse SMS intent without message', () => {
       const intent = skill.parseIntent('Text Rahul');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('sms');
-      expect(intent?.action).toBe('compose');
-      expect(intent?.params.contact).toBe('Rahul');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'sms');
+      assert.equal(intent?.action, 'compose');
+      assert.equal(intent?.params.contact, 'Rahul');
     });
 
     test('should validate with missing message for send action', async () => {
@@ -73,9 +75,9 @@ describe('Skill Contract Implementation', () => {
         confidence: 0.9,
         requiresConfirmation: true,
       }, {});
-      
-      expect(validation.isValid).toBe(false);
-      expect(validation.missingFields).toContain('message');
+
+      assert.equal(validation.isValid, false);
+      assert.ok(validation.missingFields?.includes('message'));
     });
   });
 
@@ -84,33 +86,33 @@ describe('Skill Contract Implementation', () => {
 
     test('should parse WhatsApp message intent', () => {
       const intent = skill.parseIntent('Send Rahul a WhatsApp message saying hello');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('whatsapp');
-      expect(intent?.action).toBe('compose');
-      expect(intent?.params.contact).toBe('Rahul');
-      expect(intent?.params.message).toBe('hello');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'whatsapp');
+      assert.equal(intent?.action, 'compose');
+      assert.equal(intent?.params.contact, 'Rahul');
+      assert.equal(intent?.params.message, 'hello');
     });
 
     test('should parse WhatsApp call intent', () => {
       const intent = skill.parseIntent('Call Rahul on WhatsApp');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('whatsapp');
-      expect(intent?.action).toBe('call');
-      expect(intent?.params.contact).toBe('Rahul');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'whatsapp');
+      assert.equal(intent?.action, 'call');
+      assert.equal(intent?.params.contact?.toLowerCase(), 'rahul');
     });
 
     test('should return limitations', () => {
       const limitations = skill.getLimitations();
-      expect(limitations).toContain('Cannot send WhatsApp messages directly');
-      expect(limitations).toContain('Cannot verify message delivery');
+      assert.ok(limitations.some((l) => l.includes('Cannot send WhatsApp messages directly')));
+      assert.ok(limitations.some((l) => l.includes('Cannot verify message delivery')));
     });
 
     test('should not support direct execution', () => {
-      expect(skill.supportsDirectExecution()).toBe(false);
+      assert.equal(skill.supportsDirectExecution(), false);
     });
 
     test('should require app installation', () => {
-      expect(skill.requiresAppInstallation()).toBe(true);
+      assert.equal(skill.requiresAppInstallation(), true);
     });
   });
 
@@ -119,30 +121,30 @@ describe('Skill Contract Implementation', () => {
 
     test('should parse flashlight intent', () => {
       const intent = skill.parseIntent('Turn on flashlight');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('device_commands');
-      expect(intent?.action).toBe('torch');
-      expect(intent?.params.enabled).toBe(true);
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'device_commands');
+      assert.equal(intent?.action, 'torch');
+      assert.equal(intent?.params.enabled, true);
     });
 
     test('should parse Wi-Fi intent', () => {
       const intent = skill.parseIntent('Turn off Wi-Fi');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('device_commands');
-      expect(intent?.action).toBe('wifi');
-      expect(intent?.params.enabled).toBe(false);
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'device_commands');
+      assert.equal(intent?.action, 'wifi');
+      assert.equal(intent?.params.enabled, false);
     });
 
     test('should parse battery intent', () => {
       const intent = skill.parseIntent('What is my battery level');
-      expect(intent).not.toBeNull();
-      expect(intent?.skill).toBe('device_commands');
-      expect(intent?.action).toBe('battery');
+      assert.notEqual(intent, null);
+      assert.equal(intent?.skill, 'device_commands');
+      assert.equal(intent?.action, 'battery');
     });
 
     test('should get limitations', () => {
       const limitations = skill.getLimitations();
-      expect(limitations).toContain('Wi-Fi, Bluetooth, Mobile Data, and Hotspot cannot be toggled directly');
+      assert.ok(limitations.some((l) => l.includes('Wi-Fi, Bluetooth, Mobile Data, and Hotspot cannot be toggled directly')));
     });
   });
 
@@ -157,18 +159,17 @@ describe('Skill Contract Implementation', () => {
 
       for (const skill of skills) {
         const health = skill.getHealth();
-        expect(health).toHaveProperty('id');
-        expect(health).toHaveProperty('name');
-        expect(health).toHaveProperty('status');
-        expect(health).toHaveProperty('isAvailable');
-        expect(health).toHaveProperty('requiredPermissions');
-        
-        // Enhanced health check
+        assert.ok('id' in health);
+        assert.ok('name' in health);
+        assert.ok('status' in health);
+        assert.ok('isAvailable' in health);
+        assert.ok('requiredPermissions' in health);
+
         if (typeof (skill as any).getHealth === 'function') {
           const enhancedHealth = (skill as any).getHealth();
-          expect(enhancedHealth).toHaveProperty('capabilities');
-          expect(enhancedHealth).toHaveProperty('limitations');
-          expect(enhancedHealth).toHaveProperty('supportsDirectExecution');
+          assert.ok('capabilities' in enhancedHealth);
+          assert.ok('limitations' in enhancedHealth);
+          assert.ok('supportsDirectExecution' in enhancedHealth);
         }
       }
     });

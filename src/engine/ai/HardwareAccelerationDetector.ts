@@ -143,12 +143,20 @@ export class HardwareAccelerationDetector {
     // Build Backend Options in priority order: GPU -> NPU -> CPU
     const backends: HardwareBackendOption[] = [];
 
+    // Adreno 600 Series GPU OpenCL Guard (AUDIT-TECH-007 / AUDIT-AI-006)
+    // Older Adreno 600-series OpenCL drivers (Snapdragon 855/865/888) have severe memory
+    // segmentation bugs that crash native llama.cpp. Default to CPU vector engine instead.
+    const isAdreno600Series = /adreno\s*(?:\(tm\)\s*)?6\d\d/i.test(detectedGpuName ?? '');
+    const isGpuAvailable = hasGpuDevice && !isAdreno600Series;
+
     // 1. GPU Acceleration (OpenCL / Adreno / Mali / Metal)
     backends.push({
       type: 'GPU',
       name: detectedGpuName ? `GPU Acceleration (${detectedGpuName})` : 'GPU Acceleration',
-      description: 'Offloads supported model layers to a detected GPU backend.',
-      isAvailable: hasGpuDevice,
+      description: isAdreno600Series
+        ? 'Disabled for Adreno 600-series GPU to prevent driver crashes; CPU Vector Engine recommended.'
+        : 'Offloads supported model layers to a detected GPU backend.',
+      isAvailable: isGpuAvailable,
       priority: 1,
       config: {
         nGpuLayers: 99,

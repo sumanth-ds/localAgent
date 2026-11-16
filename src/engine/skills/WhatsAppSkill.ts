@@ -40,7 +40,7 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
     }
     
     // WhatsApp call
-    if (lower.includes('whatsapp call') || lower.includes('call on whatsapp')) {
+    if (lower.includes('whatsapp call') || lower.includes('call on whatsapp') || /call\s+.+?\s+on\s+whatsapp/i.test(lower)) {
       const contactMatch = lower.match(/(?:whatsapp\s+)?call\s+(.+?)(?:\s+on\s+whatsapp)?$/i);
       if (contactMatch) {
         const contact = contactMatch[1].trim();
@@ -57,9 +57,9 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
     
     // WhatsApp message
     const messagePatterns = [
-      /whatsapp\s+(?:message\s+)?(?:to\s+)?(.+?)(?:\s+(?:saying|that|:)\s+(.+))?$/i,
-      /send\s+(?:an?\s+)?whatsapp\s+(?:message\s+)?(?:to\s+)?(.+?)(?:\s+saying\s+(.+))?$/i,
-      /message\s+(.+?)\s+on\s+whatsapp(?:\s+(?:saying|that|:)\s+(.+))?$/i,
+      /^(?:send\s+)?(?:an?\s+)?whatsapp\s+(?:message\s+)?(?:to\s+)?(.+?)(?:\s+(?:saying|that|:)\s+(.+))?$/i,
+      /^send\s+(.+?)\s+(?:an?\s+)?whatsapp(?:\s+message)?(?:\s+(?:saying|that|:)\s+(.+))?$/i,
+      /^message\s+(.+?)\s+on\s+whatsapp(?:\s+(?:saying|that|:)\s+(.+))?$/i,
     ];
     
     for (const pattern of messagePatterns) {

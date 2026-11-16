@@ -23,7 +23,7 @@ export class ModelLifecycleManager {
   private loadedModels = new Map<string, LoadedModelInfo>();
   private currentThermalState: ThermalState = 'NORMAL';
 
-  constructor(maxMemoryBudgetMb = 2500) {
+  constructor(maxMemoryBudgetMb = 1200) {
     this.maxMemoryBudgetMb = maxMemoryBudgetMb;
   }
 

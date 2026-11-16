@@ -21,6 +21,7 @@ import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
 import { AppLockGate } from '../components/AppLockGate';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useSwipeNavigation } from './useSwipeNavigation';
+import { Logger } from '../../engine/diagnostics/Logger';
 
 const overlayOrchestrator = new AIOrchestrator();
 
@@ -97,7 +98,7 @@ export const AppNavigator: React.FC = () => {
     const invocationSubscription = ExpoVoiceService?.addListener('onAssistantInvocation', consumeInvocation);
     const overlaySubscription = ExpoVoiceService?.addListener?.('onOverlayQuery', async ({ query }: { query: string }) => {
       try {
-        console.log('[AppNavigator] Overlay query received for local AI execution:', query);
+        Logger.info('AppNavigator', 'Overlay query received for local AI execution');
         if (useBiometricAuthStore.getState().isLocked) {
           await ExpoVoiceService?.sendOverlayResponse?.('The app is locked with biometric security. Please unlock the app first.');
           return;

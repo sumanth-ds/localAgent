@@ -43,6 +43,7 @@
           "enableOpenCLAndHexagon": true
         }
       ],
+      "./plugins/withLlamaCpp.js",
       "expo-secure-store",
       "expo-notifications",
       "expo-status-bar"

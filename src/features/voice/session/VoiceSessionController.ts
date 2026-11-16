@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file VoiceSessionController.ts
  * @description Orchestrates the full Kyvanta voice session lifecycle:
  *   permission → engine init → listening → result handling → LLM → TTS.
