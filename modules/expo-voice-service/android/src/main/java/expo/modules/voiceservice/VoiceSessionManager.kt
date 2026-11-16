@@ -22,7 +22,7 @@ class VoiceSessionManager(
     companion object {
         private const val TAG = "VoiceSessionManager"
         const val DEFAULT_INACTIVITY_TIMEOUT_MS = 7_000L
-        const val SPEECH_ENDPOINT_SILENCE_MS = 450L
+        const val SPEECH_ENDPOINT_SILENCE_MS = 220L
     }
 
     enum class SessionLifecycleState {

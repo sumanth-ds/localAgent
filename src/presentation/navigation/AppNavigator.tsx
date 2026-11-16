@@ -89,7 +89,11 @@ export const AppNavigator: React.FC = () => {
           setAssistantTranscript(result.transcript || '');
           setAssistantInvocationKey((key) => key + 1);
         }
-      } catch {}
+      } catch (err) {
+        Logger.warn('AppNavigator', 'Failed to consume assistant invocation', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     };
     consumeInvocation();
     const subscription = AppState.addEventListener('change', (state) => {
@@ -106,7 +110,7 @@ export const AppNavigator: React.FC = () => {
         const reply = await overlayOrchestrator.processUtterance(query, true, true);
         await ExpoVoiceService?.sendOverlayResponse?.(reply);
       } catch (err: any) {
-        console.error('[AppNavigator] Overlay model inference failed:', err);
+        Logger.error('AppNavigator', 'Overlay model inference failed', err);
         await ExpoVoiceService?.sendOverlayResponse?.('Sorry, could not process that request.');
       }
     });

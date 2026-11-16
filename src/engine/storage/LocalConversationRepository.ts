@@ -1,9 +1,11 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
-import type { Conversation } from '../../state/useConversationStore';
+import type { Conversation } from '../../types/conversation';
 import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from '../memory/MemoryVaultCipher';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { BiometricSecurityService } from '../security/BiometricSecurityService';
+import { Logger } from '../diagnostics/Logger';
+import { DatabaseClient } from './DatabaseClient';
 
 const CONVERSATION_FILE = `${FileSystem.documentDirectory || ''}local-conversations-v1.json`;
 const BACKUP_FILE = `${CONVERSATION_FILE}.bak`;
@@ -73,7 +75,9 @@ export class LocalConversationRepository {
       }
       return { snapshot: { conversations, activeConversationId } };
     } catch (error) {
-      console.warn('[Conversations] Could not unlock/read encrypted history:', error);
+      Logger.warn('LocalConversationRepository', 'Could not unlock/read encrypted history', {
+        error: error instanceof Error ? error.message : String(error),
+      });
       return {
         snapshot: null,
         error: error instanceof Error ? error.message : 'Could not unlock encrypted conversation history.',
@@ -96,7 +100,13 @@ export class LocalConversationRepository {
       activeConversationId: snapshot.activeConversationId,
     });
 
-    writeQueue = writeQueue.catch(() => {}).then(async () => {
+    writeQueue = writeQueue
+      .catch((err) => {
+        Logger.warn('LocalConversationRepository', 'Previous conversation write failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
+      .then(async () => {
       if (useBiometricAuthStore.getState().isLocked) {
         throw new Error('Conversation history cannot be written while the app is locked.');
       }
@@ -118,6 +128,20 @@ export class LocalConversationRepository {
       await FileSystem.moveAsync({ from: temporaryFile, to: CONVERSATION_FILE });
       await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
       await SecureStore.deleteItemAsync(LEGACY_KEY_ID);
+
+      try {
+        const db = DatabaseClient.getInstance();
+        for (const conv of snapshot.conversations) {
+          await db.recordSession(conv.id);
+          for (const msg of conv.messages) {
+            await db.recordMessage(msg.id, conv.id, msg.sender, msg.text);
+          }
+        }
+      } catch (e) {
+        Logger.warn('LocalConversationRepository', 'Database relational sync warning', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     });
     return writeQueue;
   }

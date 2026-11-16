@@ -1,4 +1,4 @@
-import type { STTCallbacks, STTState } from './NativeSpeechEngine';
+import type { STTCallbacks, STTState } from '../../types/voice';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 
 export interface SherpaConfig {

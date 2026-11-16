@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class VadEngine(
     private val speechOnsetConsecutiveFrames: Int = 3, // 3 * 20ms = 60ms
-    private val silenceEndpointMs: Long = 500L,
+    private val silenceEndpointMs: Long = 220L,
     private val minSpeechDurationMs: Long = 200L,
     private val onVadEventListener: VadEventListener? = null
 ) {

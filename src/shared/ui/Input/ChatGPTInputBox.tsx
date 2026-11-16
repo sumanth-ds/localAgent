@@ -103,6 +103,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Add attachment or document"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               {isAttaching ? (
                 <ActivityIndicator size="small" color={theme.accentPrimary} />
@@ -122,6 +123,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Stop generating"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <AppIcon name="stop" size={13} color="#FFFFFF" strokeWidth={3} />
             </TouchableOpacity>
@@ -132,6 +134,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Send message"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <AppIcon
                 name="arrow-up"
@@ -150,6 +153,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel={isListening ? 'Stop listening' : 'Start voice input'}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <AppIcon
                 name="mic"

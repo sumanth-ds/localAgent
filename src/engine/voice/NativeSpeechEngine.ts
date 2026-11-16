@@ -27,19 +27,9 @@ if (!isNodeTestEnv) {
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { SherpaSpeechEngine } from './SherpaSpeechEngine';
+import type { STTState, STTCallbacks } from '../../types/voice';
 
-export type STTState = 'IDLE' | 'STARTING' | 'LISTENING' | 'RECORDING' | 'PROCESSING' | 'ERROR';
-
-export interface STTCallbacks {
-  onStateChange?: (state: STTState) => void;
-  onPartialResult?: (partialText: string) => void;
-  onFinalResult?: (finalText: string) => void;
-  onError?: (error: string) => void;
-  onSpeechStarted?: () => void;
-  onSpeechEnded?: () => void;
-  onAssistantSpeaking?: () => void;
-  onAssistantSpeechEnded?: () => void;
-}
+export type { STTState, STTCallbacks };
 
 export class NativeSpeechEngine {
   private static instance: NativeSpeechEngine | null = null;

@@ -99,7 +99,7 @@ class VoiceSessionManager(
     // AI Engines
     val vadEngine = VadEngine(
         speechOnsetConsecutiveFrames = 3,
-        silenceEndpointMs = 500L,
+        silenceEndpointMs = 220L,
         onVadEventListener = this
     )
     val sttEngine: SpeechRecognitionEngine = SpeechRecognizerEngine(context).apply {

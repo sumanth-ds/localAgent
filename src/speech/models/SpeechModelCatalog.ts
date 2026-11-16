@@ -80,27 +80,27 @@ const SEED_CATALOG: SpeechModelManifest[] = [
     files: [
       {
         name: 'encoder.int8.onnx',
-        url: '',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder.int8.onnx',
         sizeBytes: 12_000_000,
-        sha256: '',
+        sha256: '9f2c668b5a03e1e69b3aa5be247b92bbd2983c74906f236e761c6b3fcf502570',
       },
       {
         name: 'decoder.int8.onnx',
-        url: '',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/decoder.int8.onnx',
         sizeBytes: 2_000_000,
-        sha256: '',
+        sha256: 'e5b722d713c72199b51ad88ce2a129ef66a4ea1110a30b779149021e1a533ad3',
       },
       {
         name: 'joiner.int8.onnx',
-        url: '',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner.int8.onnx',
         sizeBytes: 1_000_000,
-        sha256: '',
+        sha256: 'cb334f6ba5d9efbcf66da3c3ea2d3ba45c11f77d33b5840d4f20ecbfbe104b28',
       },
       {
         name: 'tokens.txt',
-        url: '',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/tokens.txt',
         sizeBytes: 50_000,
-        sha256: '',
+        sha256: '3a479ff7dc53051aa1cd53fecbaec8a1d47913cf6289b71a2fc377759ad76ef9',
       },
     ],
     compatibility: {

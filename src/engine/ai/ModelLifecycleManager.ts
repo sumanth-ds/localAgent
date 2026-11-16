@@ -95,14 +95,27 @@ export class ModelLifecycleManager {
     return Array.from(this.loadedModels.values());
   }
 
-  private evictLruModel(protectedType: LoadedModelInfo['type']): boolean {
+  private evictLruModel(protectedType?: LoadedModelInfo['type']): boolean {
     let oldestId: string | null = null;
     let oldestTime = Infinity;
 
-    for (const [id, model] of this.loadedModels.entries()) {
-      if (model.type !== protectedType && model.lastUsedAt < oldestTime) {
-        oldestTime = model.lastUsedAt;
-        oldestId = id;
+    // First try evicting a model of a different type
+    if (protectedType) {
+      for (const [id, model] of this.loadedModels.entries()) {
+        if (model.type !== protectedType && model.lastUsedAt < oldestTime) {
+          oldestTime = model.lastUsedAt;
+          oldestId = id;
+        }
+      }
+    }
+
+    // If none found, evict the oldest model of any type
+    if (!oldestId) {
+      for (const [id, model] of this.loadedModels.entries()) {
+        if (model.lastUsedAt < oldestTime) {
+          oldestTime = model.lastUsedAt;
+          oldestId = id;
+        }
       }
     }
 

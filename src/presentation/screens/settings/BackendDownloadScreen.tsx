@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { AppIcon, CustomPopupModal } from '../../../shared/ui';
-import { useHardwareBackends } from '../../../features/settings';
+import { useHardwareBackends } from '../../../features/settings/hooks/useHardwareBackends';
 import { SettingsTypography } from '../../../constants/DesignTokens';
 import {
   SettingsPageLayout,
