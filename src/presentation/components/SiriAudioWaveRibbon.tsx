@@ -41,11 +41,23 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   }
 
   useEffect(() => {
-    let animId: number;
-    const speed = isThinking ? 0.12 : isEndpointing ? 0.06 : isActive ? 0.08 : 0.035;
-    const animate = () => {
-      phaseRef.current += speed;
-      setTick((t) => (t + 1) % 1000);
+    // Do not burn the JS thread redrawing an invisible ribbon. When the voice
+    // session is idle (or the user is on another tab) this component stays
+    // static, and active animation is capped at ~30 fps to leave headroom for
+    // speech recognition and local inference.
+    if (!isActive) return;
+
+    let animId = 0;
+    let lastFrameAt = 0;
+    const frameIntervalMs = 1000 / 30;
+    const speed = isThinking ? 0.12 : isEndpointing ? 0.06 : 0.08;
+
+    const animate = (now: number) => {
+      if (now - lastFrameAt >= frameIntervalMs) {
+        lastFrameAt = now;
+        phaseRef.current += speed;
+        setTick((t) => (t + 1) % 1000);
+      }
       animId = requestAnimationFrame(animate);
     };
     animId = requestAnimationFrame(animate);
@@ -60,7 +72,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   ) => {
     const centerY = height / 2 + centerOffsetY;
     const points: string[] = [];
-    const steps = 40;
+    const steps = 28;
     const stepSize = width / steps;
 
     for (let i = 0; i <= steps; i++) {

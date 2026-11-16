@@ -89,7 +89,7 @@ export const HardwareServicesScreen: React.FC<HardwareServicesScreenProps> = ({
   const totalRamGb = hwInfo?.totalRamMb ? (hwInfo.totalRamMb / 1024).toFixed(1) : '6.0';
   const availableRamGb = hwInfo?.availableRamMb ? (hwInfo.availableRamMb / 1024).toFixed(1) : '3.2';
   const socName = hwInfo?.deviceSocSummary || 'ARM64-v8a Octa-Core';
-  const gpuName = hwInfo?.physicalGpuName || 'Qualcomm Adreno GPU';
+  const gpuName = hwInfo?.physicalGpuName || 'Integrated GPU (no dedicated accelerator detected)';
   const p50 = agentTurnP50Ms ?? nativePercentiles?.p50Ms ?? 180;
 
   return (
@@ -123,6 +123,10 @@ export const HardwareServicesScreen: React.FC<HardwareServicesScreenProps> = ({
               <Text style={[styles.hwLabel, { color: theme.textMuted }]}>RAM Budget</Text>
               <Text style={[styles.hwValue, { color: theme.textPrimary }]}>
                 {availableRamGb} GB free / {totalRamGb} GB
+              </Text>
+              <Text style={styles.hwLabel}>
+                {/** Tooltip: GB = gigabytes */}
+                GB
               </Text>
             </View>
             <View style={styles.hardwareColRight}>

@@ -59,3 +59,30 @@ The system maintains active task context in `IntentRouter.ts` through `AgentCont
 2. **Deterministic Tools:** Tool routing passes through `IntentRouter.ts` and `AndroidActionExecutor.kt` via Expo Modules JSI bridge.
 3. **Audio Ownership:** Microphone hardware is acquired once per session by `AudioCaptureManager.kt` or `SpeechRecognizer`, preventing audio focus collisions and resource leaks.
 4. **TTS Singleton:** `LocalTTSEngine.getInstance()` is the sole playback owner across all orchestration layers.
+
+---
+
+## 6. Turn Latency Contract
+
+Every stage below exists to keep time-to-first-audio (TTFA) under 1200 ms on a mid-range device.
+
+### 6.1 Silent microphone transitions
+Android's recognition service (the Google app on most devices) plays a start/stop earcon whenever a recognizer session opens or closes. `RecognizerIntent` exposes no switch for it, so `ExpoVoiceServiceModule.suppressRecognitionEarcons()` mutes `STREAM_SYSTEM`, `STREAM_NOTIFICATION` and `STREAM_MUSIC` for a short window around each transition and then restores the exact prior mute state.
+
+- The media stream carries the earcon on most OEM builds, which is also the stream assistant speech uses.
+- Media muting is therefore skipped while `TextToSpeech.isSpeaking` is true, and the native `speak` function restores all streams *before* `tts.speak()` so no utterance is ever silent.
+- The mute state is restored on `OnDestroy`, so a crashed session cannot leave the device muted.
+
+### 6.2 Recognizer reuse
+`startRecognitionSession()` keeps a single `SpeechRecognizer` alive and only tears it down on unrecoverable errors. Recreating the recognizer per turn re-binds the recognition service (250–500 ms) and replays the start earcon.
+
+### 6.3 Streaming response playback
+`VoiceSessionController.handleFinalTranscript()` passes every LLM token to a `SentenceChunker`:
+
+1. The first four complete words are spoken immediately (time-to-first-audio), while the rest of the answer is still generating.
+2. Later fragments wait for sentence punctuation so speech sounds natural.
+3. `RESPONSE_READY` is dispatched when the first chunk becomes audible, and the completed response only updates the visible transcript, never restarting playback.
+4. Conversation-turn persistence (`startTurn` / `completeTurn`) runs in parallel and is never awaited on the response path.
+
+### 6.4 Endpoint tuning
+The recognizer is configured with a 600 ms minimum utterance length, a 1100 ms complete-silence window and an 800 ms possibly-complete window so a finished question is handed to the LLM quickly without cutting off natural pauses.

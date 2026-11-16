@@ -42,105 +42,124 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   // The controller owns the voice state machine and TTS playback; the
   // orchestrator only produces text so the two never fight over session state.
   useEffect(() => {
-    controller.setUtteranceProcessor(async (userUtterance: string, signal: AbortSignal) => {
-      // Barge-in / session teardown aborts this turn. Stop the LLM request and
-      // any streaming audio the orchestrator may have started.
-      const handleAbort = () => {
-        void orchestrator.interruptForBargeIn().catch(() => {});
-      };
-      if (signal.aborted) return '';
-      signal.addEventListener('abort', handleAbort, { once: true });
-
-      try {
-        usePrivacyAuditStore.getState().logEvent(
-          'VOICE_SESSION',
-          `User speech transcribed locally: "${userUtterance}"`,
-          'Local Speech-to-Text'
-        );
-        useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
-
-        const convId = useConversationStore.getState().activeConversationId || 'conv_default';
-        const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
-          userText: m.sender === 'user' ? m.text : '',
-          assistantText: m.sender === 'assistant' ? m.text : '',
-        }));
-
-        // Natural Conversation Intelligence resolution (ordinals, "why?", "make it shorter", topic corrections)
-        const resolution = await ConversationIntelligenceEngine.getInstance().resolveContext(
-          convId,
-          userUtterance,
-          historySnapshot
-        );
+    controller.setUtteranceProcessor(
+      async (
+        userUtterance: string,
+        signal: AbortSignal,
+        onSentence: (chunk: string) => void
+      ) => {
+        // Barge-in / session teardown aborts this turn. Stop the LLM request and
+        // any streaming audio the orchestrator may have started.
+        const handleAbort = () => {
+          void orchestrator.interruptForBargeIn().catch(() => {});
+        };
         if (signal.aborted) return '';
+        signal.addEventListener('abort', handleAbort, { once: true });
 
-        if (resolution.requiresClarification && resolution.clarificationQuestion) {
-          useConversationStore.getState().addMessage({
-            sender: 'assistant',
-            text: resolution.clarificationQuestion,
-          });
-          return resolution.clarificationQuestion;
-        }
+        try {
+          usePrivacyAuditStore.getState().logEvent(
+            'VOICE_SESSION',
+            `User speech transcribed locally: "${userUtterance}"`,
+            'Local Speech-to-Text'
+          );
+          useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
 
-        const turn = await ConversationIntelligenceEngine.getInstance().startTurn(
-          convId,
-          userUtterance,
-          'VOICE_MIC'
-        );
-        if (signal.aborted) return '';
+          const convId = useConversationStore.getState().activeConversationId || 'conv_default';
+          const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
+            userText: m.sender === 'user' ? m.text : '',
+            assistantText: m.sender === 'assistant' ? m.text : '',
+          }));
 
-        const promptToProcess = resolution.resolvedUtterance || userUtterance;
-        const reply = await orchestrator.processUtterance(
-          promptToProcess,
-          false,
-          false,
-          undefined,
-          { manageVoiceSessionState: false }
-        );
-        if (signal.aborted) return '';
+          // Turn registration is bookkeeping. Kick it off in parallel with
+          // context resolution and never await it on the response path.
+          const turnPromise = ConversationIntelligenceEngine.getInstance()
+            .startTurn(convId, userUtterance, 'VOICE_MIC')
+            .catch(() => null);
 
-        const isUsableReply = Boolean(reply && reply.trim() && !reply.startsWith('Error:'));
-        if (isUsableReply) {
-          useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
-          if (turn?.id) {
-            await ConversationIntelligenceEngine.getInstance().completeTurn(
-              turn.id,
-              convId,
-              reply,
-              reply
-            );
+          // Natural Conversation Intelligence resolution (ordinals, "why?", "make it shorter", topic corrections)
+          const resolution = await ConversationIntelligenceEngine.getInstance().resolveContext(
+            convId,
+            userUtterance,
+            historySnapshot
+          );
+          if (signal.aborted) return '';
+
+          if (resolution.requiresClarification && resolution.clarificationQuestion) {
+            useConversationStore.getState().addMessage({
+              sender: 'assistant',
+              text: resolution.clarificationQuestion,
+            });
+            return resolution.clarificationQuestion;
           }
-          return reply;
-        }
 
-        if (reply && reply.trim().startsWith('Error:')) {
-          // Keep the conversation alive with a spoken fallback instead of
-          // reading raw "Error: ..." diagnostics aloud.
-          const fallback = "Sorry, I couldn't process that just now. Please try again.";
-          useConversationStore.getState().addMessage({ sender: 'assistant', text: fallback });
-          if (turn?.id) {
-            await ConversationIntelligenceEngine.getInstance()
-              .completeTurn(turn.id, convId, fallback, fallback)
+          const promptToProcess = resolution.resolvedUtterance || userUtterance;
+          // Forward tokens so the controller can speak the first complete
+          // phrase while the rest of the answer is still generating.
+          const reply = await orchestrator.processUtterance(
+            promptToProcess,
+            false,
+            false,
+            onSentence,
+            { manageVoiceSessionState: false }
+          );
+          if (signal.aborted) return '';
+
+          const isUsableReply = Boolean(reply && reply.trim() && !reply.startsWith('Error:'));
+          if (isUsableReply) {
+            useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+            void turnPromise
+              .then((turn) =>
+                turn?.id
+                  ? ConversationIntelligenceEngine.getInstance().completeTurn(
+                      turn.id,
+                      convId,
+                      reply,
+                      reply
+                    )
+                  : false
+              )
               .catch(() => {});
+            return reply;
           }
-          return fallback;
-        }
 
-        // Empty turn: let the controller quietly reopen the microphone
-        // instead of hanging in "thinking".
-        if (turn?.id) {
-          await ConversationIntelligenceEngine.getInstance()
-            .completeTurn(turn.id, convId, '', '')
+          if (reply && reply.trim().startsWith('Error:')) {
+            // Keep the conversation alive with a spoken fallback instead of
+            // reading raw "Error: ..." diagnostics aloud.
+            const fallback = "Sorry, I couldn't process that just now. Please try again.";
+            useConversationStore.getState().addMessage({ sender: 'assistant', text: fallback });
+            void turnPromise
+              .then((turn) =>
+                turn?.id
+                  ? ConversationIntelligenceEngine.getInstance()
+                      .completeTurn(turn.id, convId, fallback, fallback)
+                      .catch(() => false)
+                  : false
+              )
+              .catch(() => {});
+            return fallback;
+          }
+
+          // Empty turn: let the controller quietly reopen the microphone
+          // instead of hanging in "thinking".
+          void turnPromise
+            .then((turn) =>
+              turn?.id
+                ? ConversationIntelligenceEngine.getInstance()
+                    .completeTurn(turn.id, convId, '', '')
+                    .catch(() => false)
+                : false
+            )
             .catch(() => {});
+          return '';
+        } catch (err) {
+          if (signal.aborted) return '';
+          console.warn('[useVoiceAssistant] Voice turn failed:', err);
+          return '';
+        } finally {
+          signal.removeEventListener('abort', handleAbort);
         }
-        return '';
-      } catch (err) {
-        if (signal.aborted) return '';
-        console.warn('[useVoiceAssistant] Voice turn failed:', err);
-        return '';
-      } finally {
-        signal.removeEventListener('abort', handleAbort);
       }
-    });
+    );
   }, [controller]);
 
   // Recover voice session when returning from background / external apps
