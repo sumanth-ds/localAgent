@@ -2,31 +2,11 @@ import { create } from 'zustand';
 import type { ToolInvocationRecord } from '../types/tools';
 import type { AgentActionPayload } from '../types/agentControl';
 import type { ChatAttachment } from '../types/attachments';
+import type { ChatMessageItem, Conversation } from '../types/conversation';
 import { LocalConversationRepository } from '../engine/storage/LocalConversationRepository';
 import { removePersistedAttachment } from '../engine/documents/ChatAttachmentStorage';
 
-export interface ChatMessageItem {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  isStreaming?: boolean;
-  isError?: boolean;
-  retryPrompt?: string;
-  inferenceBackend?: string;
-  modelLabel?: string;
-  toolInvocations?: ToolInvocationRecord[];
-  actionPayload?: AgentActionPayload;
-  attachments?: ChatAttachment[];
-}
-
-export interface Conversation {
-  id: string;
-  title: string;
-  lastMessageSnippet: string;
-  updatedAt: number;
-  messages: ChatMessageItem[];
-}
+export type { ChatMessageItem, Conversation };
 
 interface ConversationStore {
   conversations: Conversation[];

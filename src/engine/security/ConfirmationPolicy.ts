@@ -5,7 +5,7 @@ export function requiresExplicitConfirmation(
   securityTier: SecurityTier,
   isConfirmedByUser: boolean,
 ): boolean {
-  return securityTier === 3 && !isConfirmedByUser;
+  return securityTier >= 3 && !isConfirmedByUser;
 }
 
 const DESTRUCTIVE_SKILL_ACTIONS: Partial<Record<SkillId, string[]>> = {

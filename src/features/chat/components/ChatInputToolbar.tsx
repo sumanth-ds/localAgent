@@ -131,7 +131,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
                     : `${formatAttachmentSize(selectedDocument.attachment.size)} · ready`}
               </Text>
             </View>
-            <TouchableOpacity onPress={onRemoveDocument} accessibilityLabel="Remove selected document">
+            <TouchableOpacity onPress={onRemoveDocument} accessibilityRole="button" accessibilityLabel="Remove selected document" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <AppIcon name="close" size={18} color={theme.textSecondary} />
             </TouchableOpacity>
           </View>

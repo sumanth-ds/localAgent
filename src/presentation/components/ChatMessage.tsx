@@ -75,6 +75,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 backgroundColor: theme.surface,
                 borderColor: theme.border,
               }]}
+              accessibilityRole="button"
+              accessibilityLabel={`View attachment: ${attachment.originalName || 'file'}`}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               onPress={() => {
                 if (attachment.type === 'image' || attachment.type === 'pdf' || attachment.type === 'document') {
                   setPreviewAttachment(attachment);
@@ -106,6 +109,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
           {/* 3. Message Text Bubble */}
           {(message.text.trim().length > 0 || message.isStreaming) && (
             <View
+              accessibilityLiveRegion={!isUser && message.isStreaming ? 'polite' : undefined}
               style={[
                 styles.bubble,
                 isUser
@@ -146,7 +150,17 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               )}
             </View>
           )}
-          {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
+          {canCollapse ? (
+            <TouchableOpacity
+              onPress={() => setExpanded((value) => !value)}
+              style={styles.expandButton}
+              accessibilityRole="button"
+              accessibilityLabel={expanded ? 'Show less text' : 'Show more text'}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text>
+            </TouchableOpacity>
+          ) : null}
           {message.isError && message.retryPrompt && onRetry && (
             <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
               <AppIcon name="refresh" size={15} color={theme.textSecondary} />
@@ -169,6 +183,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               style={styles.previewModalClose}
               onPress={() => setPreviewAttachment(null)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Close attachment preview"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <View style={[styles.previewCloseButton, { backgroundColor: 'rgba(0,0,0,0.6)' }]}>
                 <AppIcon name="x" size={24} color="#FFFFFF" strokeWidth={2.5} />

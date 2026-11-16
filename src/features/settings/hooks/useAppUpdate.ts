@@ -55,8 +55,8 @@ export function useAppUpdate(): AppUpdateState {
 
   useEffect(() => {
     void ApkDownloadManager.hydrate();
-    void checkForUpdates(false);
-  }, [checkForUpdates]);
+    // Zero involuntary egress: do not query external network on mount; require explicit user initiation
+  }, []);
 
   const startDownload = useCallback(async () => {
     if (!release) {

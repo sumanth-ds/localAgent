@@ -10,7 +10,7 @@
  * onBargeInTriggered, onSessionStarted/Stopped) so native and TS state stay in sync.
  */
 
-import { VoiceSessionController } from '../session/VoiceSessionController';
+import { VoiceSessionController } from '../../../engine/voice/VoiceSessionController';
 import { ConversationPipeline } from './ConversationPipeline';
 import type { VoiceSessionStatus } from '../session/VoiceSessionState';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
@@ -26,13 +26,13 @@ function getNativeEventBridge(): { addListener: (event: string, cb: (data: any) 
 }
 
 export class ConversationController {
-  private sessionController: VoiceSessionController;
+  private sessionController: any;
   private pipeline: ConversationPipeline;
   private isMultiTurnEnabled = true;
   private nativeSubs: Array<{ remove: () => void }> = [];
 
   constructor(
-    sessionController = new VoiceSessionController(),
+    sessionController: any = VoiceSessionController.getInstance(),
     pipeline = new ConversationPipeline()
   ) {
     this.sessionController = sessionController;
@@ -46,58 +46,64 @@ export class ConversationController {
   }
 
   private bindHandlers() {
-    this.sessionController.onResult(async (text, isFinal) => {
-      // Barge-in detection while assistant is speaking or thinking:
-      const currentStoreStatus = useVoiceSessionStore.getState().status;
-      if ((currentStoreStatus === 'SPEAKING' || currentStoreStatus === 'THINKING') && text.trim()) {
-        await this.pipeline.interrupt();
-        useVoiceSessionStore.getState().setStatus('LISTENING');
-        return;
-      }
+    if (typeof this.sessionController?.onResult === 'function') {
+      this.sessionController.onResult(async (text: string, isFinal: boolean) => {
+        // Barge-in detection while assistant is speaking or thinking:
+        const currentStoreStatus = useVoiceSessionStore.getState().status;
+        if ((currentStoreStatus === 'SPEAKING' || currentStoreStatus === 'THINKING') && text.trim()) {
+          await this.pipeline.interrupt();
+          useVoiceSessionStore.getState().setStatus('LISTENING');
+          return;
+        }
 
-      useVoiceSessionStore.getState().setPartialTranscript(text);
+        useVoiceSessionStore.getState().setPartialTranscript(text);
 
-      if (isFinal && text.trim()) {
-        await this.sessionController.stopListening();
-        await this.pipeline.processSpeechResult(
-          {
-            sessionId: 'current',
-            text,
-            isFinal: true,
-          },
-          {
-            onSpeakingEnd: async () => {
-              // Guaranteed exit from SPEAKING state
-              if (this.isMultiTurnEnabled) {
-                useVoiceSessionStore.getState().setStatus('LISTENING');
-                this.sessionController.onTtsComplete(true);
-                // Re-start the listening session so audio capture resumes
-                try {
-                  await this.sessionController.activate();
-                } catch {
-                  // Best effort — if re-arm fails, session remains idle
-                }
-              } else {
-                useVoiceSessionStore.getState().setStatus('IDLE');
-                this.sessionController.onTtsComplete(false);
-              }
+        if (isFinal && text.trim()) {
+          await this.sessionController.stopListening?.();
+          await this.pipeline.processSpeechResult(
+            {
+              sessionId: 'current',
+              text,
+              isFinal: true,
             },
-          }
-        );
-      }
-    });
+            {
+              onSpeakingEnd: async () => {
+                // Guaranteed exit from SPEAKING state
+                if (this.isMultiTurnEnabled) {
+                  useVoiceSessionStore.getState().setStatus('LISTENING');
+                  this.sessionController.onTtsComplete?.(true);
+                  // Re-start the listening session so audio capture resumes
+                  try {
+                    await this.sessionController.activate?.();
+                  } catch {
+                    // Best effort — if re-arm fails, session remains idle
+                  }
+                } else {
+                  useVoiceSessionStore.getState().setStatus('IDLE');
+                  this.sessionController.onTtsComplete?.(false);
+                }
+              },
+            }
+          );
+        }
+      });
+    }
 
-    this.sessionController.onStatusChange((status: VoiceSessionStatus) => {
-      if (status === 'IDLE') {
-        useVoiceSessionStore.getState().setStatus('IDLE');
-      } else if (status === 'LISTENING') {
-        useVoiceSessionStore.getState().setStatus('LISTENING');
-      }
-    });
+    if (typeof this.sessionController?.onStatusChange === 'function') {
+      this.sessionController.onStatusChange((status: VoiceSessionStatus) => {
+        if (status === 'IDLE') {
+          useVoiceSessionStore.getState().setStatus('IDLE');
+        } else if (status === 'LISTENING') {
+          useVoiceSessionStore.getState().setStatus('LISTENING');
+        }
+      });
+    }
 
-    this.sessionController.onError((code, message) => {
-      useVoiceSessionStore.getState().setError(`${code}: ${message}`);
-    });
+    if (typeof this.sessionController?.onError === 'function') {
+      this.sessionController.onError((code: any, message: any) => {
+        useVoiceSessionStore.getState().setError(`${code}: ${message}`);
+      });
+    }
   }
 
   /**
@@ -125,17 +131,17 @@ export class ConversationController {
   }
 
   async activate(): Promise<void> {
-    await this.sessionController.activate();
+    await this.sessionController?.activate?.();
   }
 
   async stop(): Promise<void> {
     await this.pipeline.interrupt();
-    await this.sessionController.stopListening();
+    await this.sessionController?.stopListening?.();
   }
 
   async cancel(): Promise<void> {
     await this.pipeline.interrupt();
-    await this.sessionController.cancel();
+    await this.sessionController?.cancel?.();
     useVoiceSessionStore.getState().resetSession();
   }
 
@@ -145,6 +151,6 @@ export class ConversationController {
     });
     this.nativeSubs = [];
     await this.cancel();
-    await this.sessionController.destroy();
+    await this.sessionController?.destroy?.();
   }
 }

@@ -166,6 +166,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
             onPress={onCancel}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel action"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
           </TouchableOpacity>
@@ -174,6 +177,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color }]}
             onPress={onConfirm}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`Confirm ${confirmLabel}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
           </TouchableOpacity>

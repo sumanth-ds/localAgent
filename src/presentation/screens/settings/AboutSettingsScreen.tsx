@@ -4,7 +4,7 @@ import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { useAboutSettings } from '../../../features/settings';
+import { useAboutSettings } from '../../../features/settings/hooks/useAboutSettings';
 import { getCurrentAppVersion } from '../../../engine/updates/ReleaseUpdateService';
 
 interface AboutSettingsScreenProps {

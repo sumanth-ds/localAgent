@@ -728,13 +728,20 @@ export class AIOrchestrator {
           });
         }
 
-        const result = await this.toolRegistry.execute(toolCall, {
+        const toolExecutionPromise = this.toolRegistry.execute(toolCall, {
           sessionId: `sess-${Date.now()}`,
           timestamp: Date.now(),
           isConfirmedByUser,
           contentRefinementAllowed,
           signal,
         });
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          const timer = setTimeout(() => {
+            reject(new Error(`Tool execution timed out after 5000ms: ${toolCall.tool}`));
+          }, 5000);
+          toolExecutionPromise.finally(() => clearTimeout(timer)).catch(() => {});
+        });
+        const result = await Promise.race([toolExecutionPromise, timeoutPromise]);
         if (signal.aborted) return '';
 
         if (result?.status === 'confirmation_required') {

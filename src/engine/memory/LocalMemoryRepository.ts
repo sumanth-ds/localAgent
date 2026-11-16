@@ -5,6 +5,8 @@ import type { MemoryRecord } from '../../types/memory';
 import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from './MemoryVaultCipher';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { BiometricSecurityService } from '../security/BiometricSecurityService';
+import { Logger } from '../diagnostics/Logger';
+import { DatabaseClient } from '../storage/DatabaseClient';
 
 const MEMORY_FILE = `${FileSystem.documentDirectory || ''}local-memory-v1.json`;
 const BACKUP_FILE = `${MEMORY_FILE}.bak`;
@@ -43,7 +45,9 @@ export class LocalMemoryRepository {
       }
       return { records: Array.isArray(rows) ? rows.map(normalizeMemoryRecord).filter(Boolean) as MemoryRecord[] : [], enabled: data.memoryEnabled !== false };
     } catch (error) {
-      console.warn('[Memory] Could not unlock/read local memory vault:', error);
+      Logger.warn('LocalMemoryRepository', 'Could not unlock/read local memory vault', {
+        error: error instanceof Error ? error.message : String(error),
+      });
       return { records: [], enabled: true, error: error instanceof Error ? error.message : 'Could not unlock the encrypted memory vault.' };
     }
   }
@@ -51,7 +55,13 @@ export class LocalMemoryRepository {
   static save(records: MemoryRecord[], memoryEnabled = true): Promise<void> {
     if (!FileSystem.documentDirectory) return Promise.reject(new Error('Secure local storage is unavailable on this device.'));
     const snapshot = JSON.stringify({ version: 1, memoryEnabled, records });
-    writeQueue = writeQueue.catch(() => {}).then(async () => {
+    writeQueue = writeQueue
+      .catch((err) => {
+        Logger.warn('LocalMemoryRepository', 'Previous memory write operation failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
+      .then(async () => {
       const keyHex = await getKey(true);
       if (!keyHex) throw new Error('Could not access the secure memory key.');
       const ivBytes = await Crypto.getRandomBytesAsync(16);
@@ -64,6 +74,17 @@ export class LocalMemoryRepository {
       if (existing.exists) await FileSystem.moveAsync({ from: MEMORY_FILE, to: backupFile });
       await FileSystem.moveAsync({ from: temporaryFile, to: MEMORY_FILE });
       await FileSystem.deleteAsync(backupFile, { idempotent: true });
+
+      try {
+        const db = DatabaseClient.getInstance();
+        for (const record of records) {
+          await db.saveMemory(record);
+        }
+      } catch (e) {
+        Logger.warn('LocalMemoryRepository', 'Database relational sync warning', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     });
     return writeQueue;
   }
