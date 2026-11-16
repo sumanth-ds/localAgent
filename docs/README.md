@@ -35,10 +35,10 @@ $$\text{WAKE} \longrightarrow \text{LISTEN} \longrightarrow \text{TRANSCRIBE} \l
 │ `expo-dev-client` / Custom NDK    │ Sandbox Client / Pre-compiled      │
 ├───────────────────────────────────┼────────────────────────────────────┤
 │ • Full on-device C++ llama.cpp    │ • UI/UX prototyping & layout design│
-│ • Full on-device Whisper.cpp STT  │ • State machine & navigation test  │
+│ • Full on-device Sherpa-ONNX STT  │ • State machine & navigation test  │
 │ • Low-level AudioRecord & VAD     │ • Mocked AI & STT responses        │
 │ • Android Foreground Service      │ • Optional BYOK / FastAPI testing  │
-│ • Encrypted SQLCipher database    │ • Displays 'Simulation Mode' banner│
+│ • Embedded SQLite database        │ • Displays 'Simulation Mode' banner│
 │ • Native Android OS Tool execution│ • CANNOT run custom C++ NDK code   │
 └───────────────────────────────────┴────────────────────────────────────┘
 ```

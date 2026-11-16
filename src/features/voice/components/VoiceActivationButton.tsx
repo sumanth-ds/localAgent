@@ -2,10 +2,10 @@ import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Mic, Hourglass, Volume2, AlertCircle } from 'lucide-react-native';
 import { useTheme } from '../../../constants/DesignTokens';
 
 type ButtonStatus = 'IDLE' | 'LISTENING' | 'PROCESSING' | 'SPEAKING' | 'ERROR';
@@ -31,14 +31,6 @@ const STATUS_LABELS: Record<ButtonStatus, string> = {
   PROCESSING: 'Processing speech',
   SPEAKING: 'Assistant is speaking',
   ERROR: 'Voice error — tap to retry',
-};
-
-const STATUS_ICONS: Record<ButtonStatus, string> = {
-  IDLE: '🎤',
-  LISTENING: '🎤',
-  PROCESSING: '⏳',
-  SPEAKING: '🔊',
-  ERROR: '⚠️',
 };
 
 export const VoiceActivationButton: React.FC<VoiceActivationButtonProps> = ({
@@ -145,9 +137,15 @@ export const VoiceActivationButton: React.FC<VoiceActivationButtonProps> = ({
         accessibilityLabel={STATUS_LABELS[status]}
         accessibilityState={{ disabled }}
       >
-        <Text style={[styles.icon, { fontSize: size * 0.38 }]}>
-          {STATUS_ICONS[status]}
-        </Text>
+        {status === 'IDLE' || status === 'LISTENING' ? (
+          <Mic size={size * 0.42} color="#FFFFFF" />
+        ) : status === 'PROCESSING' ? (
+          <Hourglass size={size * 0.42} color="#FFFFFF" />
+        ) : status === 'SPEAKING' ? (
+          <Volume2 size={size * 0.42} color="#FFFFFF" />
+        ) : (
+          <AlertCircle size={size * 0.42} color="#FFFFFF" />
+        )}
       </TouchableOpacity>
     </View>
   );
@@ -170,8 +168,5 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 6,
-  },
-  icon: {
-    textAlign: 'center',
   },
 });

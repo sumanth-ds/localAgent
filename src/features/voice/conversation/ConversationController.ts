@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file ConversationController.ts
  * @description Coordinates the VoiceSessionController and ConversationPipeline,
  * establishing hands-free multi-turn dialogs while maintaining strict architectural boundaries.

@@ -1,3 +1,4 @@
+import { DeviceEventEmitter } from 'react-native';
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
 import { initLlama, type LlamaContext } from 'llama.rn';
@@ -15,6 +16,7 @@ import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetrySto
 import { selectPreferredBackend } from './BackendSelector';
 import { DeviceCapabilityService } from './DeviceCapabilityService';
 import { getRuntimeWorkloadLimits } from './RuntimeWorkloadPolicy';
+import { ModelLifecycleManager } from './ModelLifecycleManager';
 
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
@@ -29,6 +31,15 @@ export class NativeLlamaRuntime implements IModelRuntime {
   private activeBackendName = 'CPU Vector Engine (ARM NEON)';
   private activeThreads = 1;
   private isGenerating = false;
+
+  constructor() {
+    DeviceEventEmitter.addListener('onMemoryPressure', async (pressure: string) => {
+      if (pressure === 'CRITICAL' || pressure === 'high') {
+        console.warn('[NativeLlamaRuntime] Critical memory pressure received from OS. Unloading active LLM context to prevent OOM.');
+        await this.unload();
+      }
+    });
+  }
 
   async initialize(modelPath?: string): Promise<boolean> {
     const activeModelId = await useModelStore.getState().hydrateActiveModel();
@@ -208,6 +219,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
         this.loadedModelId = activeModelId;
         this.loadedModelPath = targetPath;
         this.lastInitializationError = null;
+        ModelLifecycleManager.getInstance().registerLoadedModel(activeModelId, 'LLM', 1100);
         telemetryStore.setActiveBackend(this.activeBackend, this.activeBackendName);
 
         return true;
@@ -313,6 +325,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
     }
     if (options.signal?.aborted) throw new Error('Inference cancelled.');
     this.isGenerating = true;
+    if (this.loadedModelId) {
+      ModelLifecycleManager.getInstance().markModelUsed(this.loadedModelId);
+    }
 
     const startTime = Date.now();
     let ttftMs = 0;
@@ -517,6 +532,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   async unload(): Promise<void> {
+    if (this.loadedModelId) {
+      ModelLifecycleManager.getInstance().unloadModel(this.loadedModelId);
+    }
     if (this.context) {
       try {
         await this.context.release();

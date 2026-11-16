@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file VoiceAssistantScreen.tsx
  * @description Primary voice assistant interface for Kyvanta.
  * Provides push-to-activate speech recognition, dynamic waveforms,

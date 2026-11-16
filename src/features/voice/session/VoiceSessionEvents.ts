@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file VoiceSessionEvents.ts
  * @description Typed event shapes emitted by {@link VoiceSessionController}.
  *

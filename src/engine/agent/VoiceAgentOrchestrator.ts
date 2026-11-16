@@ -1,4 +1,4 @@
-import { InferenceManager } from '../ai/hal/InferenceManager';
+﻿import { InferenceManager } from '../ai/hal/InferenceManager';
 import { DeterministicActionParser } from './DeterministicActionParser';
 import type { DeviceActionResult } from '../../types/deviceAutomation';
 

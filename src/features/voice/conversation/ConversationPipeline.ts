@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file ConversationPipeline.ts
  * @description Handles the LLM -> TTS -> Playback lifecycle.
  * Consumes strictly normalized SpeechResult events and does NOT interact

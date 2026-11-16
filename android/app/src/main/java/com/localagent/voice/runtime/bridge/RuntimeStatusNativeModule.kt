@@ -27,7 +27,17 @@ class RuntimeStatusNativeModule(
     override fun getName(): String = NAME
 
     private val capabilityDetector = DeviceCapabilityDetector(reactContext)
-    private val resourceManager = RuntimeResourceManager(reactContext)
+    private val resourceManager = RuntimeResourceManager(
+        reactContext,
+        com.localagent.voice.runtime.resources.MemoryBudgetManager(reactContext) { pressure ->
+            try {
+                reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    ?.emit("onMemoryPressure", pressure.name)
+            } catch (e: Exception) {
+                // Ignore if react context is tearing down
+            }
+        }
+    )
     private val offlinePolicyManager = OfflinePolicyManager()
     private val policyEngine = RuntimePolicyEngine()
     private val diagnosticsStore = LocalDiagnosticsStore()

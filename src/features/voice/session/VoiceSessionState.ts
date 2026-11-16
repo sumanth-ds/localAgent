@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file VoiceSessionState.ts
  * @description State machine definition for the Kyvanta voice session lifecycle.
  *

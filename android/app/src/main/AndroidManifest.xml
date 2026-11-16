@@ -117,6 +117,15 @@
         <data android:scheme="exp+local-private-ai-agent"/>
       </intent-filter>
     </activity>
+    <activity
+        android:name=".AssistantActivity"
+        android:exported="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <intent-filter>
+            <action android:name="android.intent.action.ASSIST" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+    </activity>
     <service
         android:name="expo.modules.agenttools.accessibility.AgentAccessibilityService"
         android:label="Agent Accessibility Service"
