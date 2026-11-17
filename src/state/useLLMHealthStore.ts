@@ -136,7 +136,8 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err || 'Health check execution failed.');
         set({
           isHealthChecking: false,
           inferenceStatus: 'Failed',
@@ -147,7 +148,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           healthCheckLatencyMs: null,
           healthCheckTimeToFirstTokenMs: null,
           healthCheckTokensPerSecond: null,
-          lastError: err.message || 'Health check execution failed.',
+          lastError: errMsg,
           recoverySuggestion: 'Ensure model is loaded and sufficient RAM is available (> 500 MB).',
         });
         return false;
@@ -194,11 +195,11 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         set({
           modelStatus: 'Error',
           inferenceStatus: 'Failed',
-          lastError: err?.message || 'Failed to initialize local model runtime.',
+          lastError: err instanceof Error ? err.message : String(err || 'Failed to initialize local model runtime.'),
           runtimeInitialized: false,
         });
         return false;
@@ -208,8 +209,9 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     unloadModel: async () => {
       set({ modelStatus: 'Loading' });
       try {
-        if ('unload' in runtime && typeof (runtime as any).unload === 'function') {
-          await (runtime as any).unload();
+        const runtimeWithUnload = runtime as { unload?: () => Promise<void> };
+        if (typeof runtimeWithUnload.unload === 'function') {
+          await runtimeWithUnload.unload();
         }
       } catch (e) {
         console.warn('[useLLMHealthStore] Unload error:', e);

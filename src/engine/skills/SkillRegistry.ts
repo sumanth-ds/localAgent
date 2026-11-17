@@ -82,14 +82,15 @@ export class SkillRegistry {
   /**
    * Enhanced intent classification using new skill contracts.
    */
-  classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+  classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, unknown> } | null {
     if (DialogueIntentClassifier.isInformationRequest(utterance) && !DialogueIntentClassifier.isDirectActionRequest(utterance)) {
       return null;
     }
     // First, try using new skill contracts with parseIntent
     for (const skill of this.getAllSkills()) {
-      if (typeof (skill as any).parseIntent === 'function') {
-        const intent = (skill as any).parseIntent(utterance);
+      const parsableSkill = skill as { parseIntent?: (u: string) => { skill: SkillId; action: string; params?: Record<string, unknown> } | null };
+      if (typeof parsableSkill.parseIntent === 'function') {
+        const intent = parsableSkill.parseIntent(utterance);
         if (intent) {
           return {
             skillId: intent.skill,
@@ -107,7 +108,7 @@ export class SkillRegistry {
   /**
    * Legacy deterministic intent classification for backward compatibility.
    */
-  private classifyIntentLegacy(rawUtterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+  private classifyIntentLegacy(rawUtterance: string): { skillId: SkillId; action: string; params: Record<string, unknown> } | null {
     const attachment = rawUtterance.match(/\n\nExtracted text from [^:\n]+:\n([\s\S]*)$/);
     const utterance = attachment ? rawUtterance.slice(0, attachment.index).trim() : rawUtterance;
     const attachedContent = attachment?.[1]?.trim();
@@ -339,7 +340,7 @@ export class SkillRegistry {
     return null;
   }
 
-  async executeSkill(id: SkillId, action: string, params: any, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
+  async executeSkill(id: SkillId, action: string, params: unknown, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
     if (context?.signal?.aborted) {
       return { success: false, message: 'Action cancelled before it started.', error: 'CANCELLED' };
     }

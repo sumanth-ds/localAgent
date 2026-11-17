@@ -101,7 +101,7 @@ export class SpeechModelInstaller {
       await this.repository.persist();
 
       return targetDir;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.repository.setState(modelId, 'INSTALL_FAILED');
       await cleanTempDir(modelId);
       throw err;

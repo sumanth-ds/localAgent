@@ -199,10 +199,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
               `[NativeLlamaRuntime] Initialized ${candidate.name}; accelerated devices: ${selectedDevices.join(', ') || 'CPU'}.`
             );
             break;
-          } catch (initErr: any) {
+          } catch (initErr: unknown) {
             initializedContext = null;
             successfulBackend = null;
-            lastInitError = initErr?.message || String(initErr);
+            lastInitError = initErr instanceof Error ? initErr.message : String(initErr);
             console.warn(
               `[NativeLlamaRuntime] ${candidate.name} unavailable (${lastInitError}), testing fallback...`
             );
@@ -236,7 +236,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
         telemetryStore.setActiveBackend(this.activeBackend, this.activeBackendName);
 
         return true;
-      } catch (e: any) {
+      } catch (e: unknown) {
         this.lastInitializationError = e instanceof Error ? e.message : String(e);
         console.warn('[NativeLlamaRuntime] Model init failed completely:', this.lastInitializationError);
         this.ready = false;
@@ -476,12 +476,13 @@ export class NativeLlamaRuntime implements IModelRuntime {
         options.onComplete(text);
       }
       return text;
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (thermalInterrupted) {
         throw new Error('Inference stopped because the device reached a critical thermal status. Let the device cool and try again.');
       }
       if (options.signal?.aborted) throw new Error('Inference cancelled.');
-      console.warn(`[NativeLlamaRuntime] Inference error on ${this.activeBackend}:`, e.message);
+      const errorMsg = e instanceof Error ? e.message : String(e);
+      console.warn(`[NativeLlamaRuntime] Inference error on ${this.activeBackend}:`, errorMsg);
 
       // Graceful runtime recovery: if GPU inference fails mid-execution,
       // fallback to CPU and re-run so the user never experiences a failure.
@@ -489,7 +490,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
         console.log('[NativeLlamaRuntime] Initiating live fallback to CPU vector engine...');
         useInferenceTelemetryStore
           .getState()
-          .recordFallback(this.activeBackend, 'CPU', e.message || 'Runtime inference failure');
+          .recordFallback(this.activeBackend, 'CPU', errorMsg || 'Runtime inference failure');
 
         try {
           await this.unload();
@@ -505,7 +506,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
         }
       }
 
-      throw new Error(`On-device inference failed: ${e.message}`);
+      throw new Error(`On-device inference failed: ${errorMsg}`);
     } finally {
       if (thermalMonitor) clearInterval(thermalMonitor);
       options.signal?.removeEventListener('abort', abortCompletion);

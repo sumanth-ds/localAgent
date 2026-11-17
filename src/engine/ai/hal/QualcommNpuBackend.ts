@@ -37,7 +37,7 @@ export class QualcommNpuBackend implements IInferenceBackend {
     this.available = available;
   }
 
-  async initialize(config?: BackendConfig): Promise<boolean> {
+  async initialize(_config?: BackendConfig): Promise<boolean> {
     if (!this.available) {
       console.warn('[QualcommNpuBackend] Hexagon NPU hardware is not available on this device.');
       return false;

@@ -30,7 +30,7 @@ export class YouTubeHandler extends BaseAppHandler {
       case 'search':
       case 'play':
       case 'search_and_play': {
-        const ordinal = (details as any).ordinal || (details.index !== undefined ? `${(details.index ?? 0) + 1}th` : '');
+        const ordinal = ((details as Record<string, unknown>).ordinal as string) || (details.index !== undefined ? `${(details.index ?? 0) + 1}th` : '');
         if (action === 'play' && ordinal) {
           return {
             success: true,

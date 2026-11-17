@@ -5,7 +5,7 @@ export interface HandlerResult {
   message: string;
   fallbackOccurred?: boolean;
   openedUrl?: string;
-  data?: any;
+  data?: unknown;
 }
 
 export abstract class BaseAppHandler {

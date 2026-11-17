@@ -32,7 +32,9 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
+import { useDeviceToggleStore } from '../../state/useDeviceToggleStore';
 import type { ToolCallPayload, ToolInvocationRecord } from '../../types/tools';
+import type { ConversationStatus } from '../../types/voice';
 import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
 import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNormalizer';
 import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
@@ -47,21 +49,21 @@ function didToolExecutionSucceed(result: unknown): boolean {
   return true;
 }
 
-function redactToolParameters(params: Record<string, any>): Record<string, any> {
+function redactToolParameters(params: Record<string, unknown>): Record<string, unknown> {
   const sensitiveKey = /password|token|secret|credential|content|body|message|fact|transcript|text|query|email|recipient|phone|contact|title|name/i;
   return Object.fromEntries(Object.entries(params).map(([key, value]) => {
     if (sensitiveKey.test(key)) return [key, '[redacted]'];
-    if (Array.isArray(value)) return [key, value.map((item) => item && typeof item === 'object' ? redactToolParameters(item) : item)];
+    if (Array.isArray(value)) return [key, value.map((item) => item && typeof item === 'object' ? redactToolParameters(item as Record<string, unknown>) : item)];
     if (value && typeof value === 'object') {
-      return [key, redactToolParameters(value)];
+      return [key, redactToolParameters(value as Record<string, unknown>)];
     }
     return [key, value];
   }));
 }
 
-function redactToolResult(result: unknown): Record<string, any> {
+function redactToolResult(result: unknown): Record<string, unknown> {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return { status: 'completed' };
-  return redactToolParameters(result as Record<string, any>);
+  return redactToolParameters(result as Record<string, unknown>);
 }
 
 export interface ProcessUtteranceOptions {
@@ -124,7 +126,16 @@ export class AIOrchestrator {
     await Promise.all([this.tts.stop(), this.runtime.cancel()]);
   }
 
-  private speakIfVoice(message: string, isVoiceInput: boolean, session: any, _timeoutMs = 1500) {
+  private speakIfVoice(
+    message: string,
+    isVoiceInput: boolean,
+    session: {
+      _canMutateState?: boolean;
+      setStatus: (status: ConversationStatus) => void;
+      setActiveTool: (tool: string | null) => void;
+    },
+    _timeoutMs = 1500,
+  ) {
     if (isVoiceInput && session._canMutateState && useSettingsStore.getState().audioFeedbackEnabled) {
       session.setStatus('SPEAKING');
       this.tts.speak(message, () => {
@@ -675,10 +686,10 @@ export class AIOrchestrator {
       });
       if (turnVersion !== this.turnVersion) return '';
       chunker.flush();
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (turnVersion !== this.turnVersion) return '';
       if (streamSpeech) this.tts.finishStreamingSpeech();
-      const errMsg = e.message || 'Inference error';
+      const errMsg = e instanceof Error ? e.message : (typeof e === 'string' ? e : 'Inference error');
       session.setError(errMsg);
       return `Error: ${errMsg}`;
     }
@@ -886,7 +897,6 @@ export class AIOrchestrator {
           const isEnabled = result?.torchEnabled !== undefined ? result.torchEnabled : toolCall.params.enabled;
           confirmationMsg = `Flashlight is now turned ${isEnabled ? 'ON' : 'OFF'}.`;
           try {
-            const { useDeviceToggleStore } = require('../../state/useDeviceToggleStore');
             useDeviceToggleStore.getState().setActiveToggle({
               id: 'torch',
               title: 'Flashlight',
@@ -937,8 +947,9 @@ export class AIOrchestrator {
         session.appendStreamingResponse(confirmationMsg);
         this.speakIfVoice(confirmationMsg, isVoiceInput, session);
         return confirmationMsg;
-      } catch (err: any) {
-        if (!isConfirmedByUser && /confirmation required/i.test(err.message || '')) {
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (!isConfirmedByUser && /confirmation required/i.test(errMsg)) {
           const actionPayload = this.createToolConfirmationAction(
             toolCall,
             undefined,
@@ -1001,7 +1012,7 @@ export class AIOrchestrator {
   ): AgentActionPayload {
     const params = toolCall.params;
     const actionParams = params.params && typeof params.params === 'object' && !Array.isArray(params.params)
-      ? params.params as Record<string, any>
+      ? params.params as Record<string, unknown>
       : params;
     const requestedSkillId = typeof params.skillId === 'string' ? params.skillId : '';
     const app: AppTarget = requestedSkillId === 'phone'

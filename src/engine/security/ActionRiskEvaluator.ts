@@ -33,12 +33,13 @@ export class ActionRiskEvaluator {
     return 'LOW';
   }
 
-  public static validateAndSanitize(rawAction: any): DeviceActionPayload | null {
+  public static validateAndSanitize(rawAction: unknown): DeviceActionPayload | null {
     if (!rawAction || typeof rawAction !== 'object') {
       return null;
     }
 
-    const action = String(rawAction.action || '').trim().toUpperCase();
+    const actionRecord = rawAction as Record<string, unknown>;
+    const action = String(actionRecord.action || '').trim().toUpperCase();
     if (!action) return null;
 
     const allowedActions = [
@@ -71,15 +72,15 @@ export class ActionRiskEvaluator {
       return null;
     }
 
-    const target = rawAction.target ? String(rawAction.target).trim() : undefined;
-    const parameters = typeof rawAction.parameters === 'object' && rawAction.parameters !== null ? rawAction.parameters : undefined;
+    const target = actionRecord.target ? String(actionRecord.target).trim() : undefined;
+    const parameters = typeof actionRecord.parameters === 'object' && actionRecord.parameters !== null ? (actionRecord.parameters as Record<string, unknown>) : undefined;
 
     const payload: DeviceActionPayload = {
-      action: action as any,
+      action: action as DeviceActionPayload['action'],
       target,
       parameters,
       riskLevel: 'LOW',
-      confidence: typeof rawAction.confidence === 'number' ? rawAction.confidence : 0.8,
+      confidence: typeof actionRecord.confidence === 'number' ? actionRecord.confidence : 0.8,
       requiresConfirmation: false,
     };
 

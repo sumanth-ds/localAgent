@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import type { Conversation } from '../../types/conversation';
-import { decryptVaultPayload, encryptVaultPayload, type EncryptedVaultPayload } from '../memory/MemoryVaultCipher';
+import { decryptVaultPayload, type EncryptedVaultPayload } from '../memory/MemoryVaultCipher';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { BiometricSecurityService } from '../security/BiometricSecurityService';
 import { Logger } from '../diagnostics/Logger';

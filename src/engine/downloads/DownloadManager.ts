@@ -539,7 +539,6 @@ class DownloadManagerImpl {
         target,
         {},
         (progress) => {
-          const now = Date.now();
           const bytes = Math.max(0, progress.totalBytesWritten || 0);
           const total =
             progress.totalBytesExpectedToWrite > 0

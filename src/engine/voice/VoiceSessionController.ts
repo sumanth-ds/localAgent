@@ -3,7 +3,6 @@ import {
   type VoiceEvent,
   voiceReducer,
   mapInternalErrorToUserFacing,
-  type UserFacingError,
   FOLLOW_UP_WINDOW_MS,
   LISTENING_INACTIVITY_TIMEOUT_MS,
 } from '../../types/voiceSessionState';
@@ -11,43 +10,42 @@ import {
 import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
 import { SentenceChunker } from './SentenceChunker';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { useSettingsStore } from '../../state/useSettingsStore';
+import { useConversationStore } from '../../state/useConversationStore';
 import { Logger } from '../diagnostics/Logger';
 import {
   ResponseController,
   AudioPlaybackController,
   InterruptionController,
   MicrophoneController,
+  type TTSEngineAdapter,
+  type SpeechEngineAdapter,
 } from './modular';
 
 const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
 
-function resolveSpeechEngine(): any {
+function resolveSpeechEngine(): SpeechEngineAdapter {
   if (isNodeTestEnv) {
     return {
-      setCallbacks: () => {},
       startListening: async () => true,
       stopListening: async () => true,
-      stopSpeaking: async () => true,
-      isCurrentlySpeaking: () => false,
     };
   }
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('./NativeSpeechEngine').NativeSpeechEngine.getInstance();
   } catch (e) {
     Logger.debug('VoiceSessionController', 'resolveSpeechEngine fallback used', {
       error: e instanceof Error ? e.message : String(e),
     });
     return {
-      setCallbacks: () => {},
       startListening: async () => true,
       stopListening: async () => true,
-      stopSpeaking: async () => true,
-      isCurrentlySpeaking: () => false,
     };
   }
 }
 
-function resolveTtsEngine(): any {
+function resolveTtsEngine(): TTSEngineAdapter {
   if (isNodeTestEnv) {
     return {
       speak: async (_t: string, cb?: () => void) => {
@@ -55,10 +53,13 @@ function resolveTtsEngine(): any {
       },
       stop: async () => {},
       cancelStreamingSpeech: () => {},
-      beginStreamingSpeech: () => {},
+      beginStreamingSpeech: async () => {},
+      enqueueStreamingSpeech: () => {},
+      finishStreamingSpeech: () => {},
     };
   }
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('./LocalTTSEngine').LocalTTSEngine.getInstance();
   } catch (e) {
     Logger.debug('VoiceSessionController', 'resolveTtsEngine fallback used', {
@@ -70,13 +71,15 @@ function resolveTtsEngine(): any {
       },
       stop: async () => {},
       cancelStreamingSpeech: () => {},
-      beginStreamingSpeech: () => {},
+      beginStreamingSpeech: async () => {},
+      enqueueStreamingSpeech: () => {},
+      finishStreamingSpeech: () => {},
     };
   }
 }
 function isAudioFeedbackEnabled(): boolean {
   try {
-    return require('../../state/useSettingsStore').useSettingsStore.getState().audioFeedbackEnabled ?? true;
+    return useSettingsStore.getState().audioFeedbackEnabled ?? true;
   } catch (e) {
     Logger.debug('VoiceSessionController', 'isAudioFeedbackEnabled fallback used', {
       error: e instanceof Error ? e.message : String(e),
@@ -262,14 +265,19 @@ export class VoiceSessionController {
       },
     };
 
-    if (typeof (this.speechEngine as any).registerCallbacks === 'function') {
-      (this.speechEngine as any).registerCallbacks(callbacks);
+    const engineWithBargeIn = this.speechEngine as unknown as {
+      registerCallbacks?: (cb: unknown) => void;
+      setCallbacks?: (cb: unknown) => void;
+      onBargeIn?: (cb: () => void) => void;
+    };
+    if (typeof engineWithBargeIn.registerCallbacks === 'function') {
+      engineWithBargeIn.registerCallbacks(callbacks);
     } else {
-      this.speechEngine.setCallbacks(callbacks);
+      engineWithBargeIn.setCallbacks?.(callbacks);
     }
 
-    if (typeof (this.speechEngine as any).onBargeIn === 'function') {
-      (this.speechEngine as any).onBargeIn(() => {
+    if (typeof engineWithBargeIn.onBargeIn === 'function') {
+      engineWithBargeIn.onBargeIn(() => {
         if (this.state.status === 'speaking' || this.state.status === 'thinking') {
           void this.interruptAssistant('user_speech');
         }
@@ -278,6 +286,7 @@ export class VoiceSessionController {
 
     if (!isNodeTestEnv) {
       try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const mod = require('../../../modules/expo-voice-service/src');
         const emitter = mod.eventEmitter || mod.default;
         emitter?.addListener?.('onBargeInTriggered', () => {
@@ -475,7 +484,7 @@ export class VoiceSessionController {
 
     // Already speaking: keep the queue and the visible transcript in step.
     this.appendResponseText(chunk);
-    this.tts.enqueueStreamingSpeech(chunk);
+    this.tts.enqueueStreamingSpeech?.(chunk);
     useVoiceSessionStore.getState().setStreamingResponse(this.activeResponseText);
   }
 
@@ -484,7 +493,7 @@ export class VoiceSessionController {
     try {
       // Prepare playback while still in `thinking`; nothing is audible until a
       // sentence is enqueued below.
-      await this.tts.beginStreamingSpeech(() => this.handlePlaybackFinished(requestId));
+      await this.tts.beginStreamingSpeech?.(() => this.handlePlaybackFinished(requestId));
     } catch (err) {
       console.warn('[VoiceSessionController] Early streaming TTS failed; falling back:', err);
       stream.starting = false;
@@ -520,7 +529,7 @@ export class VoiceSessionController {
     // Keep capture live during playback for barge-in; not on the critical path.
     void this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
 
-    for (const sentence of queued) this.tts.enqueueStreamingSpeech(sentence);
+    for (const sentence of queued) this.tts.enqueueStreamingSpeech?.(sentence);
     this.armPlaybackWatchdog(requestId, this.activeResponseText || queued.join(' '));
   }
 
@@ -555,6 +564,7 @@ export class VoiceSessionController {
     if (!isNodeTestEnv) {
       try {
         const mod = 'expo-haptics';
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const Haptics = typeof require !== 'undefined' ? require(mod) : null;
         Haptics?.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch((err: unknown) => {
           Logger.debug('VoiceSessionController', 'impactAsync failed', {
@@ -772,7 +782,7 @@ export class VoiceSessionController {
       this.clearFollowUpTimer();
       const currentAssistantText =
         this.activeResponseText ||
-        ('responseText' in this.state ? (this.state as any).responseText : undefined);
+        ('responseText' in this.state ? (this.state as { responseText?: string }).responseText : undefined);
       const shouldBarge = this.interruptionController.shouldTriggerBargeIn(
         trimmed,
         currentAssistantText,
@@ -999,13 +1009,13 @@ export class VoiceSessionController {
             await this.returnToListening();
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (stream.started || stream.starting) {
           this.cancelStreamingPlayback();
         }
         this.clearActiveTurnStream();
         if (!token.abortController.signal.aborted) {
-          this.handleError('INFERENCE_ERROR', err?.message || 'Processing failed');
+          this.handleError('INFERENCE_ERROR', err instanceof Error ? err.message : 'Processing failed');
         }
       }
     } else {
@@ -1063,7 +1073,7 @@ export class VoiceSessionController {
         }
         this.armPlaybackWatchdog(reqId, this.activeResponseText || cleanResponse);
         this.activeTurnStream = null;
-        this.tts.finishStreamingSpeech();
+        this.tts.finishStreamingSpeech?.();
         return;
       }
       // The stream never became audible (engine error / interruption): fall
@@ -1119,7 +1129,7 @@ export class VoiceSessionController {
       try {
         // Speak and display one sentence at a time so the transcript tracks
         // the voice instead of revealing the whole answer at once.
-        await this.tts.beginStreamingSpeech(() => this.handlePlaybackFinished(reqId));
+        await this.tts.beginStreamingSpeech?.(() => this.handlePlaybackFinished(reqId));
         const streamingState = this.getState();
         if (streamingState.status !== 'speaking' || streamingState.requestId !== reqId) {
           this.clearPlaybackWatchdog();
@@ -1127,9 +1137,9 @@ export class VoiceSessionController {
           return;
         }
         for (const sentence of this.splitIntoSentences(cleanResponse)) {
-          this.tts.enqueueStreamingSpeech(sentence);
+          this.tts.enqueueStreamingSpeech?.(sentence);
         }
-        this.tts.finishStreamingSpeech();
+        this.tts.finishStreamingSpeech?.();
       } catch (err) {
         console.warn('[VoiceSessionController] Streaming TTS failed, falling back:', err);
         this.clearPlaybackWatchdog();
@@ -1379,8 +1389,7 @@ export class VoiceSessionController {
     let history: string[] = [];
     if (this.hybridSTT.getConfig().enableContextAwareness) {
       try {
-        const { useConversationStore } = require('../../state/useConversationStore');
-        history = useConversationStore.getState().activeMessages?.slice(-10).map((m: any) => m.text) || [];
+        history = useConversationStore.getState().activeMessages?.slice(-10).map((m: { text?: string }) => m.text || '') || [];
       } catch (e) {
         Logger.debug('VoiceSessionController', 'Contextual conversation history query threw', {
           error: e instanceof Error ? e.message : String(e),

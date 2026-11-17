@@ -1,6 +1,6 @@
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
-import { executeWorkflow, WorkflowSchema, type WorkflowStep } from './WorkflowExecutor';
+import { executeWorkflow } from './WorkflowExecutor';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { z } from 'zod';
 

@@ -97,9 +97,9 @@ export class ConversationPipeline {
       }
 
       return reply;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (abortController.signal.aborted) return '';
-      const errMsg = err?.message || 'Error processing speech turn.';
+      const errMsg = err instanceof Error ? err.message : String(err || 'Error processing speech turn.');
       callbacks?.onError?.(errMsg);
       useVoiceSessionStore.getState().setError(errMsg);
       return '';

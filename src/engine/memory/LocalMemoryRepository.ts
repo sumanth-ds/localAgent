@@ -157,25 +157,29 @@ async function getKey(create: boolean): Promise<string | null> {
 }
 
 
-function normalizeMemoryRecord(value: any): MemoryRecord | null {
-  if (!value || typeof value !== 'object' || typeof value.factText !== 'string') return null;
+function normalizeMemoryRecord(value: unknown): MemoryRecord | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.factText !== 'string') return null;
   const now = Date.now();
   const categories: Record<string, string> = {
     user_preference: 'PREFERENCE', personal_fact: 'IMPORTANT_FACT', contact_note: 'CONTACT',
     work_task: 'PROJECT', general_context: 'KNOWLEDGE',
   };
+  const categoryStr = typeof record.category === 'string' ? record.category : '';
+  const scopeStr = typeof record.scope === 'string' ? record.scope : 'global';
   return {
-    ...value,
-    id: typeof value.id === 'string' ? value.id : `mem-${now}-${Math.random().toString(36).slice(2, 7)}`,
-    category: categories[value.category] || value.category || 'IMPORTANT_FACT',
-    scope: ['global', 'project', 'conversation'].includes(value.scope) ? value.scope : 'global',
-    confidence: Number.isFinite(value.confidence) ? value.confidence : 0.95,
-    importance: Number.isFinite(value.importance) ? value.importance : 0.6,
-    source: value.source || 'explicit_user',
-    lifetime: value.lifetime || 'long_term',
-    accessCount: Number.isFinite(value.accessCount) ? value.accessCount : 0,
-    createdAt: Number.isFinite(value.createdAt) ? value.createdAt : now,
-    updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : now,
-    isActive: value.isActive !== false,
+    ...record,
+    id: typeof record.id === 'string' ? record.id : `mem-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    category: (categories[categoryStr] || categoryStr || 'IMPORTANT_FACT') as MemoryRecord['category'],
+    scope: (['global', 'project', 'conversation'].includes(scopeStr) ? scopeStr : 'global') as MemoryRecord['scope'],
+    confidence: typeof record.confidence === 'number' && Number.isFinite(record.confidence) ? record.confidence : 0.95,
+    importance: typeof record.importance === 'number' && Number.isFinite(record.importance) ? record.importance : 0.6,
+    source: (typeof record.source === 'string' ? record.source : 'explicit_user') as MemoryRecord['source'],
+    lifetime: (typeof record.lifetime === 'string' ? record.lifetime : 'long_term') as MemoryRecord['lifetime'],
+    accessCount: typeof record.accessCount === 'number' && Number.isFinite(record.accessCount) ? record.accessCount : 0,
+    createdAt: typeof record.createdAt === 'number' && Number.isFinite(record.createdAt) ? record.createdAt : now,
+    updatedAt: typeof record.updatedAt === 'number' && Number.isFinite(record.updatedAt) ? record.updatedAt : now,
+    isActive: record.isActive !== false,
   } as MemoryRecord;
 }

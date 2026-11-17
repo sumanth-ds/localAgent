@@ -1,4 +1,4 @@
-import { RiskTier, PolicyDecision, PolicyEvaluationResult } from '../../types/automationTransaction';
+import type { PolicyEvaluationResult } from '../../types/automationTransaction';
 
 /**
  * Deterministic Security Policy Engine (Subsystem 4 & 5).

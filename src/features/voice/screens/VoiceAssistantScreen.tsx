@@ -9,12 +9,11 @@
  * and a soft aura glow that blends seamlessly with the light UI.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView } from 'react-native';
 import { useTheme } from '../../../shared/theme';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
-import { VoiceActivationButton } from '../components/VoiceActivationButton';
 import { VoiceStatusView } from '../components/VoiceStatusView';
 import { TranscriptView } from '../components/TranscriptView';
 import { ConversationController } from '../conversation/ConversationController';
@@ -34,7 +33,6 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
   const { preferences } = useSpeechPreferencesStore();
 
   const controllerRef = useRef<ConversationController | null>(null);
-  const [activeText, setActiveText] = useState('');
 
   useEffect(() => {
     controllerRef.current = new ConversationController();
@@ -43,16 +41,6 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
       controllerRef.current?.destroy();
     };
   }, []);
-
-  useEffect(() => {
-    if (partialTranscript) {
-      setActiveText(partialTranscript);
-    } else if (streamingResponse) {
-      setActiveText(streamingResponse);
-    } else {
-      setActiveText('');
-    }
-  }, [partialTranscript, streamingResponse]);
 
   const handleActivationPress = async () => {
     if (status === 'LISTENING') {

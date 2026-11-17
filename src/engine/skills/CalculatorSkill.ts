@@ -7,7 +7,12 @@ const CalculatorParamsSchema = z.object({
   expression: z.coerce.string(),
 });
 
-export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSchema>> {
+export interface CalculatorResult {
+  expression: string;
+  result: number;
+}
+
+export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSchema>, CalculatorResult> {
   id = 'calculator' as const;
   name = 'Calculator';
   description = 'Accurate, deterministic on-device mathematical calculation engine supporting percentages, powers, and complex expressions.';
@@ -67,7 +72,7 @@ export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSc
     return Math.round(result * 1000000) / 1000000;
   }
 
-  protected async handleAction(action: string, params: z.infer<typeof CalculatorParamsSchema>): Promise<SkillActionResult> {
+  protected async handleAction(action: string, params: z.infer<typeof CalculatorParamsSchema>): Promise<SkillActionResult<CalculatorResult>> {
     try {
       const val = this.evaluateSafe(params.expression);
       return {
@@ -75,11 +80,12 @@ export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSc
         message: `The result of ${params.expression} is **${val}**.`,
         data: { expression: params.expression, result: val },
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       return {
         success: false,
-        message: `Calculation error: ${err.message}`,
-        error: err.message,
+        message: `Calculation error: ${errMsg}`,
+        error: errMsg,
       };
     }
   }

@@ -2,15 +2,15 @@ import type { AgentSkill, SkillActionResult, SkillHealth, SkillId, SkillStatus }
 import type { SecurityTier, ToolContext } from '../../types/tools';
 import { z } from 'zod';
 
-export abstract class BaseSkill<TParams = any, TResult = any> implements AgentSkill<TParams, TResult> {
+export abstract class BaseSkill<TParams = unknown, TResult = unknown> implements AgentSkill<TParams, TResult> {
   abstract id: SkillId;
   abstract name: string;
   abstract description: string;
-  abstract category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization' | 'communication';
+  category: 'productivity' | 'utility' | 'device' | 'intelligence' | 'organization' | 'communication' = 'utility';
   abstract supportedActions: string[];
   abstract requiredPermissions: string[];
   abstract securityTier: SecurityTier;
-  schema?: z.ZodType<TParams, any, any>;
+  schema?: z.ZodType<TParams, z.ZodTypeDef, unknown>;
 
   protected status: SkillStatus = 'ready';
   protected executionCount = 0;
@@ -35,8 +35,8 @@ export abstract class BaseSkill<TParams = any, TResult = any> implements AgentSk
         params = this.schema.parse(params);
       }
       return await this.handleAction(action, params, context);
-    } catch (err: any) {
-      this.lastError = err?.message || 'Execution failed';
+    } catch (err: unknown) {
+      this.lastError = err instanceof Error ? err.message : String(err || 'Execution failed');
       return {
         success: false,
         message: `Skill [${this.name}] action "${action}" failed: ${this.lastError}`,

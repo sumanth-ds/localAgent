@@ -8,11 +8,18 @@ const isNodeTestEnv =
   Boolean(process.versions?.node) &&
   !process.env.REACT_NATIVE_RUN;
 
-function resolveVoiceService(): any {
+interface VoiceServiceAssistantHelper {
+  isDefaultVoiceAssistant?: () => boolean;
+  requestAssistantRole?: () => Promise<boolean>;
+  openVoiceAssistantSettings?: () => Promise<boolean>;
+}
+
+function resolveVoiceService(): VoiceServiceAssistantHelper | null {
   if (isNodeTestEnv) return null;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../modules/expo-voice-service/src');
-    return mod.default || mod;
+    return (mod.default || mod) as VoiceServiceAssistantHelper;
   } catch (e) {
     Logger.debug('AssistantRoleBridge', 'expo-voice-service not available', {
       error: e instanceof Error ? e.message : String(e),

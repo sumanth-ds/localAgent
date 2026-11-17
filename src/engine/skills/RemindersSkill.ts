@@ -37,9 +37,9 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
         try {
           const notificationId = await scheduleReminderNotification(title, timestamp, reminder.id);
           store.setNotificationId(reminder.id, notificationId);
-        } catch (error: any) {
+        } catch (error: unknown) {
           store.cancelReminder(reminder.id);
-          return { success: false, message: error?.message || 'Could not schedule this reminder.', error: 'SCHEDULE_FAILED' };
+          return { success: false, message: error instanceof Error ? error.message : 'Could not schedule this reminder.', error: 'SCHEDULE_FAILED' };
         }
 
         return {
@@ -69,8 +69,8 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
             await cancelReminderNotification(updated.notificationId);
             const notificationId = await scheduleReminderNotification(updated.title, updated.timestamp, updated.id);
             store.setNotificationId(updated.id, notificationId);
-          } catch (error: any) {
-            return { success: false, message: error?.message || 'Could not reschedule reminder.' };
+          } catch (error: unknown) {
+            return { success: false, message: error instanceof Error ? error.message : 'Could not reschedule reminder.' };
           }
         }
         return {

@@ -31,7 +31,7 @@ export interface TranscriptionResult {
     vadConfidence?: number;
     audioFeatures?: AudioFeatures;
     speechRate?: SpeechRateAnalysis;
-    ensembleDetails?: any;
+    ensembleDetails?: unknown;
   };
 }
 

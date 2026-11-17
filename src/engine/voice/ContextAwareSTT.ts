@@ -201,7 +201,7 @@ export class ContextAwareSTT {
 
     // Get surrounding words for context
     const words = fullText.toLowerCase().split(/\s+/);
-    const matchIndex = words.findIndex((w, i) => fullText.toLowerCase().indexOf(w, position) >= 0);
+    const matchIndex = words.findIndex((w, _i) => fullText.toLowerCase().indexOf(w, position) >= 0);
     const prevWord = matchIndex > 0 ? words[matchIndex - 1] : '';
     const nextWord = matchIndex < words.length - 1 ? words[matchIndex + 1] : '';
 

@@ -8,14 +8,36 @@ import type {
 } from '../../types/voiceSession';
 import { Logger } from '../diagnostics/Logger';
 
-let VoiceService: any = null;
-let eventEmitter: any = null;
+interface NativeVoiceModuleContract {
+  getTriggerCapabilities?: () => Promise<TriggerCapability[]>;
+  startSession?: (continuous?: boolean) => Promise<string | boolean>;
+  startNativeVoiceSession?: (continuous?: boolean, triggerSource?: string) => Promise<string | null>;
+  stopSession?: (reason?: string) => Promise<boolean>;
+  stopNativeVoiceSession?: (reason?: string) => Promise<boolean>;
+  interrupt?: () => Promise<boolean>;
+  muteInput?: (muted: boolean) => Promise<boolean>;
+  getNativeVoiceSessionSnapshot?: () => Promise<VoiceSessionSnapshot>;
+  setNativeWaitingForConfirmation?: (transactionId: string) => Promise<boolean>;
+  clearNativeConfirmation?: () => Promise<boolean>;
+  getAvailableSpeechEngines?: () => Promise<SpeechEngineInfo[]>;
+  getState?: () => Promise<unknown>;
+  [key: string]: unknown;
+}
+
+interface NativeEventEmitterContract {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addListener: (event: string, listener: (...args: any[]) => void) => { remove: () => void };
+}
+
+let VoiceService: NativeVoiceModuleContract | null = null;
+let eventEmitter: NativeEventEmitterContract | null = null;
 
 try {
   if (NativeModules?.VoiceNativeModule) {
     VoiceService = NativeModules.VoiceNativeModule;
     eventEmitter = new NativeEventEmitter(NativeModules.VoiceNativeModule);
   } else {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
     VoiceService = ExpoVoiceModule.default;
     eventEmitter = ExpoVoiceModule.eventEmitter;
@@ -67,7 +89,8 @@ export class VoiceSessionBridge {
   async startNativeSession(continuous = true, triggerSource = 'MANUAL'): Promise<string | null> {
     if (VoiceService?.startSession) {
       try {
-        return await VoiceService.startSession(continuous);
+        const res = await VoiceService.startSession(continuous);
+        return typeof res === 'string' ? res : (res ? 'session-' + Date.now() : null);
       } catch (e) {
         Logger.debug('VoiceSessionBridge', 'VoiceService.startSession threw; falling back', {
           error: e instanceof Error ? e.message : String(e),

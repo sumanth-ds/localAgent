@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Animated } from 'react-native';
+import { View, Text, StyleSheet, Animated, type TextStyle } from 'react-native';
 import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
 
 export interface HighlightedTTSCardProps {
@@ -128,8 +128,8 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
                     : theme.textMuted,
                   opacity: isCurrent ? 1 : isSpoken ? 0.9 : 0.55,
                   fontWeight: isCurrent
-                    ? (FontWeights.semibold as any)
-                    : (FontWeights.regular as any),
+                    ? (FontWeights.semibold as TextStyle['fontWeight'])
+                    : (FontWeights.regular as TextStyle['fontWeight']),
                 },
               ]}
             >

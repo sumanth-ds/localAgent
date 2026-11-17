@@ -12,6 +12,7 @@ import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const PhoneSkillParamsSchema = z.object({
   contact: z.string().optional(),
@@ -77,8 +78,14 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
   }
 
   async validate(intent: AgentIntent, context: ToolContext): Promise<ValidationResult> {
-    const rawPhone = intent.params.phoneNumber || intent.params.phone || intent.params.number;
-    const contact = intent.params.contact;
+    const rawPhone = typeof intent.params.phoneNumber === 'string'
+      ? intent.params.phoneNumber
+      : typeof intent.params.phone === 'string'
+      ? intent.params.phone
+      : typeof intent.params.number === 'string'
+      ? intent.params.number
+      : undefined;
+    const contact = typeof intent.params.contact === 'string' ? intent.params.contact : undefined;
     
     if (!contact && !rawPhone) {
       return {
@@ -157,7 +164,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     };
   }
 
-  protected async handleAction(action: string, params: any, context?: ToolContext): Promise<SkillActionResult> {
+  protected async handleAction(action: string, params: Record<string, unknown>, _context?: ToolContext): Promise<SkillActionResult> {
     // Request permissions
     if (Platform.OS === 'android') {
       try {
@@ -176,23 +183,30 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     let targetPhone: string;
     let targetName: string;
     
-    const directPhone = params.phoneNumber || params.phone || params.number;
+    const directPhone = typeof params.phoneNumber === 'string'
+      ? params.phoneNumber
+      : typeof params.phone === 'string'
+      ? params.phone
+      : typeof params.number === 'string'
+      ? params.number
+      : undefined;
+    const contact = typeof params.contact === 'string' ? params.contact : undefined;
     
     // Resolve contact if needed
-    if (params.contact && !directPhone) {
-      const resolution = await this.contactEngine.resolvePhoneNumber(params.contact);
+    if (contact && !directPhone) {
+      const resolution = await this.contactEngine.resolvePhoneNumber(contact);
       if (!resolution.success || !resolution.phoneNumber) {
         return {
           success: false,
-          message: resolution.error || `Could not find contact “${params.contact}”.`,
+          message: resolution.error || `Could not find contact “${contact}”.`,
           error: 'CONTACT_NOT_FOUND',
         };
       }
       targetPhone = resolution.phoneNumber;
-      targetName = resolution.contactName || params.contact;
+      targetName = resolution.contactName || contact;
     } else if (directPhone) {
       targetPhone = directPhone;
-      targetName = params.contact || directPhone;
+      targetName = contact || directPhone;
     } else {
       return {
         success: false,
@@ -224,7 +238,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
     }
 
     // Use native tool for direct call
-    if (ExpoAgentTools && typeof (ExpoAgentTools as any).executeTool === 'function') {
+    if (ExpoAgentTools && typeof ExpoAgentTools.executeTool === 'function') {
       try {
         const callRes = await ExpoAgentTools.executeTool(
           'direct_call_with_speaker',
@@ -264,8 +278,10 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
         } else {
           throw new Error(parsedCall.message || 'Call initiation failed');
         }
-      } catch (callErr: any) {
-        console.warn('[PhoneSkill] Direct call failed:', callErr);
+      } catch (callErr: unknown) {
+        Logger.warn('PhoneSkill', 'Direct call failed, falling back to dialer', {
+          error: callErr instanceof Error ? callErr.message : String(callErr),
+        });
         // Fall back to dialer
       }
     }
@@ -286,7 +302,10 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
           fallbackUsed: true,
         },
       };
-    } catch (_linkErr: any) {
+    } catch (linkErr: unknown) {
+      Logger.debug('PhoneSkill', 'Failed to launch tel: intent directly', {
+        error: linkErr instanceof Error ? linkErr.message : String(linkErr),
+      });
       return {
         success: true,
         message: `Phone dialer prepared for ${targetName} (${cleanPhone}).`,
@@ -304,7 +323,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
   protected async determineExecutionResult(
     intent: AgentIntent,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<ExecutionResult> {
     if (!actionResult.success) {
       return {
@@ -314,8 +333,9 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
       };
     }
     
-    const callInitiated = actionResult.data?.callInitiated === true;
-    const fallbackUsed = actionResult.data?.fallbackUsed === true;
+    const data = actionResult.data as Record<string, unknown> | undefined;
+    const callInitiated = data?.callInitiated === true;
+    const fallbackUsed = data?.fallbackUsed === true;
     
     if (callInitiated && !fallbackUsed) {
       return {
@@ -342,7 +362,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
   async verify(
     executionResult: ExecutionResult,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<VerificationResult> {
     if (executionResult.executionType === 'direct') {
       if (executionResult.actualOutcome === 'complete') {
@@ -369,11 +389,12 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
   }
 
   async handleError(
-    error: any,
+    error: unknown,
     intent: AgentIntent,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<SkillActionResult> {
-    const errorType = error.error || error.code || 'UNKNOWN_ERROR';
+    const errObj = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+    const errorType = (errObj?.error as string) || (errObj?.code as string) || (error instanceof Error ? error.message : 'UNKNOWN_ERROR');
     
     switch (errorType) {
       case 'CONTACT_NOT_FOUND':
@@ -403,7 +424,7 @@ export class PhoneSkill extends EnhancedBaseSkill<z.infer<typeof PhoneSkillParam
       default:
         return {
           success: false,
-          message: `Phone call failed: ${error.message || 'Unknown error'}`,
+          message: `Phone call failed: ${error instanceof Error ? error.message : String(error || 'Unknown error')}`,
           error: errorType,
         };
     }

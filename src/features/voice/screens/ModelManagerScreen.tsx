@@ -32,7 +32,6 @@ import { SpeechModelInstaller } from '../../../speech/models/SpeechModelInstalle
 import {
   ensureTempDir,
   getAvailableStorageMb,
-  getTempDir,
 } from '../../../speech/models/SpeechModelStorage';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
 import { useDownloadStore } from '../../../state/useDownloadStore';
@@ -42,7 +41,7 @@ import {
   CustomPopupModal,
   type PopupAction,
 } from '../../../presentation/components/CustomPopupModal';
-import { AppIcon, type IconName } from '../../../presentation/components/AppIcon';
+import type { IconName } from '../../../presentation/components/AppIcon';
 import type { SpeechModelFile } from '../../../speech/models/SpeechModelCatalog';
 
 interface ModelManagerScreenProps {
@@ -298,7 +297,7 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         model,
         `${model.displayName} finished downloading in the background and is ready.`
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('[ModelManagerScreen] Could not finish interrupted install:', err);
       setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOAD_FAILED' }));
     }
@@ -385,8 +384,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         model,
         `${model.displayName} is installed and ready for private, offline speech recognition!`
       );
-    } catch (err: any) {
-      const isCancelled = err?.message?.toLowerCase().includes('cancel');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isCancelled = errMsg.toLowerCase().includes('cancel');
       setInstallStates((prev) => ({
         ...prev,
         [model.id]: isCancelled ? 'NOT_INSTALLED' : 'DOWNLOAD_FAILED',
@@ -395,7 +395,7 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         console.warn('[ModelManagerScreen] Download/Install failed:', err);
         showPopup(
           'Installation Failed',
-          err?.message || 'Could not download and verify speech model files.',
+          errMsg || 'Could not download and verify speech model files.',
           'alert',
           theme.accentDanger
         );
@@ -415,8 +415,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         model,
         `${model.displayName} resumed and is ready for offline speech recognition.`
       );
-    } catch (err: any) {
-      const isCancelled = err?.message?.toLowerCase().includes('cancel');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isCancelled = errMsg.toLowerCase().includes('cancel');
       setInstallStates((prev) => ({
         ...prev,
         [model.id]: isCancelled ? 'NOT_INSTALLED' : 'DOWNLOAD_FAILED',
@@ -424,7 +425,7 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
       if (!isCancelled) {
         showPopup(
           'Download Failed',
-          err?.message || 'Could not resume the speech model download.',
+          errMsg || 'Could not resume the speech model download.',
           'alert',
           theme.accentDanger
         );
@@ -480,10 +481,10 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         `${model.displayName} has been removed from on-device storage.`,
         'check'
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showPopup(
         'Deletion Failed',
-        err?.message || 'Could not delete model directory.',
+        err instanceof Error ? err.message : 'Could not delete model directory.',
         'alert',
         theme.accentDanger
       );

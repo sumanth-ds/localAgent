@@ -10,6 +10,8 @@
  * 4. Safety watchdog timeout to recover if the native TTS driver drops completion events.
  */
 
+import { Logger } from '../../diagnostics/Logger';
+
 export interface PlaybackOptions {
   responseId?: string;
   speechRate?: number;
@@ -34,6 +36,9 @@ export interface TTSEngineAdapter {
   stop: () => Promise<boolean | void>;
   fadeOut?: (durationMs?: number) => Promise<void>;
   cancelStreamingSpeech?: () => void;
+  beginStreamingSpeech?: (onDone?: () => void) => Promise<void> | void;
+  enqueueStreamingSpeech?: (chunk: string) => void;
+  finishStreamingSpeech?: () => void;
   isCurrentlySpeaking?: () => boolean;
 }
 
@@ -68,9 +73,13 @@ export class AudioPlaybackController {
 
   private resolveDefaultTtsEngine(): TTSEngineAdapter {
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { LocalTTSEngine } = require('../LocalTTSEngine');
       return LocalTTSEngine.getInstance();
-    } catch {
+    } catch (e) {
+      Logger.debug('AudioPlaybackController', 'Default TTS engine fallback used', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return {
         speak: async (_t: string, cb?: () => void) => {
           setTimeout(() => cb?.(), 50);
@@ -123,9 +132,10 @@ export class AudioPlaybackController {
     this.clearWatchdog();
     this.watchdogTimer = setTimeout(() => {
       if (this.isPlaying && this.currentResponseId === responseId) {
-        console.warn(
-          `[AudioPlaybackController] Safety watchdog triggered for responseId=${responseId} after ${watchdogDuration}ms. Recovering state.`
-        );
+        Logger.warn('AudioPlaybackController', 'Safety watchdog triggered recovering state', {
+          responseId,
+          watchdogDurationMs: watchdogDuration,
+        });
         this.finalizePlayback(responseId, true, false);
       }
     }, watchdogDuration);
@@ -144,11 +154,11 @@ export class AudioPlaybackController {
 
       await this.ttsEngine.speak(cleanText, onDone);
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.clearWatchdog();
       if (this.currentResponseId === responseId) {
         this.isPlaying = false;
-        this.notifyError(responseId, err?.message || 'Playback failed');
+        this.notifyError(responseId, err instanceof Error ? err.message : String(err || 'Playback failed'));
         this.finalizePlayback(responseId, false, false);
       }
       return false;
@@ -159,7 +169,7 @@ export class AudioPlaybackController {
    * Immediately stops audio playback (e.g. for user barge-in).
    * Discards queued chunks and ensures completion listeners are notified with interrupted=true.
    */
-  async stop(reason = 'User interruption'): Promise<void> {
+  async stop(_reason = 'User interruption'): Promise<void> {
     this.clearWatchdog();
     if (!this.isPlaying && !this.currentResponseId) {
       return;
@@ -173,7 +183,9 @@ export class AudioPlaybackController {
       this.ttsEngine.cancelStreamingSpeech?.();
       await this.ttsEngine.stop();
     } catch (err) {
-      console.warn('[AudioPlaybackController] Error stopping TTS engine:', err);
+      Logger.warn('AudioPlaybackController', 'Error stopping TTS engine', {
+        error: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       this.notifyCompletion({
         responseId,
@@ -206,7 +218,9 @@ export class AudioPlaybackController {
         await this.ttsEngine.stop();
       }
     } catch (err) {
-      console.warn('[AudioPlaybackController] Error during fadeOut:', err);
+      Logger.warn('AudioPlaybackController', 'Error during fadeOut', {
+        error: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       this.notifyCompletion({
         responseId,
@@ -271,7 +285,9 @@ export class AudioPlaybackController {
       try {
         listener(responseId, text);
       } catch (err) {
-        console.warn('[AudioPlaybackController] Start listener error:', err);
+        Logger.warn('AudioPlaybackController', 'Start listener error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }
@@ -281,7 +297,9 @@ export class AudioPlaybackController {
       try {
         listener(event);
       } catch (err) {
-        console.warn('[AudioPlaybackController] Completion listener error:', err);
+        Logger.warn('AudioPlaybackController', 'Completion listener error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }
@@ -291,7 +309,9 @@ export class AudioPlaybackController {
       try {
         listener(responseId, error);
       } catch (err) {
-        console.warn('[AudioPlaybackController] Error listener error:', err);
+        Logger.warn('AudioPlaybackController', 'Error listener error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }

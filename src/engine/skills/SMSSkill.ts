@@ -41,8 +41,6 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   private capabilityRegistry = DeviceCapabilityRegistry.getInstance();
 
   parseIntent(rawIntent: string): Partial<AgentIntent> | null {
-    const lower = rawIntent.toLowerCase();
-    
     // Patterns for SMS
     const smsPatterns = [
       /send\s+(?:an?\s+)?sms\s+(?:to\s+)?(.+?)(?:\s+(?:saying|that)\s+(.+)|\s*[:,-]\s*(.+))?$/i,
@@ -81,9 +79,18 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   }
 
   async validate(intent: AgentIntent, context: ToolContext): Promise<ValidationResult> {
-    const rawPhone = intent.params.phoneNumber || intent.params.phone || intent.params.recipient || intent.params.to;
-    const contact = intent.params.contact;
-    const message = (intent.params.message || intent.params.text || intent.params.body || '').trim();
+    const rawPhone = typeof intent.params.phoneNumber === 'string'
+      ? intent.params.phoneNumber
+      : typeof intent.params.phone === 'string'
+      ? intent.params.phone
+      : typeof intent.params.recipient === 'string'
+      ? intent.params.recipient
+      : typeof intent.params.to === 'string'
+      ? intent.params.to
+      : undefined;
+    const contact = typeof intent.params.contact === 'string' ? intent.params.contact : undefined;
+    const rawMessage = intent.params.message || intent.params.text || intent.params.body;
+    const message = (typeof rawMessage === 'string' ? rawMessage : '').trim();
     
     // Check for target
     if (!contact && !rawPhone) {
@@ -178,7 +185,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     };
   }
 
-  protected async handleAction(action: string, params: any, context?: ToolContext): Promise<SkillActionResult> {
+  protected async handleAction(action: string, params: Record<string, unknown>, _context?: ToolContext): Promise<SkillActionResult> {
     // Request permissions
     if (Platform.OS === 'android') {
       try {
@@ -193,24 +200,34 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
     
     let targetPhone: string;
     let targetName: string;
-    const message = params.message || params.text || params.body || '';
-    const directPhone = params.phoneNumber || params.phone || params.recipient || params.to;
+    const rawMessage = params.message || params.text || params.body;
+    const message = typeof rawMessage === 'string' ? rawMessage : '';
+    const directPhone = typeof params.phoneNumber === 'string'
+      ? params.phoneNumber
+      : typeof params.phone === 'string'
+      ? params.phone
+      : typeof params.recipient === 'string'
+      ? params.recipient
+      : typeof params.to === 'string'
+      ? params.to
+      : undefined;
+    const contact = typeof params.contact === 'string' ? params.contact : undefined;
     
     // Resolve contact if needed
-    if (params.contact && !directPhone) {
-      const resolution = await this.contactEngine.resolvePhoneNumber(params.contact);
+    if (contact && !directPhone) {
+      const resolution = await this.contactEngine.resolvePhoneNumber(contact);
       if (!resolution.success || !resolution.phoneNumber) {
         return {
           success: false,
-          message: `Could not find contact "${params.contact}"`,
+          message: `Could not find contact "${contact}"`,
           error: 'CONTACT_NOT_FOUND',
         };
       }
       targetPhone = resolution.phoneNumber;
-      targetName = resolution.contactName || params.contact;
+      targetName = resolution.contactName || contact;
     } else if (directPhone) {
       targetPhone = directPhone;
-      targetName = params.contact || directPhone;
+      targetName = contact || directPhone;
     } else {
       return {
         success: false,
@@ -249,10 +266,11 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
             fallbackUsed: true,
           },
         };
-      } catch (linkErr: any) {
+      } catch (linkErr: unknown) {
+        const msg = linkErr instanceof Error ? linkErr.message : String(linkErr);
         return {
           success: false,
-          message: `Failed to open SMS app: ${linkErr.message}`,
+          message: `Failed to open SMS app: ${msg}`,
           error: 'SMS_APP_FAILED',
         };
       }
@@ -294,8 +312,10 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
             error: parsedSms.code || 'AUTHORIZATION_REQUIRED',
           };
         }
-      } catch (toolErr: any) {
-        console.warn('[SMSSkill] Direct SMS failed:', toolErr);
+      } catch (toolErr: unknown) {
+        Logger.warn('SMSSkill', 'Direct SMS failed, falling back to SMS app', {
+          error: toolErr instanceof Error ? toolErr.message : String(toolErr),
+        });
         // Fall back to SMS app
       }
     }
@@ -317,10 +337,11 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
           fallbackUsed: true,
         },
       };
-    } catch (finalErr: any) {
+    } catch (finalErr: unknown) {
+      const msg = finalErr instanceof Error ? finalErr.message : String(finalErr);
       return {
         success: false,
-        message: `Failed to send SMS: ${finalErr.message}`,
+        message: `Failed to send SMS: ${msg}`,
         error: 'SMS_FAILED',
       };
     }
@@ -329,7 +350,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   protected async determineExecutionResult(
     intent: AgentIntent,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<ExecutionResult> {
     if (!actionResult.success) {
       return {
@@ -339,8 +360,9 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       };
     }
     
-    const messageSent = actionResult.data?.messageSent === true;
-    const fallbackUsed = actionResult.data?.fallbackUsed === true;
+    const data = actionResult.data as Record<string, unknown> | undefined;
+    const messageSent = data?.messageSent === true;
+    const fallbackUsed = data?.fallbackUsed === true;
     
     if (messageSent && !fallbackUsed) {
       return {
@@ -367,7 +389,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   async verify(
     executionResult: ExecutionResult,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<VerificationResult> {
     if (executionResult.executionType === 'direct') {
       if (executionResult.actualOutcome === 'complete') {
@@ -394,11 +416,12 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
   }
 
   async handleError(
-    error: any,
+    error: unknown,
     intent: AgentIntent,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<SkillActionResult> {
-    const errorType = error.error || error.code || 'UNKNOWN_ERROR';
+    const errObj = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+    const errorType = (errObj?.error as string) || (errObj?.code as string) || (error instanceof Error ? error.message : 'UNKNOWN_ERROR');
     
     switch (errorType) {
       case 'CONTACT_NOT_FOUND':
@@ -436,7 +459,7 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
       default:
         return {
           success: false,
-          message: `SMS failed: ${error.message || 'Unknown error'}`,
+          message: `SMS failed: ${error instanceof Error ? error.message : String(error || 'Unknown error')}`,
           error: errorType,
         };
     }

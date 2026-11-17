@@ -98,8 +98,9 @@ export class InferenceBenchmarkEngine {
         `[BenchmarkEngine] ${backendOption.type} result: ${record.tokensPerSecond} t/s, TTFT: ${record.timeToFirstTokenMs}ms`
       );
       return record;
-    } catch (e: any) {
-      console.warn(`[BenchmarkEngine] ${backendOption.name} failed benchmark:`, e.message);
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : String(e || 'Initialization or completion failed');
+      console.warn(`[BenchmarkEngine] ${backendOption.name} failed benchmark:`, errMsg);
       return {
         backend: backendOption.type,
         name: backendOption.name,
@@ -108,7 +109,7 @@ export class InferenceBenchmarkEngine {
         timeToFirstTokenMs: 9999,
         totalDurationMs: Date.now() - startTime,
         tokensGenerated: 0,
-        error: e.message || 'Initialization or completion failed',
+        error: errMsg,
         timestamp: Date.now(),
       };
     } finally {

@@ -376,13 +376,14 @@ export class ModelDownloader {
         await downloadManager.remove(jobId);
       }
       return true;
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const errorMsg = error instanceof Error ? error.message : String(error || 'Model download failed.');
       const current = downloadManager.getJob(jobId);
-      const isCancelled = current?.status === 'cancelled' || error?.message?.toLowerCase().includes('cancel');
+      const isCancelled = current?.status === 'cancelled' || errorMsg.toLowerCase().includes('cancel');
       if (current && !isCancelled && current.status !== 'failed' && current.status !== 'paused') {
         downloadManager.updateJob(jobId, {
           status: 'failed',
-          error: error?.message || 'Model download failed.',
+          error: errorMsg,
         });
       }
       if (!isCancelled && (current?.bytesDownloaded ?? 0) > 0) {
@@ -405,7 +406,7 @@ export class ModelDownloader {
         totalBytes: model.fileSizeBytes,
         percentage: 0,
         status: isCancelled ? 'cancelled' : 'failed',
-        error: isCancelled ? 'Download cancelled' : error?.message || 'Model download failed.',
+        error: isCancelled ? 'Download cancelled' : errorMsg,
       });
       throw error;
     }
@@ -528,7 +529,7 @@ export class ModelDownloader {
         status: 'completed',
       });
       return true;
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (targetMoved) {
         try {
           await FileSystem.deleteAsync(modelPath, { idempotent: true });
@@ -550,7 +551,7 @@ export class ModelDownloader {
       downloadManager.updateJob(job.id, {
         status: 'failed',
         speedBytesPerSecond: 0,
-        error: error?.message || 'Model verification failed.',
+        error: (error instanceof Error ? error.message : String(error)) || 'Model verification failed.',
       });
       throw error;
     } finally {

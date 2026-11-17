@@ -11,6 +11,7 @@ import { ContactResolutionEngine } from '../contacts/ContactResolutionEngine';
 import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import { Linking } from 'react-native';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const WhatsAppSkillParamsSchema = z.object({
   contact: z.string().optional(),
@@ -93,7 +94,7 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
     return null;
   }
 
-  async validate(intent: AgentIntent, context: ToolContext): Promise<ValidationResult> {
+  async validate(intent: AgentIntent, _context: ToolContext): Promise<ValidationResult> {
     const capabilityCheck = this.capabilityRegistry.checkCapability('whatsapp_message');
     
     if (!capabilityCheck.supported) {
@@ -105,7 +106,8 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
       };
     }
     
-    const { contact, phoneNumber } = intent.params;
+    const contact = typeof intent.params.contact === 'string' ? intent.params.contact : undefined;
+    const phoneNumber = typeof intent.params.phoneNumber === 'string' ? intent.params.phoneNumber : undefined;
     
     // For 'open' action without contact, no validation needed
     if (intent.action === 'open' && !contact && !phoneNumber) {
@@ -184,28 +186,28 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
     };
   }
 
-  protected async handleAction(action: string, params: any, context?: ToolContext): Promise<SkillActionResult> {
+  protected async handleAction(action: string, params: Record<string, unknown>, _context?: ToolContext): Promise<SkillActionResult> {
     let whatsappUrl: string;
     let targetName = '';
     let targetPhone = '';
     
     if (params.contact && !params.phoneNumber) {
-      const resolution = await this.contactEngine.resolvePhoneNumber(params.contact);
+      const resolution = await this.contactEngine.resolvePhoneNumber(params.contact as string);
       if (resolution.success && resolution.phoneNumber) {
         targetPhone = resolution.phoneNumber;
-        targetName = resolution.contactName || params.contact;
+        targetName = resolution.contactName || (params.contact as string);
       } else {
         // Use contact name as-is for WhatsApp search
-        targetName = params.contact;
+        targetName = params.contact as string;
       }
     } else if (params.phoneNumber) {
-      const validation = await this.contactEngine.validatePhoneNumber(params.phoneNumber);
+      const validation = await this.contactEngine.validatePhoneNumber(params.phoneNumber as string);
       if (validation.isValid) {
-        targetPhone = validation.formatted || params.phoneNumber;
-        targetName = params.contact || targetPhone;
+        targetPhone = validation.formatted || (params.phoneNumber as string);
+        targetName = (params.contact as string) || targetPhone;
       } else {
-        targetPhone = params.phoneNumber;
-        targetName = params.contact || targetPhone;
+        targetPhone = params.phoneNumber as string;
+        targetName = (params.contact as string) || targetPhone;
       }
     }
     
@@ -214,7 +216,8 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
       ? targetPhone.replace(/[^\d]/g, '')
       : '';
     
-    const encodedMessage = params.message ? encodeURIComponent(params.message) : '';
+    const message = typeof params.message === 'string' ? params.message : '';
+    const encodedMessage = message ? encodeURIComponent(message) : '';
     
     // Build WhatsApp URL
     if (action === 'call') {
@@ -261,7 +264,10 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
           fallbackUsed: false,
         },
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
+      Logger.debug('WhatsAppSkill', 'Native WhatsApp intent failed, falling back to web URL', {
+        error: err instanceof Error ? err.message : String(err),
+      });
       // Fallback to web WhatsApp
       const webUrl = formattedPhone && params.message
         ? `https://wa.me/${formattedPhone}?text=${encodedMessage}`
@@ -280,12 +286,15 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
             appOpened: 'WhatsApp Web',
             targetName,
             targetPhone: formattedPhone || undefined,
-            message: params.message || undefined,
+            message: (params.message as string) || undefined,
             action,
             fallbackUsed: true,
           },
         };
-      } catch (webErr: any) {
+      } catch (webErr: unknown) {
+        Logger.warn('WhatsAppSkill', 'Failed to open WhatsApp web fallback', {
+          error: webErr instanceof Error ? webErr.message : String(webErr),
+        });
         return {
           success: false,
           message: 'WhatsApp is not installed or could not be opened.',
@@ -298,7 +307,7 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
   protected async determineExecutionResult(
     intent: AgentIntent,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<ExecutionResult> {
     if (!actionResult.success) {
       return {
@@ -308,18 +317,19 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
       };
     }
     
+    const data = actionResult.data as Record<string, unknown> | undefined;
     return {
       executionType: 'app_open',
       actualOutcome: 'prepared',
-      fallbackUsed: actionResult.data?.fallbackUsed === true,
-      appOpened: actionResult.data?.appOpened || 'WhatsApp',
+      fallbackUsed: data?.fallbackUsed === true,
+      appOpened: (typeof data?.appOpened === 'string' ? data.appOpened : undefined) || 'WhatsApp',
     };
   }
 
   async verify(
-    executionResult: ExecutionResult,
-    actionResult: SkillActionResult,
-    context: ToolContext
+    _executionResult: ExecutionResult,
+    _actionResult: SkillActionResult,
+    _context: ToolContext
   ): Promise<VerificationResult> {
     return {
       verified: false,
@@ -329,11 +339,12 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
   }
 
   async handleError(
-    error: any,
-    intent: AgentIntent,
-    context: ToolContext
+    error: unknown,
+    _intent: AgentIntent,
+    _context: ToolContext
   ): Promise<SkillActionResult> {
-    const errorType = error.error || error.code || 'UNKNOWN_ERROR';
+    const errObj = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+    const errorType = (errObj?.error as string) || (errObj?.code as string) || (error instanceof Error ? error.message : 'UNKNOWN_ERROR');
     
     switch (errorType) {
       case 'WHATSAPP_UNAVAILABLE':
@@ -347,7 +358,7 @@ export class WhatsAppSkill extends EnhancedBaseSkill<z.infer<typeof WhatsAppSkil
       default:
         return {
           success: false,
-          message: `WhatsApp action failed: ${error.message || 'Unknown error'}`,
+          message: `WhatsApp action failed: ${error instanceof Error ? error.message : String(error || 'Unknown error')}`,
           error: errorType,
         };
     }

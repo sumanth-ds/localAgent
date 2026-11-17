@@ -13,20 +13,21 @@ const isNodeTestEnv =
   Boolean(process.versions?.node) &&
   !process.env.REACT_NATIVE_RUN;
 
-function resolveVoiceService(): any {
+export interface VoiceServiceContract {
+  addListener?: (event: string, listener: (data: unknown) => void) => { remove: () => void };
+  sendOverlayResponse?: (response: string) => Promise<boolean | void>;
+  consumeAssistantInvocation?: () => { invoked: boolean; transcript?: string };
+}
+
+function resolveVoiceService(): VoiceServiceContract | null {
   if (isNodeTestEnv) return null;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../../modules/expo-voice-service/src');
-    return mod.default || mod;
+    return (mod.default || mod) as VoiceServiceContract;
   } catch {
     return null;
   }
-}
-
-export interface VoiceServiceContract {
-  addListener?: (event: string, listener: (data: any) => void) => { remove: () => void };
-  sendOverlayResponse?: (response: string) => Promise<boolean | void>;
-  consumeAssistantInvocation?: () => { invoked: boolean; transcript?: string };
 }
 
 export interface IUtteranceProcessor {
@@ -35,7 +36,7 @@ export interface IUtteranceProcessor {
     requireSummary?: boolean,
     requireAudio?: boolean,
     onResponseToken?: (token: string) => void,
-    options?: { manageVoiceSessionState?: boolean; turnSource?: any }
+    options?: { manageVoiceSessionState?: boolean; turnSource?: string }
   ): Promise<string>;
 }
 
@@ -90,7 +91,9 @@ export class OverlayCoordinatorService {
     this.isRunning = true;
     this.overlaySubscription = voiceService.addListener(
       'onOverlayQuery',
-      async ({ query }: { query?: string }) => {
+      async (data: unknown) => {
+        const payload = data && typeof data === 'object' ? (data as { query?: string }) : {};
+        const query = payload.query;
         if (!query || typeof query !== 'string' || !query.trim()) return;
         const trimmedQuery = query.trim();
 

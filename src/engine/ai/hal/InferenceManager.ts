@@ -201,9 +201,10 @@ export class InferenceManager {
         this.activeBackend = null;
       }
       // Force native garbage collection in JS engine to prevent memory fragmentation
-      if (typeof globalThis !== 'undefined' && typeof (globalThis as any).gc === 'function') {
+      const globalWithGc = globalThis as { gc?: () => void };
+      if (typeof globalThis !== 'undefined' && typeof globalWithGc.gc === 'function') {
         try {
-          (globalThis as any).gc();
+          globalWithGc.gc();
         } catch (e) {
           Logger.debug('InferenceManager', 'Forced gc failed', {
             error: e instanceof Error ? e.message : String(e),

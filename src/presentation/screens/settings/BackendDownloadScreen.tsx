@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { AppIcon, CustomPopupModal } from '../../../shared/ui';
+import { AppIcon, CustomPopupModal, type IconName } from '../../../shared/ui';
 import { useHardwareBackends } from '../../../features/settings/hooks/useHardwareBackends';
 import { SettingsTypography } from '../../../constants/DesignTokens';
 import {
@@ -202,7 +202,7 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
         visible={popupModal.visible}
         title={popupModal.title}
         message={popupModal.message}
-        icon={popupModal.icon as any}
+        icon={popupModal.icon as IconName}
         iconColor={popupModal.iconColor}
         actions={popupModal.actions}
         onDismiss={closePopup}

@@ -76,10 +76,12 @@ export interface StructuredSecurityEvent {
 
 function getNativeAgentTools(): { getSecurityReport?: () => string } | null {
   try {
-    if (typeof (globalThis as any).expo?.modules?.ExpoAgentTools !== 'undefined') {
-      return (globalThis as any).expo.modules.ExpoAgentTools;
+    const globalExpo = globalThis as unknown as { expo?: { modules?: { ExpoAgentTools?: { getSecurityReport?: () => string } } } };
+    if (typeof globalExpo.expo?.modules?.ExpoAgentTools !== 'undefined') {
+      return globalExpo.expo.modules.ExpoAgentTools;
     }
     // Dynamic import to avoid breaking node-based test environments without react-native transpiler
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../modules/expo-agent-tools/src');
     return mod?.default || mod || null;
   } catch (e) {

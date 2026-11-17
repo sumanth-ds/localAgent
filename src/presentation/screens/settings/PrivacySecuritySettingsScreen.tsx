@@ -8,7 +8,7 @@ import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
-import { AppIcon } from '../../components/AppIcon';
+import { AppIcon, type IconName } from '../../components/AppIcon';
 import { updateNetworkActivityStats } from '../../../engine/ai/NetworkActivityTracker';
 
 interface PrivacySecuritySettingsScreenProps {
@@ -196,7 +196,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
                     {/* Icon */}
                     <View style={[styles.iconBox, { backgroundColor: theme.surfaceElevated }]}>
                       <AppIcon
-                        name={getActivityIcon(item.activityType) as any}
+                        name={getActivityIcon(item.activityType) as IconName}
                         size={18}
                         color={theme.accentPrimary}
                         strokeWidth={1.8}

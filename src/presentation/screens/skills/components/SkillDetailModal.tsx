@@ -69,7 +69,7 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
     setIsRunning(true);
     setExecutionResult(null);
 
-    let parsedParams: any = {};
+    let parsedParams: Record<string, unknown> = {};
     if (paramInput.trim()) {
       try {
         parsedParams = JSON.parse(paramInput);
@@ -86,10 +86,10 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
         isConfirmedByUser: true,
       });
       setExecutionResult(res);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setExecutionResult({
         success: false,
-        message: err?.message || 'Skill execution encountered an error.',
+        message: err instanceof Error ? err.message : String(err || 'Skill execution encountered an error.'),
         error: String(err),
       });
     } finally {
@@ -412,7 +412,7 @@ function getDefaultParamForSkill(skillId: string, action: string): string {
   }
 }
 
-function buildParamFallback(skillId: string, action: string, rawText: string): any {
+function buildParamFallback(skillId: string, action: string, rawText: string): Record<string, unknown> {
   switch (skillId) {
     case 'calculator':
       return { expression: rawText };

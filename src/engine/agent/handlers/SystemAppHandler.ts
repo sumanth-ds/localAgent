@@ -3,6 +3,7 @@ import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
 import ExpoAgentTools from '../../../../modules/expo-agent-tools/src';
 import { Logger } from '../../diagnostics/Logger';
+import { useDeviceToggleStore } from '../../../state/useDeviceToggleStore';
 
 export class SystemAppHandler extends BaseAppHandler {
   readonly app: AppTarget = 'system';
@@ -24,27 +25,27 @@ export class SystemAppHandler extends BaseAppHandler {
         try {
           await Linking.openSettings();
           return { success: true, message: `Opened device settings.` };
-        } catch (e: any) {
-          return { success: false, message: `Failed to open settings: ${e.message}` };
+        } catch (e: unknown) {
+          return { success: false, message: `Failed to open settings: ${e instanceof Error ? e.message : String(e)}` };
         }
       }
 
       case 'open_app': {
-        const target = (details as any).appName || details.packageName || '';
+        const target = (details as Record<string, unknown>).appName as string || details.packageName || '';
         if (ExpoAgentTools) {
           try {
             const res = await ExpoAgentTools.executeTool('open_app', JSON.stringify({
               target,
               packageName: details.packageName,
-              appName: (details as any).appName,
+              appName: (details as Record<string, unknown>).appName,
             }));
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
             if (parsed.status === 'success' || parsed.success === true) {
               return { success: true, message: parsed.message || `Opening ${target}.`, data: parsed };
             }
             return { success: false, message: parsed.message || `${target || 'App'} isn't installed on device.` };
-          } catch (e: any) {
-            return { success: false, message: `Could not launch app: ${e.message}` };
+          } catch (e: unknown) {
+            return { success: false, message: `Could not launch app: ${e instanceof Error ? e.message : String(e)}` };
           }
         }
         return { success: false, message: 'App launch service unavailable.' };
@@ -60,8 +61,8 @@ export class SystemAppHandler extends BaseAppHandler {
               message: `Battery level is ${parsed.batteryLevel}% (${parsed.isCharging ? 'Charging' : 'Discharging'}).`,
               data: parsed,
             };
-          } catch (e: any) {
-            return { success: false, message: `Could not read battery: ${e.message}` };
+          } catch (e: unknown) {
+            return { success: false, message: `Could not read battery: ${e instanceof Error ? e.message : String(e)}` };
           }
         }
         return { success: false, message: 'Battery status could not be read.' };
@@ -70,7 +71,6 @@ export class SystemAppHandler extends BaseAppHandler {
       case 'torch': {
         const state = details.enabled !== undefined ? details.enabled : true;
         try {
-          const { useDeviceToggleStore } = require('../../../state/useDeviceToggleStore');
           useDeviceToggleStore.getState().setActiveToggle({
             id: 'torch',
             title: 'Flashlight',
@@ -86,8 +86,8 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: state }));
             return { success: true, message: `Flashlight is now turned ${state ? 'ON' : 'OFF'}.`, data: res };
-          } catch (e: any) {
-            return { success: false, message: `Torch error: ${e.message}` };
+          } catch (e: unknown) {
+            return { success: false, message: `Torch error: ${e instanceof Error ? e.message : String(e)}` };
           }
         }
         return { success: true, message: `Flashlight switched.` };
@@ -194,7 +194,7 @@ export class SystemAppHandler extends BaseAppHandler {
       }
 
       case 'scroll': {
-        const direction = (details as any).direction || 'down';
+        const direction = (details as Record<string, unknown>).direction as string || 'down';
         if (ExpoAgentTools?.executeDeviceAction) {
           try {
             const res = await ExpoAgentTools.executeDeviceAction('UI_SCROLL', direction, JSON.stringify({ direction }));

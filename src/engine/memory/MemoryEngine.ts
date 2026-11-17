@@ -258,7 +258,6 @@ export class MemoryEngine {
    * Evaluates if a user's spoken input represents an explicit instruction to commit a fact to memory.
    */
   static extractMemoryIntent(text: string): { isMemoryIntent: boolean; factText: string } {
-    const lower = text.toLowerCase();
     const patterns = [
       /^remember\s+that\s+(.*)/i,
       /^remember:\s*(.*)/i,

@@ -3,7 +3,6 @@ import {
   AppState,
   Platform,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -25,7 +24,6 @@ import {
 } from '../../../state/useSpeechPreferencesStore';
 import { Logger } from '../../../engine/diagnostics/Logger';
 import type {
-  SpeechRecognitionLanguage,
   SpeechRecognitionLanguageSupport,
 } from '../../../../modules/expo-voice-service/src';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
@@ -44,12 +42,6 @@ interface SpeechSettingsScreenProps {
   onBack: () => void;
   onOpenModelManager?: () => void;
 }
-
-const ENGINE_LABELS: Record<EnginePreference, string> = {
-  automatic: 'Automatic',
-  android: 'Android (System)',
-  'sherpa-onnx': 'Local (Offline)',
-};
 
 const PERFORMANCE_LABELS: Record<PerformanceProfile, string> = {
   battery: 'Battery Saver',
@@ -91,7 +83,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 
   const [languageSupport, setLanguageSupport] =
     useState<SpeechRecognitionLanguageSupport | null>(null);
-  const [downloadStates, setDownloadStates] = useState<
+  const [, setDownloadStates] = useState<
     Record<string, { status: string; progress?: number }>
   >({});
   const [activePicker, setActivePicker] = useState<'performance' | 'language' | null>(null);

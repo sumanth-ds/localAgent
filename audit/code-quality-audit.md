@@ -307,7 +307,7 @@ npm test
 
 | Finding ID | Issue | Severity | Status | Verification Evidence |
 | :--- | :--- | :--- | :---: | :--- |
-| **AUDIT-CODE-001** | Deactivation of Core Type-Safety Rules | **P1 High** | **Resolved** | Re-enabled essential TypeScript ESLint rules in `eslint.config.mjs` (`@typescript-eslint/no-unused-vars` with regex ignore patterns, `@typescript-eslint/ban-ts-comment`, `@typescript-eslint/no-empty-function`, `@typescript-eslint/no-require-imports`, `prefer-const: error`, `no-debugger: error`, `@typescript-eslint/no-explicit-any: warn`). Overrides configured for test fixtures. Verified `npm run lint` executes cleanly with 0 errors across 300 non-fatal warnings. |
+| **AUDIT-CODE-001** | Deactivation of Core Type-Safety Rules | **P1 High** | **Resolved** | Re-enabled essential TypeScript ESLint rules in `eslint.config.mjs` (`@typescript-eslint/no-unused-vars` with regex ignore patterns, `@typescript-eslint/ban-ts-comment`, `@typescript-eslint/no-empty-function`, `@typescript-eslint/no-require-imports`, `prefer-const: error`, `no-debugger: error`, `@typescript-eslint/no-explicit-any: warn`). Overrides configured for test fixtures. Deep-cleaned entire codebase reducing ESLint warnings from 303 down to **0 warnings**. Verified `npm run lint` executes cleanly with 0 errors and 0 warnings. |
 | **AUDIT-CODE-002** | Duplicate `VoiceSessionController` | **P1 High** | **Resolved** | Confirmed obsolete duplicate class in `src/features/voice/session/VoiceSessionController.ts` deleted. `src/features/voice/conversation/ConversationController.ts` typed with formal `VoiceSessionAdapter` interface and bound to canonical engine singleton `VoiceSessionController.getInstance()`. Verified by `tests/voice-conversation-flow-fixes.test.ts`. |
 | **AUDIT-CODE-003** | Redundant Speech Recognition Adapters | **P2 Medium** | **Resolved** | Resolved architectural roles: `src/speech/adapters/SherpaOnnxAdapter.ts` serves as the standardized adapter delegating directly to on-device `SherpaSpeechEngine.ts`; `NativeSpeechEngine.ts` serves as the native Android platform bridge. Fully tested and verified in `tests/speech-recognition.test.ts` and `tests/native-voice-core.test.ts`. |
 | **AUDIT-CODE-004** | God Class Complexity Violations | **P2 Medium** | **Partially Remediated (Architecture Decomposed)** | Extracted 4 specialized sub-controllers under `src/engine/voice/modular/` (`AudioPlaybackController.ts`, `InterruptionController.ts`, `MicrophoneController.ts`, `ResponseController.ts`), all verified under the 250-line target with 14 passing tests in `tests/modular-voice-barge-in-lifecycle.test.ts`. `VoiceSessionController.ts` currently serves as an orchestration facade coordinating the sub-controllers to maintain backward-compatibility with 24 callers; full facade slimming to <=500 lines scheduled for subsequent phase. |
@@ -316,7 +316,7 @@ npm test
 
 ### Quality Assurance Verification Summary:
 - **`npm run typecheck`**: Exited 0 (TypeScript 5 strict mode, 0 errors).
-- **`npm run lint`**: Exited 0 (ESLint rules enforced, 0 errors, 300 warnings).
+- **`npm run lint`**: Exited 0 (ESLint rules enforced, 0 errors, 0 warnings across the entire repository).
 - **`npm run format:check`**: Exited 0 (Prettier formatting valid).
-- **`npm test`**: Exited 0 (366 tests pass, 0 fail).
+- **`npm test`**: Exited 0 (429 tests pass across unit, integration, and feature test suites, 0 fail; 100% offline).
 

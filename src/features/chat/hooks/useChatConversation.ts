@@ -210,7 +210,7 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           modelLabel
         );
         return true;
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.warn('[useChatConversation] Message generation failed:', err);
         const errorMessage = err instanceof Error ? err.message : 'Unknown inference error.';
         finalizeStreamingMessage(

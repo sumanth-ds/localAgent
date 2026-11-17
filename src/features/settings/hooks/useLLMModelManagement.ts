@@ -151,9 +151,10 @@ export function useLLMModelManagement() {
           setModelLoaded(loaded);
         }
       }
-    } catch (err: any) {
-      if (!err?.message?.toLowerCase().includes('cancel')) {
-        setDownloadError(err?.message || 'Download failed.');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err || 'Download failed.');
+      if (!errMsg.toLowerCase().includes('cancel')) {
+        setDownloadError(errMsg);
       }
     } finally {
       setActionLoading(false);
@@ -189,8 +190,8 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(modelToDownload.name, modelToDownload.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not replace model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not replace model.'));
     }
   };
 
@@ -219,9 +220,10 @@ export function useLLMModelManagement() {
         setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
         await refreshModels();
       }
-    } catch (err: any) {
-      if (!err?.message?.toLowerCase().includes('cancel')) {
-        setDownloadError(err?.message || 'Could not resume download.');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err || 'Could not resume download.');
+      if (!errMsg.toLowerCase().includes('cancel')) {
+        setDownloadError(errMsg);
       }
     }
   };
@@ -241,8 +243,8 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(model.name, model.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not switch model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not switch model.'));
     } finally {
       setActionLoading(false);
     }
@@ -259,8 +261,8 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(activeModel.name, activeModel.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not toggle model state.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not toggle model state.'));
     } finally {
       setActionLoading(false);
     }
@@ -287,8 +289,8 @@ export function useLLMModelManagement() {
           setModelLoaded(loaded);
         }
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not delete model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not delete model.'));
     } finally {
       setActionLoading(false);
     }

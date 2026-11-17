@@ -16,7 +16,7 @@ export interface STTResult {
 }
 
 export interface EnsembleResult extends STTResult {
-  source: string;
+  source: 'leader' | 'voting' | 'fallback';
   metadata: {
     candidateResults: STTResult[];
     fusionStrategy: 'leader' | 'voting' | 'fallback';
@@ -109,7 +109,7 @@ export class EnsembleSTTEngine {
       latency: performance.now() - startTime,
       metadata: {
         candidateResults,
-        fusionStrategy: fusedResult.source as any,
+        fusionStrategy: fusedResult.source,
       },
     };
   }
@@ -119,7 +119,7 @@ export class EnsembleSTTEngine {
    */
   private async runSherpa(
     audioChunk: Float32Array,
-    options?: { language?: string }
+    _options?: { language?: string }
   ): Promise<STTResult | null> {
     const startTime = performance.now();
 
@@ -150,7 +150,7 @@ export class EnsembleSTTEngine {
    * Helper to process Sherpa chunk (simplified)
    */
   private async processSherpaChunk(
-    audioChunk: Float32Array
+    _audioChunk: Float32Array
   ): Promise<{ text: string; confidence: number }> {
     // In a real implementation, this would stream to Sherpa's recognizer
     // For now, return empty to avoid breaking existing flow
@@ -192,13 +192,13 @@ export class EnsembleSTTEngine {
    * Helper to call Google STT (placeholder for actual implementation)
    */
   private async callGoogleSTT(
-    audioChunk: Float32Array,
-    options?: {
+    _audioChunk: Float32Array,
+    _options?: {
       language?: string;
       contextBoost?: Map<string, number>;
       boostPhrases?: string[];
     }
-  ): Promise<{ text: string; confidence: number; wordConfidences?: any[] }> {
+  ): Promise<{ text: string; confidence: number; wordConfidences?: Array<{ word: string; confidence: number }> }> {
     // Placeholder: In production, this would call Google Cloud Speech-to-Text API
     // with proper audio encoding, language codes, and context boost
     return { text: '', confidence: 0 };
