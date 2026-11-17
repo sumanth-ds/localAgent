@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export type SecurityTier = 1 | 2 | 3; // 1 = Safe (Auto), 2 = Reversible, 3 = High Risk
+export type SecurityTier = 1 | 2 | 3 | 4; // 1 = Safe (Auto), 2 = Reversible, 3 = High Risk / External, 4 = Destructive Mutation
 
 export interface ToolContext {
   sessionId: string;

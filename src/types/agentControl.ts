@@ -1,3 +1,5 @@
+import type { SecurityTier } from './tools';
+
 export type AppTarget =
   | 'youtube'
   | 'music'
@@ -52,6 +54,7 @@ export interface AgentActionPayload {
   subtitle?: string; // Display subtitle, e.g. '"Coldplay"'
   details: ActionDetails;
   riskLevel: RiskLevel;
+  securityTier?: SecurityTier;
   state: ActionExecutionState;
   requiresConfirmation: boolean;
   confirmationPrompt?: string;

@@ -7,6 +7,8 @@
  * - Stores logs strictly locally with zero involuntary network egress.
  */
 
+import { PIIRedactor } from './PIIRedactor';
+
 export interface VoiceDiagnosticEvent {
   eventId: string;
   sessionId: string;
@@ -32,18 +34,10 @@ export class LocalDiagnosticsManager {
   }
 
   logEvent(event: Omit<VoiceDiagnosticEvent, 'eventId' | 'timestamp'>): VoiceDiagnosticEvent {
-    // Sanitize metadata to guarantee zero PII/audio leakage
-    const sanitizedMetadata: Record<string, string | number | boolean> = {};
-    if (event.metadata) {
-      for (const [key, value] of Object.entries(event.metadata)) {
-        // Redact potential PII fields (transcripts, message content, contact info, raw audio payloads)
-        if (/transcript|text|message|audio(?:Data|Bytes|Chunk|Raw|Stream)?$|contact|phone|password|pin|name/i.test(key) && !/sampleRate|channels|format|duration/i.test(key)) {
-          sanitizedMetadata[key] = '[REDACTED_PII]';
-        } else {
-          sanitizedMetadata[key] = value;
-        }
-      }
-    }
+    // Sanitize metadata to guarantee zero PII/audio leakage recursively
+    const sanitizedMetadata = event.metadata
+      ? (PIIRedactor.sanitizeObject(event.metadata) as Record<string, string | number | boolean>)
+      : undefined;
 
     const fullEvent: VoiceDiagnosticEvent = {
       eventId: `diag-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,

@@ -16,7 +16,7 @@ export interface AuditEvent {
   type: AuditEventType;
   description: string;
   bytesEgress: number | null;
-  activityName?: string; // Name of the internal activity (e.g., "Model Download", "Memory Sync")
+  activityName?: string; // Name of the internal activity (e.g., "Model Download", "Backend Acceleration")
   bytesUsed?: number; // Bytes used for this specific activity
 }
 
@@ -34,9 +34,19 @@ interface PrivacyAuditStore {
   egressMeasurementScope: 'app_uid_since_boot' | null;
   auditEvents: AuditEvent[];
   networkActivityHistory: AppNetworkActivityRecord[];
-  logEvent: (type: AuditEventType, description: string, activityName?: string, bytesUsed?: number) => void;
+  logEvent: (
+    type: AuditEventType,
+    description: string,
+    activityName?: string,
+    bytesUsed?: number
+  ) => void;
   updateNetworkEgress: (bytes: number | null, scope: 'app_uid_since_boot' | null) => void;
-  logNetworkActivity: (activityName: string, activityType: 'download' | 'upload' | 'api_call' | 'sync' | 'inference' | 'other', description: string, bytesUsed: number) => void;
+  logNetworkActivity: (
+    activityName: string,
+    activityType: 'download' | 'upload' | 'api_call' | 'sync' | 'inference' | 'other',
+    description: string,
+    bytesUsed: number
+  ) => void;
   getNetworkActivityHistory: () => AppNetworkActivityRecord[];
   getTotalNetworkActivityBytes: () => number;
   clearLogs: () => void;
@@ -63,11 +73,14 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
     set((state) => ({ auditEvents: [event, ...state.auditEvents] }));
   },
 
-  updateNetworkEgress: (bytes, scope) => set({
-    totalBytesEgress: Number.isFinite(bytes) && bytes !== null && bytes >= 0 ? Math.floor(bytes) : null,
-    egressMeasurementStatus: bytes !== null && scope === 'app_uid_since_boot' ? 'available' : 'unavailable',
-    egressMeasurementScope: bytes !== null && scope === 'app_uid_since_boot' ? scope : null,
-  }),
+  updateNetworkEgress: (bytes, scope) =>
+    set({
+      totalBytesEgress:
+        Number.isFinite(bytes) && bytes !== null && bytes >= 0 ? Math.floor(bytes) : null,
+      egressMeasurementStatus:
+        bytes !== null && scope === 'app_uid_since_boot' ? 'available' : 'unavailable',
+      egressMeasurementScope: bytes !== null && scope === 'app_uid_since_boot' ? scope : null,
+    }),
 
   logNetworkActivity: (activityName, activityType, description, bytesUsed) => {
     const now = Date.now();
@@ -101,23 +114,37 @@ export const usePrivacyAuditStore = create<PrivacyAuditStore>((set, get) => ({
     return get().networkActivityHistory.reduce((sum, item) => sum + item.bytesUsed, 0);
   },
 
-  clearLogs: () => set({ 
-    auditEvents: [],
-    networkActivityHistory: [],
-    totalBytesEgress: null,
-  }),
+  clearLogs: () =>
+    set({
+      auditEvents: [],
+      networkActivityHistory: [],
+      totalBytesEgress: null,
+    }),
 
   exportAuditJson: () => {
     const state = get();
-    const totalActivityBytes = state.networkActivityHistory.reduce((sum, item) => sum + item.bytesUsed, 0);
+    const totalActivityBytes = state.networkActivityHistory.reduce(
+      (sum, item) => sum + item.bytesUsed,
+      0
+    );
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
         totalBytesEgress: state.totalBytesEgress,
-        totalBytesEgressMB: state.totalBytesEgress ? (state.totalBytesEgress / (1024 * 1024)).toFixed(2) : null,
+        totalBytesEgressMB: state.totalBytesEgress
+          ? (state.totalBytesEgress / (1024 * 1024)).toFixed(2)
+          : null,
         appInternalNetworkActivityBytes: totalActivityBytes,
         appInternalNetworkActivityMB: (totalActivityBytes / (1024 * 1024)).toFixed(2),
-        zeroEgressCertified: false,
+        zeroEgressCertified:
+          state.totalBytesEgress === 0 &&
+          state.egressMeasurementScope === 'app_uid_since_boot' &&
+          !state.auditEvents.some(
+            (e) => e.type === 'NETWORK_BLOCKED' || e.type === 'SECURITY_VIOLATION'
+          ) &&
+          !state.networkActivityHistory.some(
+            (item) => item.activityType === 'upload' || item.activityType === 'sync'
+          ),
         egressMeasurementStatus: state.egressMeasurementStatus,
         egressMeasurementScope: state.egressMeasurementScope,
         networkActivityHistory: state.networkActivityHistory,

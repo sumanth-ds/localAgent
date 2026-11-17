@@ -20,7 +20,10 @@ import { DeterministicActionParser } from '../agent/DeterministicActionParser';
 import { CompoundActionChainer } from '../agent/CompoundActionChainer';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { cleanChatResponse } from '../ai/ChatResponse';
-import { classifyConfirmationReply, shouldRequireActionConfirmation } from '../security/ConfirmationPolicy';
+import {
+  classifyConfirmationReply,
+  shouldRequireActionConfirmation,
+} from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { TurnCoordinator, type TurnSource } from './TurnCoordinator';
@@ -35,6 +38,7 @@ import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetrySto
 import { useDeviceToggleStore } from '../../state/useDeviceToggleStore';
 import type { ToolCallPayload, ToolInvocationRecord } from '../../types/tools';
 import type { ConversationStatus } from '../../types/voice';
+import type { SkillId } from '../../types/skills';
 import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
 import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNormalizer';
 import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
@@ -43,26 +47,43 @@ import { resolveSkillAction } from '../tools/ToolManifest';
 function didToolExecutionSucceed(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
   if ('success' in result && result.success === false) return false;
-  if ('status' in result && ['failed', 'error', 'permission_required', 'confirmation_required'].includes(String(result.status))) {
+  if (
+    'status' in result &&
+    ['failed', 'error', 'permission_required', 'confirmation_required'].includes(
+      String(result.status)
+    )
+  ) {
     return false;
   }
   return true;
 }
 
 function redactToolParameters(params: Record<string, unknown>): Record<string, unknown> {
-  const sensitiveKey = /password|token|secret|credential|content|body|message|fact|transcript|text|query|email|recipient|phone|contact|title|name/i;
-  return Object.fromEntries(Object.entries(params).map(([key, value]) => {
-    if (sensitiveKey.test(key)) return [key, '[redacted]'];
-    if (Array.isArray(value)) return [key, value.map((item) => item && typeof item === 'object' ? redactToolParameters(item as Record<string, unknown>) : item)];
-    if (value && typeof value === 'object') {
-      return [key, redactToolParameters(value as Record<string, unknown>)];
-    }
-    return [key, value];
-  }));
+  const sensitiveKey =
+    /password|token|secret|credential|content|body|message|fact|transcript|text|query|email|recipient|phone|contact|title|name/i;
+  return Object.fromEntries(
+    Object.entries(params).map(([key, value]) => {
+      if (sensitiveKey.test(key)) return [key, '[redacted]'];
+      if (Array.isArray(value))
+        return [
+          key,
+          value.map((item) =>
+            item && typeof item === 'object'
+              ? redactToolParameters(item as Record<string, unknown>)
+              : item
+          ),
+        ];
+      if (value && typeof value === 'object') {
+        return [key, redactToolParameters(value as Record<string, unknown>)];
+      }
+      return [key, value];
+    })
+  );
 }
 
 function redactToolResult(result: unknown): Record<string, unknown> {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return { status: 'completed' };
+  if (!result || typeof result !== 'object' || Array.isArray(result))
+    return { status: 'completed' };
   return redactToolParameters(result as Record<string, unknown>);
 }
 
@@ -108,7 +129,9 @@ export class AIOrchestrator {
       if (registryIssues.length > 0) {
         console.error('[ToolRegistry] Startup validation failed:', registryIssues);
       } else {
-        console.info(`[ToolRegistry] Startup validation passed (${this.toolRegistry.getAllTools().length} native tools, ${SkillRegistry.getInstance().getAllSkills().length} skills).`);
+        console.info(
+          `[ToolRegistry] Startup validation passed (${this.toolRegistry.getAllTools().length} native tools, ${SkillRegistry.getInstance().getAllSkills().length} skills).`
+        );
       }
       AIOrchestrator.toolsRegistered = true;
     }
@@ -134,15 +157,22 @@ export class AIOrchestrator {
       setStatus: (status: ConversationStatus) => void;
       setActiveTool: (tool: string | null) => void;
     },
-    _timeoutMs = 1500,
+    _timeoutMs = 1500
   ) {
-    if (isVoiceInput && session._canMutateState && useSettingsStore.getState().audioFeedbackEnabled) {
+    if (
+      isVoiceInput &&
+      session._canMutateState &&
+      useSettingsStore.getState().audioFeedbackEnabled
+    ) {
       session.setStatus('SPEAKING');
       this.tts.speak(message, () => {
         // TTS completion also opens the short voice follow-up window. Do not
         // overwrite its STARTING/LISTENING state with IDLE.
-        if (useVoiceSessionStore.getState().status === 'SPEAKING' &&
-            NativeSpeechEngine.getInstance().getState() === 'IDLE') session.setStatus('IDLE');
+        if (
+          useVoiceSessionStore.getState().status === 'SPEAKING' &&
+          NativeSpeechEngine.getInstance().getState() === 'IDLE'
+        )
+          session.setStatus('IDLE');
         session.setActiveTool(null);
       });
     } else if (session._canMutateState) {
@@ -188,7 +218,7 @@ export class AIOrchestrator {
     isVoiceInput = false,
     onResponseToken: ((token: string) => void) | undefined,
     signal: AbortSignal,
-    manageVoiceSessionState = true,
+    manageVoiceSessionState = true
   ): Promise<string> {
     const turnVersion = ++this.turnVersion;
     if (signal.aborted) return '';
@@ -216,24 +246,30 @@ export class AIOrchestrator {
     // 0. Neutralize adversarial prompt injection and ChatML delimiter escaping (DOC-SEC-005)
     const { sanitized, wasManipulated } = PromptSanitizer.sanitizeUserInput(userInput);
     if (wasManipulated) {
-      audit.logEvent('SECURITY_VIOLATION', 'Prompt injection pattern detected and sanitized; content omitted from audit log.');
+      audit.logEvent(
+        'SECURITY_VIOLATION',
+        'Prompt injection pattern detected and sanitized; content omitted from audit log.'
+      );
     }
 
-    audit.logEvent('MIC_ACCESS', 'User input received for local processing; content omitted from audit log.');
+    audit.logEvent(
+      'MIC_ACCESS',
+      'User input received for local processing; content omitted from audit log.'
+    );
 
     const pendingActionStore = useAgentActionStore.getState();
     const pendingAction = pendingActionStore.pendingAction;
     const confirmationReply = classifyConfirmationReply(sanitized);
     if (pendingAction && confirmationReply) {
       if (confirmationReply === 'confirm') {
-        // Enforce physical touch on screen for Tier 3 / high-risk actions (AUDIT-ORCH-001)
+        // Enforce physical touch on screen for Tier 3/4 and high-risk actions (AUDIT-ORCH-001, Rule 5)
         if (
-          isVoiceInput &&
-          (pendingAction.riskLevel === 'high' ||
-            pendingAction.riskLevel === 'medium' ||
-            pendingAction.requiresConfirmation)
+          isVoiceInput ||
+          pendingAction.riskLevel === 'high' ||
+          (pendingAction.securityTier !== undefined && pendingAction.securityTier >= 3)
         ) {
-          const warning = 'For your security, please tap Confirm on your screen to complete this action.';
+          const warning =
+            'For your security, please tap Confirm on your screen to complete this action.';
           session.appendStreamingResponse(warning);
           this.speakIfVoice(warning, isVoiceInput, session);
           return warning;
@@ -259,8 +295,13 @@ export class AIOrchestrator {
     const isAppLocked = useBiometricAuthStore.getState().isLocked;
     const memoryCommand = MemoryEngine.parseCommand(sanitized);
 
-    if (isAppLocked && (memoryCommand || /^(?:what is my name|who am i|what do you know|what do you remember)/i.test(sanitized))) {
-      const lockedMsg = 'The app is locked with biometric security. Please unlock the app to access private memories.';
+    if (
+      isAppLocked &&
+      (memoryCommand ||
+        /^(?:what is my name|who am i|what do you know|what do you remember)/i.test(sanitized))
+    ) {
+      const lockedMsg =
+        'The app is locked with biometric security. Please unlock the app to access private memories.';
       session.appendStreamingResponse(lockedMsg);
       this.speakIfVoice(lockedMsg, isVoiceInput, session);
       return lockedMsg;
@@ -270,7 +311,8 @@ export class AIOrchestrator {
     if (!useMemoryStore.getState().hydrated) await hydrateMemoryStore();
     const memory = useMemoryStore.getState();
     if (memoryCommand) {
-      const activeConversationId = useConversationStore.getState().activeConversationId || undefined;
+      const activeConversationId =
+        useConversationStore.getState().activeConversationId || undefined;
       let message: string;
       if (memoryCommand.type === 'remember') {
         if (memoryCommand.scope === 'conversation' && !activeConversationId) {
@@ -279,31 +321,52 @@ export class AIOrchestrator {
           this.speakIfVoice(message, isVoiceInput, session);
           return message;
         }
-        const recentUserMessage = useConversationStore.getState().activeMessages.slice().reverse().find((item) =>
-          item.sender === 'user' && item.text.trim() && item.text.trim() !== sanitized.trim());
+        const recentUserMessage = useConversationStore
+          .getState()
+          .activeMessages.slice()
+          .reverse()
+          .find(
+            (item) =>
+              item.sender === 'user' && item.text.trim() && item.text.trim() !== sanitized.trim()
+          );
         const fact = memoryCommand.fact === 'this' ? recentUserMessage?.text : memoryCommand.fact;
         const category = MemoryEngine.inferCategory(fact || '');
-        const saved = fact ? memory.addMemory(fact, category, {
-          scope: memoryCommand.scope,
-          kind: MemoryEngine.inferKind(fact),
-          projectId: memoryCommand.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
-          conversationId: memoryCommand.scope === 'conversation' ? activeConversationId : undefined,
-          confidence: 1,
-          importance: memoryCommand.scope === 'global' ? 0.95 : 0.85,
-          source: 'explicit_user',
-          lifetime: memoryCommand.scope === 'project' || memoryCommand.scope === 'conversation' ? 'long_term' : 'permanent',
-        }) : undefined;
-        message = saved ? `I’ll remember that ${saved.factText} in ${saved.scope} memory.` :
-          !fact ? 'I don’t see the item to save in this chat. What should I remember?' :
-          memory.storageError ? 'The encrypted memory vault is unavailable, so I did not save that.' :
-          !memory.hydrated ? 'The memory vault is still opening. Please try again in a moment.' : 'Memory is turned off, so I did not save that.';
+        const saved = fact
+          ? memory.addMemory(fact, category, {
+              scope: memoryCommand.scope,
+              kind: MemoryEngine.inferKind(fact),
+              projectId: memoryCommand.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
+              conversationId:
+                memoryCommand.scope === 'conversation' ? activeConversationId : undefined,
+              confidence: 1,
+              importance: memoryCommand.scope === 'global' ? 0.95 : 0.85,
+              source: 'explicit_user',
+              lifetime:
+                memoryCommand.scope === 'project' || memoryCommand.scope === 'conversation'
+                  ? 'long_term'
+                  : 'permanent',
+            })
+          : undefined;
+        message = saved
+          ? `I’ll remember that ${saved.factText} in ${saved.scope} memory.`
+          : !fact
+            ? 'I don’t see the item to save in this chat. What should I remember?'
+            : memory.storageError
+              ? 'The encrypted memory vault is unavailable, so I did not save that.'
+              : !memory.hydrated
+                ? 'The memory vault is still opening. Please try again in a moment.'
+                : 'Memory is turned off, so I did not save that.';
         audit.logEvent('TOOL_EXEC', `${memoryCommand.scope} memory saved by explicit user request`);
       } else if (memoryCommand.type === 'do_not_remember') {
         message = 'Understood. I won’t save that as a memory.';
       } else if (memoryCommand.type === 'list') {
-        const records = memory.memories.filter((item) => item.isActive && item.scope === memoryCommand.scope &&
-          (item.scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
-          (item.scope !== 'conversation' || item.conversationId === activeConversationId));
+        const records = memory.memories.filter(
+          (item) =>
+            item.isActive &&
+            item.scope === memoryCommand.scope &&
+            (item.scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
+            (item.scope !== 'conversation' || item.conversationId === activeConversationId)
+        );
         message = records.length
           ? `Here is what I remember about ${memoryCommand.scope === 'global' ? 'you' : `this ${memoryCommand.scope}`} :\n${records.map((item) => `• ${item.factText}`).join('\n')}`
           : `I don’t have any ${memoryCommand.scope} memories saved.`;
@@ -313,26 +376,49 @@ export class AIOrchestrator {
           else {
             const targetScope = memoryCommand.scope;
             const targetId = targetScope === 'project' ? CURRENT_PROJECT_ID : activeConversationId;
-            const ids = memory.memories.filter((item) => item.scope === targetScope &&
-              (targetScope !== 'project' || item.projectId === targetId) &&
-              (targetScope !== 'conversation' || item.conversationId === targetId)).map((item) => item.id);
+            const ids = memory.memories
+              .filter(
+                (item) =>
+                  item.scope === targetScope &&
+                  (targetScope !== 'project' || item.projectId === targetId) &&
+                  (targetScope !== 'conversation' || item.conversationId === targetId)
+              )
+              .map((item) => item.id);
             await memory.deleteMemories(ids);
           }
-          message = memoryCommand.scope === 'all' ? 'All saved memories were deleted from this device.' : `Memories for this ${memoryCommand.scope} were deleted.`;
-          audit.logEvent('TOOL_EXEC', `Cleared ${memoryCommand.scope} memory by explicit user request`);
+          message =
+            memoryCommand.scope === 'all'
+              ? 'All saved memories were deleted from this device.'
+              : `Memories for this ${memoryCommand.scope} were deleted.`;
+          audit.logEvent(
+            'TOOL_EXEC',
+            `Cleared ${memoryCommand.scope} memory by explicit user request`
+          );
         } catch (e) {
           Logger.warn('AIOrchestrator', 'Failed to clear memory by user request', {
             error: e instanceof Error ? e.message : String(e),
           });
-          message = 'I could not securely finish deleting the memory. The vault shows an error in Memory settings.';
+          message =
+            'I could not securely finish deleting the memory. The vault shows an error in Memory settings.';
         }
       } else {
         const query = memoryCommand.query.toLowerCase();
-        const candidates = query ? memory.memories.filter((item) => item.isActive &&
-          (item.scope === 'global' || (item.scope === 'project' && item.projectId === CURRENT_PROJECT_ID) ||
-            (item.scope === 'conversation' && item.conversationId === activeConversationId)) &&
-          (item.factText.toLowerCase().includes(query) || query.includes(item.factText.toLowerCase()) ||
-            query.split(/\s+/).filter((term) => term.length > 2).some((term) => item.factText.toLowerCase().includes(term)))) : [];
+        const candidates = query
+          ? memory.memories.filter(
+              (item) =>
+                item.isActive &&
+                (item.scope === 'global' ||
+                  (item.scope === 'project' && item.projectId === CURRENT_PROJECT_ID) ||
+                  (item.scope === 'conversation' &&
+                    item.conversationId === activeConversationId)) &&
+                (item.factText.toLowerCase().includes(query) ||
+                  query.includes(item.factText.toLowerCase()) ||
+                  query
+                    .split(/\s+/)
+                    .filter((term) => term.length > 2)
+                    .some((term) => item.factText.toLowerCase().includes(term)))
+            )
+          : [];
         if (candidates.length === 1) {
           try {
             await memory.deleteMemories([candidates[0].id]);
@@ -341,10 +427,15 @@ export class AIOrchestrator {
             Logger.warn('AIOrchestrator', 'Failed to delete single memory record', {
               error: e instanceof Error ? e.message : String(e),
             });
-            message = 'I could not securely finish deleting that memory. The vault shows an error in Memory settings.';
+            message =
+              'I could not securely finish deleting that memory. The vault shows an error in Memory settings.';
           }
-        } else if (candidates.length > 1) message = 'I found more than one matching memory. Please tell me which fact to forget.';
-        else message = query ? 'I couldn’t find a matching saved memory, so nothing was deleted.' : 'Which saved memory would you like me to forget?';
+        } else if (candidates.length > 1)
+          message = 'I found more than one matching memory. Please tell me which fact to forget.';
+        else
+          message = query
+            ? 'I couldn’t find a matching saved memory, so nothing was deleted.'
+            : 'Which saved memory would you like me to forget?';
         audit.logEvent('TOOL_EXEC', `Forget request matched ${candidates.length} saved records`);
       }
       session.appendStreamingResponse(message);
@@ -355,7 +446,11 @@ export class AIOrchestrator {
 
     // Name recall is a direct profile-memory lookup so the local model cannot
     // replace a saved answer with a generic or invented name.
-    if (/^(?:what(?:'s|’s| is) my name(?: again)?|who am i|do you (?:know|remember) my name)\??$/i.test(sanitized.trim())) {
+    if (
+      /^(?:what(?:'s|’s| is) my name(?: again)?|who am i|do you (?:know|remember) my name)\??$/i.test(
+        sanitized.trim()
+      )
+    ) {
       const savedName = memory.memories
         .filter((item) => item.isActive && item.scope === 'global' && item.category === 'PROFILE')
         .map((item) => MemoryEngine.extractPersonalName(item.factText))
@@ -365,7 +460,8 @@ export class AIOrchestrator {
         : memory.memoryEnabled
           ? 'I don’t have your name saved yet. Tell me “My name is …” and I can remember it.'
           : 'Saved memory is off, so I don’t have your name to recall.';
-      if (savedName) audit.logEvent('MEMORY_READ', 'Retrieved saved profile name for a direct recall question');
+      if (savedName)
+        audit.logEvent('MEMORY_READ', 'Retrieved saved profile name for a direct recall question');
       session.appendStreamingResponse(message);
       this.speakIfVoice(message, isVoiceInput, session);
       return message;
@@ -373,15 +469,22 @@ export class AIOrchestrator {
 
     // Automatically retain durable statements from user chat and voice.
     const autoMemories = MemoryEngine.extractAutoMemoryCandidates(sanitized);
-    const autoMemoryConversationId = useConversationStore.getState().activeConversationId || undefined;
+    const autoMemoryConversationId =
+      useConversationStore.getState().activeConversationId || undefined;
     let autoMemoriesSaved = 0;
-    if (autoMemories.length > 0 && memory.memoryEnabled && memory.hydrated && !memory.storageError) {
+    if (
+      autoMemories.length > 0 &&
+      memory.memoryEnabled &&
+      memory.hydrated &&
+      !memory.storageError
+    ) {
       for (const autoMemory of autoMemories) {
         if (autoMemory.scope === 'conversation' && !autoMemoryConversationId) continue;
         const saved = memory.addMemory(autoMemory.factText, autoMemory.category, {
           scope: autoMemory.scope,
           projectId: autoMemory.scope === 'project' ? CURRENT_PROJECT_ID : undefined,
-          conversationId: autoMemory.scope === 'conversation' ? autoMemoryConversationId : undefined,
+          conversationId:
+            autoMemory.scope === 'conversation' ? autoMemoryConversationId : undefined,
           kind: autoMemory.kind,
           confidence: autoMemory.confidence,
           importance: autoMemory.importance,
@@ -390,7 +493,10 @@ export class AIOrchestrator {
         });
         if (saved) {
           autoMemoriesSaved += 1;
-          audit.logEvent('TOOL_EXEC', `A durable ${autoMemory.category.toLowerCase()} memory was automatically saved from conversation`);
+          audit.logEvent(
+            'TOOL_EXEC',
+            `A durable ${autoMemory.category.toLowerCase()} memory was automatically saved from conversation`
+          );
         }
       }
     }
@@ -398,8 +504,13 @@ export class AIOrchestrator {
 
     const statedName = MemoryEngine.extractPersonalName(sanitized);
     if (statedName) {
-      const savedName = memory.memories.find((item) => item.isActive && item.scope === 'global' &&
-        item.category === 'PROFILE' && MemoryEngine.extractPersonalName(item.factText) === statedName);
+      const savedName = memory.memories.find(
+        (item) =>
+          item.isActive &&
+          item.scope === 'global' &&
+          item.category === 'PROFILE' &&
+          MemoryEngine.extractPersonalName(item.factText) === statedName
+      );
       const message = savedName
         ? `Got it. I’ll remember your name is ${statedName}.`
         : memory.storageError
@@ -415,9 +526,12 @@ export class AIOrchestrator {
 
     // 0b. Direct offline capabilities query (e.g. "What tools can you run offline on this device?")
     const isOfflineCapabilitiesQuery =
-      /^(?:what\s+(?:tools|skills|actions|features|things)?\s*(?:can|do)\s*(?:you|i)?\s*(?:run|do|use|have)?\s*offline(?:\s+on\s+this\s+device)?|what\s+can\s+you\s+do(?:\s+offline)?|what\s+tools\s+can\s+you\s+run|what\s+are\s+your\s+(?:offline\s+)?(?:tools|skills|capabilities)|i\s+can\s+run\s+offline\s+on\s+this\s+device)\??$/i.test(sanitized.trim());
+      /^(?:what\s+(?:tools|skills|actions|features|things)?\s*(?:can|do)\s*(?:you|i)?\s*(?:run|do|use|have)?\s*offline(?:\s+on\s+this\s+device)?|what\s+can\s+you\s+do(?:\s+offline)?|what\s+tools\s+can\s+you\s+run|what\s+are\s+your\s+(?:offline\s+)?(?:tools|skills|capabilities)|i\s+can\s+run\s+offline\s+on\s+this\s+device)\??$/i.test(
+        sanitized.trim()
+      );
     if (isOfflineCapabilitiesQuery) {
-      const message = 'I can run Notes, Tasks, Reminders, Calculator, Calendar, Contacts, Device Automation, Translation, Document Summarization, and offline private AI conversation completely on this device without internet.';
+      const message =
+        'I can run Notes, Tasks, Reminders, Calculator, Calendar, Contacts, Device Automation, Translation, Document Summarization, and offline private AI conversation completely on this device without internet.';
       session.resetStreamingResponse();
       session.appendStreamingResponse(message);
       this.speakIfVoice(message, isVoiceInput, session);
@@ -437,13 +551,17 @@ export class AIOrchestrator {
       if (appIntent.actionPayload) {
         const payload = appIntent.actionPayload;
         if (isAppLocked && ['phone', 'sms', 'whatsapp'].includes(payload.app)) {
-          const message = 'Biometric authentication is required before using communication actions. Please unlock the app.';
+          const message =
+            'Biometric authentication is required before using communication actions. Please unlock the app.';
           session.appendStreamingResponse(message);
           this.speakIfVoice(message, isVoiceInput, session);
           return message;
         }
         useAgentActionStore.getState().setActiveAction(payload);
-        audit.logEvent('TOOL_EXEC', `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`);
+        audit.logEvent(
+          'TOOL_EXEC',
+          `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`
+        );
 
         const appPermission = useSettingsStore.getState().appPermissions[payload.app] ?? 'CONFIRM';
         const needsConfirmation = shouldRequireActionConfirmation(
@@ -470,7 +588,9 @@ export class AIOrchestrator {
 
         const result = await IntentRouter.getInstance().executeAction(payload, isConfirmedByUser);
         const outcomeState = result.success ? 'SUCCESS' : 'FAILED';
-        useAgentActionStore.getState().updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
+        useAgentActionStore
+          .getState()
+          .updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
 
         session.resetStreamingResponse();
         session.appendStreamingResponse(result.message);
@@ -480,11 +600,16 @@ export class AIOrchestrator {
     }
 
     // 1b. Native Device & UI Automation Agent (Phase 1-6: UI Click, Type, Scroll, Navigation, Compound Chaining)
-    const isDeviceCmd = DeterministicActionParser.canHandle(sanitized) || NativeDeviceAgent.isCompoundCommand(sanitized);
+    const isDeviceCmd =
+      DeterministicActionParser.canHandle(sanitized) ||
+      NativeDeviceAgent.isCompoundCommand(sanitized);
     if (isDeviceCmd) {
       session.setStatus('EXECUTING_TOOL');
       const devResult = await NativeDeviceAgent.getInstance().processCommand(sanitized);
-      audit.logEvent('TOOL_EXEC', `Native Device Action: [${devResult.action}] -> Success: ${devResult.success}`);
+      audit.logEvent(
+        'TOOL_EXEC',
+        `Native Device Action: [${devResult.action}] -> Success: ${devResult.success}`
+      );
 
       session.resetStreamingResponse();
       session.appendStreamingResponse(devResult.message);
@@ -495,16 +620,28 @@ export class AIOrchestrator {
     // 2. High-confidence deterministic Skill & Intent Router across all 14 skills
     const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
     if (intent) {
-      if (isAppLocked && ['phone', 'sms', 'whatsapp', 'notes', 'file_search', 'contacts'].includes(intent.skillId)) {
-        const lockedMsg = 'Biometric authentication is required to access sensitive tools. Please unlock the app.';
+      if (
+        isAppLocked &&
+        ['phone', 'sms', 'whatsapp', 'notes', 'file_search', 'contacts'].includes(intent.skillId)
+      ) {
+        const lockedMsg =
+          'Biometric authentication is required to access sensitive tools. Please unlock the app.';
         session.resetStreamingResponse();
         session.appendStreamingResponse(lockedMsg);
         this.speakIfVoice(lockedMsg, isVoiceInput, session);
         return lockedMsg;
       }
 
-      const permissionKey: Partial<Record<typeof intent.skillId, keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']>> = {
-        whatsapp: 'whatsapp', phone: 'phone', sms: 'sms', device_commands: 'system',
+      const permissionKey: Partial<
+        Record<
+          typeof intent.skillId,
+          keyof ReturnType<typeof useSettingsStore.getState>['appPermissions']
+        >
+      > = {
+        whatsapp: 'whatsapp',
+        phone: 'phone',
+        sms: 'sms',
+        device_commands: 'system',
       };
       const permissionName = permissionKey[intent.skillId];
       const appPermission = permissionName
@@ -519,14 +656,21 @@ export class AIOrchestrator {
       }
       session.setStatus('EXECUTING_TOOL');
       session.setActiveTool(intent.skillId);
-      audit.logEvent('TOOL_EXEC', `Routed intent to skill [${intent.skillId}] action "${intent.action}"`);
+      audit.logEvent(
+        'TOOL_EXEC',
+        `Routed intent to skill [${intent.skillId}] action "${intent.action}"`
+      );
 
       const skillRegistry = SkillRegistry.getInstance();
       const res = await skillRegistry.executeSkill(intent.skillId, intent.action, intent.params, {
         sessionId: `skill-${Date.now()}`,
         timestamp: Date.now(),
         isConfirmedByUser,
-        contentRefinementAllowed: isExplicitContentRefinementRequest(sanitized, intent.skillId, intent.action),
+        contentRefinementAllowed: isExplicitContentRefinementRequest(
+          sanitized,
+          intent.skillId,
+          intent.action
+        ),
         signal,
       });
       if (signal.aborted) return '';
@@ -538,24 +682,31 @@ export class AIOrchestrator {
         const contact = typeof params.contact === 'string' ? params.contact : undefined;
         const emailTo = typeof params.to === 'string' ? params.to : undefined;
         const emailSubject = typeof params.subject === 'string' ? params.subject : undefined;
-        const phone = typeof params.phoneNumber === 'string'
-          ? params.phoneNumber
-          : typeof params.phone === 'string' ? params.phone : undefined;
+        const phone =
+          typeof params.phoneNumber === 'string'
+            ? params.phoneNumber
+            : typeof params.phone === 'string'
+              ? params.phone
+              : undefined;
         const message = typeof params.message === 'string' ? params.message : undefined;
-        const app: AppTarget = intent.skillId === 'phone'
-          ? 'phone'
-          : intent.skillId === 'sms'
-            ? 'sms'
-            : intent.skillId === 'whatsapp' ? 'whatsapp' : 'system';
+        const app: AppTarget =
+          intent.skillId === 'phone'
+            ? 'phone'
+            : intent.skillId === 'sms'
+              ? 'sms'
+              : intent.skillId === 'whatsapp'
+                ? 'whatsapp'
+                : 'system';
         const actionTitle = skill?.name ?? intent.skillId.replace(/_/g, ' ');
         const promptTarget = contact || phone || 'the requested contact';
-        const confirmationPrompt = intent.skillId === 'phone'
-          ? `Call ${promptTarget}? Review and confirm before I place the call.`
-          : intent.skillId === 'sms'
-            ? `Send an SMS to ${promptTarget}${message ? `: "${message}"` : ''}? Review and confirm before sending.`
-            : intent.skillId === 'email'
-              ? `Open an email draft to ${emailTo || 'the requested recipient'}${emailSubject ? ` with subject "${emailSubject}"` : ''}? Review it in your email app before sending; nothing will be sent now.`
-              : res.message;
+        const confirmationPrompt =
+          intent.skillId === 'phone'
+            ? `Call ${promptTarget}? Review and confirm before I place the call.`
+            : intent.skillId === 'sms'
+              ? `Send an SMS to ${promptTarget}${message ? `: "${message}"` : ''}? Review and confirm before sending.`
+              : intent.skillId === 'email'
+                ? `Open an email draft to ${emailTo || 'the requested recipient'}${emailSubject ? ` with subject "${emailSubject}"` : ''}? Review it in your email app before sending; nothing will be sent now.`
+                : res.message;
         const actionPayload: AgentActionPayload = {
           id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           app,
@@ -565,7 +716,8 @@ export class AIOrchestrator {
             contact: emailTo || contact,
             phone,
             message,
-            query: intent.skillId === 'email' && emailSubject ? `Subject: ${emailSubject}` : undefined,
+            query:
+              intent.skillId === 'email' && emailSubject ? `Subject: ${emailSubject}` : undefined,
           },
           riskLevel: 'high',
           state: 'CONFIRMATION_REQUIRED',
@@ -575,41 +727,78 @@ export class AIOrchestrator {
         };
         useAgentActionStore.getState().setActiveAction(actionPayload);
         useAgentActionStore.getState().setPendingAction(actionPayload, async () => {
-          const confirmedResult = await skillRegistry.executeSkill(intent.skillId, intent.action, params, {
-            sessionId: `confirm-${actionPayload.id}`,
-            timestamp: Date.now(),
-            isConfirmedByUser: true,
-          });
+          const confirmedResult = await skillRegistry.executeSkill(
+            intent.skillId,
+            intent.action,
+            params,
+            {
+              sessionId: `confirm-${actionPayload.id}`,
+              timestamp: Date.now(),
+              isConfirmedByUser: true,
+            }
+          );
           return { success: confirmedResult.success, message: confirmedResult.message };
         });
         finalMessage = confirmationPrompt;
       }
 
       // Handle multi-step chained workflow (AUDIT-ORCH-005)
-      if (res.success && CompoundActionChainer.isCompoundCommand(sanitized) && intent.skillId !== 'reminders') {
+      if (
+        res.success &&
+        CompoundActionChainer.isCompoundCommand(sanitized) &&
+        intent.skillId !== 'reminders'
+      ) {
         const subCommands = CompoundActionChainer.splitCompoundCommands(sanitized);
         if (subCommands.length > 1) {
           const subsequentCommand = subCommands.slice(1).join(' and ');
-          const remMatch = subsequentCommand.match(/remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
+          const remMatch = subsequentCommand.match(
+            /remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i
+          );
           if (remMatch) {
             const remTitle = remMatch[1].trim() || 'Follow-up';
             const remTime = remMatch[2]?.trim() || 'at 8 AM tomorrow';
-            const remRes = await SkillRegistry.getInstance().executeSkill('reminders', 'create', {
-              title: remTitle,
-              dueTime: remTime,
-            }, { sessionId: `chain-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: false, signal });
+            const remRes = await SkillRegistry.getInstance().executeSkill(
+              'reminders',
+              'create',
+              {
+                title: remTitle,
+                dueTime: remTime,
+              },
+              {
+                sessionId: `chain-${Date.now()}`,
+                timestamp: Date.now(),
+                isConfirmedByUser: false,
+                signal,
+              }
+            );
             if (signal.aborted) return '';
             finalMessage += `\n\n⏰ ${remRes.message}`;
           }
         }
-      } else if (res.success && sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
-        const remMatch = sanitized.match(/and remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
+      } else if (
+        res.success &&
+        sanitized.toLowerCase().includes('and remind me') &&
+        intent.skillId !== 'reminders'
+      ) {
+        const remMatch = sanitized.match(
+          /and remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i
+        );
         const remTitle = remMatch ? remMatch[1].trim() : 'Follow-up';
         const remTime = remMatch && remMatch[2] ? remMatch[2].trim() : 'at 8 AM tomorrow';
-        const remRes = await SkillRegistry.getInstance().executeSkill('reminders', 'create', {
-          title: remTitle,
-          dueTime: remTime,
-        }, { sessionId: `chain-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: false, signal });
+        const remRes = await SkillRegistry.getInstance().executeSkill(
+          'reminders',
+          'create',
+          {
+            title: remTitle,
+            dueTime: remTime,
+          },
+          {
+            sessionId: `chain-${Date.now()}`,
+            timestamp: Date.now(),
+            isConfirmedByUser: false,
+            signal,
+          }
+        );
         if (signal.aborted) return '';
         finalMessage += `\n\n⏰ ${remRes.message}`;
       }
@@ -622,10 +811,17 @@ export class AIOrchestrator {
 
     // 2. Build compact in-chat context and retrieve only scoped, relevant saved memory.
     const conversation = useConversationStore.getState();
-    const context = ContextManager.build(sanitized, conversation.activeMessages, conversation.activeConversationId);
+    const context = ContextManager.build(
+      sanitized,
+      conversation.activeMessages,
+      conversation.activeConversationId
+    );
     const relevantMemories = context.memories;
     if (relevantMemories.length > 0) {
-      audit.logEvent('MEMORY_READ', `Injected ${relevantMemories.length} ranked memories into context`);
+      audit.logEvent(
+        'MEMORY_READ',
+        `Injected ${relevantMemories.length} ranked memories into context`
+      );
     }
 
     // 3. Assemble prompt with token budgeting and sanitized input
@@ -689,7 +885,7 @@ export class AIOrchestrator {
     } catch (e: unknown) {
       if (turnVersion !== this.turnVersion) return '';
       if (streamSpeech) this.tts.finishStreamingSpeech();
-      const errMsg = e instanceof Error ? e.message : (typeof e === 'string' ? e : 'Inference error');
+      const errMsg = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Inference error';
       session.setError(errMsg);
       return `Error: ${errMsg}`;
     }
@@ -719,7 +915,10 @@ export class AIOrchestrator {
           toolCall = null;
         }
       } catch (error) {
-        console.warn('[AIOrchestrator] Tool reselection failed after an unknown tool request:', error);
+        console.warn(
+          '[AIOrchestrator] Tool reselection failed after an unknown tool request:',
+          error
+        );
         toolCall = null;
       }
       if (!toolCall) {
@@ -730,7 +929,8 @@ export class AIOrchestrator {
           this.speakIfVoice(cleanRetry, isVoiceInput, session);
           return cleanRetry;
         }
-        const message = 'I can help you with notes, tasks, reminders, calculator, calendar, contacts, device automation, and offline private AI conversation.';
+        const message =
+          'I can help you with notes, tasks, reminders, calculator, calendar, contacts, device automation, and offline private AI conversation.';
         session.resetStreamingResponse();
         session.appendStreamingResponse(message);
         this.speakIfVoice(message, isVoiceInput, session);
@@ -740,13 +940,24 @@ export class AIOrchestrator {
 
     if (toolCall) {
       if (streamSpeech) this.tts.cancelStreamingSpeech();
-      const noteCreateAlias = ['note', 'notes', 'save_note', 'add_note', 'create_note'].includes(toolCall.tool.trim().toLowerCase());
-      const runNotesCreate = toolCall.tool === 'run_skill' && toolCall.params?.skillId === 'notes' && toolCall.params?.action === 'create';
-      if ((noteCreateAlias || runNotesCreate) && !DialogueIntentClassifier.isExplicitNoteCreateRequest(sanitized)) {
+      const noteCreateAlias = ['note', 'notes', 'save_note', 'add_note', 'create_note'].includes(
+        toolCall.tool.trim().toLowerCase()
+      );
+      const runNotesCreate =
+        toolCall.tool === 'run_skill' &&
+        toolCall.params?.skillId === 'notes' &&
+        toolCall.params?.action === 'create';
+      if (
+        (noteCreateAlias || runNotesCreate) &&
+        !DialogueIntentClassifier.isExplicitNoteCreateRequest(sanitized)
+      ) {
         // A small local model can over-select tools. Correct the false positive
         // with a text-only pass; never let a mere note mention write user data.
         session.resetStreamingResponse();
-        const recentDialogue = context.recentMessages.slice(-6).map((item) => `${item.sender === 'user' ? 'User' : 'Assistant'}: ${item.text}`).join('\n');
+        const recentDialogue = context.recentMessages
+          .slice(-6)
+          .map((item) => `${item.sender === 'user' ? 'User' : 'Assistant'}: ${item.text}`)
+          .join('\n');
         const textOnlyPrompt = `<|im_start|>system\nYou are a private offline assistant. Answer the user's actual question briefly in plain text. Do not create, search, list, or edit notes. A note action was not requested. For a simple question, use one or two sentences.\nRecent conversation:\n${recentDialogue || 'None.'}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
         try {
           const reply = await this.runtime.generate(textOnlyPrompt, {
@@ -773,25 +984,43 @@ export class AIOrchestrator {
       session.setActiveTool(toolCall.tool);
       const preflightTool = this.toolRegistry.getTool(toolCall.tool);
       const preflightSkillId = toolCall.tool === 'run_skill' ? toolCall.params?.skillId : undefined;
-      const preflightSkill = typeof preflightSkillId === 'string'
-        ? SkillRegistry.getInstance().getAllSkills().find((skill) => skill.id === preflightSkillId)
-        : undefined;
+      const preflightSkill =
+        typeof preflightSkillId === 'string'
+          ? SkillRegistry.getInstance()
+              .getAllSkills()
+              .find((skill) => skill.id === preflightSkillId)
+          : undefined;
       const securityTier = preflightTool?.securityTier ?? preflightSkill?.securityTier ?? 2;
       const refinementAction = resolveSkillAction(
         toolCall.tool,
         toolCall.params,
-        SkillRegistry.getInstance().getAllSkills(),
+        SkillRegistry.getInstance().getAllSkills()
       );
-      const contentRefinementAllowed = !!refinementAction &&
-        isExplicitContentRefinementRequest(sanitized, refinementAction.skillId, refinementAction.action);
+      const contentRefinementAllowed =
+        !!refinementAction &&
+        isExplicitContentRefinementRequest(
+          sanitized,
+          refinementAction.skillId,
+          refinementAction.action
+        );
+
+      const requestedSkillId =
+        toolCall.tool === 'run_skill' ? toolCall.params?.skillId : toolCall.tool;
+      const requestedSkill =
+        typeof requestedSkillId === 'string'
+          ? (SkillRegistry.getInstance().getSkill(requestedSkillId as SkillId) ??
+            SkillRegistry.getInstance()
+              .getAllSkills()
+              .find((skill) => skill.id === requestedSkillId))
+          : undefined;
 
       try {
-        const requestedSkillId = toolCall.tool === 'run_skill' ? toolCall.params?.skillId : undefined;
-        const requestedSkill = typeof requestedSkillId === 'string'
-          ? SkillRegistry.getInstance().getAllSkills().find((skill) => skill.id === requestedSkillId)
-          : undefined;
-        if (securityTier === 3 && !requestedSkill && !isConfirmedByUser) {
-          const actionPayload = this.createToolConfirmationAction(toolCall, requestedSkill, 'This action requires your explicit confirmation.');
+        if (securityTier >= 3 && !requestedSkill && !isConfirmedByUser) {
+          const actionPayload = this.createToolConfirmationAction(
+            toolCall,
+            requestedSkill,
+            'This action requires your explicit confirmation.'
+          );
           return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
             const confirmedResult = await this.toolRegistry.execute(toolCall, {
               sessionId: `confirm-${actionPayload.id}`,
@@ -799,7 +1028,8 @@ export class AIOrchestrator {
               isConfirmedByUser: true,
               contentRefinementAllowed,
             });
-            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            const message =
+              confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
           });
         }
@@ -815,20 +1045,27 @@ export class AIOrchestrator {
           const timer = setTimeout(() => {
             reject(new Error(`Tool execution timed out after 5000ms: ${toolCall.tool}`));
           }, 5000);
-          toolExecutionPromise.finally(() => clearTimeout(timer)).catch((err: unknown) => {
-            Logger.debug('AIOrchestrator', 'toolExecutionPromise catch on timeout race', {
-              error: err instanceof Error ? err.message : String(err),
+          toolExecutionPromise
+            .finally(() => clearTimeout(timer))
+            .catch((err: unknown) => {
+              Logger.debug('AIOrchestrator', 'toolExecutionPromise catch on timeout race', {
+                error: err instanceof Error ? err.message : String(err),
+              });
             });
-          });
         });
         const result = await Promise.race([toolExecutionPromise, timeoutPromise]);
         if (signal.aborted) return '';
 
         if (result?.status === 'confirmation_required') {
-          const confirmationPrompt = typeof result.message === 'string'
-            ? result.message
-            : 'Please review this action and confirm before I continue.';
-          const actionPayload = this.createToolConfirmationAction(toolCall, requestedSkill, confirmationPrompt);
+          const confirmationPrompt =
+            typeof result.message === 'string'
+              ? result.message
+              : 'Please review this action and confirm before I continue.';
+          const actionPayload = this.createToolConfirmationAction(
+            toolCall,
+            requestedSkill,
+            confirmationPrompt
+          );
           return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
             const confirmedResult = await this.toolRegistry.execute(toolCall, {
               sessionId: `confirm-${actionPayload.id}`,
@@ -836,15 +1073,17 @@ export class AIOrchestrator {
               isConfirmedByUser: true,
               contentRefinementAllowed,
             });
-            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            const message =
+              confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
           });
         }
 
         if (!didToolExecutionSucceed(result)) {
-          const failureMessage = typeof result?.message === 'string'
-            ? result.message
-            : 'The requested action did not complete.';
+          const failureMessage =
+            typeof result?.message === 'string'
+              ? result.message
+              : 'The requested action did not complete.';
           const failedRecord: ToolInvocationRecord = {
             id: `inv-${Date.now()}`,
             toolName: toolCall.tool,
@@ -855,7 +1094,9 @@ export class AIOrchestrator {
             executedAt: Date.now(),
           };
           session.addToolInvocation(failedRecord);
-          void DatabaseClient.getInstance().logToolExecution(failedRecord).catch(() => {});
+          void DatabaseClient.getInstance()
+            .logToolExecution(failedRecord)
+            .catch(() => {});
           audit.logEvent('TOOL_EXEC', `Tool ${toolCall.tool} did not complete successfully`);
           session.resetStreamingResponse();
           session.appendStreamingResponse(failureMessage);
@@ -873,7 +1114,9 @@ export class AIOrchestrator {
           executedAt: Date.now(),
         };
         session.addToolInvocation(successRecord);
-        void DatabaseClient.getInstance().logToolExecution(successRecord).catch(() => {});
+        void DatabaseClient.getInstance()
+          .logToolExecution(successRecord)
+          .catch(() => {});
 
         audit.logEvent('TOOL_EXEC', `Executed tool ${toolCall.tool} successfully`);
 
@@ -884,7 +1127,8 @@ export class AIOrchestrator {
           if (resObj && typeof resObj.batteryLevel === 'number') {
             confirmationMsg = `Your device battery is currently at ${resObj.batteryLevel}%${resObj.isCharging ? ' (charging)' : ''}.`;
           } else {
-            confirmationMsg = resObj?.error || resObj?.message || 'Battery status is currently unavailable.';
+            confirmationMsg =
+              resObj?.error || resObj?.message || 'Battery status is currently unavailable.';
           }
         } else if (toolCall.tool === 'set_alarm') {
           if (result?.status === 'success' && result?.message) {
@@ -894,7 +1138,8 @@ export class AIOrchestrator {
             confirmationMsg = `Alarm set for ${toolCall.params.hour ?? 0}:${formattedMinutes}${toolCall.params.label ? ` (${toolCall.params.label})` : ''}.`;
           }
         } else if (toolCall.tool === 'toggle_torch') {
-          const isEnabled = result?.torchEnabled !== undefined ? result.torchEnabled : toolCall.params.enabled;
+          const isEnabled =
+            result?.torchEnabled !== undefined ? result.torchEnabled : toolCall.params.enabled;
           confirmationMsg = `Flashlight is now turned ${isEnabled ? 'ON' : 'OFF'}.`;
           try {
             useDeviceToggleStore.getState().setActiveToggle({
@@ -909,21 +1154,28 @@ export class AIOrchestrator {
             });
           }
         } else if (toolCall.tool === 'create_note') {
-          confirmationMsg = result?.message || `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
+          confirmationMsg =
+            result?.message || `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
         } else if (toolCall.tool === 'create_calendar_event') {
-          confirmationMsg = result?.message || `Event "${toolCall.params.title}" added to your local calendar.`;
+          confirmationMsg =
+            result?.message || `Event "${toolCall.params.title}" added to your local calendar.`;
         } else if (toolCall.tool === 'delete_calendar_event') {
-          confirmationMsg = result?.message || `Calendar event "${toolCall.params.eventId}" deleted.`;
+          confirmationMsg =
+            result?.message || `Calendar event "${toolCall.params.eventId}" deleted.`;
         } else if (toolCall.tool === 'save_memory') {
           confirmationMsg = `Remembered: "${toolCall.params.fact}".`;
         } else {
-          confirmationMsg = result?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+          confirmationMsg =
+            result?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
         }
 
         // Multi-Step ReAct Reasoning Loop (ARC-002 / AUDIT-ORCH-002):
         // If the user request is an analytical or compound inquiry requiring contextual reasoning over the tool result,
         // feed the observation back to the local model to synthesize a cohesive answer.
-        const isCompoundInquiry = /(?:and tell me|check if|is it|what about|should i|if it is|and let me know)/i.test(sanitized);
+        const isCompoundInquiry =
+          /(?:and tell me|check if|is it|what about|should i|if it is|and let me know)/i.test(
+            sanitized
+          );
         if (isCompoundInquiry && this.runtime && this.runtime.isReady && this.runtime.isReady()) {
           try {
             const followUpPrompt = `<|im_start|>system\nYou are a concise, helpful on-device AI assistant. Answer the user's question directly using the tool observation.\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>tool\n${confirmationMsg}\n<|im_end|>\n<|im_start|>assistant\n`;
@@ -936,9 +1188,13 @@ export class AIOrchestrator {
               confirmationMsg = cleanChatResponse(reasoningResponse.trim());
             }
           } catch (e) {
-            Logger.debug('AIOrchestrator', 'Confirmation message refinement failed; using deterministic fallback', {
-              error: e instanceof Error ? e.message : String(e),
-            });
+            Logger.debug(
+              'AIOrchestrator',
+              'Confirmation message refinement failed; using deterministic fallback',
+              {
+                error: e instanceof Error ? e.message : String(e),
+              }
+            );
             // Retain clean deterministic confirmationMsg on failure
           }
         }
@@ -952,7 +1208,7 @@ export class AIOrchestrator {
         if (!isConfirmedByUser && /confirmation required/i.test(errMsg)) {
           const actionPayload = this.createToolConfirmationAction(
             toolCall,
-            undefined,
+            requestedSkill,
             'This action requires your explicit confirmation.'
           );
           return this.presentConfirmation(actionPayload, isVoiceInput, session, async () => {
@@ -962,11 +1218,13 @@ export class AIOrchestrator {
               isConfirmedByUser: true,
               contentRefinementAllowed,
             });
-            const message = confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
+            const message =
+              confirmedResult?.message || `Action completed: ${toolCall.tool.replace(/_/g, ' ')}.`;
             return { success: didToolExecutionSucceed(confirmedResult), message };
           });
         }
-        const errorMessage = err instanceof Error ? err.message : 'The requested action failed unexpectedly.';
+        const errorMessage =
+          err instanceof Error ? err.message : 'The requested action failed unexpectedly.';
         const failureMessage = `I couldn't complete that action. ${errorMessage}`;
         const errorRecord: ToolInvocationRecord = {
           id: `inv-${Date.now()}`,
@@ -978,7 +1236,9 @@ export class AIOrchestrator {
           executedAt: Date.now(),
         };
         session.addToolInvocation(errorRecord);
-        void DatabaseClient.getInstance().logToolExecution(errorRecord).catch(() => {});
+        void DatabaseClient.getInstance()
+          .logToolExecution(errorRecord)
+          .catch(() => {});
         session.setError(failureMessage);
         audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${errorMessage}`);
         return `Error: ${failureMessage}`;
@@ -994,47 +1254,79 @@ export class AIOrchestrator {
     action: AgentActionPayload,
     isVoiceInput: boolean,
     session: ReturnType<typeof useVoiceSessionStore.getState>,
-    executor: () => Promise<{ success: boolean; message: string }>,
+    executor: () => Promise<{ success: boolean; message: string }>
   ): string {
     useAgentActionStore.getState().setActiveAction(action);
     useAgentActionStore.getState().setPendingAction(action, executor);
     session.setStatus('IDLE');
     session.resetStreamingResponse();
-    session.appendStreamingResponse(action.confirmationPrompt || 'Please review and confirm this action.');
-    this.speakIfVoice(action.confirmationPrompt || 'Please review and confirm this action.', isVoiceInput, session);
+    session.appendStreamingResponse(
+      action.confirmationPrompt || 'Please review and confirm this action.'
+    );
+    this.speakIfVoice(
+      action.confirmationPrompt || 'Please review and confirm this action.',
+      isVoiceInput,
+      session
+    );
     return action.confirmationPrompt || 'Please review and confirm this action.';
   }
 
   private createToolConfirmationAction(
     toolCall: ToolCallPayload,
     skill: ReturnType<SkillRegistry['getSkill']>,
-    confirmationPrompt: string,
+    confirmationPrompt: string
   ): AgentActionPayload {
     const params = toolCall.params;
-    const actionParams = params.params && typeof params.params === 'object' && !Array.isArray(params.params)
-      ? params.params as Record<string, unknown>
-      : params;
+    const actionParams =
+      params.params && typeof params.params === 'object' && !Array.isArray(params.params)
+        ? (params.params as Record<string, unknown>)
+        : params;
     const requestedSkillId = typeof params.skillId === 'string' ? params.skillId : '';
-    const app: AppTarget = requestedSkillId === 'phone'
+    const rawTarget = (requestedSkillId || skill?.id || toolCall.tool).toLowerCase();
+    const app: AppTarget = rawTarget.includes('phone')
       ? 'phone'
-      : requestedSkillId === 'sms'
+      : rawTarget.includes('sms') || rawTarget.includes('message')
         ? 'sms'
-        : requestedSkillId === 'whatsapp' ? 'whatsapp' : 'system';
-    const contact = typeof actionParams.to === 'string'
-      ? actionParams.to
-      : typeof actionParams.contact === 'string' ? actionParams.contact : undefined;
-    const phone = typeof actionParams.phoneNumber === 'string'
-      ? actionParams.phoneNumber
-      : typeof actionParams.phone === 'string' ? actionParams.phone : undefined;
-    const message = typeof actionParams.body === 'string'
-      ? actionParams.body
-      : typeof actionParams.message === 'string' ? actionParams.message : undefined;
+        : rawTarget.includes('whatsapp')
+          ? 'whatsapp'
+          : rawTarget.includes('telegram')
+            ? 'telegram'
+            : rawTarget.includes('youtube')
+              ? 'youtube'
+              : rawTarget.includes('music')
+                ? 'music'
+                : rawTarget.includes('map')
+                  ? 'maps'
+                  : 'system';
+    const contact =
+      typeof actionParams.to === 'string'
+        ? actionParams.to
+        : typeof actionParams.contact === 'string'
+          ? actionParams.contact
+          : undefined;
+    const phone =
+      typeof actionParams.phoneNumber === 'string'
+        ? actionParams.phoneNumber
+        : typeof actionParams.phone === 'string'
+          ? actionParams.phone
+          : undefined;
+    const message =
+      typeof actionParams.body === 'string'
+        ? actionParams.body
+        : typeof actionParams.message === 'string'
+          ? actionParams.message
+          : undefined;
     const detail = Object.entries(actionParams)
       .map(([key, value]) => `${key}: ${String(value)}`)
       .join(', ');
-    const title = skill?.name ?? (toolCall.tool === 'run_skill' && requestedSkillId
-      ? requestedSkillId.replace(/_/g, ' ')
-      : toolCall.tool.replace(/_/g, ' '));
+    const title =
+      skill?.name ??
+      (toolCall.tool === 'run_skill' && requestedSkillId
+        ? requestedSkillId.replace(/_/g, ' ')
+        : toolCall.tool.replace(/_/g, ' '));
+
+    const nativeTool = this.toolRegistry.getTool(toolCall.tool);
+    const resolvedSecurityTier = skill?.securityTier ?? nativeTool?.securityTier ?? 3;
 
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1043,6 +1335,7 @@ export class AIOrchestrator {
       title: `${title} · ${typeof params.action === 'string' ? params.action : toolCall.tool.replace(/_/g, ' ')}`,
       details: { contact, phone, message, query: detail || undefined },
       riskLevel: 'high',
+      securityTier: resolvedSecurityTier,
       state: 'CONFIRMATION_REQUIRED',
       requiresConfirmation: true,
       confirmationPrompt,

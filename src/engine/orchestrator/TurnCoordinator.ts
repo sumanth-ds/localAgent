@@ -7,6 +7,7 @@
  * System Overlay, Health Check) at any point in time. Preempts stale turns on new input.
  */
 
+import { DeviceEventEmitter } from 'react-native';
 import { Logger } from '../diagnostics/Logger';
 
 export type TurnSource = 'voice' | 'chat' | 'overlay' | 'health_check' | 'system';
@@ -26,6 +27,31 @@ export class TurnCoordinator {
   private activeSource: TurnSource | null = null;
   private cancellationListeners = new Set<TurnCancellationListener>();
   private isCancelling = false;
+  private memoryPressureSub: { remove: () => void } | null = null;
+  private isCriticalMemoryPressure = false;
+
+  constructor() {
+    try {
+      this.memoryPressureSub = DeviceEventEmitter.addListener(
+        'onMemoryPressure',
+        (pressure: string) => {
+          if (pressure === 'CRITICAL' || pressure === 'high') {
+            this.isCriticalMemoryPressure = true;
+            Logger.warn('TurnCoordinator', 'OS memory pressure received, cancelling active turn', {
+              pressure,
+            });
+            this.cancelCurrentTurn(`OS memory pressure: ${pressure}`);
+          } else if (pressure === 'NORMAL') {
+            this.isCriticalMemoryPressure = false;
+          }
+        }
+      );
+    } catch (e) {
+      Logger.debug('TurnCoordinator', 'DeviceEventEmitter onMemoryPressure listener skipped', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
 
   static getInstance(): TurnCoordinator {
     if (!this.instance) {
@@ -54,6 +80,11 @@ export class TurnCoordinator {
     this.activeSource = source;
     this.activeController = new AbortController();
 
+    // If device is under critical memory pressure, abort immediately to prevent OOM termination
+    if (this.isCriticalMemoryPressure) {
+      this.activeController.abort('Turn aborted immediately: OS under critical memory pressure');
+    }
+
     return {
       turnId: this.currentTurnId,
       source,
@@ -80,23 +111,24 @@ export class TurnCoordinator {
           });
         }
       });
-      if (!this.isCancelling) {
-        this.isCancelling = true;
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          const { TurnCoordinator: VoiceTurnCoordinator } = require('../voice/TurnCoordinator');
-          VoiceTurnCoordinator.getInstance().cancelCurrentTurn(reason);
-        } catch (e) {
-          Logger.debug('CognitiveTurnCoordinator', 'VoiceTurnCoordinator cancellation sync skipped', {
-            error: e instanceof Error ? e.message : String(e),
-          });
-        } finally {
-          this.isCancelling = false;
-        }
-      }
     }
     this.activeController = null;
     this.activeSource = null;
+
+    if (!this.isCancelling) {
+      this.isCancelling = true;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { TurnCoordinator: VoiceTurnCoordinator } = require('../voice/TurnCoordinator');
+        VoiceTurnCoordinator.getInstance().cancelCurrentTurn(reason);
+      } catch (e) {
+        Logger.debug('CognitiveTurnCoordinator', 'VoiceTurnCoordinator cancellation sync skipped', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      } finally {
+        this.isCancelling = false;
+      }
+    }
   }
 
   getActiveTurnId(): number | null {
@@ -154,5 +186,14 @@ export class TurnCoordinator {
   reset(): void {
     this.cancelCurrentTurn('TurnCoordinator reset');
     this.currentTurnId = 0;
+    this.isCriticalMemoryPressure = false;
+  }
+
+  destroy(): void {
+    this.reset();
+    if (this.memoryPressureSub) {
+      this.memoryPressureSub.remove();
+      this.memoryPressureSub = null;
+    }
   }
 }
