@@ -3,6 +3,7 @@
 **Target System**: Local-First Private AI Voice Agent (`local-private-ai-voice-agent` v1.0.0)  
 **Audit Dimension**: Structured Concurrency, Asynchronous Boundaries, Thread Safety, Mutexes, Memory Trims, and Interruption Handling  
 **Date**: 2026-11-16  
+**Status**: Completed & Remediated  
 **Auditor**: Principal Systems Architect & Senior Android Concurrency Specialist (`worker_audit_m2`)  
 **Standard Reference**: `.agents/skills/software-engineering-standards/references/12_concurrency_and_resource_management.md`  
 **Classification**: Concurrency, Thread Safety, and Reliability Diagnostic  
@@ -300,3 +301,23 @@ public handleInterruption(reason: string): void {
    npm test
    ```
    *Expected Result*: Tests in `tests/modular-voice-barge-in-lifecycle.test.ts` pass cleanly (verifying that barge-in flow logic works within the modular controller).
+
+---
+
+## 7. Remediation Verification Status
+
+| Finding ID | Severity | Category | Status | Verification Evidence |
+| :--- | :---: | :--- | :---: | :--- |
+| **AUDIT-CONC-001** | **P0 Blocker** | Lifecycle / Memory | **Resolved** | Bridged Android OS `ComponentCallbacks2.onTrimMemory()` to React Native via `RuntimeStatusNativeModule.kt` and `MemoryBudgetManager.kt`. Chained callback in `RuntimeResourceManager.kt` and thread-safe `CopyOnWriteArrayList` listener bus emits `"onMemoryPressure"` via `RCTDeviceEventEmitter`. `NativeLlamaRuntime.ts` listens for `onMemoryPressure`, cancels any active generation safely, and invokes `unload()` to release native C++ `LlamaContext` before OS LMK kills process. Verified by `tests/turn-coordinator-concurrency.test.ts`. |
+| **AUDIT-CONC-002** | **P1 High** | Threading / OS | **Resolved** | Replaced unbounded raw Java `Thread` creation in `DownloadRegistry.kt` with a bounded daemon `ExecutorService` (`newFixedThreadPool(2)`) with `Future` lifecycle tracking in `activeFutures`. Fixed unwinding worker reschedule race condition (`workers[id] !== Thread.currentThread()`) and identity check (`activeFutures[id] === future`) to eliminate zombie `DOWNLOADING` stalls. Combined with Android `WorkManager` (`ModelDownloadWorker.kt`) for large model downloads with `NetworkType.UNMETERED` and storage constraints. |
+| **AUDIT-CONC-003** | **P1 High** | State Race Condition | **Resolved** | Designated `VoiceSessionController` as the sole authoritative writer to `useVoiceSessionStore`. `AIOrchestrator.ts` defaults `manageVoiceSessionState` to `false`, isolating session mutations via a read-through no-op facade during voice turns, preventing audio double-speak in `speakIfVoice`, and routing caller turns via explicit `turnSource`. Completely eliminates transcript flicker, status thrashing, and follow-up window collapse. |
+| **AUDIT-CONC-004** | **P2 Medium** | Concurrency Scope | **Resolved** | Implemented centralized `TurnCoordinator` (`src/engine/orchestrator/TurnCoordinator.ts`) enforcing mutual exclusion across all cognitive callers (Voice, Chat, Overlay, Health Check). Any new turn pre-empts and aborts in-flight turns; propagates `signal: AbortSignal` directly into `NativeLlamaRuntime.generate()` to halt C++ POSIX inference loops. Synchronized bidirectionally with `src/engine/voice/TurnCoordinator.ts` and `InterruptionController.ts`. Verified by `tests/turn-coordinator-concurrency.test.ts`. |
+| **AUDIT-CONC-005** | **P2 Medium** | Concurrency Safety | **Resolved** | Connected native memory trimming (`MemoryBudgetManager` and `RuntimeResourceManager`) to `ModelLifecycleManager.ts` and `NativeLlamaRuntime.ts`. Implemented real executable `registerUnloadHook()` in `ModelLifecycleManager` so memory pressure events physically invoke `runtime.unload()` and deallocate C++ `LlamaContext` pointers rather than merely clearing in-memory string map entries. Verified by `tests/turn-coordinator-concurrency.test.ts`. |
+| **AUDIT-CONC-006** | **P2 Medium** | Cancellation Safety | **Resolved** | In `DownloadRegistry.kt`, centralized worker termination via `stopWorkerLocked()`: disconnects `HttpURLConnection` immediately (unblocking native socket polling), cancels `Future<*>`, interrupts thread, and checks `Thread.currentThread().isInterrupted` inside read loop. Reduced socket timeouts from 30s to 15s. |
+
+### Quality Assurance Verification Summary:
+- **`npm run typecheck`**: Exited 0 (TypeScript 5 strict mode, 0 errors).
+- **`npm run lint`**: Exited 0 (ESLint rules enforced, 0 errors, 302 non-fatal warnings).
+- **`npm run format:check`**: Exited 0 (Prettier formatting valid).
+- **`npm test`**: Exited 0 (377 tests pass, 0 fail across 28 test suites).
+

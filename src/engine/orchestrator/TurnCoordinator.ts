@@ -25,6 +25,7 @@ export class TurnCoordinator {
   private activeController: AbortController | null = null;
   private activeSource: TurnSource | null = null;
   private cancellationListeners = new Set<TurnCancellationListener>();
+  private isCancelling = false;
 
   static getInstance(): TurnCoordinator {
     if (!this.instance) {
@@ -42,7 +43,7 @@ export class TurnCoordinator {
       const cancelReason = reason || `Pre-empted by new ${source} turn`;
       Logger.debug('TurnCoordinator', 'Pre-empting in-flight turn', {
         activeTurnId: this.currentTurnId,
-        activeSource: this.activeSource,
+        activeSource: this.activeSource ?? 'none',
         newSource: source,
         reason: cancelReason,
       });
@@ -69,7 +70,8 @@ export class TurnCoordinator {
       const source = this.activeSource || 'voice';
       Logger.info('TurnCoordinator', 'Cancelling active turn', { turnId, source, reason });
       this.activeController.abort(reason);
-      this.cancellationListeners.forEach((listener) => {
+      const listenersSnapshot = Array.from(this.cancellationListeners);
+      listenersSnapshot.forEach((listener) => {
         try {
           listener(turnId, source, reason);
         } catch (e) {
@@ -78,9 +80,27 @@ export class TurnCoordinator {
           });
         }
       });
+      if (!this.isCancelling) {
+        this.isCancelling = true;
+        try {
+          const { TurnCoordinator: VoiceTurnCoordinator } = require('../voice/TurnCoordinator');
+          VoiceTurnCoordinator.getInstance().cancelCurrentTurn(reason);
+        } catch {
+          // VoiceTurnCoordinator may not be initialized
+        } finally {
+          this.isCancelling = false;
+        }
+      }
     }
     this.activeController = null;
     this.activeSource = null;
+  }
+
+  getActiveTurnId(): number | null {
+    if (this.activeController !== null && !this.activeController.signal.aborted) {
+      return this.currentTurnId;
+    }
+    return null;
   }
 
   /**

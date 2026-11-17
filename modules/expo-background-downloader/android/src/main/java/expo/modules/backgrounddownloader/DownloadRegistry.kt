@@ -16,9 +16,25 @@ import kotlin.math.max
  */
 internal object DownloadRegistry {
   private val jobs = LinkedHashMap<String, DownloadJob>()
+  private val executor = java.util.concurrent.Executors.newFixedThreadPool(2) { runnable ->
+    Thread(runnable, "bg-download-worker").apply {
+      isDaemon = true
+    }
+  }
+  private val activeFutures = HashMap<String, java.util.concurrent.Future<*>>()
   private val workers = HashMap<String, Thread>()
   private val connections = HashMap<String, HttpURLConnection>()
   private var loaded = false
+
+  @Synchronized
+  private fun stopWorkerLocked(context: Context, id: String, isWorkManager: Boolean) {
+    connections[id]?.disconnect()
+    activeFutures[id]?.cancel(true)
+    workers[id]?.interrupt()
+    if (isWorkManager) {
+      ModelDownloadWorker.cancel(context, id)
+    }
+  }
 
   @Synchronized
   fun ensureLoaded(context: Context) {
@@ -66,11 +82,7 @@ internal object DownloadRegistry {
     val previous = jobs[id]
     if (previous != null) {
       previous.status = DownloadStatus.CANCELLED
-      connections[id]?.disconnect()
-      workers[id]?.interrupt()
-      if (previous.isWorkManager) {
-        ModelDownloadWorker.cancel(context, id)
-      }
+      stopWorkerLocked(context, id, previous.isWorkManager)
     }
 
     val job = DownloadJob(
@@ -111,7 +123,10 @@ internal object DownloadRegistry {
     job.updatedAt = System.currentTimeMillis()
     DownloadStore.save(context, jobs.values)
 
-    if (workers[id] != null) return
+    val existingFuture = activeFutures[id]
+    if (existingFuture != null && !existingFuture.isDone && workers[id] !== Thread.currentThread()) {
+      return
+    }
     startLocked(context, job)
   }
 
@@ -126,11 +141,7 @@ internal object DownloadRegistry {
     job.status = DownloadStatus.PAUSED
     job.speedBytesPerSecond = 0
     job.updatedAt = System.currentTimeMillis()
-    connections[id]?.disconnect()
-    workers[id]?.interrupt()
-    if (job.isWorkManager) {
-      ModelDownloadWorker.cancel(context, id)
-    }
+    stopWorkerLocked(context, id, job.isWorkManager)
     DownloadStore.save(context, jobs.values)
     return true
   }
@@ -164,11 +175,7 @@ internal object DownloadRegistry {
     job.error = null
     job.bytesDownloaded = 0
     job.updatedAt = System.currentTimeMillis()
-    connections[id]?.disconnect()
-    workers[id]?.interrupt()
-    if (job.isWorkManager) {
-      ModelDownloadWorker.cancel(context, id)
-    }
+    stopWorkerLocked(context, id, job.isWorkManager)
     File(job.partialPath).delete()
     DownloadStore.save(context, jobs.values)
     return true
@@ -179,11 +186,7 @@ internal object DownloadRegistry {
     ensureLoaded(context)
     val job = jobs[id] ?: return false
     job.status = DownloadStatus.CANCELLED
-    connections[id]?.disconnect()
-    workers[id]?.interrupt()
-    if (job.isWorkManager) {
-      ModelDownloadWorker.cancel(context, id)
-    }
+    stopWorkerLocked(context, id, job.isWorkManager)
     File(job.partialPath).delete()
     File(job.destinationPath).delete()
     jobs.remove(id)
@@ -200,11 +203,7 @@ internal object DownloadRegistry {
         job.status = DownloadStatus.PAUSED
         job.speedBytesPerSecond = 0
         job.updatedAt = System.currentTimeMillis()
-        connections[job.id]?.disconnect()
-        workers[job.id]?.interrupt()
-        if (job.isWorkManager) {
-          ModelDownloadWorker.cancel(context, job.id)
-        }
+        stopWorkerLocked(context, job.id, job.isWorkManager)
       }
     DownloadStore.save(context, jobs.values)
   }
@@ -247,13 +246,28 @@ internal object DownloadRegistry {
   }
 
   private fun startLocked(context: Context, job: DownloadJob) {
-    if (workers[job.id] != null) return
-    val thread = Thread(
-      { runWorker(context.applicationContext, job) },
-      "background-download-${job.id}",
-    )
-    workers[job.id] = thread
-    thread.start()
+    val existingFuture = activeFutures[job.id]
+    if (existingFuture != null && !existingFuture.isDone && workers[job.id] !== Thread.currentThread()) {
+      return
+    }
+    val future = executor.submit {
+      synchronized(this) {
+        workers[job.id] = Thread.currentThread()
+      }
+      try {
+        runWorker(context.applicationContext, job)
+      } finally {
+        synchronized(this) {
+          if (workers[job.id] === Thread.currentThread()) {
+            workers.remove(job.id)
+          }
+          if (activeFutures[job.id] === future) {
+            activeFutures.remove(job.id)
+          }
+        }
+      }
+    }
+    activeFutures[job.id] = future
   }
 
   internal fun runWorker(
@@ -324,7 +338,7 @@ internal object DownloadRegistry {
       FileOutputStream(part, existingBytes > 0L).use { output ->
         activeConnection.inputStream.use { input ->
           val buffer = ByteArray(64 * 1024)
-          while (job.status == DownloadStatus.DOWNLOADING && !(isCancelled?.invoke() ?: false)) {
+          while (job.status == DownloadStatus.DOWNLOADING && !Thread.currentThread().isInterrupted && !(isCancelled?.invoke() ?: false)) {
             val read = input.read(buffer)
             if (read < 0) break
 
@@ -380,8 +394,16 @@ internal object DownloadRegistry {
       job.localUri = Uri.fromFile(destination).toString()
       job.updatedAt = System.currentTimeMillis()
     } catch (error: Exception) {
-      if (isCancelled?.invoke() == true) {
-        job.status = DownloadStatus.QUEUED
+      val wasInterrupted = isCancelled?.invoke() == true ||
+        Thread.currentThread().isInterrupted ||
+        error is java.io.InterruptedIOException ||
+        error is InterruptedException ||
+        job.status != DownloadStatus.DOWNLOADING
+
+      if (wasInterrupted) {
+        if (job.status == DownloadStatus.DOWNLOADING) {
+          job.status = DownloadStatus.QUEUED
+        }
         job.speedBytesPerSecond = 0L
         job.updatedAt = System.currentTimeMillis()
         return
@@ -424,8 +446,8 @@ internal object DownloadRegistry {
 
   private fun openConnection(url: String, offsetBytes: Long): HttpURLConnection {
     val connection = URL(url).openConnection() as HttpURLConnection
-    connection.connectTimeout = 20_000
-    connection.readTimeout = 30_000
+    connection.connectTimeout = 15_000
+    connection.readTimeout = 15_000
     connection.instanceFollowRedirects = true
     connection.setRequestProperty("User-Agent", "K-Voice/1.0 (Android)")
     connection.setRequestProperty("Accept", "*/*")

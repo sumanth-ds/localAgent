@@ -92,7 +92,9 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       const startTime = Date.now();
       try {
         // Execute real local inference via AIOrchestrator
-        const response = await orchestrator.processUtterance(healthCheckPrompt);
+        const response = await orchestrator.processUtterance(healthCheckPrompt, false, false, undefined, {
+          turnSource: 'health_check',
+        });
         const telemetry = useInferenceTelemetryStore.getState();
         const measuredInference = telemetry.totalInferenceCount > inferenceCountBefore;
         const latency = measuredInference && telemetry.lastInferenceDurationMs !== null

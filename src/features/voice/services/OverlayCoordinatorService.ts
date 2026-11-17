@@ -30,7 +30,13 @@ export interface VoiceServiceContract {
 }
 
 export interface IUtteranceProcessor {
-  processUtterance(query: string, requireSummary: boolean, requireAudio: boolean): Promise<string>;
+  processUtterance(
+    query: string,
+    requireSummary?: boolean,
+    requireAudio?: boolean,
+    onResponseToken?: (token: string) => void,
+    options?: { manageVoiceSessionState?: boolean; turnSource?: any }
+  ): Promise<string>;
 }
 
 export class OverlayCoordinatorService {
@@ -105,7 +111,9 @@ export class OverlayCoordinatorService {
             );
             return;
           }
-          const reply = await this.orchestrator.processUtterance(trimmedQuery, true, true);
+          const reply = await this.orchestrator.processUtterance(trimmedQuery, true, true, undefined, {
+            turnSource: 'overlay',
+          });
           await voiceService.sendOverlayResponse?.(reply);
         } catch (err: unknown) {
           Logger.error('OverlayCoordinatorService', 'Overlay model inference failed', err);

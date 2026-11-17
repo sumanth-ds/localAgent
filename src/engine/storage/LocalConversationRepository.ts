@@ -41,7 +41,13 @@ export class LocalConversationRepository {
         info = await FileSystem.getInfoAsync(BACKUP_FILE);
         sourceFile = BACKUP_FILE;
       }
-      if (!info.exists) return { snapshot: null };
+      if (!info.exists) {
+        const recovered = await recoverFromDatabase();
+        if (recovered && recovered.conversations.length > 0) {
+          return { snapshot: recovered };
+        }
+        return { snapshot: null };
+      }
 
       const payload = JSON.parse(await FileSystem.readAsStringAsync(sourceFile)) as
         KeystoreEncryptedConversation | EncryptedVaultPayload;
@@ -75,9 +81,19 @@ export class LocalConversationRepository {
       }
       return { snapshot: { conversations, activeConversationId } };
     } catch (error) {
-      Logger.warn('LocalConversationRepository', 'Could not unlock/read encrypted history', {
+      Logger.warn('LocalConversationRepository', 'Could not unlock/read encrypted history; attempting database fallback', {
         error: error instanceof Error ? error.message : String(error),
       });
+      try {
+        const recovered = await recoverFromDatabase();
+        if (recovered && recovered.conversations.length > 0) {
+          return { snapshot: recovered };
+        }
+      } catch (recErr) {
+        Logger.warn('LocalConversationRepository', 'Database fallback recovery failed', {
+          error: recErr instanceof Error ? recErr.message : String(recErr),
+        });
+      }
       return {
         snapshot: null,
         error: error instanceof Error ? error.message : 'Could not unlock encrypted conversation history.',
@@ -131,11 +147,18 @@ export class LocalConversationRepository {
 
       try {
         const db = DatabaseClient.getInstance();
-        for (const conv of snapshot.conversations) {
-          await db.recordSession(conv.id);
-          for (const msg of conv.messages) {
-            await db.recordMessage(msg.id, conv.id, msg.sender, msg.text);
+        const txId = db.beginTransaction();
+        try {
+          for (const conv of snapshot.conversations) {
+            await db.recordSession(conv.id);
+            for (const msg of conv.messages) {
+              await db.recordMessage(msg.id, conv.id, msg.sender, msg.text);
+            }
           }
+          await db.commitTransaction(txId);
+        } catch (innerErr) {
+          await db.rollbackTransaction(txId);
+          throw innerErr;
         }
       } catch (e) {
         Logger.warn('LocalConversationRepository', 'Database relational sync warning', {
@@ -162,10 +185,44 @@ export class LocalConversationRepository {
       await FileSystem.deleteAsync(`${CONVERSATION_FILE}.tmp`, { idempotent: true });
       await FileSystem.deleteAsync(`${FileSystem.documentDirectory}chat-attachments/`, { idempotent: true });
       await SecureStore.deleteItemAsync(LEGACY_KEY_ID);
+      await DatabaseClient.getInstance().wipeAllData();
     });
     return writeQueue;
   }
 }
+
+async function recoverFromDatabase(): Promise<ConversationSnapshot | null> {
+  try {
+    const db = DatabaseClient.getInstance();
+    await db.initializeDatabase();
+    const sessions = await db.getAllSessions();
+    if (!sessions || sessions.length === 0) return null;
+    const conversations: Conversation[] = [];
+    for (const session of sessions) {
+      const dbMessages = await db.getMessagesForSession(session.sessionId);
+      const messages = dbMessages.map((m) => ({
+        id: m.messageId,
+        sender: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        text: m.content,
+        timestamp: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }));
+      conversations.push({
+        id: session.sessionId,
+        title: session.sessionId === 'conv_default' ? 'New Conversation' : 'Recovered Conversation',
+        lastMessageSnippet: messages[messages.length - 1]?.text?.slice(0, 50) || 'Recovered session',
+        updatedAt: session.createdAt,
+        messages,
+      });
+    }
+    return {
+      conversations,
+      activeConversationId: conversations[0]?.id ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 
 function isConversation(value: unknown): value is Conversation {
   if (!value || typeof value !== 'object') return false;

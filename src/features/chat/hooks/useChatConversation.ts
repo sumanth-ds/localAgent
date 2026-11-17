@@ -162,7 +162,8 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           (token) => {
             updateStreamingMessage(token);
             triggerResponseWritingHaptic();
-          }
+          },
+          { turnSource: options?.fromVoice ? 'voice' : 'chat' }
         );
 
         if (activeTurnId) {

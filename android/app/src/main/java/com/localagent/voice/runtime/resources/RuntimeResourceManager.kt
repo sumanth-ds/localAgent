@@ -19,9 +19,23 @@ class RuntimeResourceManager(
 
     private val residentModels = ConcurrentHashMap<String, Boolean>()
     private var activeThermalLevel: ThermalMonitor.ThermalLevel = ThermalMonitor.ThermalLevel.NONE
+    private val releaseListeners = java.util.concurrent.CopyOnWriteArrayList<(MemoryBudgetManager.MemoryPressureLevel) -> Unit>()
 
     init {
+        memoryBudgetManager.addListener { pressure ->
+            handlePressure(pressure)
+        }
         memoryBudgetManager.register()
+    }
+
+    fun addReleaseListener(listener: (MemoryBudgetManager.MemoryPressureLevel) -> Unit) {
+        if (!releaseListeners.contains(listener)) {
+            releaseListeners.add(listener)
+        }
+    }
+
+    fun removeReleaseListener(listener: (MemoryBudgetManager.MemoryPressureLevel) -> Unit) {
+        releaseListeners.remove(listener)
     }
 
     fun start() {
@@ -69,6 +83,13 @@ class RuntimeResourceManager(
                 }
             }
             MemoryBudgetManager.MemoryPressureLevel.NORMAL -> {}
+        }
+        for (listener in releaseListeners) {
+            try {
+                listener(pressure)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error invoking resource release listener", e)
+            }
         }
     }
 }

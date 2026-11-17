@@ -11,7 +11,7 @@ import android.util.Log
  */
 class MemoryBudgetManager(
     private val context: Context,
-    private val onMemoryPressureCallback: ((MemoryPressureLevel) -> Unit)? = null
+    onMemoryPressureCallback: ((MemoryPressureLevel) -> Unit)? = null
 ) : ComponentCallbacks2 {
 
     companion object {
@@ -29,6 +29,32 @@ class MemoryBudgetManager(
         NORMAL,
         MODERATE,
         CRITICAL
+    }
+
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(MemoryPressureLevel) -> Unit>()
+
+    init {
+        if (onMemoryPressureCallback != null) {
+            listeners.add(onMemoryPressureCallback)
+        }
+    }
+
+    var onMemoryPressureCallback: ((MemoryPressureLevel) -> Unit)?
+        get() = listeners.firstOrNull()
+        set(value) {
+            if (value != null && !listeners.contains(value)) {
+                listeners.add(value)
+            }
+        }
+
+    fun addListener(listener: (MemoryPressureLevel) -> Unit) {
+        if (!listeners.contains(listener)) {
+            listeners.add(listener)
+        }
+    }
+
+    fun removeListener(listener: (MemoryPressureLevel) -> Unit) {
+        listeners.remove(listener)
     }
 
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -95,7 +121,13 @@ class MemoryBudgetManager(
         }
 
         if (pressure != MemoryPressureLevel.NORMAL) {
-            onMemoryPressureCallback?.invoke(pressure)
+            for (listener in listeners) {
+                try {
+                    listener.invoke(pressure)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error invoking memory pressure listener", e)
+                }
+            }
         }
     }
 
@@ -105,6 +137,12 @@ class MemoryBudgetManager(
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         Log.w(TAG, "System low memory callback triggered!")
-        onMemoryPressureCallback?.invoke(MemoryPressureLevel.CRITICAL)
+        for (listener in listeners) {
+            try {
+                listener.invoke(MemoryPressureLevel.CRITICAL)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error invoking memory pressure listener onLowMemory", e)
+            }
+        }
     }
 }

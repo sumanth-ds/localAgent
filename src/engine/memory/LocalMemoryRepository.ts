@@ -28,7 +28,17 @@ export class LocalMemoryRepository {
         info = await FileSystem.getInfoAsync(BACKUP_FILE);
         sourceFile = BACKUP_FILE;
       }
-      if (!info.exists) return { records: [], enabled: true };
+      if (!info.exists) {
+        try {
+          const dbMemories = await DatabaseClient.getInstance().getAllMemories();
+          if (dbMemories.length > 0) {
+            return { records: dbMemories, enabled: true };
+          }
+        } catch {
+          // No db fallback
+        }
+        return { records: [], enabled: true };
+      }
       const encrypted = JSON.parse(await FileSystem.readAsStringAsync(sourceFile));
       if (encrypted.version !== 1 || !encrypted.iv || !encrypted.ciphertext || !encrypted.mac) {
         throw new Error('Memory vault format is invalid or unencrypted.');
@@ -45,9 +55,17 @@ export class LocalMemoryRepository {
       }
       return { records: Array.isArray(rows) ? rows.map(normalizeMemoryRecord).filter(Boolean) as MemoryRecord[] : [], enabled: data.memoryEnabled !== false };
     } catch (error) {
-      Logger.warn('LocalMemoryRepository', 'Could not unlock/read local memory vault', {
+      Logger.warn('LocalMemoryRepository', 'Could not unlock/read local memory vault; checking database fallback', {
         error: error instanceof Error ? error.message : String(error),
       });
+      try {
+        const dbMemories = await DatabaseClient.getInstance().getAllMemories();
+        if (dbMemories.length > 0) {
+          return { records: dbMemories, enabled: true };
+        }
+      } catch {
+        // Fallback failed
+      }
       return { records: [], enabled: true, error: error instanceof Error ? error.message : 'Could not unlock the encrypted memory vault.' };
     }
   }
@@ -101,6 +119,16 @@ export class LocalMemoryRepository {
     await FileSystem.deleteAsync(MEMORY_FILE, { idempotent: true });
     await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
     await FileSystem.deleteAsync(`${MEMORY_FILE}.tmp`, { idempotent: true });
+
+    try {
+      const db = DatabaseClient.getInstance();
+      const memories = await db.getAllMemories();
+      for (const m of memories) {
+        await db.deleteMemory(m.id);
+      }
+    } catch {
+      // Ignore
+    }
   }
 }
 

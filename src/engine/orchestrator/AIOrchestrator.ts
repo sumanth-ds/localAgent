@@ -23,6 +23,7 @@ import { classifyConfirmationReply, shouldRequireActionConfirmation } from '../s
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
 import { TurnCoordinator, type TurnSource } from './TurnCoordinator';
+import { DatabaseClient } from '../storage/DatabaseClient';
 import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
 import { Logger } from '../diagnostics/Logger';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
@@ -30,7 +31,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
-import type { ToolCallPayload } from '../../types/tools';
+import type { ToolCallPayload, ToolInvocationRecord } from '../../types/tools';
 import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
 import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNormalizer';
 import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
@@ -70,6 +71,10 @@ export interface ProcessUtteranceOptions {
    * transcript flicker, synthetic request IDs, and broken follow-up turns.
    */
   manageVoiceSessionState?: boolean;
+  /**
+   * The cognitive turn source initiating this turn (voice, chat, overlay, health_check, system).
+   */
+  turnSource?: TurnSource;
 }
 
 export class AIOrchestrator {
@@ -115,7 +120,7 @@ export class AIOrchestrator {
   }
 
   private speakIfVoice(message: string, isVoiceInput: boolean, session: any, _timeoutMs = 1500) {
-    if (isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled) {
+    if (isVoiceInput && session._canMutateState && useSettingsStore.getState().audioFeedbackEnabled) {
       session.setStatus('SPEAKING');
       this.tts.speak(message, () => {
         // TTS completion also opens the short voice follow-up window. Do not
@@ -124,7 +129,7 @@ export class AIOrchestrator {
             NativeSpeechEngine.getInstance().getState() === 'IDLE') session.setStatus('IDLE');
         session.setActiveTool(null);
       });
-    } else {
+    } else if (session._canMutateState) {
       session.setStatus('IDLE');
       session.setActiveTool(null);
     }
@@ -138,7 +143,7 @@ export class AIOrchestrator {
     options: ProcessUtteranceOptions = {}
   ): Promise<string> {
     const startedAt = Date.now();
-    const source: TurnSource = isVoiceInput ? 'voice' : 'chat';
+    const source: TurnSource = options.turnSource ?? (isVoiceInput ? 'voice' : 'chat');
     const turnHandle = TurnCoordinator.getInstance().beginTurn(source);
     this.activeTurnController = TurnCoordinator.getInstance().getActiveController();
     this.turnVersion = turnHandle.turnId;
@@ -156,9 +161,7 @@ export class AIOrchestrator {
       );
     } finally {
       TurnCoordinator.getInstance().endTurn(turnHandle.turnId);
-      if (this.activeTurnController === TurnCoordinator.getInstance().getActiveController()) {
-        this.activeTurnController = null;
-      }
+      this.activeTurnController = null;
       useInferenceTelemetryStore.getState().recordAgentTurnDuration(Date.now() - startedAt);
     }
   }
@@ -172,14 +175,16 @@ export class AIOrchestrator {
     manageVoiceSessionState = true,
   ): Promise<string> {
     const turnVersion = ++this.turnVersion;
+    if (signal.aborted) return '';
     const storeSession = useVoiceSessionStore.getState();
     // In voice mode the VoiceSessionController is the single owner of the
     // session store. Use a read-through facade so tool history still records
     // while status/streaming mutations are ignored.
     const session = manageVoiceSessionState
-      ? storeSession
+      ? { ...storeSession, _canMutateState: true }
       : {
           ...storeSession,
+          _canMutateState: false,
           setStatus: () => {},
           setStreamingResponse: () => {},
           appendStreamingResponse: () => {},
@@ -608,6 +613,7 @@ export class AIOrchestrator {
     let isFirstToken = true;
     try {
       fullText = await this.runtime.generate(prompt, {
+        signal,
         onToken: (token) => {
           if (turnVersion !== this.turnVersion) return;
           if (isFirstToken) {
@@ -660,7 +666,7 @@ export class AIOrchestrator {
       let retryOutput = '';
       try {
         const retryPrompt = `<|im_start|>system\nSelect one action only from the registered local tools below. Use its canonical ID or listed alias and the required JSON parameters. Never invent a tool name. If no registered tool can perform the request, reply with plain text and do not claim an action occurred.\n${this.toolRegistry.getSchemasDescription(sanitized)}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
-        retryOutput = await this.runtime.generate(retryPrompt, {});
+        retryOutput = await this.runtime.generate(retryPrompt, { signal });
         const retryCall = this.extractToolCall(retryOutput);
         if (retryCall && this.toolRegistry.dryRun(retryCall).canonicalId !== 'unknown') {
           toolCall = retryCall;
@@ -699,6 +705,7 @@ export class AIOrchestrator {
         const textOnlyPrompt = `<|im_start|>system\nYou are a private offline assistant. Answer the user's actual question briefly in plain text. Do not create, search, list, or edit notes. A note action was not requested. For a simple question, use one or two sentences.\nRecent conversation:\n${recentDialogue || 'None.'}\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>assistant\n`;
         try {
           const reply = await this.runtime.generate(textOnlyPrompt, {
+            signal,
             onToken: (token) => {
               session.appendStreamingResponse(token);
               onResponseToken?.(token);
@@ -793,7 +800,7 @@ export class AIOrchestrator {
           const failureMessage = typeof result?.message === 'string'
             ? result.message
             : 'The requested action did not complete.';
-          session.addToolInvocation({
+          const failedRecord: ToolInvocationRecord = {
             id: `inv-${Date.now()}`,
             toolName: toolCall.tool,
             parameters: redactToolParameters(toolCall.params),
@@ -801,7 +808,9 @@ export class AIOrchestrator {
             status: 'failed',
             securityTier,
             executedAt: Date.now(),
-          });
+          };
+          session.addToolInvocation(failedRecord);
+          void DatabaseClient.getInstance().logToolExecution(failedRecord).catch(() => {});
           audit.logEvent('TOOL_EXEC', `Tool ${toolCall.tool} did not complete successfully`);
           session.resetStreamingResponse();
           session.appendStreamingResponse(failureMessage);
@@ -809,7 +818,7 @@ export class AIOrchestrator {
           return failureMessage;
         }
 
-        session.addToolInvocation({
+        const successRecord: ToolInvocationRecord = {
           id: `inv-${Date.now()}`,
           toolName: toolCall.tool,
           parameters: redactToolParameters(toolCall.params),
@@ -817,7 +826,9 @@ export class AIOrchestrator {
           status: 'success',
           securityTier,
           executedAt: Date.now(),
-        });
+        };
+        session.addToolInvocation(successRecord);
+        void DatabaseClient.getInstance().logToolExecution(successRecord).catch(() => {});
 
         audit.logEvent('TOOL_EXEC', `Executed tool ${toolCall.tool} successfully`);
 
@@ -873,6 +884,7 @@ export class AIOrchestrator {
           try {
             const followUpPrompt = `<|im_start|>system\nYou are a concise, helpful on-device AI assistant. Answer the user's question directly using the tool observation.\n<|im_end|>\n<|im_start|>user\n${sanitized}\n<|im_end|>\n<|im_start|>tool\n${confirmationMsg}\n<|im_end|>\n<|im_start|>assistant\n`;
             const reasoningResponse = await this.runtime.generate(followUpPrompt, {
+              signal,
               maxTokens: 120,
               temperature: 0.3,
             });
@@ -911,7 +923,7 @@ export class AIOrchestrator {
         }
         const errorMessage = err instanceof Error ? err.message : 'The requested action failed unexpectedly.';
         const failureMessage = `I couldn't complete that action. ${errorMessage}`;
-        session.addToolInvocation({
+        const errorRecord: ToolInvocationRecord = {
           id: `inv-${Date.now()}`,
           toolName: toolCall.tool,
           parameters: {},
@@ -919,7 +931,9 @@ export class AIOrchestrator {
           status: 'failed',
           securityTier,
           executedAt: Date.now(),
-        });
+        };
+        session.addToolInvocation(errorRecord);
+        void DatabaseClient.getInstance().logToolExecution(errorRecord).catch(() => {});
         session.setError(failureMessage);
         audit.logEvent('TOOL_EXEC', `Tool execution rejected/failed: ${errorMessage}`);
         return `Error: ${failureMessage}`;

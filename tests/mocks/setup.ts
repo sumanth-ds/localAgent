@@ -66,6 +66,15 @@ if (typeof (globalThis as any).expo === 'undefined') {
             }
             return JSON.stringify({ status: 'success' });
           },
+          encryptWithKeystore: (plaintext: string) => {
+            const iv = Buffer.from('0123456789abcdef').toString('base64');
+            const ciphertext = Buffer.from(plaintext, 'utf8').toString('base64');
+            return JSON.stringify({ iv, ciphertext });
+          },
+          decryptWithKeystore: (iv: string, ciphertext: string) => {
+            const plaintext = Buffer.from(ciphertext, 'base64').toString('utf8');
+            return JSON.stringify({ success: true, plaintext });
+          },
         },
         ExpoSecureStore: {
           getValueWithKeyAsync: async () => null,
