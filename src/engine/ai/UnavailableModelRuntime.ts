@@ -11,8 +11,12 @@ export class UnavailableModelRuntime implements IModelRuntime {
     return 'No AI model is installed yet. You can download an on-device model anytime in Settings → AI Models. In the meantime, device commands (apps, calculator, reminders, notes) work completely offline.';
   }
 
-  async cancel(): Promise<void> {}
-  async unload(): Promise<void> {}
+  async cancel(): Promise<void> {
+    return Promise.resolve();
+  }
+  async unload(): Promise<void> {
+    return Promise.resolve();
+  }
   isReady(): boolean { return false; }
   getRuntimeName(): string { return 'Standby (No model downloaded)'; }
   getLastError(): string | null {

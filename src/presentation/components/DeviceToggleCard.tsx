@@ -14,7 +14,8 @@ import * as Haptics from 'expo-haptics';
 import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 import { useDeviceToggleStore, type DeviceToggle } from '../../state/useDeviceToggleStore';
-import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
+import { DeviceToggleService } from '../../features/voice/services/DeviceToggleService';
+import { Logger } from '../../engine/diagnostics/Logger';
 
 export interface DeviceToggleCardProps {
   toggle?: DeviceToggle | null;
@@ -74,38 +75,18 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   const handleToggle = async (newValue: boolean) => {
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch {}
+    } catch (e) {
+      Logger.debug('DeviceToggleCard', 'Haptics toggle impact failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
 
     setIsBusy(true);
     // Optimistic store update
     updateToggleState(newValue);
 
     try {
-      if (activeToggle.id === 'torch' || activeToggle.id === 'flashlight') {
-        if (ExpoAgentTools) {
-          await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: newValue }));
-        }
-      } else if (activeToggle.id === 'wifi') {
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'wifi' }));
-          } catch {
-            if (Platform.OS === 'android') {
-              await Linking.sendIntent('android.settings.WIFI_SETTINGS');
-            }
-          }
-        }
-      } else if (activeToggle.id === 'bluetooth') {
-        if (ExpoAgentTools) {
-          try {
-            await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'bluetooth' }));
-          } catch {
-            if (Platform.OS === 'android') {
-              await Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS');
-            }
-          }
-        }
-      }
+      await DeviceToggleService.getInstance().executeToggle(activeToggle.id, newValue);
     } catch (err) {
       console.warn('[DeviceToggleCard] Toggle execution error:', err);
       // Revert state on error
@@ -118,7 +99,11 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   const handleClose = () => {
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch (e) {
+      Logger.debug('DeviceToggleCard', 'Haptics close impact failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
     if (onDismiss) {
       onDismiss();
     } else {

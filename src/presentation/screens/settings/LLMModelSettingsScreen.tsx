@@ -25,13 +25,13 @@ import { useLLMModelManagement } from '../../../features/settings/hooks/useLLMMo
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme, SettingsTypography, DesignTokens } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography, DesignTokens } from '../../../shared/theme';
 import {
   AvailableModels,
-  type ModelInfo,
 } from '../../../constants/ModelCatalog';
 import { MODEL_STORAGE_LIMIT } from '../../../engine/ai/ModelDownloader';
 import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 interface LLMModelSettingsScreenProps {
   onBack: () => void;
@@ -41,7 +41,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   const theme = useTheme();
 
   const {
-    modelStatus,
     lastInferenceLatencyMs,
     healthCheckResponse,
     healthCheckPassed,
@@ -63,7 +62,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     installedModels,
     downloadProgress,
     getDownloadJob,
-    downloadError,
     recommended,
     supportedModels,
     handleDownloadWithLimit,
@@ -293,7 +291,11 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               value={userPreference}
               onChange={(pref) => {
                 setUserPreference(pref);
-                void RuntimeFactory.getRuntime().unload?.().catch(() => {});
+                void RuntimeFactory.getRuntime().unload?.().catch((err: unknown) => {
+                  Logger.debug('LLMModelSettingsScreen', 'Runtime unload on preference change threw', {
+                    error: err instanceof Error ? err.message : String(err),
+                  });
+                });
               }}
             />
           </View>

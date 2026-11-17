@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 
 export const SettingsSection: React.FC<{

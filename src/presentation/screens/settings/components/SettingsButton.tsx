@@ -6,7 +6,7 @@ import {
   StyleSheet,
   type ViewStyle,
 } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
 import { AppIcon, type IconName } from '../../../components/AppIcon';
 import { getSemanticToneColors } from '../themeHelpers';
 

@@ -150,7 +150,13 @@ export class LocalConversationRepository {
     if (!FileSystem.documentDirectory) {
       return Promise.reject(new Error('Secure local conversation storage is unavailable on this device.'));
     }
-    writeQueue = writeQueue.catch(() => {}).then(async () => {
+    writeQueue = writeQueue
+      .catch((err) => {
+        Logger.warn('LocalConversationRepository', 'Previous queue operation failed before clear', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
+      .then(async () => {
       await FileSystem.deleteAsync(CONVERSATION_FILE, { idempotent: true });
       await FileSystem.deleteAsync(BACKUP_FILE, { idempotent: true });
       await FileSystem.deleteAsync(`${CONVERSATION_FILE}.tmp`, { idempotent: true });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, FontFamily, FontSizes, FontWeights } from '../../constants/DesignTokens';
+import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import type { ToolInvocationRecord } from '../../types/tools';
 
 interface Props {

@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, AppState } from 'react-native';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { hydrateConversationStore, useConversationStore } from '../../state/useConversationStore';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, DesignTokens } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 
 interface AppLockGateProps {

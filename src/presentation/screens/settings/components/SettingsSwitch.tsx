@@ -1,6 +1,6 @@
 import React from 'react';
 import { Switch, type SwitchProps } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { getSwitchColors } from '../themeHelpers';
 
 /**

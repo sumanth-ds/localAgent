@@ -27,6 +27,16 @@ export interface ExpoBackgroundDownloaderModuleContract {
     description: string,
     expectedBytes: number
   ): Promise<string>;
+  enqueueWorkManager(
+    id: string,
+    url: string,
+    fileName: string,
+    relativeDirectory: string,
+    title: string,
+    description: string,
+    expectedBytes: number,
+    requiresUnmetered?: boolean
+  ): Promise<string>;
   query(id: string): Promise<NativeDownloadSnapshot>;
   list(): Promise<NativeDownloadSnapshot[]>;
   pause(id: string): Promise<boolean>;

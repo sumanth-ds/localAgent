@@ -11,6 +11,7 @@ import {
 import { HybridSTTEngine, type TranscriptionResult } from './HybridSTTEngine';
 import { SentenceChunker } from './SentenceChunker';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { Logger } from '../diagnostics/Logger';
 import {
   ResponseController,
   AudioPlaybackController,
@@ -32,7 +33,10 @@ function resolveSpeechEngine(): any {
   }
   try {
     return require('./NativeSpeechEngine').NativeSpeechEngine.getInstance();
-  } catch {
+  } catch (e) {
+    Logger.debug('VoiceSessionController', 'resolveSpeechEngine fallback used', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return {
       setCallbacks: () => {},
       startListening: async () => true,
@@ -56,7 +60,10 @@ function resolveTtsEngine(): any {
   }
   try {
     return require('./LocalTTSEngine').LocalTTSEngine.getInstance();
-  } catch {
+  } catch (e) {
+    Logger.debug('VoiceSessionController', 'resolveTtsEngine fallback used', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return {
       speak: async (_t: string, cb?: () => void) => {
         setTimeout(() => cb?.(), 50);
@@ -69,9 +76,11 @@ function resolveTtsEngine(): any {
 }
 function isAudioFeedbackEnabled(): boolean {
   try {
-     
     return require('../../state/useSettingsStore').useSettingsStore.getState().audioFeedbackEnabled ?? true;
-  } catch {
+  } catch (e) {
+    Logger.debug('VoiceSessionController', 'isAudioFeedbackEnabled fallback used', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return true;
   }
 }
@@ -213,7 +222,11 @@ export class VoiceSessionController {
               this.clearFollowUpTimer();
               this.clearInactivityTimer();
               this.dispatch({ type: 'FOLLOW_UP_TIMEOUT' });
-              void this.microphoneController.stopCapture().catch(() => {});
+              void this.microphoneController.stopCapture().catch((err: unknown) => {
+                Logger.debug('VoiceSessionController', 'stopCapture on follow-up timeout threw', {
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              });
               return;
             case 'attention':
             case 'listening':
@@ -272,7 +285,11 @@ export class VoiceSessionController {
             void this.interruptAssistant('user_speech');
           }
         });
-      } catch {}
+      } catch (e) {
+        Logger.debug('VoiceSessionController', 'expo-voice-service barge-in listener registration failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
   }
 
@@ -374,7 +391,11 @@ export class VoiceSessionController {
   private cancelStreamingPlayback(): void {
     try {
       this.tts.cancelStreamingSpeech?.();
-    } catch {}
+    } catch (e) {
+      Logger.debug('VoiceSessionController', 'cancelStreamingSpeech error', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
   }
 
   /**
@@ -520,7 +541,11 @@ export class VoiceSessionController {
       ) {
         this.clearFollowUpTimer();
         this.dispatch({ type: 'INACTIVITY_TIMEOUT' });
-        void this.microphoneController.stopCapture().catch(() => {});
+        void this.microphoneController.stopCapture().catch((err: unknown) => {
+          Logger.debug('VoiceSessionController', 'stopCapture on inactivity timeout threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
     }, durationMs);
   }
@@ -531,8 +556,16 @@ export class VoiceSessionController {
       try {
         const mod = 'expo-haptics';
         const Haptics = typeof require !== 'undefined' ? require(mod) : null;
-        Haptics?.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch(() => {});
-      } catch {}
+        Haptics?.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch((err: unknown) => {
+          Logger.debug('VoiceSessionController', 'impactAsync failed', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      } catch (e) {
+        Logger.debug('VoiceSessionController', 'Haptics earcon error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
   }
 
@@ -694,8 +727,16 @@ export class VoiceSessionController {
     this.cancelStreamingPlayback();
     this.abortActiveRequest();
     await Promise.all([
-      this.microphoneController.stopCapture().catch(() => {}),
-      this.tts.stop().catch(() => {}),
+      this.microphoneController.stopCapture().catch((err: unknown) => {
+        Logger.debug('VoiceSessionController', 'stopCapture on endSession threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }),
+      this.tts.stop().catch((err: unknown) => {
+        Logger.debug('VoiceSessionController', 'tts.stop on endSession threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }),
     ]);
     this.lastTranscriptLength = 0;
     this.lastFinalTranscript = '';
@@ -853,7 +894,11 @@ export class VoiceSessionController {
     // when the final result lands. Wait for it so the fresh turn is not
     // cancelled by the tail end of its own interruption.
     if (this.state.status === 'interrupted' && this.interruptionTask) {
-      await this.interruptionTask.catch(() => {});
+      await this.interruptionTask.catch((err: unknown) => {
+        Logger.debug('VoiceSessionController', 'interruptionTask threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     }
 
     if (
@@ -931,7 +976,11 @@ export class VoiceSessionController {
         );
         chunker.flush();
         if (stream.startPromise) {
-          await stream.startPromise.catch(() => {});
+          await stream.startPromise.catch((err: unknown) => {
+            Logger.debug('VoiceSessionController', 'stream.startPromise threw', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
         }
         const currentState = this.getState();
         const isThisTurn =
@@ -996,7 +1045,11 @@ export class VoiceSessionController {
     // the final text and let the queue drain naturally.
     if (stream && reqId && stream.requestId === reqId) {
       if (stream.startPromise) {
-        await stream.startPromise.catch(() => {});
+        await stream.startPromise.catch((err: unknown) => {
+          Logger.debug('VoiceSessionController', 'stream.startPromise in handleResponseReady threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
       const streamedState = this.state;
       if (
@@ -1169,7 +1222,11 @@ export class VoiceSessionController {
       if (state.status === 'follow_up') {
         // Quiet fade to idle (Google Voice behavior)
         this.dispatch({ type: 'FOLLOW_UP_TIMEOUT' });
-        void this.microphoneController.stopCapture().catch(() => {});
+        void this.microphoneController.stopCapture().catch((err: unknown) => {
+          Logger.debug('VoiceSessionController', 'stopCapture in followUpWindow threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
     }, FOLLOW_UP_WINDOW_MS);
   }
@@ -1224,7 +1281,11 @@ export class VoiceSessionController {
     // 1. Delegate barge-in audio stopping and response cancellation to modular controllers
     await this.interruptionController.triggerBargeIn(previousStatus, reason);
     this.abortActiveRequest();
-    await this.tts.stop().catch(() => {});
+    await this.tts.stop().catch((err: unknown) => {
+      Logger.debug('VoiceSessionController', 'tts.stop in interruptAssistant threw', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
 
     // 2. Re-arm or keep microphone capture running for user input
     await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
@@ -1284,7 +1345,11 @@ export class VoiceSessionController {
     if (this.activeRequestController) {
       try {
         this.activeRequestController.abort();
-      } catch {}
+      } catch (e) {
+        Logger.debug('VoiceSessionController', 'activeRequestController abort error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       this.activeRequestController = null;
     }
   }
@@ -1316,7 +1381,10 @@ export class VoiceSessionController {
       try {
         const { useConversationStore } = require('../../state/useConversationStore');
         history = useConversationStore.getState().activeMessages?.slice(-10).map((m: any) => m.text) || [];
-      } catch {
+      } catch (e) {
+        Logger.debug('VoiceSessionController', 'Contextual conversation history query threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         history = [];
       }
     }

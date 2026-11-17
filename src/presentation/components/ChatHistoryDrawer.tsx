@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
-import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../constants/DesignTokens';
+import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 import { EmptyState } from './EmptyState';
 

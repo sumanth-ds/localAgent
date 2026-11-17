@@ -5,7 +5,7 @@ import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore, type AppNetworkActivityRecord } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
 import { AppIcon } from '../../components/AppIcon';
@@ -180,10 +180,6 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
             </View>
           ) : (
             <>
-              {(() => {
-                const totalActivityBytes = networkHistory.reduce((sum, item) => sum + item.bytesUsed, 0);
-                return null;
-              })()}
               <FlatList
                 data={networkHistory}
                 keyExtractor={(item, index) => `${item.activityName}-${item.timestamp}-${index}`}

@@ -9,6 +9,8 @@
  * - Offline event buffering and exportable security audit logging
  */
 
+import { Logger } from '../diagnostics/Logger';
+
 export type SecurityRiskClassification =
   | 'CRITICAL'
   | 'HIGH'
@@ -80,7 +82,10 @@ function getNativeAgentTools(): { getSecurityReport?: () => string } | null {
     // Dynamic import to avoid breaking node-based test environments without react-native transpiler
     const mod = require('../../../modules/expo-agent-tools/src');
     return mod?.default || mod || null;
-  } catch {
+  } catch (e) {
+    Logger.debug('SecurityTelemetryManager', 'Native agent tools module unavailable', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return null;
   }
 }
@@ -164,7 +169,10 @@ export class SecurityTelemetryManager {
           isHardwareBackedKeyStore: parsed.isHardwareBackedKeyStore,
         };
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('SecurityTelemetryManager', 'getSecurityReport probe threw; using fallback device signals', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Fallback if native module unavailable
     }
 

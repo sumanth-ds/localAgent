@@ -15,6 +15,7 @@ import {
   type PerformancePercentiles,
   type RuntimeStatus,
 } from '../../../engine/runtime/RuntimeStatusBridge';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import {
   SettingsPageLayout,
   SettingsSegmentedControl,
@@ -69,14 +70,22 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
         .then((status) => {
           if (active) setNativeStatus(status);
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          Logger.debug('PerformanceSettingsScreen', 'getRuntimeStatus threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
 
       void RuntimeStatusBridge.getInstance()
         .getPerformancePercentiles()
         .then((p) => {
           if (active) setNativePercentiles(p);
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          Logger.debug('PerformanceSettingsScreen', 'getPerformancePercentiles threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
     };
     refreshConditions();
     const refreshTimer = setInterval(refreshConditions, 30_000);
@@ -85,13 +94,21 @@ export const PerformanceSettingsScreen: React.FC<PerformanceSettingsScreenProps>
       .then((info) => {
         if (active) setHwInfo(info);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        Logger.debug('PerformanceSettingsScreen', 'detectCapabilities threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
     BackendDownloadManager.getInstalledBackends()
       .then((installed) => {
         if (active) setInstalledBackends(installed);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        Logger.debug('PerformanceSettingsScreen', 'getInstalledBackends threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
     return () => {
       active = false;

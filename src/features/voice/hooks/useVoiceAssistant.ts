@@ -9,6 +9,7 @@ import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesSt
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
 import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import { statePresentation, type VoiceState } from '../../../types/voiceSessionState';
 
 const orchestrator = new AIOrchestrator();
@@ -51,7 +52,11 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
         // Barge-in / session teardown aborts this turn. Stop the LLM request and
         // any streaming audio the orchestrator may have started.
         const handleAbort = () => {
-          void orchestrator.interruptForBargeIn().catch(() => {});
+          void orchestrator.interruptForBargeIn().catch((err: unknown) => {
+            Logger.debug('useVoiceAssistant', 'interruptForBargeIn threw on abort', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
         };
         if (signal.aborted) return '';
         signal.addEventListener('abort', handleAbort, { once: true });
@@ -118,7 +123,11 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
                     )
                   : false
               )
-              .catch(() => {});
+              .catch((err: unknown) => {
+                Logger.debug('useVoiceAssistant', 'turnPromise completeTurn reply threw', {
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              });
             return reply;
           }
 
@@ -132,10 +141,19 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
                 turn?.id
                   ? ConversationIntelligenceEngine.getInstance()
                       .completeTurn(turn.id, convId, fallback, fallback)
-                      .catch(() => false)
+                      .catch((err: unknown) => {
+                        Logger.debug('useVoiceAssistant', 'completeTurn fallback failed', {
+                          error: err instanceof Error ? err.message : String(err),
+                        });
+                        return false;
+                      })
                   : false
               )
-              .catch(() => {});
+              .catch((err: unknown) => {
+                Logger.debug('useVoiceAssistant', 'turnPromise completion chain failed', {
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              });
             return fallback;
           }
 
@@ -146,10 +164,19 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
               turn?.id
                 ? ConversationIntelligenceEngine.getInstance()
                     .completeTurn(turn.id, convId, '', '')
-                    .catch(() => false)
+                    .catch((err: unknown) => {
+                      Logger.debug('useVoiceAssistant', 'completeTurn empty failed', {
+                        error: err instanceof Error ? err.message : String(err),
+                      });
+                      return false;
+                    })
                 : false
             )
-            .catch(() => {});
+            .catch((err: unknown) => {
+              Logger.debug('useVoiceAssistant', 'empty turn completion chain failed', {
+                error: err instanceof Error ? err.message : String(err),
+              });
+            });
           return '';
         } catch (err) {
           if (signal.aborted) return '';
@@ -221,7 +248,11 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   const toggleMic = useCallback(async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch (e) {
+      Logger.debug('useVoiceAssistant', 'Haptics light impact failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
 
     switch (voiceState.status) {
       case 'listening':

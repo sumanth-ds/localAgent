@@ -13,6 +13,7 @@ import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { z } from 'zod';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { Logger } from '../diagnostics/Logger';
 
 const SMSSkillParamsSchema = z.object({
   contact: z.string().optional(),
@@ -59,7 +60,11 @@ export class SMSSkill extends EnhancedBaseSkill<z.infer<typeof SMSSkillParamsSch
         let needsConfirm = true;
         try {
           needsConfirm = useSettingsStore.getState().appPermissions?.sms !== 'FULL';
-        } catch {}
+        } catch (e) {
+          Logger.debug('SMSSkill', 'Could not read settings store for SMS permission, defaulting to confirmation', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
 
         return {
           skill: this.id,

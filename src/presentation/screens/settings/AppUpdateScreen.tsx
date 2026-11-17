@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../shared/theme';
 import { AppIcon } from '../../components/AppIcon';
 import { useAppUpdate } from '../../../features/settings/hooks/useAppUpdate';
 import {

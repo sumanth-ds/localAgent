@@ -6,6 +6,7 @@ import type {
   TriggerCapability,
   SpeechEngineInfo,
 } from '../../types/voiceSession';
+import { Logger } from '../diagnostics/Logger';
 
 let VoiceService: any = null;
 let eventEmitter: any = null;
@@ -19,7 +20,10 @@ try {
     VoiceService = ExpoVoiceModule.default;
     eventEmitter = ExpoVoiceModule.eventEmitter;
   }
-} catch {
+} catch (e) {
+  Logger.debug('VoiceSessionBridge', 'Native voice module unavailable', {
+    error: e instanceof Error ? e.message : String(e),
+  });
   VoiceService = null;
   eventEmitter = null;
 }
@@ -52,7 +56,10 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.getTriggerCapabilities();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getTriggerCapabilities failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return [];
     }
   }
@@ -61,8 +68,10 @@ export class VoiceSessionBridge {
     if (VoiceService?.startSession) {
       try {
         return await VoiceService.startSession(continuous);
-      } catch {
-        // Continue to legacy fallback
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.startSession threw; falling back', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
     }
     if (!VoiceService?.startNativeVoiceSession) {
@@ -70,7 +79,10 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.startNativeVoiceSession(continuous, triggerSource);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'startNativeVoiceSession failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
@@ -79,8 +91,10 @@ export class VoiceSessionBridge {
     if (VoiceService?.stopSession) {
       try {
         return await VoiceService.stopSession(reason);
-      } catch {
-        // Continue to legacy fallback
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.stopSession threw; falling back', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
     }
     if (!VoiceService?.stopNativeVoiceSession) {
@@ -88,7 +102,10 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.stopNativeVoiceSession(reason);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'stopNativeVoiceSession failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -97,7 +114,10 @@ export class VoiceSessionBridge {
     if (VoiceService?.interrupt) {
       try {
         return await VoiceService.interrupt();
-      } catch {
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.interrupt failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         return false;
       }
     }
@@ -110,7 +130,10 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.getNativeVoiceSessionSnapshot();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getNativeVoiceSessionSnapshot failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
@@ -119,7 +142,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.setNativeWaitingForConfirmation) return true;
     try {
       return await VoiceService.setNativeWaitingForConfirmation(transactionId);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'setNativeWaitingForConfirmation failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -128,7 +154,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.clearNativeConfirmation) return true;
     try {
       return await VoiceService.clearNativeConfirmation();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'clearNativeConfirmation failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -137,7 +166,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.getAvailableSpeechEngines) return [];
     try {
       return await VoiceService.getAvailableSpeechEngines();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getAvailableSpeechEngines failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return [];
     }
   }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Modal, StyleSheet } from 'react-native';
 import type { AuditEvent } from '../../../../state/usePrivacyAuditStore';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { SettingsButton } from '../components';
 import { getSemanticToneColors, withAlpha } from '../themeHelpers';

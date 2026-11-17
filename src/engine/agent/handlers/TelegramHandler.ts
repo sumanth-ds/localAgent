@@ -1,7 +1,7 @@
 import { Linking } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
-import { AppCapabilityRegistry } from '../AppCapabilityRegistry';
+import { Logger } from '../../diagnostics/Logger';
 
 export class TelegramHandler extends BaseAppHandler {
   readonly app: AppTarget = 'telegram';
@@ -22,6 +22,9 @@ export class TelegramHandler extends BaseAppHandler {
         openedUrl: nativeUrl,
       };
     } catch (e1) {
+      Logger.warn('TelegramHandler', 'Native Telegram URL failed, trying web fallback', {
+        error: e1 instanceof Error ? e1.message : String(e1),
+      });
       try {
         await Linking.openURL(webFallback);
         return {
@@ -33,6 +36,9 @@ export class TelegramHandler extends BaseAppHandler {
           fallbackOccurred: true,
         };
       } catch (e2) {
+        Logger.warn('TelegramHandler', 'Web Telegram URL failed, redirecting to Play Store', {
+          error: e2 instanceof Error ? e2.message : String(e2),
+        });
         const playStoreUrl = 'market://details?id=org.telegram.messenger';
         const storeWeb = 'https://play.google.com/store/apps/details?id=org.telegram.messenger';
         try {
@@ -41,7 +47,11 @@ export class TelegramHandler extends BaseAppHandler {
           } else {
             await Linking.openURL(storeWeb);
           }
-        } catch {}
+        } catch (e3) {
+          Logger.warn('TelegramHandler', 'Play Store navigation failed', {
+            error: e3 instanceof Error ? e3.message : String(e3),
+          });
+        }
         return {
           success: false,
           message: "Telegram isn't installed on this device. Opening Google Play Store.",

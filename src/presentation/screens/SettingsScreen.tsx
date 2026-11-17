@@ -21,7 +21,7 @@ import { NetworkActivityHistoryScreen } from './settings/NetworkActivityHistoryS
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
 import { ModelManagerScreen } from '../../features/voice/screens/ModelManagerScreen';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme } from '../../shared/theme';
 import { diagnosticsEnabled } from '../../config/featureFlags';
 
 interface SettingsScreenProps {

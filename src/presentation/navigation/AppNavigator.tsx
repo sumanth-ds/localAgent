@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -16,14 +16,10 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../shared/theme';
-import ExpoVoiceService from '../../../modules/expo-voice-service/src';
-import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
+import { OverlayCoordinatorService } from '../../features/voice/services/OverlayCoordinatorService';
 import { AppLockGate } from '../components/AppLockGate';
-import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useSwipeNavigation } from './useSwipeNavigation';
 import { Logger } from '../../engine/diagnostics/Logger';
-
-const overlayOrchestrator = new AIOrchestrator();
 
 export const AppNavigator: React.FC = () => {
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
@@ -81,9 +77,10 @@ export const AppNavigator: React.FC = () => {
   };
 
   useEffect(() => {
+    const overlayService = OverlayCoordinatorService.getInstance();
     const consumeInvocation = () => {
       try {
-        const result = ExpoVoiceService?.consumeAssistantInvocation?.();
+        const result = overlayService.consumeAssistantInvocation();
         if (result?.invoked) {
           handleTabChange('voice');
           setAssistantTranscript(result.transcript || '');
@@ -96,29 +93,16 @@ export const AppNavigator: React.FC = () => {
       }
     };
     consumeInvocation();
+    overlayService.start();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') consumeInvocation();
     });
-    const invocationSubscription = ExpoVoiceService?.addListener('onAssistantInvocation', consumeInvocation);
-    const overlaySubscription = ExpoVoiceService?.addListener?.('onOverlayQuery', async ({ query }: { query: string }) => {
-      try {
-        Logger.info('AppNavigator', 'Overlay query received for local AI execution');
-        if (useBiometricAuthStore.getState().isLocked) {
-          await ExpoVoiceService?.sendOverlayResponse?.('The app is locked with biometric security. Please unlock the app first.');
-          return;
-        }
-        const reply = await overlayOrchestrator.processUtterance(query, true, true);
-        await ExpoVoiceService?.sendOverlayResponse?.(reply);
-      } catch (err: any) {
-        Logger.error('AppNavigator', 'Overlay model inference failed', err);
-        await ExpoVoiceService?.sendOverlayResponse?.('Sorry, could not process that request.');
-      }
-    });
+    const invocationSubscription = overlayService.addAssistantInvocationListener(consumeInvocation);
 
     return () => {
       subscription.remove();
-      invocationSubscription?.remove();
-      overlaySubscription?.remove();
+      invocationSubscription.remove();
+      overlayService.stop();
     };
   }, [handleTabChange]);
 

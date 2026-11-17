@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { useTheme, Typography, VoiceTypography, DesignTokens } from '../../constants/DesignTokens';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { useTheme, VoiceTypography, DesignTokens } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 import type { ConversationStatus } from '../../types/voice';
 

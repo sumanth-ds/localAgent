@@ -120,6 +120,8 @@
     <activity
         android:name=".AssistantActivity"
         android:exported="true"
+        android:showWhenLocked="true"
+        android:turnScreenOn="true"
         android:theme="@android:style/Theme.Translucent.NoTitleBar">
         <intent-filter>
             <action android:name="android.intent.action.ASSIST" />

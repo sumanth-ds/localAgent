@@ -2,6 +2,7 @@ import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
 import ExpoAgentTools from '../../../../modules/expo-agent-tools/src';
+import { Logger } from '../../diagnostics/Logger';
 
 export class WhatsAppHandler extends BaseAppHandler {
   readonly app: AppTarget = 'whatsapp';
@@ -73,7 +74,10 @@ export class WhatsAppHandler extends BaseAppHandler {
           : 'Opening WhatsApp.',
         openedUrl: sendUrl,
       };
-    } catch (err: any) {
+    } catch (err) {
+      Logger.warn('WhatsAppHandler', 'Native WhatsApp intent failed, trying web link fallback', {
+        error: err instanceof Error ? err.message : String(err),
+      });
       // Universal fallback wa.me
       const universalUrl = formattedPhone
         ? `https://wa.me/${formattedPhone}?text=${encoded}`
@@ -86,6 +90,9 @@ export class WhatsAppHandler extends BaseAppHandler {
           openedUrl: universalUrl,
         };
       } catch (e2) {
+        Logger.warn('WhatsAppHandler', 'Universal WhatsApp web link failed', {
+          error: e2 instanceof Error ? e2.message : String(e2),
+        });
         return {
           success: false,
           message: "WhatsApp isn't installed or could not be opened.",

@@ -22,6 +22,7 @@ import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import { useChatAttachments } from '../hooks/useChatAttachments';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
 import { useChatConversation } from '../hooks/useChatConversation';
@@ -70,7 +71,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     } catch {
       try {
         flatListRef.current?.scrollToEnd({ animated });
-      } catch {}
+      } catch (e) {
+        Logger.debug('ChatScreen', 'FlatList scrollToEnd failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
   }, []);
 

@@ -4,6 +4,8 @@
  * unique turn tokens, cancellation propagation, and discarding stale/late-arriving responses.
  */
 
+import { Logger } from '../../diagnostics/Logger';
+
 export interface ActiveResponseToken {
   sessionId: string;
   responseId: string;
@@ -90,8 +92,10 @@ export class ResponseController {
     this.currentResponse.isCancelled = true;
     try {
       this.currentResponse.abortController.abort(reason);
-    } catch {
-      // AbortController may already be closed
+    } catch (e) {
+      Logger.debug('ResponseController', 'AbortController abort threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
 
     this.notifyCancellation(cancelledId, reason);

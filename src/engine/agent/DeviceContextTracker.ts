@@ -1,4 +1,4 @@
-import type { ActiveDeviceContext, DeviceActionPayload, DeviceActionType } from '../../types/deviceAutomation';
+import type { ActiveDeviceContext, DeviceActionPayload } from '../../types/deviceAutomation';
 
 export class DeviceContextTracker {
   private static instance: DeviceContextTracker;

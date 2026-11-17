@@ -11,6 +11,7 @@ import {
   normalizeVersion,
 } from './releaseUtils';
 import type { ApkDownloadJob, ApkInstallOutcome } from './types';
+import { Logger } from '../diagnostics/Logger';
 
 const JOB_DIRECTORY = `${FileSystem.documentDirectory ?? ''}apk-updates/`;
 const JOB_FILE = `${JOB_DIRECTORY}job.json`;
@@ -72,9 +73,17 @@ class ApkDownloadManagerImpl {
           normalizeVersion(job.version) === getCurrentAppVersion()
         ) {
           if (job.localUri) {
-            await FileSystem.deleteAsync(job.localUri, { idempotent: true }).catch(() => {});
+            await FileSystem.deleteAsync(job.localUri, { idempotent: true }).catch((err: unknown) => {
+              Logger.debug('ApkDownloadManager', 'deleteAsync localUri threw', {
+                error: err instanceof Error ? err.message : String(err),
+              });
+            });
           }
-          await FileSystem.deleteAsync(JOB_FILE, { idempotent: true }).catch(() => {});
+          await FileSystem.deleteAsync(JOB_FILE, { idempotent: true }).catch((err: unknown) => {
+            Logger.debug('ApkDownloadManager', 'deleteAsync JOB_FILE threw', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
           return;
         }
 
@@ -109,7 +118,11 @@ class ApkDownloadManagerImpl {
 
       // Replacing an older download should not leave its APK behind.
       if (previous?.localUri) {
-        await FileSystem.deleteAsync(previous.localUri, { idempotent: true }).catch(() => {});
+        await FileSystem.deleteAsync(previous.localUri, { idempotent: true }).catch((err: unknown) => {
+          Logger.debug('ApkDownloadManager', 'deleteAsync previous localUri threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
 
       const version = input.version.trim();
@@ -239,7 +252,10 @@ class ApkDownloadManagerImpl {
   async openInstallPermissionSettings(): Promise<boolean> {
     try {
       return Boolean(await NativeApkUpdater?.openInstallPermissionSettings());
-    } catch {
+    } catch (e) {
+      Logger.debug('ApkDownloadManager', 'openInstallPermissionSettings threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -475,7 +491,10 @@ class ApkDownloadManagerImpl {
             error: 'The downloaded file is not a valid APK package.',
           };
         }
-      } catch {
+      } catch (e) {
+        Logger.debug('ApkDownloadManager', 'Header read threw during validation', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         // Size validation above is still a useful guard if the header read fails.
       }
 
@@ -517,7 +536,10 @@ class ApkDownloadManagerImpl {
         this.patch({ needsInstallPermission: false });
         void this.persistCurrent();
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('ApkDownloadManager', 'canInstallPackages permission check threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Ignore: the permission query is best-effort.
     }
   }
@@ -535,7 +557,10 @@ class ApkDownloadManagerImpl {
     if (this.fallbackTask) {
       try {
         await this.fallbackTask.pauseAsync();
-      } catch {
+      } catch (e) {
+        Logger.debug('ApkDownloadManager', 'fallbackTask pauseAsync threw on cancel', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         // Ignore: the task may already be finished.
       }
       this.fallbackTask = null;

@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useTheme, SettingsTypography, DesignTokens } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography, DesignTokens } from '../../../shared/theme';
 import { SettingsHeader } from '../../../presentation/screens/settings/SettingsHeader';
 import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
@@ -23,6 +23,7 @@ import {
   type EnginePreference,
   type PerformanceProfile,
 } from '../../../state/useSpeechPreferencesStore';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import type {
   SpeechRecognitionLanguage,
   SpeechRecognitionLanguageSupport,
@@ -135,7 +136,10 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     try {
       const result = await ExpoVoiceService.getSpeechRecognitionLanguages();
       setLanguageSupport(result);
-    } catch {
+    } catch (e) {
+      Logger.debug('SpeechSettingsScreen', 'getSpeechRecognitionLanguages failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Ignored
     }
   }, []);

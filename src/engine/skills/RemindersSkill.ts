@@ -3,6 +3,7 @@ import type { SkillActionResult } from '../../types/skills';
 import { useRemindersStore } from '../../state/useRemindersStore';
 import { cancelReminderNotification, parseReminderTimestamp, scheduleReminderNotification } from './ReminderScheduler';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const RemindersParamsSchema = z.object({
   title: z.coerce.string().optional(),
@@ -84,7 +85,13 @@ export class RemindersSkill extends BaseSkill<z.infer<typeof RemindersParamsSche
           else return { success: false, message: 'No reminders to cancel.' };
         }
         const reminder = store.reminders.find((item) => item.id === params.id);
-        if (reminder) await cancelReminderNotification(reminder.notificationId).catch(() => {});
+        if (reminder) {
+          await cancelReminderNotification(reminder.notificationId).catch((err: unknown) => {
+            Logger.debug('RemindersSkill', 'cancelReminderNotification failed', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
+        }
         const ok = store.cancelReminder(params.id);
         return {
           success: ok,

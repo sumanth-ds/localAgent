@@ -7,7 +7,7 @@ import { AvailableModels } from './src/constants/ModelCatalog';
 import { useModelStore } from './src/state/useModelStore';
 import { useLLMHealthStore } from './src/state/useLLMHealthStore';
 import { settingsHydration } from './src/state/useSettingsStore';
-import { useTheme } from './src/constants/DesignTokens';
+import { useTheme } from './src/shared/theme';
 import { initializeNetworkActivityTracking } from './src/engine/ai/NetworkActivityTracker';
 import { downloadManager } from './src/engine/downloads/DownloadManager';
 import { modelDownloader } from './src/engine/ai/ModelDownloader';

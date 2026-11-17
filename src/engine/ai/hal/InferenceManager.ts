@@ -10,6 +10,7 @@ import { MediaTekNeuroPilotBackend } from './MediaTekNeuroPilotBackend';
 import { GpuBackend } from './GpuBackend';
 import { CpuBackend } from './CpuBackend';
 import type { ChipsetDetectionResult } from './ChipsetHardwareDetector';
+import { Logger } from '../../diagnostics/Logger';
 
 export interface InferenceBackendSelection {
   accelerator: AcceleratorType;
@@ -203,7 +204,11 @@ export class InferenceManager {
       if (typeof globalThis !== 'undefined' && typeof (globalThis as any).gc === 'function') {
         try {
           (globalThis as any).gc();
-        } catch {}
+        } catch (e) {
+          Logger.debug('InferenceManager', 'Forced gc failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
       return true;
     }

@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme, DesignTokens, Typography, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 import type { AgentActionPayload } from '../../types/agentControl';
 

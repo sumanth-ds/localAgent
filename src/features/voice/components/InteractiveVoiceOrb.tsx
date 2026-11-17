@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native
 import * as Haptics from 'expo-haptics';
 import { useTheme, VoiceTypography } from '../../../shared/theme';
 import { VoiceOrb } from '../../../presentation/components/VoiceOrb';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import type { ConversationStatus } from '../../../types/voice';
 import type { VoiceState } from '../../../types/voiceSessionState';
 
@@ -148,7 +149,11 @@ export const InteractiveVoiceOrb: React.FC<InteractiveVoiceOrbProps> = ({
   const handlePress = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch {}
+    } catch (e) {
+      Logger.debug('InteractiveVoiceOrb', 'Haptics impact failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
     onPress();
   };
 

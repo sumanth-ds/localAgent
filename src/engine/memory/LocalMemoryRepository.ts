@@ -91,7 +91,11 @@ export class LocalMemoryRepository {
 
   static async clear(): Promise<void> {
     if (!FileSystem.documentDirectory) throw new Error('Secure local storage is unavailable on this device.');
-    await writeQueue.catch(() => {});
+    await writeQueue.catch((err) => {
+      Logger.warn('LocalMemoryRepository', 'Previous queue operation failed before clear', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
     await SecureStore.deleteItemAsync(KEY_ID);
     keyPromise = null;
     await FileSystem.deleteAsync(MEMORY_FILE, { idempotent: true });

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 

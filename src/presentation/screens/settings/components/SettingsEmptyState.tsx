@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
 import { AppIcon, type IconName } from '../../../components/AppIcon';
 
 interface SettingsEmptyStateProps {

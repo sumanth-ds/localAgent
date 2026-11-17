@@ -168,4 +168,82 @@ describe('Settings Modularity & UI Consistency', () => {
       }
     });
   });
+
+  describe('Clean Architecture layer isolation', () => {
+    it('src/constants/DesignTokens.ts has zero imports from application state stores', () => {
+      const designTokensContent = fs.readFileSync('src/constants/DesignTokens.ts', 'utf8');
+      assert.equal(
+        /from\s+['"][^'"]*state\//.test(designTokensContent),
+        false,
+        'src/constants/DesignTokens.ts must have zero imports from state stores'
+      );
+      assert.equal(
+        designTokensContent.includes('useTheme'),
+        false,
+        'src/constants/DesignTokens.ts must not export reactive useTheme hook'
+      );
+    });
+
+    it('src/features/settings/index.ts does not re-export Presentation screens', () => {
+      const barrelContent = fs.readFileSync('src/features/settings/index.ts', 'utf8');
+      assert.equal(
+        /export\s+.*\s+from\s+['"][^'"]*presentation\/screens/.test(barrelContent),
+        false,
+        'src/features/settings barrel must not re-export Presentation layer screens'
+      );
+    });
+
+    it('AppNavigator does not directly execute AIOrchestrator model inference', () => {
+      const navigatorContent = fs.readFileSync('src/presentation/navigation/AppNavigator.tsx', 'utf8');
+      assert.equal(
+        navigatorContent.includes('new AIOrchestrator'),
+        false,
+        'AppNavigator must not instantiate AIOrchestrator directly'
+      );
+      assert.ok(
+        navigatorContent.includes('OverlayCoordinatorService'),
+        'AppNavigator must delegate overlay query management to OverlayCoordinatorService'
+      );
+    });
+
+    it('AppNavigator has zero direct imports from Native Platform modules (modules/*)', () => {
+      const navigatorContent = fs.readFileSync('src/presentation/navigation/AppNavigator.tsx', 'utf8');
+      assert.equal(
+        /from\s+['"][^'"]*modules\//.test(navigatorContent),
+        false,
+        'AppNavigator must not import directly from native modules (Layer 1 presentation isolation)'
+      );
+    });
+
+    it('Zero presentation components or screens import directly from native modules (modules/*)', () => {
+      const presentationFiles = collectTsxFiles('src/presentation');
+      for (const file of presentationFiles) {
+        const content = fs.readFileSync(file, 'utf8');
+        const moduleMatches = content.match(/from\s+['"][^'"]*modules\/[^'"]*['"]/g) ?? [];
+        assert.deepEqual(
+          moduleMatches,
+          [],
+          `${file} must not directly import native platform modules (found: ${moduleMatches.join(', ')})`
+        );
+      }
+    });
+
+    it('SherpaSpeechEngine does not import concrete NativeSpeechEngine (Cycle 1 decoupling)', () => {
+      const sherpaContent = fs.readFileSync('src/engine/voice/SherpaSpeechEngine.ts', 'utf8');
+      assert.equal(
+        /from\s+['"][^'"]*NativeSpeechEngine['"]/.test(sherpaContent),
+        false,
+        'SherpaSpeechEngine must not import from NativeSpeechEngine'
+      );
+    });
+
+    it('LocalConversationRepository does not import useConversationStore (Cycle 2 decoupling)', () => {
+      const repoContent = fs.readFileSync('src/engine/storage/LocalConversationRepository.ts', 'utf8');
+      assert.equal(
+        /from\s+['"][^'"]*useConversationStore['"]/.test(repoContent),
+        false,
+        'LocalConversationRepository must not import from useConversationStore'
+      );
+    });
+  });
 });

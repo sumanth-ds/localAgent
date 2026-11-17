@@ -4,7 +4,7 @@ import {
   Text,
   StyleSheet,
 } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../shared/theme';
 import { type IconName } from '../../components/AppIcon';
 import { KVoiceOrb } from '../../components/KVoiceOrb';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';

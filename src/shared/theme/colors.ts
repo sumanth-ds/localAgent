@@ -1,4 +1,4 @@
-import { type ThemeId } from '../../state/useSettingsStore';
+import type { ThemeId } from '../../types/theme';
 
 // Minimalist Dark Theme
 export const DarkTheme = {

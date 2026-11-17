@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { ToolRegistry } from '../../../engine/tools/ToolRegistry';
 import { useConversationStore } from '../../../state/useConversationStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { SettingsScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';

@@ -276,3 +276,16 @@ In `MemoryBudgetManager.kt`:
 | **AND-004** | Missing Manifest in `expo-voice-service` | **P1 High** | Add `src/main/AndroidManifest.xml` to `modules/expo-voice-service` declaring `VoiceForegroundService`. | Medium |
 | **AND-005** | Fallback SDK 37 in `expo-agent-tools` | **P2 Medium** | Update fallback `compileSdkVersion` and `targetSdkVersion` to 35 in module build.gradle. | Low |
 | **AND-006** | Adreno 600 OpenCL crash guard missing | **P2 Medium** | Add Adreno 600 series blocklist to `HardwareAccelerationDetector.ts`. | Low |
+
+---
+
+## 9. Remediation Verification Status
+
+| ID | Issue | Severity | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| **AND-001** | `AssistantActivity` unregistered in Manifest & missing intent extras | **P0 Blocker** | **Resolved** | Declared in `AndroidManifest.xml:120-130` with `android:showWhenLocked="true"` and `android:turnScreenOn="true"`; `AssistantActivity.kt` programmatically calls `setShowWhenLocked(true)` and `setTurnScreenOn(true)` for API 27+, sets `Intent.ACTION_ASSIST` and passes `"com.localagent.extra.ASSISTANT_INVOCATION" = true` to trigger `dispatchAssistantInvocation()` in `MainActivity`. |
+| **AND-002** | Custom config plugins missing from `app.json` | **P0 Blocker** | **Resolved** | Added `"./plugins/withLlamaCpp.js"` to `"plugins"` in `app.json` for NDK filter generation. `withVoiceAgentService.js` remains intentionally excluded per intentional removal of `SYSTEM_ALERT_WINDOW` overlay services (enforced by `tests/settings-presentation.test.ts`). |
+| **AND-003** | WorkManager absence for model downloads | **P1 High** | **Resolved** | Added `androidx.work:work-runtime-ktx:2.9.1` to `expo-background-downloader/android/build.gradle` and `android/app/build.gradle`; implemented `ModelDownloadWorker.kt` (`CoroutineWorker`) with `NetworkType.UNMETERED` and `RequiresStorageNotLow` constraints. Fixed thread concurrency race in `DownloadRegistry.kt` so WorkManager downloads do not trigger conflicting raw threads, supported graceful constraint interruption via `isStopped`, and bridged `enqueueWorkManager` into `DownloadManager.ts`. |
+| **AND-004** | Missing Manifest declaration in `expo-voice-service` | **P1 High** | **Resolved** | Declared `VoiceForegroundService` with `foregroundServiceType="microphone"` in `modules/expo-voice-service/android/src/main/AndroidManifest.xml`. |
+| **AND-005** | Fallback SDK 37 in build.gradle files | **P2 Medium** | **Resolved** | Updated fallback `compileSdkVersion` and `targetSdkVersion` from invalid `37` to valid Android 15 `35` across `expo-agent-tools`, `expo-background-downloader`, and `expo-apk-updater`. |
+| **AND-006** | Adreno 600 OpenCL crash guard missing | **P2 Medium** | **Resolved** | Implemented regex detection `/adreno\s*(?:\(tm\)\s*)?6\d\d/i` in `HardwareAccelerationDetector.ts` to disable vulnerable GPU layers and fallback safely to CPU Vector Engine. |

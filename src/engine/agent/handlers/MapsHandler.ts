@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
+import { Logger } from '../../diagnostics/Logger';
 
 export class MapsHandler extends BaseAppHandler {
   readonly app: AppTarget = 'maps';
@@ -16,7 +17,11 @@ export class MapsHandler extends BaseAppHandler {
           await Linking.openURL(defaultGeo);
           return { success: true, message: 'Opening Google Maps.', openedUrl: defaultGeo };
         }
-      } catch {}
+      } catch (e) {
+        Logger.warn('MapsHandler', 'Default geo URL failed, falling back to web', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       await Linking.openURL(webUrl);
       return { success: true, message: 'Opening Google Maps.', openedUrl: webUrl, fallbackOccurred: true };
     }
@@ -34,7 +39,11 @@ export class MapsHandler extends BaseAppHandler {
           openedUrl: geoUrl,
         };
       }
-    } catch {}
+    } catch (e) {
+      Logger.warn('MapsHandler', 'Geo URL failed, falling back to web', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
 
     await Linking.openURL(webUrl);
     return {

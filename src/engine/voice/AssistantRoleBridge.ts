@@ -1,6 +1,25 @@
 import { NativeModules } from 'react-native';
+import { Logger } from '../diagnostics/Logger';
 
 const AssistantRoleModule = NativeModules?.AssistantRoleModule;
+
+const isNodeTestEnv =
+  typeof process !== 'undefined' &&
+  Boolean(process.versions?.node) &&
+  !process.env.REACT_NATIVE_RUN;
+
+function resolveVoiceService(): any {
+  if (isNodeTestEnv) return null;
+  try {
+    const mod = require('../../../modules/expo-voice-service/src');
+    return mod.default || mod;
+  } catch (e) {
+    Logger.debug('AssistantRoleBridge', 'expo-voice-service not available', {
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return null;
+  }
+}
 
 export interface AssistantRoleStatus {
   isAvailable: boolean;
@@ -9,6 +28,7 @@ export interface AssistantRoleStatus {
 
 /**
  * TypeScript Bridge for Android Assistant Role management (Phase 5).
+ * Encapsulates NativeModules.AssistantRoleModule with fallback to ExpoVoiceService.
  */
 export class AssistantRoleBridge {
   private static instance: AssistantRoleBridge | null = null;
@@ -21,45 +41,81 @@ export class AssistantRoleBridge {
   }
 
   async isAssistantRoleAvailable(): Promise<boolean> {
-    if (!AssistantRoleModule?.isAssistantRoleAvailable) {
-      return true; // Mock / fallback
+    if (AssistantRoleModule?.isAssistantRoleAvailable) {
+      try {
+        return await AssistantRoleModule.isAssistantRoleAvailable();
+      } catch (e) {
+        Logger.debug('AssistantRoleBridge', 'Native isAssistantRoleAvailable threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
-    try {
-      return await AssistantRoleModule.isAssistantRoleAvailable();
-    } catch {
-      return false;
-    }
+    return true; // Mock / fallback
   }
 
   async isAssistantRoleHeld(): Promise<boolean> {
-    if (!AssistantRoleModule?.isAssistantRoleHeld) {
-      return false;
+    if (AssistantRoleModule?.isAssistantRoleHeld) {
+      try {
+        return await AssistantRoleModule.isAssistantRoleHeld();
+      } catch (e) {
+        Logger.debug('AssistantRoleBridge', 'Native isAssistantRoleHeld threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
+    const voiceService = resolveVoiceService();
     try {
-      return await AssistantRoleModule.isAssistantRoleHeld();
-    } catch {
+      return Boolean(voiceService?.isDefaultVoiceAssistant?.());
+    } catch (e) {
+      Logger.debug('AssistantRoleBridge', 'voiceService.isDefaultVoiceAssistant threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
 
   async requestAssistantRole(): Promise<boolean> {
-    if (!AssistantRoleModule?.requestAssistantRole) {
-      return false;
+    if (AssistantRoleModule?.requestAssistantRole) {
+      try {
+        const res = await AssistantRoleModule.requestAssistantRole();
+        if (res) return true;
+      } catch (e) {
+        Logger.debug('AssistantRoleBridge', 'Native requestAssistantRole threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
+    const voiceService = resolveVoiceService();
     try {
-      return await AssistantRoleModule.requestAssistantRole();
-    } catch {
+      const res = await voiceService?.requestAssistantRole?.();
+      return Boolean(res);
+    } catch (e) {
+      Logger.debug('AssistantRoleBridge', 'voiceService.requestAssistantRole threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
 
   async openAssistantSettings(): Promise<boolean> {
-    if (!AssistantRoleModule?.openAssistantSettings) {
-      return false;
+    if (AssistantRoleModule?.openAssistantSettings) {
+      try {
+        const opened = await AssistantRoleModule.openAssistantSettings();
+        if (opened) return true;
+      } catch (e) {
+        Logger.debug('AssistantRoleBridge', 'Native openAssistantSettings threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
+    const voiceService = resolveVoiceService();
     try {
-      return await AssistantRoleModule.openAssistantSettings();
-    } catch {
+      const opened = await voiceService?.openVoiceAssistantSettings?.();
+      return Boolean(opened);
+    } catch (e) {
+      Logger.debug('AssistantRoleBridge', 'voiceService.openVoiceAssistantSettings threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }

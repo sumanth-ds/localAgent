@@ -8,7 +8,7 @@ import {
   FlatList,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { useMemoryStore } from '../../../../state/useMemoryStore';
 import type { MemoryCategory } from '../../../../types/memory';

@@ -7,11 +7,11 @@ def getExtOrDefault(name, defaultValue) {
 
 android {
     namespace 'expo.modules.apkupdater'
-    compileSdkVersion getExtOrDefault('compileSdkVersion', 37)
+    compileSdkVersion getExtOrDefault('compileSdkVersion', 35)
 
     defaultConfig {
         minSdkVersion getExtOrDefault('minSdkVersion', 24)
-        targetSdkVersion getExtOrDefault('targetSdkVersion', 37)
+        targetSdkVersion getExtOrDefault('targetSdkVersion', 35)
     }
 }
 

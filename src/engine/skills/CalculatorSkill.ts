@@ -1,6 +1,7 @@
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const CalculatorParamsSchema = z.object({
   expression: z.coerce.string(),
@@ -28,7 +29,11 @@ export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSc
       if (clean.includes('%')) {
         clean = decodeURIComponent(clean);
       }
-    } catch {}
+    } catch (e) {
+      Logger.debug('CalculatorSkill', 'Literal percent sign not decoded', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
 
     // Remove commas in numbers (e.g. 4,500 -> 4500)
     clean = clean.replace(/(\d+),(\d+)/g, '$1$2');
