@@ -52,10 +52,10 @@ export class WhatsAppHandler extends BaseAppHandler {
             : 'Opening WhatsApp...',
           openedUrl: callUrl,
         };
-      } catch (err: any) {
+      } catch (err: unknown) {
         return {
           success: false,
-          message: `Could not launch WhatsApp: ${err.message}`,
+          message: `Could not launch WhatsApp: ${err instanceof Error ? err.message : String(err)}`,
         };
       }
     }

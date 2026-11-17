@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import ExpoVoiceService from '../../../modules/expo-voice-service/src';
-import type { NativeRuntimeConditions } from '../../../modules/expo-voice-service/src/ExpoVoiceService.types';
+import type { NativeRuntimeConditions, NativeDeviceHardwareInfo } from '../../../modules/expo-voice-service/src/ExpoVoiceService.types';
 import type { RuntimeExecutionConditions } from './RuntimeWorkloadPolicy';
 
 export interface DeviceHardwareProfile {
@@ -82,7 +82,7 @@ export class DeviceCapabilityService {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      let realInfo: any = null;
+      let realInfo: NativeDeviceHardwareInfo | null = null;
       try {
         if (ExpoVoiceService?.getDeviceHardwareInfo) {
           realInfo = await ExpoVoiceService.getDeviceHardwareInfo();

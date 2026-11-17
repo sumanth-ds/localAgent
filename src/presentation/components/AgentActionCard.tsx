@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme, DesignTokens, Typography, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
+import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 import type { AgentActionPayload } from '../../types/agentControl';
 
@@ -21,7 +21,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   action,
   onConfirm,
   onCancel,
-  compact = false,
+  compact: _compact = false,
 }) => {
   const theme = useTheme();
 

@@ -14,52 +14,13 @@ import Svg, {
   LinearGradient,
   Stop,
   Path,
-  G,
   Ellipse,
 } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
-import { useTheme } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 
-// ─── Blended Waveform Bar (gradient glow that blends with the light UI) ───────
-interface WaveBarProps {
-  animValue: Animated.Value;
-  baseHeight: number;
-  mirror?: boolean;
-}
-const WaveBarBlended: React.FC<WaveBarProps> = ({ animValue, baseHeight, mirror = false }) => {
-  const h = Animated.multiply(animValue, baseHeight);
-  return (
-    <Animated.View
-      style={{
-        height: h,
-        width: 4,
-        borderRadius: 3,
-        // Gradient effect using shadow glow on Android / shadow on iOS
-        backgroundColor: '#38BDF8',
-        marginHorizontal: 2,
-        opacity: 0.85,
-        ...Platform.select({
-          ios: {
-            shadowColor: '#38BDF8',
-            shadowOffset: { width: 0, height: 0 },
-            shadowOpacity: 0.9,
-            shadowRadius: 4,
-          },
-          android: {
-            elevation: 3,
-          },
-        }),
-      }}
-    />
-  );
-};
-
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
-
-// Waveform bar heights for the blended static bars shown in all states
-// Heights follow the image: short–medium–tall–medium on each side
-const IDLE_BAR_HEIGHTS = [0.35, 0.60, 0.90, 0.60]; // left & right symmetric
 
 export type KAssistantState =
   | 'idle'
@@ -82,7 +43,6 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   audioLevel: propAudioLevel,
   isStatic = false,
 }) => {
-  const theme = useTheme();
   const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
   const audioLevel = propAudioLevel !== undefined ? propAudioLevel : storeRms;
 
@@ -284,12 +244,6 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
   // Orbital rotation interpolation (always-on orbital from reference image)
   const orbitalSpin = orbitalAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
-
-  // Legacy processing spin (kept for compatibility)
-  const spinInterpolation = rotateAnim.interpolate({
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
   });

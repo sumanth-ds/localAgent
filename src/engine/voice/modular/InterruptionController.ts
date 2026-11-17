@@ -12,6 +12,7 @@
 import { AudioPlaybackController } from './AudioPlaybackController';
 import { ResponseController } from './ResponseController';
 import { TurnCoordinator } from '../../orchestrator/TurnCoordinator';
+import { Logger } from '../../diagnostics/Logger';
 
 export interface InterruptionEvent {
   interruptedFrom: 'speaking' | 'thinking';
@@ -162,7 +163,9 @@ export class InterruptionController {
       try {
         listener(event);
       } catch (err) {
-        console.warn('[InterruptionController] Listener error:', err);
+        Logger.warn('InterruptionController', 'Listener error', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }

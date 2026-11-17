@@ -96,7 +96,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
         .replace(/sqrt\(([^)]+)\)/g, '($1**0.5)');
       
       const res = await calcSkill.execute('calculate', { expression: sanitized });
-      if (res.success && res.data !== undefined) {
+      if (res.success && res.data) {
         const val = String(res.data.result ?? res.data);
         setCurrentResult(val);
       }
@@ -143,7 +143,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
           .replace(/sqrt\(([^)]+)\)/g, '($1**0.5)');
 
         const res = await calcSkill.execute('calculate', { expression: sanitized });
-        if (res.success && res.data !== undefined) {
+        if (res.success && res.data) {
           const finalResult = String(res.data.result ?? res.data);
           setCurrentResult(finalResult);
           setHistory((prev) => [

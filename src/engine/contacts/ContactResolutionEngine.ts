@@ -48,8 +48,8 @@ export class ContactResolutionEngine {
   ): Promise<ContactResolutionResult> {
     const {
       requireExactMatch = false,
-      allowPartialMatches = true,
-      useCallHistory = true,
+      allowPartialMatches: _allowPartialMatches = true,
+      useCallHistory: _useCallHistory = true,
       maxResults = 10,
       confidenceThreshold = 0.7,
     } = options;
@@ -137,14 +137,14 @@ export class ContactResolutionEngine {
             clarificationNeeded: false,
           };
         }
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error('[ContactResolution] Native tool error:', error);
         return {
           success: false,
           contacts: [],
           ambiguous: false,
           clarificationNeeded: false,
-          error: `Contact search failed: ${error.message}`,
+          error: `Contact search failed: ${error instanceof Error ? error.message : String(error)}`,
         };
       }
     }
@@ -216,15 +216,15 @@ export class ContactResolutionEngine {
     };
   }
 
-  private convertNativeContacts(nativeContacts: any[], query: string): Contact[] {
+  private convertNativeContacts(nativeContacts: Array<Record<string, unknown>>, query: string): Contact[] {
     const queryLower = query.trim().toLowerCase();
     const seenPhones = new Set<string>();
     const results: Contact[] = [];
 
     for (let index = 0; index < nativeContacts.length; index++) {
-      const nativeContact = nativeContacts[index];
-      const name = nativeContact.name || 'Unknown';
-      const phone = nativeContact.phone || '';
+      const nativeContact = nativeContacts[index] || {};
+      const name = typeof nativeContact.name === 'string' ? nativeContact.name : 'Unknown';
+      const phone = typeof nativeContact.phone === 'string' ? nativeContact.phone : '';
       const digits = phone.replace(/[^\d]/g, '');
       const dedupeKey = digits.length >= 10 ? digits.slice(-10) : digits;
       if (dedupeKey && seenPhones.has(dedupeKey)) {
@@ -234,7 +234,7 @@ export class ContactResolutionEngine {
         seenPhones.add(dedupeKey);
       }
 
-      const rawType: string = nativeContact.matchType || 'partial';
+      const rawType = typeof nativeContact.matchType === 'string' ? nativeContact.matchType : 'partial';
       const nameLower = name.trim().toLowerCase();
 
       let matchType: Contact['matchType'] = 'partial';
@@ -272,7 +272,7 @@ export class ContactResolutionEngine {
     return results;
   }
 
-  private selectBestMatch(contacts: Contact[], query: string): Contact {
+  private selectBestMatch(contacts: Contact[], _query: string): Contact {
     // Prioritize: exact match → highest confidence → most recent (if available) → first in list
     const exactMatches = contacts.filter(c => c.matchType === 'exact');
     if (exactMatches.length > 0) {

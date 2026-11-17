@@ -83,10 +83,13 @@ export class TurnCoordinator {
       if (!this.isCancelling) {
         this.isCancelling = true;
         try {
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
           const { TurnCoordinator: VoiceTurnCoordinator } = require('../voice/TurnCoordinator');
           VoiceTurnCoordinator.getInstance().cancelCurrentTurn(reason);
-        } catch {
-          // VoiceTurnCoordinator may not be initialized
+        } catch (e) {
+          Logger.debug('CognitiveTurnCoordinator', 'VoiceTurnCoordinator cancellation sync skipped', {
+            error: e instanceof Error ? e.message : String(e),
+          });
         } finally {
           this.isCancelling = false;
         }

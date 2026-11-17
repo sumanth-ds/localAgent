@@ -19,11 +19,12 @@ function asParams(value: unknown): Record<string, unknown> | null {
 
 function normalizeCandidate(value: unknown): ToolCallPayload | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const candidate = value as Record<string, any>;
-  const functionCall = candidate.function_call || candidate.function;
+  const candidate = value as Record<string, unknown>;
+  const functionCall = (candidate.function_call || candidate.function) as Record<string, unknown> | undefined;
   const toolCalls = Array.isArray(candidate.tool_calls) ? candidate.tool_calls : null;
   if (toolCalls && toolCalls.length !== 1) return null;
-  const wrappedFunction = toolCalls?.[0]?.function || toolCalls?.[0];
+  const firstToolCall = toolCalls?.[0] as Record<string, unknown> | undefined;
+  const wrappedFunction = (firstToolCall?.function || firstToolCall) as Record<string, unknown> | undefined;
   const name = candidate.tool || candidate.toolName || candidate.name ||
     functionCall?.name || wrappedFunction?.name;
   const params = candidate.params ?? candidate.arguments ?? candidate.parameters ??

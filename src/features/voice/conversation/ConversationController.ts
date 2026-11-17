@@ -17,8 +17,9 @@ import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 import { Logger } from '../../../engine/diagnostics/Logger';
 
 // Lazy import for native event bridge — avoids crash in test/node environments
-function getNativeEventBridge(): { addListener: (event: string, cb: (data: any) => void) => { remove: () => void } } | null {
+function getNativeEventBridge(): { addListener: (event: string, cb: (data: unknown) => void) => { remove: () => void } } | null {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../modules/expo-voice-service/src');
     return mod.eventEmitter ?? mod.default ?? null;
   } catch (e) {
@@ -117,7 +118,7 @@ export class ConversationController {
     }
 
     if (typeof this.sessionController?.onError === 'function') {
-      this.sessionController.onError((code: any, message: any) => {
+      this.sessionController.onError((code: string | number, message: string) => {
         useVoiceSessionStore.getState().setError(`${code}: ${message}`);
       });
     }

@@ -10,24 +10,24 @@ export interface ToolContext {
   signal?: AbortSignal;
 }
 
-export interface AgentTool<TParams = any, TResult = any> {
+export interface AgentTool<TParams = unknown, TResult = unknown> {
   name: string;
   description: string;
   securityTier: SecurityTier;
-  schema: z.ZodType<TParams, any, any>;
+  schema: z.ZodType<TParams, z.ZodTypeDef, unknown>;
   execute(params: TParams, context: ToolContext): Promise<TResult>;
 }
 
 export interface ToolCallPayload {
   tool: string;
-  params: Record<string, any>;
+  params: Record<string, unknown>;
 }
 
 export interface ToolInvocationRecord {
   id: string;
   toolName: string;
-  parameters: Record<string, any>;
-  result?: Record<string, any>;
+  parameters: Record<string, unknown>;
+  result?: Record<string, unknown>;
   status: 'pending' | 'approved' | 'rejected' | 'success' | 'failed';
   securityTier: SecurityTier;
   executedAt: number;

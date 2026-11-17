@@ -173,7 +173,7 @@ export class AccentAdaptationEngine {
    */
   async detectAccent(
     transcript: string,
-    audioFeatures?: { spectralFeatures?: number[] }
+    _audioFeatures?: { spectralFeatures?: number[] }
   ): Promise<string> {
     if (this.detectedAccent) {
       return this.detectedAccent;

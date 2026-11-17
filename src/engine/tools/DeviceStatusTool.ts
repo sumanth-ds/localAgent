@@ -20,7 +20,7 @@ export const DeviceStatusTool: AgentTool = {
             isCharging: Boolean(parsed.isCharging),
           };
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.warn('Native battery status call failed:', e);
       }
     }

@@ -8,7 +8,6 @@ import {
   Animated,
   ActivityIndicator,
   Platform,
-  Linking,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';

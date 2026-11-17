@@ -219,13 +219,13 @@ export class NativeDeviceAgent {
       }
 
       return parsed;
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('[NativeDeviceAgent] Execution failed:', e);
       return {
         success: false,
         action: payload.action,
         target: payload.target,
-        message: `Execution failed: ${e.message}`,
+        message: `Execution failed: ${e instanceof Error ? e.message : String(e)}`,
       };
     }
   }

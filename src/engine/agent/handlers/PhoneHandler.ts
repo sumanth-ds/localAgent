@@ -12,8 +12,15 @@ type ContactMatch = {
   score?: number;
 };
 
-function parseResult(result: unknown): any {
-  return typeof result === 'string' ? JSON.parse(result) : result;
+function parseResult(result: unknown): Record<string, unknown> | null {
+  if (typeof result === 'string') {
+    try {
+      return JSON.parse(result) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+  return result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
 }
 
 function normalizeNumber(value: string): string {
@@ -64,9 +71,9 @@ export class PhoneHandler extends BaseAppHandler {
           message: `Opening ${best.name || rawTarget}'s contact.`,
           data: res,
         };
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.warn('[PhoneHandler] View contact failed:', err);
-        return { success: false, message: `Could not open contact: ${err.message}` };
+        return { success: false, message: `Could not open contact: ${err instanceof Error ? err.message : String(err)}` };
       }
     }
 
@@ -112,7 +119,7 @@ export class PhoneHandler extends BaseAppHandler {
         targetName = selected.name || rawTarget;
         phoneNumber = normalizeNumber(selected.phone || '');
         if (!phoneNumber) return { success: false, message: `No phone number is saved for ${targetName}. No call was started.` };
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.warn('[PhoneHandler] Contact lookup failed:', error);
         return { success: false, message: `I couldn’t look up “${rawTarget}”. Check Contacts permission and try again.` };
       }
@@ -151,8 +158,8 @@ export class PhoneHandler extends BaseAppHandler {
     try {
       await Linking.openURL(dialUrl);
       return { success: true, message: `Phone dialer opened for ${targetName}. Review the number and place the call.`, openedUrl: dialUrl };
-    } catch (error: any) {
-      return { success: false, message: `Couldn’t open the phone dialer: ${error.message}` };
+    } catch (error: unknown) {
+      return { success: false, message: `Couldn’t open the phone dialer: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 }

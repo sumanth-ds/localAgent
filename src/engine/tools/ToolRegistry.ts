@@ -247,14 +247,14 @@ export class ToolRegistry {
    * Deeply normalizes parameters, auto-converting numeric and boolean strings
    * so LLM stringified parameters (e.g. {"hour": "7"}) are parsed seamlessly.
    */
-  private normalizeParams(params: any): any {
-    if (!params || typeof params !== 'object') return params ?? {};
+  private normalizeParams(params: unknown): Record<string, unknown> {
+    if (!params || typeof params !== 'object') return {};
     if (Array.isArray(params)) {
-      return params.map((item) => this.normalizeParams(item));
+      return { items: params.map((item) => this.normalizeParams(item)) };
     }
 
-    const sanitized: Record<string, any> = {};
-    for (const [key, val] of Object.entries(params)) {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(params as Record<string, unknown>)) {
       if (typeof val === 'string') {
         const trimmed = val.trim();
         if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
@@ -266,7 +266,7 @@ export class ToolRegistry {
         } else {
           sanitized[key] = trimmed;
         }
-      } else if (val && typeof val === 'object') {
+      } else if (val && typeof val === 'object' && !Array.isArray(val)) {
         sanitized[key] = this.normalizeParams(val);
       } else {
         sanitized[key] = val;
@@ -275,6 +275,7 @@ export class ToolRegistry {
     return sanitized;
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async execute(payload: ToolCallPayload, context: ToolContext): Promise<any> {
     if (context.signal?.aborted) throw new Error('Tool execution cancelled before it started.');
     const cleanParams = this.normalizeParams(payload.params);
@@ -368,8 +369,9 @@ export class ToolRegistry {
     if (!parseResult.success) {
       const issue = parseResult.error.issues[0];
       const fieldPath = issue?.path?.join('.') || 'parameter';
+      const issueObj = issue as unknown as { expected?: string; received?: string };
       const humanMessage = issue
-        ? `Invalid ${fieldPath}: expected ${issue.code === 'invalid_type' ? (issue as any).expected : 'valid value'}, received ${issue.code === 'invalid_type' ? (issue as any).received : typeof cleanParams[fieldPath]}`
+        ? `Invalid ${fieldPath}: expected ${issue.code === 'invalid_type' ? issueObj.expected : 'valid value'}, received ${issue.code === 'invalid_type' ? issueObj.received : typeof cleanParams[fieldPath]}`
         : 'Invalid tool parameters';
       this.recordExecution({
         timestamp: Date.now(),

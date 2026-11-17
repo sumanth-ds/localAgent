@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
 import { useTheme, VoiceTypography, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
-import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import type { ConversationStatus } from '../../../types/voice';
 import type { VoiceState } from '../../../types/voiceSessionState';
 
@@ -106,7 +105,7 @@ const styles = StyleSheet.create({
     marginVertical: 12,
   },
   transcriptFloating: {
-    fontSize: 17,
+    ...VoiceTypography.transcription,
     color: 'rgba(255,255,255,0.75)',
     fontStyle: 'italic',
     textAlign: 'center',

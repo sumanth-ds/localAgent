@@ -10,7 +10,7 @@ import { useSettingsStore } from '../../../state/useSettingsStore';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
 import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
 import { Logger } from '../../../engine/diagnostics/Logger';
-import { statePresentation, type VoiceState } from '../../../types/voiceSessionState';
+import { statePresentation } from '../../../types/voiceSessionState';
 
 const orchestrator = AIOrchestrator.getInstance();
 

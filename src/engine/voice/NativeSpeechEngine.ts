@@ -1,11 +1,38 @@
 import { Logger } from '../diagnostics/Logger';
 
-let PermissionsAndroid: any = null;
-let Platform: any = { OS: 'android' };
+interface NativeEventEmitterLike {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addListener: (event: string, cb: (...args: any[]) => void) => { remove?: () => void };
+}
+
+interface ExpoVoiceServiceContract extends Partial<NativeEventEmitterLike> {
+  startSpeechRecognition?: (lang?: string) => Promise<void>;
+  startVoiceCapture?: () => Promise<boolean | void>;
+  stopVoiceCapture?: () => Promise<void>;
+  cancelSpeechRecognition?: () => Promise<void>;
+  stopSpeechRecognition?: () => Promise<void>;
+  isSTTAvailable?: () => boolean;
+  stopSpeaking?: () => Promise<boolean>;
+  isSpeaking?: () => boolean;
+  speak?: (text: string, rate?: number, pitch?: number) => Promise<boolean>;
+  [key: string]: unknown;
+}
+
+interface PermissionsAndroidLike {
+  requestMultiple: (perms: string[]) => Promise<Record<string, string>>;
+  request: (perm: string, dialog?: unknown) => Promise<string>;
+  check: (perm: string) => Promise<boolean>;
+  PERMISSIONS: Record<string, string>;
+  RESULTS: Record<string, string>;
+}
+
+let PermissionsAndroid: PermissionsAndroidLike | null = null;
+let Platform: { OS: string } = { OS: 'android' };
 const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
 if (!isNodeTestEnv) {
   try {
     const modName = 'react-native';
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const RN = typeof require !== 'undefined' ? require(modName) : null;
     if (RN) {
       PermissionsAndroid = RN.PermissionsAndroid;
@@ -17,10 +44,11 @@ if (!isNodeTestEnv) {
     });
   }
 }
-let ExpoVoiceService: any = null;
-let eventEmitter: any = null;
+let ExpoVoiceService: ExpoVoiceServiceContract | null = null;
+let eventEmitter: NativeEventEmitterLike | null = null;
 if (!isNodeTestEnv) {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../modules/expo-voice-service/src');
     ExpoVoiceService = mod.default || mod;
     eventEmitter = mod.eventEmitter;
@@ -42,7 +70,7 @@ export class NativeSpeechEngine {
   private state: STTState = 'IDLE';
   private callbacks: STTCallbacks = {};
   private callbackListeners = new Set<STTCallbacks>();
-  private activeSubscriptions: { remove: () => void }[] = [];
+  private activeSubscriptions: { remove?: () => void }[] = [];
   private isSpeaking = false;
   private currentTtsText = '';
   private ttsCompletionListeners = new Set<() => void>();
@@ -62,7 +90,10 @@ export class NativeSpeechEngine {
   }
 
   private setupEventListeners() {
-    const emitter: any = (ExpoVoiceService as any)?.addListener ? ExpoVoiceService : eventEmitter;
+    const emitter: NativeEventEmitterLike | null =
+      ExpoVoiceService?.addListener && typeof ExpoVoiceService.addListener === 'function'
+        ? (ExpoVoiceService as NativeEventEmitterLike)
+        : eventEmitter;
     if (!emitter || typeof emitter.addListener !== 'function') return;
 
     try {
@@ -333,6 +364,7 @@ export class NativeSpeechEngine {
 
   async checkAndRequestMicrophonePermission(): Promise<boolean> {
     if (Platform.OS !== 'android') return true;
+    if (!PermissionsAndroid) return true;
     try {
       const hasPermission = await PermissionsAndroid.check(
         PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
@@ -393,7 +425,7 @@ export class NativeSpeechEngine {
         language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
       await ExpoVoiceService.startSpeechRecognition(recognitionLanguage);
       return true;
-    } catch (e: any) {
+    } catch (e: unknown) {
       this.setState('ERROR');
       ExpoVoiceService.stopVoiceCapture?.().catch((err: unknown) => {
         Logger.debug('NativeSpeechEngine', 'stopVoiceCapture error on failure', {
@@ -401,7 +433,7 @@ export class NativeSpeechEngine {
         });
       });
       if (this.callbacks.onError) {
-        this.callbacks.onError(e.message || 'Failed to start speech recognition.');
+        this.callbacks.onError(e instanceof Error ? e.message : 'Failed to start speech recognition.');
       }
       return false;
     }
@@ -421,10 +453,11 @@ export class NativeSpeechEngine {
 
     if (!ExpoVoiceService) return false;
     try {
-      if (typeof (ExpoVoiceService as any).cancelSpeechRecognition === 'function') {
-        await (ExpoVoiceService as any).cancelSpeechRecognition();
-      } else if (typeof ExpoVoiceService.stopSpeechRecognition === 'function') {
-        await ExpoVoiceService.stopSpeechRecognition();
+      const voiceServiceObj = ExpoVoiceService as { cancelSpeechRecognition?: () => Promise<void>; stopSpeechRecognition?: () => Promise<void> };
+      if (typeof voiceServiceObj.cancelSpeechRecognition === 'function') {
+        await voiceServiceObj.cancelSpeechRecognition();
+      } else if (typeof voiceServiceObj.stopSpeechRecognition === 'function') {
+        await voiceServiceObj.stopSpeechRecognition();
       }
       await ExpoVoiceService.stopVoiceCapture?.();
       return true;

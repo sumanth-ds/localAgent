@@ -28,7 +28,7 @@ export type ActionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 export interface DeviceActionPayload {
   action: DeviceActionType;
   target?: string;
-  parameters?: Record<string, any>;
+  parameters?: Record<string, unknown>;
   riskLevel: ActionRiskLevel;
   confidence: number;
   requiresConfirmation: boolean;

@@ -12,21 +12,22 @@ const isNodeTestEnv =
   Boolean(process.versions?.node) &&
   !process.env.REACT_NATIVE_RUN;
 
-function resolveAgentTools(): any {
+export interface IDeviceToolsContract {
+  executeTool: (toolName: string, jsonParams: string) => Promise<unknown>;
+}
+
+function resolveAgentTools(): IDeviceToolsContract | null {
   if (isNodeTestEnv) return null;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../../modules/expo-agent-tools/src');
-    return mod.default || mod;
+    return (mod.default || mod) as IDeviceToolsContract;
   } catch (e) {
     Logger.debug('DeviceToggleService', 'expo-agent-tools not available in environment', {
       error: e instanceof Error ? e.message : String(e),
     });
     return null;
   }
-}
-
-export interface IDeviceToolsContract {
-  executeTool: (toolName: string, jsonParams: string) => Promise<any>;
 }
 
 export class DeviceToggleService {
@@ -48,7 +49,7 @@ export class DeviceToggleService {
     DeviceToggleService.instance = instance || null;
   }
 
-  private getTools(): any {
+  private getTools(): IDeviceToolsContract | null {
     if (this.toolsOverride) return this.toolsOverride;
     return resolveAgentTools();
   }

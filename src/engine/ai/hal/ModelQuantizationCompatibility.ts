@@ -24,8 +24,6 @@ export class ModelQuantizationCompatibility {
    */
   static evaluateCompatibility(params: CompatibilityCheckParams): QuantizationCompatibilityReport {
     const quantUpper = params.quantization.toUpperCase();
-    const isQwenSmall = params.modelId.toLowerCase().includes('qwen') &&
-      (params.modelId.includes('0.5b') || params.modelId.includes('0.6b') || params.modelId.includes('1.7b'));
 
     // 1. Qualcomm Hexagon NPU Evaluation
     if (params.accelerator === 'NPU' && params.vendor === 'Qualcomm') {

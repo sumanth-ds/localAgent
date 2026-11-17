@@ -1,5 +1,3 @@
-import { LocalDiagnosticsManager } from '../privacy/LocalDiagnosticsManager';
-
 export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
 /**
@@ -17,13 +15,15 @@ export class Logger {
 
   static info(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
     if (__DEV__) {
-      console.log(`[INFO][${tag}] ${this.sanitizeText(message)}`);
+      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      console.log(`[INFO][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }
 
   static warn(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
     if (__DEV__) {
-      console.warn(`[WARN][${tag}] ${this.sanitizeText(message)}`);
+      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      console.warn(`[WARN][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }
 

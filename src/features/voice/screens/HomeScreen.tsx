@@ -31,7 +31,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const insets = useSafeAreaInsets();
 
   const {
-    controller,
     voiceState,
     streamingResponse,
     currentSpokenSentence,

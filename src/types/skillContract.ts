@@ -6,7 +6,7 @@ import { z } from 'zod';
 export interface AgentIntent {
   skill: SkillId;
   action: string;
-  params: Record<string, any>;
+  params: Record<string, unknown>;
   confidence: number;
   requiresConfirmation: boolean;
   entities?: {
@@ -35,7 +35,7 @@ export interface ValidationResult {
 export interface VerificationResult {
   verified: boolean;
   verificationType: 'direct' | 'indirect' | 'unverifiable';
-  evidence?: any;
+  evidence?: unknown;
   message: string;
 }
 
@@ -47,7 +47,7 @@ export interface ExecutionResult {
   appOpened?: string;
 }
 
-export interface SkillContract<TParams = any, TResult = any> {
+export interface SkillContract<TParams = unknown, TResult = unknown> {
   id: SkillId;
   name: string;
   description: string;
@@ -55,7 +55,7 @@ export interface SkillContract<TParams = any, TResult = any> {
   supportedActions: string[];
   requiredPermissions: string[];
   securityTier: SecurityTier;
-  schema?: z.ZodType<TParams, any, any>;
+  schema?: z.ZodType<TParams, z.ZodTypeDef, unknown>;
   
   // Intent Understanding
   canHandle(intent: AgentIntent): boolean;
@@ -85,7 +85,7 @@ export interface SkillContract<TParams = any, TResult = any> {
   
   // Error Recovery
   handleError(
-    error: any,
+    error: unknown,
     intent: AgentIntent,
     context: ToolContext
   ): Promise<SkillActionResultType<TResult>>;

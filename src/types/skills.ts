@@ -34,7 +34,7 @@ export interface SkillHealth {
   executionCount: number;
 }
 
-export interface SkillActionResult<T = any> {
+export interface SkillActionResult<T = unknown> {
   success: boolean;
   message: string;
   data?: T;
@@ -42,7 +42,7 @@ export interface SkillActionResult<T = any> {
   suggestedFollowUp?: string;
 }
 
-export interface AgentSkill<TParams = any, TResult = any> {
+export interface AgentSkill<TParams = unknown, TResult = unknown> {
   id: SkillId;
   name: string;
   description: string;
@@ -50,7 +50,7 @@ export interface AgentSkill<TParams = any, TResult = any> {
   supportedActions: string[];
   requiredPermissions: string[];
   securityTier: SecurityTier;
-  schema?: z.ZodType<TParams, any, any>;
+  schema?: z.ZodType<TParams, z.ZodTypeDef, unknown>;
   execute(action: string, params: TParams, context?: ToolContext): Promise<SkillActionResult<TResult>>;
   getHealth(): SkillHealth;
 }

@@ -12,6 +12,7 @@ import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { z } from 'zod';
 import { Logger } from '../diagnostics/Logger';
+import { useDeviceToggleStore } from '../../state/useDeviceToggleStore';
 
 const DeviceCommandsParamsSchema = z.object({
   command: z.coerce.string().optional(),
@@ -97,7 +98,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
       const volumeMatch = lower.match(/volume\s+(up|down|mute|to\s+(\d+))/i);
       if (volumeMatch) {
         const [, action, value] = volumeMatch;
-        const params: any = {};
+        const params: Record<string, unknown> = {};
         if (action === 'to' && value) {
           params.value = parseInt(value, 10);
         } else if (action === 'up' || action === 'down') {
@@ -149,7 +150,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
     
     if (intent.action === 'brightness' || intent.action === 'volume') {
       const value = intent.params.value;
-      if (value !== undefined && (value < 0 || value > 100)) {
+      if (typeof value === 'number' && (value < 0 || value > 100)) {
         return {
           isValid: false,
           error: `${intent.action} value must be between 0 and 100`,
@@ -168,22 +169,21 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
     };
   }
 
-  protected async handleAction(action: string, params: any, context?: ToolContext): Promise<SkillActionResult> {
+  protected async handleAction(action: string, params: Record<string, unknown>, _context?: ToolContext): Promise<SkillActionResult> {
     const capabilityId = this.getCapabilityId(action);
     const capabilityCheck = this.capabilityRegistry.checkCapability(capabilityId);
     
     switch (action) {
       case 'torch': {
-        const state = params.enabled !== undefined ? params.enabled : true;
+        const state = params.enabled !== undefined ? Boolean(params.enabled) : true;
         
-        if (ExpoAgentTools && typeof (ExpoAgentTools as any).executeTool === 'function' && capabilityCheck.directExecution) {
+        if (ExpoAgentTools && typeof (ExpoAgentTools as { executeTool?: (name: string, payload: string) => Promise<unknown> }).executeTool === 'function' && capabilityCheck.directExecution) {
           try {
             const res = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: state }));
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
             
-            if (parsed.torchEnabled === state) {
+            if (parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).torchEnabled === state) {
               try {
-                const { useDeviceToggleStore } = require('../../state/useDeviceToggleStore');
                 useDeviceToggleStore.getState().setActiveToggle({
                   id: 'torch',
                   title: 'Flashlight',
@@ -201,14 +201,16 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
                 data: parsed,
               };
             }
-          } catch (e: any) {
-            console.warn('Native torch failed:', e);
+          } catch (e: unknown) {
+            Logger.warn('DeviceCommandsSkill', 'Native torch failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
             // Fall through to app open
           }
         }
         
         // Fallback to settings if direct control failed or not available
-        if (ExpoAgentTools && typeof (ExpoAgentTools as any).executeTool === 'function') {
+        if (ExpoAgentTools && typeof ExpoAgentTools.executeTool === 'function') {
           try {
             await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'flashlight' }));
             return {
@@ -231,7 +233,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
       }
       
       case 'battery': {
-        if (ExpoAgentTools && typeof (ExpoAgentTools as any).executeTool === 'function' && capabilityCheck.directExecution) {
+        if (ExpoAgentTools && typeof ExpoAgentTools.executeTool === 'function' && capabilityCheck.directExecution) {
           try {
             const res = await ExpoAgentTools.executeTool('get_battery', '{}');
             const parsed = typeof res === 'string' ? JSON.parse(res) : res;
@@ -242,8 +244,10 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
                 data: parsed,
               };
             }
-          } catch (e: any) {
-            console.warn('Native battery status error:', e);
+          } catch (e: unknown) {
+            Logger.warn('DeviceCommandsSkill', 'Native battery status error', {
+              error: e instanceof Error ? e.message : String(e),
+            });
           }
         }
         return {
@@ -261,8 +265,9 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
           return parsed.status === 'success'
             ? { success: true, message: `Media volume set to ${parsed.volumePercent}%.`, data: parsed }
             : { success: false, message: parsed.message || 'Could not change device volume.' };
-        } catch (error: any) {
-          return { success: false, message: `Could not change volume: ${error.message}` };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { success: false, message: `Could not change volume: ${msg}` };
         }
       }
 
@@ -274,8 +279,9 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
           return parsed.status === 'success'
             ? { success: true, message: `Screen brightness set to ${parsed.brightnessPercent}%.`, data: parsed }
             : { success: false, message: parsed.message || 'Allow modify system settings and retry brightness.' };
-        } catch (error: any) {
-          return { success: false, message: `Could not change brightness: ${error.message}` };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return { success: false, message: `Could not change brightness: ${msg}` };
         }
       }
       
@@ -358,7 +364,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
   protected async determineExecutionResult(
     intent: AgentIntent,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<ExecutionResult> {
     const capabilityId = this.getCapabilityId(intent.action);
     const capabilityCheck = this.capabilityRegistry.checkCapability(capabilityId);
@@ -371,13 +377,14 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
       };
     }
     
-    if (capabilityCheck.directExecution && !actionResult.data?.fallbackUsed) {
+    const data = actionResult.data as Record<string, unknown> | undefined;
+    if (capabilityCheck.directExecution && !data?.fallbackUsed) {
       return {
         executionType: 'direct',
         actualOutcome: 'complete',
         nativeCapabilityUsed: true,
       };
-    } else if (actionResult.data?.fallbackUsed || actionResult.data?.settingOpened) {
+    } else if (data?.fallbackUsed || data?.settingOpened) {
       return {
         executionType: 'app_open',
         actualOutcome: 'prepared',
@@ -396,7 +403,7 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
   async verify(
     executionResult: ExecutionResult,
     actionResult: SkillActionResult,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<VerificationResult> {
     if (executionResult.executionType === 'direct') {
       if (executionResult.actualOutcome === 'complete') {

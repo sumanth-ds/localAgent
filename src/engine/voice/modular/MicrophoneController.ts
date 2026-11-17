@@ -4,6 +4,8 @@
  * monitoring during playback for barge-in, and auto-recovery from recognizer timeouts.
  */
 
+import { Logger } from '../../diagnostics/Logger';
+
 export interface SpeechEngineAdapter {
   startListening: (language?: string) => Promise<boolean>;
   stopListening: () => Promise<boolean>;
@@ -39,9 +41,13 @@ export class MicrophoneController {
 
   private resolveDefaultEngine(): SpeechEngineAdapter {
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { NativeSpeechEngine } = require('../NativeSpeechEngine');
       return NativeSpeechEngine.getInstance();
-    } catch {
+    } catch (e) {
+      Logger.debug('MicrophoneController', 'Default speech engine fallback used', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return {
         startListening: async () => true,
         stopListening: async () => true,
@@ -75,7 +81,9 @@ export class MicrophoneController {
       }
       return started;
     } catch (err) {
-      console.warn('[MicrophoneController] Error starting capture:', err);
+      Logger.warn('MicrophoneController', 'Error starting capture', {
+        error: err instanceof Error ? err.message : String(err),
+      });
       this.micState = 'ERROR';
       return false;
     }
@@ -96,7 +104,9 @@ export class MicrophoneController {
         await this.speechEngine.startListening(this.currentLanguage);
         this.micState = 'CAPTURING';
       } catch (err) {
-        console.warn('[MicrophoneController] Error re-arming mic for barge-in:', err);
+        Logger.warn('MicrophoneController', 'Error re-arming mic for barge-in', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }
@@ -134,7 +144,9 @@ export class MicrophoneController {
     try {
       return await this.speechEngine.stopListening();
     } catch (err) {
-      console.warn('[MicrophoneController] Error stopping capture:', err);
+      Logger.warn('MicrophoneController', 'Error stopping capture', {
+        error: err instanceof Error ? err.message : String(err),
+      });
       return false;
     }
   }
@@ -148,7 +160,9 @@ export class MicrophoneController {
         await this.speechEngine.startListening(this.currentLanguage);
         this.micState = 'CAPTURING';
       } catch (err) {
-        console.warn('[MicrophoneController] Error restarting capture after silence:', err);
+        Logger.warn('MicrophoneController', 'Error restarting capture after silence', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }

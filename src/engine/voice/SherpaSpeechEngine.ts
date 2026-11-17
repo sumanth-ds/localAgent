@@ -11,6 +11,23 @@ export interface SherpaConfig {
   };
 }
 
+interface SherpaStream {
+  acceptWaveform?: (sampleRate: number, chunk: Float32Array) => Promise<void>;
+  processAudioChunk?: (samples: number[] | Float32Array, sampleRate: number) => Promise<{ result?: { text?: string }; isEndpoint?: boolean }>;
+  isReady: () => Promise<boolean>;
+  decode: () => Promise<void>;
+  getResult: () => Promise<{ text?: string }>;
+  isEndpoint?: () => Promise<boolean>;
+  reset: () => Promise<void>;
+  inputFinished: () => Promise<void>;
+  release: () => Promise<void>;
+}
+
+interface SherpaEngineContract {
+  createStream: () => Promise<SherpaStream>;
+  destroy?: () => Promise<void> | void;
+}
+
 /**
  * SherpaSpeechEngine:
  * 100% on-device, private streaming speech recognition using sherpa-onnx.
@@ -20,8 +37,8 @@ export class SherpaSpeechEngine {
   private static instance: SherpaSpeechEngine | null = null;
   private state: STTState = 'IDLE';
   private callbacks: STTCallbacks = {};
-  private sherpaEngine: any = null;
-  private activeStream: any = null;
+  private sherpaEngine: SherpaEngineContract | null = null;
+  private activeStream: SherpaStream | null = null;
   private isInitialized = false;
   private config: SherpaConfig;
 
@@ -75,6 +92,7 @@ export class SherpaSpeechEngine {
     }
 
     try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { createStreamingSTT } = require('react-native-sherpa-onnx/stt');
       if (typeof createStreamingSTT !== 'function') {
         return false;
@@ -105,8 +123,8 @@ export class SherpaSpeechEngine {
 
       this.isInitialized = true;
       return true;
-    } catch (err: any) {
-      console.warn('[SherpaSpeechEngine] Init error:', err?.message || err);
+    } catch (err: unknown) {
+      console.warn('[SherpaSpeechEngine] Init error:', err instanceof Error ? err.message : String(err));
       return false;
     }
   }
@@ -129,12 +147,13 @@ export class SherpaSpeechEngine {
     }
 
     try {
+      if (!this.sherpaEngine) return false;
       this.activeStream = await this.sherpaEngine.createStream();
       this.setState('LISTENING');
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.setState('ERROR');
-      this.callbacks.onError?.(err?.message || 'Could not create Sherpa STT stream');
+      this.callbacks.onError?.(err instanceof Error ? err.message : 'Could not create Sherpa STT stream');
       return false;
     }
   }
@@ -152,10 +171,12 @@ export class SherpaSpeechEngine {
         this.callbacks.onSpeechStarted?.();
       }
 
-      const { result, isEndpoint } = await this.activeStream.processAudioChunk(
+      const res = await this.activeStream.processAudioChunk?.(
         samples,
         this.config.sampleRate ?? 16000
       );
+      const result = res?.result;
+      const isEndpoint = res?.isEndpoint;
 
       if (result?.text) {
         this.callbacks.onPartialResult?.(result.text);
@@ -173,7 +194,7 @@ export class SherpaSpeechEngine {
         this.setState('IDLE');
         useAudioVisualizerStore.getState().setAudioMetrics(0.05);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('[SherpaSpeechEngine] Process audio chunk error:', err);
     }
   }
@@ -197,7 +218,7 @@ export class SherpaSpeechEngine {
         await this.activeStream.release();
         this.activeStream = null;
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('[SherpaSpeechEngine] Stop listening error:', err);
     } finally {
       this.setState('IDLE');
@@ -214,7 +235,7 @@ export class SherpaSpeechEngine {
     await this.stopListening();
     if (this.sherpaEngine) {
       try {
-        await this.sherpaEngine.destroy();
+        await this.sherpaEngine.destroy?.();
       } catch (e) {
         Logger.warn('SherpaSpeechEngine', 'Error destroying sherpa engine', {
           error: e instanceof Error ? e.message : String(e),

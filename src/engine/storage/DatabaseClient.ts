@@ -47,7 +47,7 @@ export interface WalEntry {
   op: 'INSERT' | 'UPDATE' | 'DELETE' | 'MIGRATION';
   table: string;
   key: string;
-  payload?: any;
+  payload?: unknown;
   timestamp: number;
   committed: boolean;
 }
@@ -303,13 +303,13 @@ export class DatabaseClient {
       else if (table === 'memory_items') this.memoryItems.delete(key);
       else if (table === 'session_events') this.sessionEvents.delete(key);
     } else {
-      if (table === 'sessions' && payload) this.sessions.set(key, payload);
-      else if (table === 'conversation_turns' && payload) this.conversationTurns.set(key, payload);
-      else if (table === 'messages' && payload) this.messages.set(key, payload);
-      else if (table === 'tool_executions' && payload) this.toolExecutions.set(key, payload);
-      else if (table === 'tool_results' && payload) this.toolResults.set(key, payload);
-      else if (table === 'memory_items' && payload) this.memoryItems.set(key, payload);
-      else if (table === 'session_events' && payload) this.sessionEvents.set(key, payload);
+      if (table === 'sessions' && payload) this.sessions.set(key, payload as DatabaseSessionRecord);
+      else if (table === 'conversation_turns' && payload) this.conversationTurns.set(key, payload as DatabaseTurnRecord);
+      else if (table === 'messages' && payload) this.messages.set(key, payload as DatabaseMessageRecord);
+      else if (table === 'tool_executions' && payload) this.toolExecutions.set(key, payload as ToolInvocationRecord);
+      else if (table === 'tool_results' && payload) this.toolResults.set(key, payload as DatabaseToolResultRecord);
+      else if (table === 'memory_items' && payload) this.memoryItems.set(key, payload as MemoryRecord);
+      else if (table === 'session_events' && payload) this.sessionEvents.set(key, payload as DatabaseSessionEventRecord);
     }
   }
 

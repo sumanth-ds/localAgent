@@ -86,10 +86,10 @@ export class SMSHandler extends BaseAppHandler {
           : 'Opening Messages app.',
         openedUrl: smsUrl,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         success: false,
-        message: `Could not launch SMS app: ${err.message}`,
+        message: `Could not launch SMS app: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }

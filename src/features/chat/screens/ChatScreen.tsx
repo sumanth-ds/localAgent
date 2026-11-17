@@ -1,24 +1,18 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   FlatList,
-  TouchableOpacity,
   KeyboardAvoidingView,
-  Keyboard,
   Platform,
-  useWindowDimensions,
   Modal,
   BackHandler,
-  StatusBar,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
-import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
-import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import { useTheme, DesignTokens } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
@@ -40,13 +34,12 @@ export interface ChatScreenProps {
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
   keyboardVisible = false,
-  keyboardHeight = 0,
+  keyboardHeight: _keyboardHeight = 0,
   activeTab = 'chat',
   onTabChange,
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);

@@ -25,6 +25,7 @@ export const VoiceVisualizer: React.FC<VoiceVisualizerProps> = ({ size = 220 }) 
   return (
     <View style={[styles.container, { width: size, height: size }]}>
       <Image
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         source={require('../../../assets/assistant-icon.png')}
         style={{ width: size * 0.4, height: size * 0.4 }}
         resizeMode="contain"

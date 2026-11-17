@@ -87,7 +87,7 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
           let target = notifs[0];
           if (params.sender) {
             const senderLower = params.sender.toLowerCase();
-            target = notifs.find((n: any) => 
+            target = notifs.find((n: { title?: string; packageName?: string; key?: string }) => 
               (n.title && n.title.toLowerCase().includes(senderLower)) ||
               (n.packageName && n.packageName.toLowerCase().includes(senderLower))
             ) || notifs[0];
@@ -144,8 +144,8 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
           };
         }
 
-        const summaryLines = notifs.slice(0, 8).map((n: any) => {
-          const app = getAppDisplayName(n.packageName);
+        const summaryLines = notifs.slice(0, 8).map((n: { title?: string; packageName?: string; text?: string }) => {
+          const app = getAppDisplayName(n.packageName || '');
           const title = n.title ? `**${n.title}**` : app;
           return `• [${app}] ${title}: ${n.text || 'No preview'}`;
         });
@@ -155,7 +155,7 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
           message: `You have **${notifs.length}** notification(s):\n\n${summaryLines.join('\n')}`,
           data: notifs,
         };
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.warn('Notification fetch error:', e);
       }
     }

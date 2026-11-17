@@ -60,8 +60,8 @@ export function useChatAttachments(onDocumentError?: (message: string) => void) 
         content,
         processingError,
       });
-    } catch (error: any) {
-      const message = error?.message || 'Try another file or a text based format.';
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error || 'Try another file or a text based format.');
       onDocumentError?.(message);
     } finally {
       setIsReadingDocument(false);

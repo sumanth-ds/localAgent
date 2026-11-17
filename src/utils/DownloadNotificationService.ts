@@ -42,7 +42,7 @@ export async function sendDownloadCompleteNotification(
       },
       trigger: {
         channelId: DOWNLOAD_CHANNEL_ID,
-      } as any,
+      } as unknown as Notifications.NotificationTriggerInput,
     });
     console.log('[DownloadNotificationService] Notification delivered:', title);
   } catch (error) {

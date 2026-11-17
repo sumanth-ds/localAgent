@@ -742,10 +742,10 @@ export class IntentRouter {
     try {
       const res = await handler.handle(payload.action, payload.details);
       return res;
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         success: false,
-        message: `Execution failed: ${err.message}`,
+        message: `Execution failed: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
@@ -755,7 +755,7 @@ export class IntentRouter {
     action: string,
     title: string,
     subtitle?: string,
-    details: any = {},
+    details: Record<string, unknown> = {},
     riskLevel: RiskLevel = 'low',
     requiresConfirmation = false,
     confirmationPrompt?: string

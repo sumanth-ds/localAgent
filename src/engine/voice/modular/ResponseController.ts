@@ -135,7 +135,9 @@ export class ResponseController {
       try {
         listener(responseId, reason);
       } catch (err) {
-        console.warn('[ResponseController] Cancellation listener threw:', err);
+        Logger.warn('ResponseController', 'Cancellation listener threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }
