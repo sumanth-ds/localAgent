@@ -11,7 +11,7 @@ interface RemindersStore {
   clearAll: () => void;
 }
 
-export const useRemindersStore = create<RemindersStore>((set, get) => ({
+export const useRemindersStore = create<RemindersStore>((set, _get) => ({
   reminders: [],
 
   addReminder: (title, dueTime, timestamp) => {

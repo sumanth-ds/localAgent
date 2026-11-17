@@ -32,9 +32,10 @@ export class Logger {
     console.error(`[ERROR][${tag}] ${this.sanitizeText(message)} ${this.sanitizeText(errorDetails)}`.trim());
   }
 
-  static debug(tag: string, message: string): void {
+  static debug(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
     if (__DEV__) {
-      console.debug(`[DEBUG][${tag}] ${this.sanitizeText(message)}`);
+      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      console.debug(`[DEBUG][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }
 }

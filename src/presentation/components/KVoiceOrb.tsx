@@ -18,7 +18,7 @@ import Svg, {
   Ellipse,
 } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 
 // ─── Blended Waveform Bar (gradient glow that blends with the light UI) ───────

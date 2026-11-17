@@ -6,7 +6,7 @@ import {
   View,
 } from 'react-native';
 import { Mic, Hourglass, Volume2, AlertCircle } from 'lucide-react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 
 type ButtonStatus = 'IDLE' | 'LISTENING' | 'PROCESSING' | 'SPEAKING' | 'ERROR';
 

@@ -14,25 +14,40 @@ import { VoiceSessionController } from '../../../engine/voice/VoiceSessionContro
 import { ConversationPipeline } from './ConversationPipeline';
 import type { VoiceSessionStatus } from '../session/VoiceSessionState';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 // Lazy import for native event bridge — avoids crash in test/node environments
 function getNativeEventBridge(): { addListener: (event: string, cb: (data: any) => void) => { remove: () => void } } | null {
   try {
     const mod = require('../../../modules/expo-voice-service/src');
     return mod.eventEmitter ?? mod.default ?? null;
-  } catch {
+  } catch (e) {
+    Logger.debug('ConversationController', 'Native event bridge not available', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return null;
   }
 }
 
+export interface VoiceSessionAdapter {
+  onResult?: (cb: (text: string, isFinal: boolean) => void) => void;
+  onStatusChange?: (cb: (status: VoiceSessionStatus) => void) => void;
+  onError?: (cb: (code: string | number, message: string) => void) => void;
+  onTtsComplete?: (hasNextTurn: boolean) => void;
+  activate?: () => Promise<void> | void;
+  stopListening?: () => Promise<void> | void;
+  cancel?: () => Promise<void> | void;
+  destroy?: () => Promise<void> | void;
+}
+
 export class ConversationController {
-  private sessionController: any;
+  private sessionController: VoiceSessionAdapter;
   private pipeline: ConversationPipeline;
   private isMultiTurnEnabled = true;
   private nativeSubs: Array<{ remove: () => void }> = [];
 
   constructor(
-    sessionController: any = VoiceSessionController.getInstance(),
+    sessionController: VoiceSessionAdapter = VoiceSessionController.getInstance() as unknown as VoiceSessionAdapter,
     pipeline = new ConversationPipeline()
   ) {
     this.sessionController = sessionController;
@@ -75,8 +90,10 @@ export class ConversationController {
                   // Re-start the listening session so audio capture resumes
                   try {
                     await this.sessionController.activate?.();
-                  } catch {
-                    // Best effort — if re-arm fails, session remains idle
+                  } catch (e) {
+                    Logger.debug('ConversationController', 'Failed to re-arm listening session after TTS', {
+                      error: e instanceof Error ? e.message : String(e),
+                    });
                   }
                 } else {
                   useVoiceSessionStore.getState().setStatus('IDLE');
@@ -147,7 +164,13 @@ export class ConversationController {
 
   async destroy(): Promise<void> {
     this.nativeSubs.forEach((sub) => {
-      try { sub.remove(); } catch { /* best effort */ }
+      try {
+        sub.remove();
+      } catch (e) {
+        Logger.debug('ConversationController', 'Failed to remove native subscription', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     });
     this.nativeSubs = [];
     await this.cancel();

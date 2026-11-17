@@ -10,6 +10,7 @@ import {
   normalizeDownloadStatus,
 } from './downloadUtils';
 import type { DownloadJob, DownloadRequest, DownloadStatus } from './types';
+import { Logger } from '../diagnostics/Logger';
 
 const JOBS_DIRECTORY = `${FileSystem.documentDirectory ?? ''}downloads/`;
 const JOBS_FILE = `${JOBS_DIRECTORY}jobs.json`;
@@ -54,6 +55,7 @@ function normalizeJob(raw: unknown): DownloadJob | null {
     bytesDownloaded: asNumber(item.bytesDownloaded),
     totalBytes: asNumber(item.totalBytes),
     expectedBytes: asNumber(item.expectedBytes) || undefined,
+    requiresUnmetered: item.requiresUnmetered === true,
     speedBytesPerSecond: asNumber(item.speedBytesPerSecond),
     error: typeof item.error === 'string' ? item.error : undefined,
     localUri: typeof item.localUri === 'string' ? item.localUri : undefined,
@@ -159,6 +161,7 @@ class DownloadManagerImpl {
       bytesDownloaded: 0,
       totalBytes: Math.max(0, request.expectedBytes ?? 0),
       expectedBytes: request.expectedBytes,
+      requiresUnmetered: request.requiresUnmetered,
       speedBytesPerSecond: 0,
       nativeId: null,
       metadata: request.metadata,
@@ -171,15 +174,28 @@ class DownloadManagerImpl {
 
     if (this.isNativeSupported() && NativeBackgroundDownloader) {
       try {
-        await NativeBackgroundDownloader.enqueue(
-          job.id,
-          job.url,
-          job.fileName,
-          job.relativeDirectory,
-          job.title,
-          job.description ?? '',
-          job.expectedBytes ?? job.totalBytes
-        );
+        if (typeof NativeBackgroundDownloader.enqueueWorkManager === 'function') {
+          await NativeBackgroundDownloader.enqueueWorkManager(
+            job.id,
+            job.url,
+            job.fileName,
+            job.relativeDirectory,
+            job.title,
+            job.description ?? '',
+            job.expectedBytes ?? job.totalBytes,
+            Boolean(job.requiresUnmetered)
+          );
+        } else {
+          await NativeBackgroundDownloader.enqueue(
+            job.id,
+            job.url,
+            job.fileName,
+            job.relativeDirectory,
+            job.title,
+            job.description ?? '',
+            job.expectedBytes ?? job.totalBytes
+          );
+        }
         this.patch(job.id, { nativeId: job.id, status: 'downloading' });
         this.ensurePolling();
         return this.getJob(job.id) ?? job;
@@ -269,8 +285,10 @@ class DownloadManagerImpl {
       if (task) {
         try {
           await task.pauseAsync();
-        } catch {
-          // The task may already be finished.
+        } catch (e) {
+          Logger.debug('DownloadManager', 'Fallback task pauseAsync threw (task may be finished)', {
+            error: e instanceof Error ? e.message : String(e),
+          });
         }
         this.fallbackTasks.delete(id);
       }
@@ -305,8 +323,10 @@ class DownloadManagerImpl {
       if (task) {
         try {
           await task.pauseAsync();
-        } catch {
-          // Ignore already-finished tasks.
+        } catch (e) {
+          Logger.debug('DownloadManager', 'Fallback task pauseAsync threw on remove', {
+            error: e instanceof Error ? e.message : String(e),
+          });
         }
         this.fallbackTasks.delete(id);
       }

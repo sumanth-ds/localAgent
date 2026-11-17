@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type { ToolInvocationRecord } from '../types/tools';
 import type { AgentActionPayload } from '../types/agentControl';
-import type { ChatAttachment } from '../types/attachments';
 import type { ChatMessageItem, Conversation } from '../types/conversation';
 import { LocalConversationRepository } from '../engine/storage/LocalConversationRepository';
 import { removePersistedAttachment } from '../engine/documents/ChatAttachmentStorage';

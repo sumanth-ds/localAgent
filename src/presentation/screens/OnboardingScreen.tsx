@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
-import { DesignTokens, useTheme } from '../../constants/DesignTokens';
+import { DesignTokens, useTheme } from '../../shared/theme';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { ensureAndroidPermissions } from '../../engine/security/AndroidPermissionManager';
 

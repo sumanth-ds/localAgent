@@ -3,6 +3,7 @@ import type { SkillActionResult } from '../../types/skills';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { scheduleReminderNotification } from './ReminderScheduler';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const NotificationParamsSchema = z.object({
   action: z.string().optional(),
@@ -43,7 +44,10 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
       const body = params.body || params.message || 'Notification sent from AI Skills Hub';
       try {
         await scheduleReminderNotification(title, Date.now() + 1000, `notif-${Date.now()}`);
-      } catch {
+      } catch (e) {
+        Logger.debug('NotificationSkill', 'scheduleReminderNotification failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         // Notification posting handled gracefully
       }
       return {
@@ -58,7 +62,11 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
       if (ExpoAgentTools) {
         try {
           await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'notifications' }));
-        } catch (_) {}
+        } catch (e) {
+          Logger.debug('NotificationSkill', 'open_settings notifications failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
       return {
         success: true,
@@ -99,7 +107,11 @@ export class NotificationSkill extends BaseSkill<z.infer<typeof NotificationPara
               };
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          Logger.warn('NotificationSkill', 'reply_notification failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
 
       return {

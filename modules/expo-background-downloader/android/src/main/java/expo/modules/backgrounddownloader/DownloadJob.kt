@@ -38,6 +38,8 @@ internal class DownloadJob(
   @Volatile var localUri: String? = null,
   @Volatile var updatedAt: Long = System.currentTimeMillis(),
   val createdAt: Long = System.currentTimeMillis(),
+  val isWorkManager: Boolean = false,
+  val requiresUnmetered: Boolean = false,
 ) {
   val partialPath: String
     get() = "$destinationPath.part"
@@ -59,6 +61,8 @@ internal class DownloadJob(
     put("localUri", localUri)
     put("createdAt", createdAt)
     put("updatedAt", updatedAt)
+    put("isWorkManager", isWorkManager)
+    put("requiresUnmetered", requiresUnmetered)
   }
 
   companion object {
@@ -85,6 +89,8 @@ internal class DownloadJob(
         localUri = json.optStringOrNull("localUri"),
         createdAt = json.optLong("createdAt", System.currentTimeMillis()),
         updatedAt = json.optLong("updatedAt", System.currentTimeMillis()),
+        isWorkManager = json.optBoolean("isWorkManager", false),
+        requiresUnmetered = json.optBoolean("requiresUnmetered", false),
       )
     }
 

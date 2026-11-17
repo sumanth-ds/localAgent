@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, type ViewStyle } from 'react-native';
-import { useTheme, DesignTokens, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
 
 interface SettingsProgressBarProps {
   progress: number; // 0..100

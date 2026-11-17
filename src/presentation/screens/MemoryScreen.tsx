@@ -14,8 +14,8 @@ import { SettingsRow, SettingsSection } from './settings/SettingsList';
 import { CustomPopupModal } from '../components/CustomPopupModal';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { useConversationStore } from '../../state/useConversationStore';
-import { useTheme } from '../../constants/DesignTokens';
-import type { MemoryRecord, MemoryScope } from '../../types/memory';
+import { useTheme } from '../../shared/theme';
+import type { MemoryScope } from '../../types/memory';
 import { CURRENT_PROJECT_ID } from '../../engine/memory/ContextManager';
 import { diagnosticsEnabled } from '../../config/featureFlags';
 

@@ -1,3 +1,5 @@
+import { Logger } from '../diagnostics/Logger';
+
 let PermissionsAndroid: any = null;
 let Platform: any = { OS: 'android' };
 const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
@@ -9,8 +11,10 @@ if (!isNodeTestEnv) {
       PermissionsAndroid = RN.PermissionsAndroid;
       Platform = RN.Platform;
     }
-  } catch {
-    // Safe Node testing fallback
+  } catch (e) {
+    Logger.debug('NativeSpeechEngine', 'react-native module load skipped in test env', {
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
 }
 let ExpoVoiceService: any = null;
@@ -20,8 +24,10 @@ if (!isNodeTestEnv) {
     const mod = require('../../../modules/expo-voice-service/src');
     ExpoVoiceService = mod.default || mod;
     eventEmitter = mod.eventEmitter;
-  } catch {
-    // Safe Node testing fallback
+  } catch (e) {
+    Logger.debug('NativeSpeechEngine', 'expo-voice-service load skipped in test env', {
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
 }
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
@@ -114,7 +120,11 @@ export class NativeSpeechEngine {
         emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean }) => {
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           const err = data?.message || 'No speech recognized';
-          ExpoVoiceService?.stopVoiceCapture?.().catch(() => {});
+          ExpoVoiceService?.stopVoiceCapture?.().catch((e: unknown) => {
+            Logger.debug('NativeSpeechEngine', 'stopVoiceCapture on error threw', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          });
 
           // Soft events (no speech, timeout, language pack fallback) return cleanly to IDLE with no error flash
           if (
@@ -251,8 +261,10 @@ export class NativeSpeechEngine {
     // recognition backends drive one voice session.
     try {
       SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
-    } catch {
-      // Sherpa is optional.
+    } catch (e) {
+      Logger.debug('NativeSpeechEngine', 'Sherpa engine setCallbacks threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
     return () => {
       this.callbackListeners.delete(callbacks);
@@ -383,7 +395,11 @@ export class NativeSpeechEngine {
       return true;
     } catch (e: any) {
       this.setState('ERROR');
-      ExpoVoiceService.stopVoiceCapture?.().catch(() => {});
+      ExpoVoiceService.stopVoiceCapture?.().catch((err: unknown) => {
+        Logger.debug('NativeSpeechEngine', 'stopVoiceCapture error on failure', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       if (this.callbacks.onError) {
         this.callbacks.onError(e.message || 'Failed to start speech recognition.');
       }
@@ -392,7 +408,11 @@ export class NativeSpeechEngine {
   }
 
   async stopListening(): Promise<boolean> {
-    await SherpaSpeechEngine.getInstance().stopListening().catch(() => {});
+    await SherpaSpeechEngine.getInstance().stopListening().catch((err: unknown) => {
+      Logger.debug('NativeSpeechEngine', 'Sherpa stopListening threw', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
     if (this.state === 'IDLE') {
       return true;
     }
@@ -408,7 +428,10 @@ export class NativeSpeechEngine {
       }
       await ExpoVoiceService.stopVoiceCapture?.();
       return true;
-    } catch (_: any) {
+    } catch (e: unknown) {
+      Logger.debug('NativeSpeechEngine', 'stopListening threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -488,7 +511,10 @@ export class NativeSpeechEngine {
     if (!ExpoVoiceService || typeof ExpoVoiceService.stopSpeaking !== 'function') return false;
     try {
       return await ExpoVoiceService.stopSpeaking();
-    } catch (_: any) {
+    } catch (e: unknown) {
+      Logger.debug('NativeSpeechEngine', 'stopSpeaking threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -498,7 +524,10 @@ export class NativeSpeechEngine {
     if (!ExpoVoiceService || typeof ExpoVoiceService.isSpeaking !== 'function') return this.isSpeaking;
     try {
       return ExpoVoiceService.isSpeaking();
-    } catch {
+    } catch (e) {
+      Logger.debug('NativeSpeechEngine', 'isSpeaking check threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return this.isSpeaking;
     }
   }

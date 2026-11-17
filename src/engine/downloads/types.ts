@@ -27,6 +27,8 @@ export interface DownloadRequest {
   title: string;
   description?: string;
   expectedBytes?: number;
+  /** Whether the download should be constrained to unmetered (Wi-Fi) networks. */
+  requiresUnmetered?: boolean;
   /** Persisted with the job so screens/installers can recover after a restart. */
   metadata?: Record<string, unknown>;
 }
@@ -44,6 +46,8 @@ export interface DownloadJob {
   totalBytes: number;
   /** Expected size from the catalog request, retained across restarts. */
   expectedBytes?: number;
+  /** Constrained to unmetered network */
+  requiresUnmetered?: boolean;
   speedBytesPerSecond: number;
   error?: string;
   /** `file://` URI once the native/fallback transfer has completed. */

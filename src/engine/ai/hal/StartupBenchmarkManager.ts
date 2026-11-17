@@ -1,6 +1,7 @@
 import { ChipsetHardwareDetector } from './ChipsetHardwareDetector';
 import { InferenceManager, type InferenceBackendSelection } from './InferenceManager';
 import type { AcceleratorType } from './IInferenceBackend';
+import { Logger } from '../../diagnostics/Logger';
 
 const CACHE_KEY = 'KVOICE_STARTUP_BACKEND_SELECTION_V1';
 
@@ -36,7 +37,10 @@ export class StartupBenchmarkManager {
           return this.cachedSelection;
         }
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore getItemAsync failed; using memory fallback', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // In non-native or test environments, fallback to in-memory store
       const raw = this.inMemoryStore.get(CACHE_KEY);
       if (raw) {
@@ -60,8 +64,10 @@ export class StartupBenchmarkManager {
         await SecureStore.setItemAsync(CACHE_KEY, serialized);
         return;
       }
-    } catch {
-      // Fallback
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore setItemAsync failed; using memory fallback', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
     this.inMemoryStore.set(CACHE_KEY, serialized);
   }
@@ -78,8 +84,10 @@ export class StartupBenchmarkManager {
       if (SecureStore?.deleteItemAsync) {
         await SecureStore.deleteItemAsync(CACHE_KEY);
       }
-    } catch {
-      // No-op
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore deleteItemAsync failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 

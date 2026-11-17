@@ -1,8 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
-import type { SkillId } from '../../types/skills';
 
 interface SkillShortcut {
   id: string;

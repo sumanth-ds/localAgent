@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useTheme, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import type { AgentSkill } from '../../../../types/skills';
 import { getSkillIcon } from '../types';

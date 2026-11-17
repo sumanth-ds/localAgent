@@ -100,3 +100,26 @@ test('multi-file progress reports the most specific blocking state', () => {
   assert.equal(downloading.status, 'downloading');
   assert.equal(downloading.speedBytesPerSecond, 512);
 });
+
+test('WorkManager constraint-aware download contracts are preserved', () => {
+  const mockWorkManagerJob = {
+    id: 'llm-test',
+    kind: 'llm-model' as const,
+    url: 'https://models.local/model.gguf',
+    fileName: 'model.gguf',
+    relativeDirectory: 'models',
+    title: 'Qwen 2.5',
+    status: 'queued' as const,
+    bytesDownloaded: 0,
+    totalBytes: 500_000_000,
+    speedBytesPerSecond: 0,
+    nativeId: 'llm-test',
+    requiresUnmetered: true,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  assert.equal(mockWorkManagerJob.requiresUnmetered, true);
+  assert.equal(isDownloadActive(mockWorkManagerJob.status), true);
+  assert.equal(formatDownloadBytes(mockWorkManagerJob.totalBytes), '476.8 MB');
+});

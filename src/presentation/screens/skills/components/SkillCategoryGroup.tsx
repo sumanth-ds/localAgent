@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import type { SkillSubGroup } from '../types';
 

@@ -4,6 +4,7 @@ import type { ModelHashProgress } from '../../../modules/expo-voice-service/src'
 import { AvailableModels, type ModelInfo } from '../../constants/ModelCatalog';
 import { logModelDownload, logAppActivity } from '../privacy/InternalNetworkActivityLogger';
 import { sendDownloadCompleteNotification } from '../../utils/DownloadNotificationService';
+import { Logger } from '../diagnostics/Logger';
 import { downloadManager } from '../downloads/DownloadManager';
 import type { DownloadJob } from '../downloads/types';
 import {
@@ -392,7 +393,11 @@ export class ModelDownloader {
             `Partial model download for ${model.name}`,
             current?.bytesDownloaded ?? 0
           );
-        } catch (e) {}
+        } catch (e) {
+          Logger.debug('ModelDownloader', 'logAppActivity error', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
       this.publish({
         modelId,
@@ -489,13 +494,21 @@ export class ModelDownloader {
 
       try {
         logModelDownload(model.name, verified.fileSizeBytes);
-      } catch (e) {}
+      } catch (e) {
+        Logger.debug('ModelDownloader', 'logModelDownload error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       try {
         void sendDownloadCompleteNotification(
           'Model Ready',
           model.name + ' has finished downloading and is ready for offline inference.'
         );
-      } catch (e) {}
+      } catch (e) {
+        Logger.debug('ModelDownloader', 'sendDownloadCompleteNotification error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
 
       downloadManager.updateJob(job.id, {
         status: 'completed',

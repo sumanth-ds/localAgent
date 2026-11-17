@@ -3,12 +3,9 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  TextInput,
   BackHandler,
-  Platform,
 } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { AppIcon } from '../../components/AppIcon';
 import { SettingsHeader } from '../settings/SettingsHeader';
 import { SettingsScrollView } from '../settings/SettingsScrollView';

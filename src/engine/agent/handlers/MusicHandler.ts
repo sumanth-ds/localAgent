@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
+import { Logger } from '../../diagnostics/Logger';
 
 export class MusicHandler extends BaseAppHandler {
   readonly app: AppTarget = 'music';
@@ -35,7 +36,11 @@ export class MusicHandler extends BaseAppHandler {
               openedUrl: ytFallback,
             };
           }
-        } catch {}
+        } catch (e) {
+          Logger.warn('MusicHandler', 'YouTube fallback failed, falling back to YouTube Music web', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
 
         await Linking.openURL(ytmUrl);
         return {

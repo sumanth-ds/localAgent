@@ -3,6 +3,7 @@ import { getBackendDevicesInfo, type NativeBackendDeviceInfo } from 'llama.rn';
 import { DeviceCapabilityService } from './DeviceCapabilityService';
 import { detectCpuVectorExtensions } from './CpuFeatureDetector';
 import { BackendDownloadManager } from './BackendDownloadManager';
+import { Logger } from '../diagnostics/Logger';
 
 export type HardwareAccelerationType = 'GPU' | 'NPU' | 'CPU' | 'FALLBACK';
 
@@ -17,7 +18,7 @@ const KNOWN_GPU_PATTERNS = [
   'intel iris',
 ];
 
-const KNOWN_NPU_PATTERNS = [
+const _KNOWN_NPU_PATTERNS = [
   'hexagon',   // Qualcomm Hexagon NPU
   'htp',       // Qualcomm Hexagon Tensor Processor
   'npu',       // Generic NPU
@@ -124,8 +125,10 @@ export class HardwareAccelerationDetector {
       if (isNpuInstalled) {
         hasNpuDevice = true;
       }
-    } catch {
-      // Backend check error
+    } catch (e) {
+      Logger.debug('HardwareAccelerationDetector', 'Backend installed check failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
 
     // Physical core configuration

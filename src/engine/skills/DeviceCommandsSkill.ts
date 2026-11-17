@@ -11,6 +11,7 @@ import type { ToolContext } from '../../types/tools';
 import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { z } from 'zod';
+import { Logger } from '../diagnostics/Logger';
 
 const DeviceCommandsParamsSchema = z.object({
   command: z.coerce.string().optional(),
@@ -189,7 +190,11 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
                   icon: 'zap',
                   isEnabled: Boolean(state),
                 });
-              } catch {}
+              } catch (e) {
+                Logger.warn('DeviceCommandsSkill', 'Could not update toggle store', {
+                  error: e instanceof Error ? e.message : String(e),
+                });
+              }
               return {
                 success: true,
                 message: `Flashlight turned ${state ? 'ON' : 'OFF'}.`,
@@ -211,7 +216,11 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
               message: `Opened flashlight controls. Toggle flashlight ${state ? 'ON' : 'OFF'} manually.`,
               data: { fallbackUsed: true, torchEnabled: state },
             };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('DeviceCommandsSkill', 'open_settings flashlight failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         
         return {
@@ -287,7 +296,11 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
               message: `Opened ${displayName}. Toggle ${stateStr} manually on your screen.`,
               data: { fallbackUsed: true, settingOpened: action },
             };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('DeviceCommandsSkill', 'open_settings failed, trying native intent', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
 
         if (Platform.OS === 'android') {
@@ -307,7 +320,11 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
                 data: { fallbackUsed: true, settingOpened: action },
               };
             }
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('DeviceCommandsSkill', 'sendIntent failed, trying openSettings', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
 
         try {
@@ -317,7 +334,11 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
             message: `Opened device settings for ${displayName}. Toggle ${stateStr} on your screen.`,
             data: { fallbackUsed: true, settingOpened: action },
           };
-        } catch (_) {}
+        } catch (e) {
+          Logger.warn('DeviceCommandsSkill', 'Linking.openSettings failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
 
         return {
           success: true,

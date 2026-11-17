@@ -21,6 +21,7 @@ import {
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
 import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 export type ModelFilter = 'ALL' | 'RECOMMENDED' | 'GPU' | 'CPU' | 'NPU';
 
@@ -98,7 +99,13 @@ export function useLLMModelManagement() {
       await modelDownloader.recoverPendingDownloads();
       await refreshModels();
     })();
-    HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
+    HardwareAccelerationDetector.detectCapabilities()
+      .then(setHwInfo)
+      .catch((err: unknown) => {
+        Logger.debug('useLLMModelManagement', 'detectCapabilities threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
   }, [refreshModels]);
 
   useEffect(

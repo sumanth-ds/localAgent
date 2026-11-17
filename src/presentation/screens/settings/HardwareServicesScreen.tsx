@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { SettingsSection } from './SettingsList';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';

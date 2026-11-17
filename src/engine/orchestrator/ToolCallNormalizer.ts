@@ -1,10 +1,14 @@
 import type { ToolCallPayload } from '../../types/tools';
+import { Logger } from '../diagnostics/Logger';
 
 function asParams(value: unknown): Record<string, unknown> | null {
   if (typeof value === 'string') {
     try {
       value = JSON.parse(value);
-    } catch {
+    } catch (e) {
+      Logger.debug('ToolCallNormalizer', 'asParams JSON.parse failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
@@ -54,7 +58,10 @@ function findJsonObjects(text: string): unknown[] {
       if (depth === 0 && start >= 0) {
         try {
           objects.push(JSON.parse(text.slice(start, index + 1)));
-        } catch {
+        } catch (e) {
+          Logger.debug('ToolCallNormalizer', 'brace-bounded text JSON.parse failed (not JSON)', {
+            error: e instanceof Error ? e.message : String(e),
+          });
           // Other formats in the model output may contain brace-like text.
         }
         start = -1;

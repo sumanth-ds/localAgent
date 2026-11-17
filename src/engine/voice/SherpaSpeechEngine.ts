@@ -1,5 +1,6 @@
 import type { STTCallbacks, STTState } from '../../types/voice';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import { Logger } from '../diagnostics/Logger';
 
 export interface SherpaConfig {
   sampleRate?: number;
@@ -214,7 +215,11 @@ export class SherpaSpeechEngine {
     if (this.sherpaEngine) {
       try {
         await this.sherpaEngine.destroy();
-      } catch {}
+      } catch (e) {
+        Logger.warn('SherpaSpeechEngine', 'Error destroying sherpa engine', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       this.sherpaEngine = null;
       this.isInitialized = false;
     }

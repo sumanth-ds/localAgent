@@ -13,6 +13,7 @@ import {
   type BackendDownloadProgress,
 } from '../../../engine/ai/BackendDownloadManager';
 import { useTheme } from '../../../shared/theme';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import type { PopupAction } from '../../../shared/ui';
 
 export interface PopupModalConfig {
@@ -52,7 +53,11 @@ export function useHardwareBackends() {
     initializeBackends();
     HardwareAccelerationDetector.detectCapabilities()
       .then(setHwInfo)
-      .catch(() => {});
+      .catch((err: unknown) => {
+        Logger.debug('useHardwareBackends', 'detectCapabilities threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
   }, []);
 
   const initializeBackends = async () => {
@@ -258,7 +263,11 @@ export function useHardwareBackends() {
 
   const handlePreferenceChange = (pref: 'AUTO' | 'GPU' | 'NPU' | 'CPU') => {
     setUserPreference(pref);
-    void RuntimeFactory.getRuntime().unload?.().catch(() => {});
+    void RuntimeFactory.getRuntime().unload?.().catch((err: unknown) => {
+      Logger.debug('useHardwareBackends', 'Runtime unload failed on preference change', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   };
 
   const formatBytes = (bytes: number): string => {

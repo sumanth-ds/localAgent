@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { AppIcon, type IconName } from '../../../components/AppIcon';
-import { useTheme, SettingsTypography } from '../../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../../shared/theme';
 import { SettingsStatusBadge } from '../components';
 import { getSemanticToneColors, type SemanticTone } from '../themeHelpers';
 

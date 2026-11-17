@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
 import { DefaultConfig } from '../constants/DefaultConfig';
 import type { AppTarget } from '../types/agentControl';
+import type { ThemeId } from '../types/theme';
 
 export type AppPermissionLevel = 'FULL' | 'CONFIRM' | 'BLOCKED';
 
@@ -18,7 +19,7 @@ export interface AppPermissionsConfig {
   browser: AppPermissionLevel;
 }
 
-export type ThemeId = 'white_blue' | 'navy_silver' | 'teal_silver' | 'dark' | 'light';
+export type { ThemeId };
 
 interface SettingsStore {
   themeId: ThemeId;

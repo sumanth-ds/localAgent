@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { View, StyleSheet, Text, Share } from 'react-native';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { usePrivacyAuditStore, type AuditEvent } from '../../../state/usePrivacyAuditStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AppIcon } from '../../components/AppIcon';
 import {
   SettingsPageLayout,
@@ -17,6 +17,7 @@ import {
   type AuditFilterCategory,
 } from './audit/auditEventMeta';
 import { AuditEventModal } from './audit/AuditEventModal';
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 interface AuditLogSettingsScreenProps {
   onBack: () => void;
@@ -41,7 +42,10 @@ export const AuditLogSettingsScreen: React.FC<AuditLogSettingsScreenProps> = ({ 
         message: buildAuditSummaryReport(auditEvents, totalBytesEgress),
         title: 'Offline Assistant Privacy Log',
       });
-    } catch {
+    } catch (e) {
+      Logger.debug('AuditLogSettingsScreen', 'Share.share audit report threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Ignored
     }
   };

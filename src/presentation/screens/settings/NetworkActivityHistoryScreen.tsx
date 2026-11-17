@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, Text } from 'react-native';
 import { usePrivacyAuditStore, type AppNetworkActivityRecord } from '../../../state/usePrivacyAuditStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsEmptyState, SettingsPageLayout } from './components';

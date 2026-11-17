@@ -11,7 +11,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
 import { VoiceActivationButton } from '../components/VoiceActivationButton';

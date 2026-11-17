@@ -4,7 +4,7 @@ import { SettingsScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 
 interface ModelHealthScreenProps { onBack: () => void; }
 

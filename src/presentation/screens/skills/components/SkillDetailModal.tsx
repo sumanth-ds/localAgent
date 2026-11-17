@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import type { AgentSkill, SkillActionResult } from '../../../../types/skills';
 import { getSkillIcon } from '../types';

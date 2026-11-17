@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useSettingsStore, type ThemeId } from '../../../state/useSettingsStore';
-import { useTheme, getTheme, SettingsTypography } from '../../../constants/DesignTokens';
+import { useTheme, getTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsSection } from './SettingsList';
 import { AppIcon } from '../../components/AppIcon';
 import { SettingsPageLayout, SettingsStatusBadge } from './components';

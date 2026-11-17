@@ -34,12 +34,60 @@ class VoiceForegroundService : Service() {
 
         private const val TAG = "LocalAgentVoice"
 
-        fun isWakeDetectionRunning(): Boolean = false
+        @Volatile private var wakeEngine: AlwaysOnVoiceEngine? = null
+        @Volatile private var wakeThread: Thread? = null
 
-        fun getHealthState(): String = AudioHealthState.MIC_OK.name
+        fun isWakeDetectionRunning(): Boolean = wakeEngine?.isActive() ?: false
 
+        fun getHealthState(): String = wakeEngine?.getHealthState()?.name ?: AudioHealthState.MIC_OK.name
+
+        @Synchronized
         fun startWakeDetection(context: Context) {
-            // Wake word detection permanently disabled
+            if (wakeThread != null && wakeThread?.isAlive == true) {
+                return
+            }
+            if (wakeEngine == null) {
+                wakeEngine = AlwaysOnVoiceEngine(
+                    context = context.applicationContext,
+                    assets = context.assets,
+                    onWakeDetected = { telemetry ->
+                        android.util.Log.i(TAG, "Wake word detected: ${telemetry.keyword}")
+                        ExpoVoiceServiceModule.dispatchAssistantInvocation()
+                    },
+                    onError = { error ->
+                        android.util.Log.e(TAG, "AlwaysOnVoiceEngine error: $error")
+                    }
+                )
+            }
+            val started = wakeEngine?.start() ?: false
+            if (started) {
+                wakeThread = Thread({
+                    android.util.Log.i(TAG, "Always-on wake detection loop started")
+                    try {
+                        while (!Thread.currentThread().isInterrupted && wakeEngine?.isActive() == true) {
+                            val keepRunning = wakeEngine?.processCycle() ?: false
+                            if (!keepRunning) {
+                                break
+                            }
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e(TAG, "Wake detection loop interrupted/failed: ${e.message}", e)
+                    } finally {
+                        android.util.Log.i(TAG, "Always-on wake detection loop exited")
+                    }
+                }, "AlwaysOnVoiceDetector").apply {
+                    priority = Thread.NORM_PRIORITY + 1
+                    start()
+                }
+            }
+        }
+
+        @Synchronized
+        fun stopWakeDetection() {
+            wakeThread?.interrupt()
+            wakeThread = null
+            wakeEngine?.stop()
+            wakeEngine = null
         }
     }
 
@@ -52,6 +100,7 @@ class VoiceForegroundService : Service() {
         android.util.Log.i(TAG, "VoiceForegroundService command: ${intent?.action ?: "restart"}")
         
         if (intent == null || intent.action == ACTION_STOP || intent.getStringExtra(EXTRA_ACTION) == ACTION_STOP) {
+            stopWakeDetection()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
             return START_NOT_STICKY
@@ -65,7 +114,13 @@ class VoiceForegroundService : Service() {
             return START_REDELIVER_INTENT
         }
 
-        // For any other unexpected intent or wake request, cleanly shutdown
+        if (intent.action == ACTION_START_WAKE) {
+            startWakeDetection(this)
+            startForegroundCompat(buildNotification())
+            return START_STICKY
+        }
+
+        // For any other unexpected intent, cleanly shutdown
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
         return START_NOT_STICKY
@@ -108,6 +163,7 @@ class VoiceForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        stopWakeDetection()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

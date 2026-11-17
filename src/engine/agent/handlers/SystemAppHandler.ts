@@ -2,6 +2,7 @@ import { Linking, Platform } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
 import ExpoAgentTools from '../../../../modules/expo-agent-tools/src';
+import { Logger } from '../../diagnostics/Logger';
 
 export class SystemAppHandler extends BaseAppHandler {
   readonly app: AppTarget = 'system';
@@ -14,7 +15,11 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting }));
             return { success: true, message: `Opened device settings (${setting}).`, data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools open_settings failed, falling back to Linking', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         try {
           await Linking.openSettings();
@@ -72,7 +77,11 @@ export class SystemAppHandler extends BaseAppHandler {
             icon: 'zap',
             isEnabled: Boolean(state),
           });
-        } catch {}
+        } catch (e) {
+          Logger.warn('SystemAppHandler', 'Failed to update device toggle state', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
         if (ExpoAgentTools) {
           try {
             const res = await ExpoAgentTools.executeTool('toggle_torch', JSON.stringify({ enabled: state }));
@@ -89,13 +98,21 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'wifi' }));
             return { success: true, message: 'Opened Wi-Fi controls. Toggle Wi-Fi on your screen.', data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools open_settings wifi failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         if (Platform.OS === 'android') {
           try {
             await Linking.sendIntent('android.settings.WIFI_SETTINGS');
             return { success: true, message: 'Opened Wi-Fi settings. You can switch Wi-Fi directly on your screen.' };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'Linking sendIntent WIFI_SETTINGS failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         await Linking.openSettings();
         return { success: true, message: 'Opened settings to toggle Wi-Fi.' };
@@ -106,13 +123,21 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'hotspot' }));
             return { success: true, message: 'Opened Hotspot & Tethering settings.', data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools hotspot failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         if (Platform.OS === 'android') {
           try {
             await Linking.sendIntent('android.settings.WIRELESS_SETTINGS');
             return { success: true, message: 'Opened wireless settings for Hotspot & Tethering.' };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'Linking sendIntent WIRELESS_SETTINGS failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         await Linking.openSettings();
         return { success: true, message: 'Opened settings for Hotspot.' };
@@ -123,13 +148,21 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'mobile_data' }));
             return { success: true, message: 'Opened Cellular & Mobile Data controls.', data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools mobile_data failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         if (Platform.OS === 'android') {
           try {
             await Linking.sendIntent('android.settings.DATA_ROAMING_SETTINGS');
             return { success: true, message: 'Opened mobile network controls.' };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'Linking sendIntent DATA_ROAMING_SETTINGS failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         await Linking.openSettings();
         return { success: true, message: 'Opened mobile data settings.' };
@@ -140,13 +173,21 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeTool('open_settings', JSON.stringify({ setting: 'bluetooth' }));
             return { success: true, message: 'Opened Bluetooth settings.', data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools bluetooth failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         if (Platform.OS === 'android') {
           try {
             await Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS');
             return { success: true, message: 'Opened Bluetooth settings.' };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'Linking sendIntent BLUETOOTH_SETTINGS failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         await Linking.openSettings();
         return { success: true, message: 'Opened device settings for Bluetooth.' };
@@ -158,7 +199,11 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeDeviceAction('UI_SCROLL', direction, JSON.stringify({ direction }));
             return { success: true, message: `Scrolled ${direction}.`, data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools scroll action failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         return { success: true, message: `Scrolled ${direction}.` };
       }
@@ -168,7 +213,11 @@ export class SystemAppHandler extends BaseAppHandler {
           try {
             const res = await ExpoAgentTools.executeDeviceAction('BACK');
             return { success: true, message: 'Navigated back.', data: res };
-          } catch (_) {}
+          } catch (e) {
+            Logger.debug('SystemAppHandler', 'ExpoAgentTools back action failed', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         }
         return { success: true, message: 'Navigated back.' };
       }

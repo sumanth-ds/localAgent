@@ -4,6 +4,7 @@ import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { z } from 'zod';
 import { parseCalendarTime } from './CalendarTime';
 import { Linking } from 'react-native';
+import { Logger } from '../diagnostics/Logger';
 
 const CalendarParamsSchema = z.object({
   title: z.coerce.string().optional(),
@@ -59,7 +60,10 @@ export class CalendarSkill extends BaseSkill<z.infer<typeof CalendarParamsSchema
         // Fallback: Attempt opening device calendar app via intent / URL scheme
         try {
           await Linking.openURL(`content://com.android.calendar/time/${beginTime}`);
-        } catch {
+        } catch (e) {
+          Logger.debug('CalendarSkill', 'Linking.openURL calendar intent failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
           // Fallback handled gracefully
         }
 

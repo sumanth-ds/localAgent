@@ -1,8 +1,7 @@
 import React from 'react';
 import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform } from 'react-native';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { useTheme, SettingsTypography } from '../../../constants/DesignTokens';
-import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
@@ -31,7 +30,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
         }
       } catch {
         if (isMounted) {
-          setIsDefaultAssistant(ExpoVoiceService?.isDefaultVoiceAssistant?.() || false);
+          setIsDefaultAssistant(false);
         }
       }
     };
@@ -51,17 +50,14 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   const chooseSystemAssistant = async () => {
     const roleBridge = AssistantRoleBridge.getInstance();
     if (isDefaultAssistant) {
-      const opened = await roleBridge.openAssistantSettings();
-      if (!opened) {
-        ExpoVoiceService?.openVoiceAssistantSettings?.();
-      }
+      await roleBridge.openAssistantSettings();
       return;
     }
 
     const requested = await roleBridge.requestAssistantRole();
     if (!requested) {
       const opened = await roleBridge.openAssistantSettings();
-      if (!opened && !ExpoVoiceService?.openVoiceAssistantSettings?.()) {
+      if (!opened) {
         Alert.alert(
           'Assistant settings unavailable',
           'This Android version does not expose voice assistant selection.'

@@ -37,12 +37,12 @@ export class CpuBackend implements IInferenceBackend {
     this.hasQmx = supported;
   }
 
-  async initialize(config?: BackendConfig): Promise<boolean> {
+  async initialize(_config?: BackendConfig): Promise<boolean> {
     console.log(`[CpuBackend] Initializing CPU backend with ARM NEON${this.hasQmx ? ' + Qualcomm QMX acceleration' : ''}...`);
     return true;
   }
 
-  async loadModel(modelPath: string, config?: BackendConfig): Promise<boolean> {
+  async loadModel(modelPath: string, _config?: BackendConfig): Promise<boolean> {
     this.modelPath = modelPath;
     this.ready = true;
     console.log(`[CpuBackend] Loaded model onto CPU engine.`);

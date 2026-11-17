@@ -5,6 +5,7 @@ import { useNotesStore } from '../../state/useNotesStore';
 import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { z } from 'zod';
 import { ContentRefinementEngine } from '../content/ContentRefinementEngine';
+import { Logger } from '../diagnostics/Logger';
 
 const MeetingNotesParamsSchema = z.object({
   transcript: z.coerce.string().optional(),
@@ -59,7 +60,10 @@ export class MeetingNotesSkill extends BaseSkill<z.infer<typeof MeetingNotesPara
       if (result.status === 'transformed' && result.transformation?.transformed) {
         formattedOutput = result.transformation.transformed;
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('MeetingNotesSkill', 'LLM refinement threw; falling back to deterministic local structuring', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Fall through to deterministic local structuring
     }
 

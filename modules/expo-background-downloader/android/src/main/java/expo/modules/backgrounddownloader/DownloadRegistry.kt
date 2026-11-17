@@ -49,6 +49,8 @@ internal object DownloadRegistry {
     title: String,
     description: String,
     expectedBytes: Long,
+    useWorkManager: Boolean = false,
+    requiresUnmetered: Boolean = false,
   ): String {
     ensureLoaded(context)
 
@@ -66,6 +68,9 @@ internal object DownloadRegistry {
       previous.status = DownloadStatus.CANCELLED
       connections[id]?.disconnect()
       workers[id]?.interrupt()
+      if (previous.isWorkManager) {
+        ModelDownloadWorker.cancel(context, id)
+      }
     }
 
     val job = DownloadJob(
@@ -77,13 +82,18 @@ internal object DownloadRegistry {
       title = title,
       description = description,
       expectedBytes = max(0L, expectedBytes),
-      // The worker starts immediately; keep the state consistent even if the
-      // foreground-service start is slightly delayed.
-      status = DownloadStatus.DOWNLOADING,
+      status = if (useWorkManager) DownloadStatus.QUEUED else DownloadStatus.DOWNLOADING,
+      isWorkManager = useWorkManager,
+      requiresUnmetered = requiresUnmetered,
     )
     jobs[id] = job
     DownloadStore.save(context, jobs.values)
-    startLocked(context, job)
+
+    if (useWorkManager) {
+      ModelDownloadWorker.enqueue(context, id, requiresUnmetered)
+    } else {
+      startLocked(context, job)
+    }
     return id
   }
 
@@ -117,6 +127,10 @@ internal object DownloadRegistry {
     job.speedBytesPerSecond = 0
     job.updatedAt = System.currentTimeMillis()
     connections[id]?.disconnect()
+    workers[id]?.interrupt()
+    if (job.isWorkManager) {
+      ModelDownloadWorker.cancel(context, id)
+    }
     DownloadStore.save(context, jobs.values)
     return true
   }
@@ -128,7 +142,16 @@ internal object DownloadRegistry {
     if (job.status == DownloadStatus.COMPLETED || job.status == DownloadStatus.CANCELLED) {
       return false
     }
-    start(context, id)
+    if (job.isWorkManager) {
+      job.status = DownloadStatus.QUEUED
+      job.error = null
+      job.speedBytesPerSecond = 0
+      job.updatedAt = System.currentTimeMillis()
+      DownloadStore.save(context, jobs.values)
+      ModelDownloadWorker.enqueue(context, job.id, job.requiresUnmetered)
+    } else {
+      start(context, id)
+    }
     return true
   }
 
@@ -143,6 +166,9 @@ internal object DownloadRegistry {
     job.updatedAt = System.currentTimeMillis()
     connections[id]?.disconnect()
     workers[id]?.interrupt()
+    if (job.isWorkManager) {
+      ModelDownloadWorker.cancel(context, id)
+    }
     File(job.partialPath).delete()
     DownloadStore.save(context, jobs.values)
     return true
@@ -155,6 +181,9 @@ internal object DownloadRegistry {
     job.status = DownloadStatus.CANCELLED
     connections[id]?.disconnect()
     workers[id]?.interrupt()
+    if (job.isWorkManager) {
+      ModelDownloadWorker.cancel(context, id)
+    }
     File(job.partialPath).delete()
     File(job.destinationPath).delete()
     jobs.remove(id)
@@ -172,6 +201,10 @@ internal object DownloadRegistry {
         job.speedBytesPerSecond = 0
         job.updatedAt = System.currentTimeMillis()
         connections[job.id]?.disconnect()
+        workers[job.id]?.interrupt()
+        if (job.isWorkManager) {
+          ModelDownloadWorker.cancel(context, job.id)
+        }
       }
     DownloadStore.save(context, jobs.values)
   }
@@ -181,7 +214,7 @@ internal object DownloadRegistry {
     ensureLoaded(context)
     jobs.values
       .filter { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.QUEUED }
-      .forEach { job -> start(context, job.id) }
+      .forEach { job -> resume(context, job.id) }
   }
 
   @Synchronized
@@ -197,7 +230,20 @@ internal object DownloadRegistry {
     ensureLoaded(context)
     jobs.values
       .filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
-      .forEach { job -> start(context, job.id) }
+      .forEach { job ->
+        if (job.isWorkManager) {
+          ModelDownloadWorker.enqueue(context, job.id, job.requiresUnmetered)
+        } else {
+          start(context, job.id)
+        }
+      }
+  }
+
+  @Synchronized
+  fun enqueueWorkManager(context: Context, id: String, requiresUnmetered: Boolean = false) {
+    ensureLoaded(context)
+    val job = jobs[id] ?: return
+    ModelDownloadWorker.enqueue(context, job.id, requiresUnmetered)
   }
 
   private fun startLocked(context: Context, job: DownloadJob) {
@@ -210,7 +256,11 @@ internal object DownloadRegistry {
     thread.start()
   }
 
-  private fun runWorker(context: Context, job: DownloadJob) {
+  internal fun runWorker(
+    context: Context,
+    job: DownloadJob,
+    isCancelled: (() -> Boolean)? = null
+  ) {
     var connection: HttpURLConnection? = null
 
     try {
@@ -274,7 +324,7 @@ internal object DownloadRegistry {
       FileOutputStream(part, existingBytes > 0L).use { output ->
         activeConnection.inputStream.use { input ->
           val buffer = ByteArray(64 * 1024)
-          while (job.status == DownloadStatus.DOWNLOADING) {
+          while (job.status == DownloadStatus.DOWNLOADING && !(isCancelled?.invoke() ?: false)) {
             val read = input.read(buffer)
             if (read < 0) break
 
@@ -303,6 +353,13 @@ internal object DownloadRegistry {
         }
       }
 
+      if (isCancelled?.invoke() == true) {
+        job.status = DownloadStatus.QUEUED
+        job.speedBytesPerSecond = 0L
+        job.updatedAt = System.currentTimeMillis()
+        return
+      }
+
       if (job.status != DownloadStatus.DOWNLOADING) return
       if (hasKnownLength && writtenBytes < job.totalBytes) {
         throw IOException("The connection closed before the file finished downloading.")
@@ -323,6 +380,12 @@ internal object DownloadRegistry {
       job.localUri = Uri.fromFile(destination).toString()
       job.updatedAt = System.currentTimeMillis()
     } catch (error: Exception) {
+      if (isCancelled?.invoke() == true) {
+        job.status = DownloadStatus.QUEUED
+        job.speedBytesPerSecond = 0L
+        job.updatedAt = System.currentTimeMillis()
+        return
+      }
       if (job.status == DownloadStatus.DOWNLOADING) {
         job.status = DownloadStatus.FAILED
         job.speedBytesPerSecond = 0L
@@ -341,7 +404,7 @@ internal object DownloadRegistry {
       }
 
       val current = synchronized(this) { jobs[job.id] }
-      if (current != null && current.status == DownloadStatus.DOWNLOADING) {
+      if (current != null && current.status == DownloadStatus.DOWNLOADING && !current.isWorkManager) {
         // A resume raced with this worker's teardown, or this job was replaced
         // by a retry. Start again instead of leaving DOWNLOADING with no thread.
         start(context, job.id)

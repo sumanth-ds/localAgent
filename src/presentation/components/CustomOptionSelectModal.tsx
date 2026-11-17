@@ -13,7 +13,7 @@ import {
   View,
   ScrollView,
 } from 'react-native';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 
 export interface SelectOptionItem {

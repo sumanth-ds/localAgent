@@ -44,7 +44,7 @@ export class GpuBackend implements IInferenceBackend {
     this.available = available;
   }
 
-  async initialize(config?: BackendConfig): Promise<boolean> {
+  async initialize(_config?: BackendConfig): Promise<boolean> {
     if (!this.available) {
       console.warn(`[GpuBackend] GPU driver (${this.gpuApi}) not available on device.`);
       return false;
@@ -61,7 +61,7 @@ export class GpuBackend implements IInferenceBackend {
             return true;
           }
         }
-      } catch (err: any) {
+      } catch (_err: unknown) {
         console.warn('[GpuBackend] Native Vulkan compute context probe skipped in non-native environment');
       }
     }
@@ -70,7 +70,7 @@ export class GpuBackend implements IInferenceBackend {
     return true;
   }
 
-  async loadModel(modelPath: string, config?: BackendConfig): Promise<boolean> {
+  async loadModel(modelPath: string, _config?: BackendConfig): Promise<boolean> {
     if (!this.available) return false;
     this.modelPath = modelPath;
     this.ready = true;

@@ -7,9 +7,10 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { CalculatorSkill } from '../../../../engine/skills/CalculatorSkill';
+import { Logger } from '../../../../engine/diagnostics/Logger';
 
 interface CalculatorSkillViewProps {
   onBack: () => void;
@@ -99,7 +100,10 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
         const val = String(res.data.result ?? res.data);
         setCurrentResult(val);
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('CalculatorSkillView', 'Intermediate calculation preview threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Don't show error during intermediate typing
     }
   };
@@ -153,7 +157,10 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
           ]);
           setExpression(finalResult);
         }
-      } catch {
+      } catch (e) {
+        Logger.debug('CalculatorSkillView', 'Equals evaluation threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
         setCurrentResult('Error');
       }
       return;

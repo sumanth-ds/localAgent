@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import type { ConversationStatus } from '../../../types/voice';
 import { ListeningIndicator } from './ListeningIndicator';
 

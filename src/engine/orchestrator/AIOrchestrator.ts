@@ -22,7 +22,9 @@ import { cleanChatResponse } from '../ai/ChatResponse';
 import { classifyConfirmationReply, shouldRequireActionConfirmation } from '../security/ConfirmationPolicy';
 import { useAgentActionStore } from '../../state/useAgentActionStore';
 import { useVoiceSessionStore } from '../../state/useVoiceSessionStore';
+import { TurnCoordinator, type TurnSource } from './TurnCoordinator';
 import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
+import { Logger } from '../diagnostics/Logger';
 import { usePrivacyAuditStore } from '../../state/usePrivacyAuditStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
@@ -71,11 +73,19 @@ export interface ProcessUtteranceOptions {
 }
 
 export class AIOrchestrator {
+  private static instance: AIOrchestrator | null = null;
   private toolRegistry = ToolRegistry.getInstance();
   private runtime = RuntimeFactory.getRuntime();
   private tts = new LocalTTSEngine();
   private turnVersion = 0;
   private activeTurnController: AbortController | null = null;
+
+  static getInstance(): AIOrchestrator {
+    if (!this.instance) {
+      this.instance = new AIOrchestrator();
+    }
+    return this.instance;
+  }
 
   constructor() {
     this.toolRegistry.registerTool(AlarmTool);
@@ -98,7 +108,8 @@ export class AIOrchestrator {
 
   async interruptForBargeIn(): Promise<void> {
     this.turnVersion += 1;
-    this.activeTurnController?.abort();
+    TurnCoordinator.getInstance().cancelCurrentTurn('User barge-in');
+    this.activeTurnController?.abort('User barge-in');
     this.tts.cancelStreamingSpeech();
     await Promise.all([this.tts.stop(), this.runtime.cancel()]);
   }
@@ -127,20 +138,27 @@ export class AIOrchestrator {
     options: ProcessUtteranceOptions = {}
   ): Promise<string> {
     const startedAt = Date.now();
-    this.activeTurnController?.abort();
-    const controller = new AbortController();
-    this.activeTurnController = controller;
+    const source: TurnSource = isVoiceInput ? 'voice' : 'chat';
+    const turnHandle = TurnCoordinator.getInstance().beginTurn(source);
+    this.activeTurnController = TurnCoordinator.getInstance().getActiveController();
+    this.turnVersion = turnHandle.turnId;
+
     try {
       return await this.processUtteranceInternal(
         userInput,
         isConfirmedByUser,
         isVoiceInput,
         onResponseToken,
-        controller.signal,
-        options.manageVoiceSessionState !== false
+        turnHandle.signal,
+        // In voice mode, VoiceSessionController is the single owner of the session store.
+        // Letting the orchestrator mutate voice session state causes transcript flicker and race conditions (AUDIT-CONC-003).
+        options.manageVoiceSessionState === true
       );
     } finally {
-      if (this.activeTurnController === controller) this.activeTurnController = null;
+      TurnCoordinator.getInstance().endTurn(turnHandle.turnId);
+      if (this.activeTurnController === TurnCoordinator.getInstance().getActiveController()) {
+        this.activeTurnController = null;
+      }
       useInferenceTelemetryStore.getState().recordAgentTurnDuration(Date.now() - startedAt);
     }
   }
@@ -268,7 +286,10 @@ export class AIOrchestrator {
           }
           message = memoryCommand.scope === 'all' ? 'All saved memories were deleted from this device.' : `Memories for this ${memoryCommand.scope} were deleted.`;
           audit.logEvent('TOOL_EXEC', `Cleared ${memoryCommand.scope} memory by explicit user request`);
-        } catch {
+        } catch (e) {
+          Logger.warn('AIOrchestrator', 'Failed to clear memory by user request', {
+            error: e instanceof Error ? e.message : String(e),
+          });
           message = 'I could not securely finish deleting the memory. The vault shows an error in Memory settings.';
         }
       } else {
@@ -282,7 +303,10 @@ export class AIOrchestrator {
           try {
             await memory.deleteMemories([candidates[0].id]);
             message = 'Forgot that memory.';
-          } catch {
+          } catch (e) {
+            Logger.warn('AIOrchestrator', 'Failed to delete single memory record', {
+              error: e instanceof Error ? e.message : String(e),
+            });
             message = 'I could not securely finish deleting that memory. The vault shows an error in Memory settings.';
           }
         } else if (candidates.length > 1) message = 'I found more than one matching memory. Please tell me which fact to forget.';
@@ -739,7 +763,11 @@ export class AIOrchestrator {
           const timer = setTimeout(() => {
             reject(new Error(`Tool execution timed out after 5000ms: ${toolCall.tool}`));
           }, 5000);
-          toolExecutionPromise.finally(() => clearTimeout(timer)).catch(() => {});
+          toolExecutionPromise.finally(() => clearTimeout(timer)).catch((err: unknown) => {
+            Logger.debug('AIOrchestrator', 'toolExecutionPromise catch on timeout race', {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
         });
         const result = await Promise.race([toolExecutionPromise, timeoutPromise]);
         if (signal.aborted) return '';
@@ -820,7 +848,11 @@ export class AIOrchestrator {
               icon: 'zap',
               isEnabled: Boolean(isEnabled),
             });
-          } catch {}
+          } catch (e) {
+            Logger.warn('AIOrchestrator', 'Failed to update device toggle store for torch', {
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
         } else if (toolCall.tool === 'create_note') {
           confirmationMsg = result?.message || `Saved note "${toolCall.params.title}": ${toolCall.params.content}`;
         } else if (toolCall.tool === 'create_calendar_event') {
@@ -847,7 +879,10 @@ export class AIOrchestrator {
             if (reasoningResponse && reasoningResponse.trim().length > 0) {
               confirmationMsg = cleanChatResponse(reasoningResponse.trim());
             }
-          } catch {
+          } catch (e) {
+            Logger.debug('AIOrchestrator', 'Confirmation message refinement failed; using deterministic fallback', {
+              error: e instanceof Error ? e.message : String(e),
+            });
             // Retain clean deterministic confirmationMsg on failure
           }
         }

@@ -1,6 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { View, StyleSheet, type ViewStyle } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { SettingsHeader } from '../SettingsHeader';
 import { SettingsScrollView } from '../SettingsScrollView';
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { isExpoGo } from '../../engine/ai/RuntimeFactory';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme } from '../../shared/theme';
 
 export const SimulationModeBanner: React.FC = () => {
   const theme = useTheme();

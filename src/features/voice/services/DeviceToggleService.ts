@@ -1,0 +1,108 @@
+/**
+ * @file DeviceToggleService.ts
+ * Application-layer coordinator for hardware and quick settings device toggles.
+ * Decouples presentation components from native agent tool bridges and OS system settings intents.
+ */
+
+import { Platform, Linking } from 'react-native';
+import { Logger } from '../../../engine/diagnostics/Logger';
+
+const isNodeTestEnv =
+  typeof process !== 'undefined' &&
+  Boolean(process.versions?.node) &&
+  !process.env.REACT_NATIVE_RUN;
+
+function resolveAgentTools(): any {
+  if (isNodeTestEnv) return null;
+  try {
+    const mod = require('../../../../modules/expo-agent-tools/src');
+    return mod.default || mod;
+  } catch (e) {
+    Logger.debug('DeviceToggleService', 'expo-agent-tools not available in environment', {
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return null;
+  }
+}
+
+export interface IDeviceToolsContract {
+  executeTool: (toolName: string, jsonParams: string) => Promise<any>;
+}
+
+export class DeviceToggleService {
+  private static instance: DeviceToggleService | null = null;
+  private toolsOverride: IDeviceToolsContract | null = null;
+
+  public constructor(toolsOverride?: IDeviceToolsContract) {
+    this.toolsOverride = toolsOverride || null;
+  }
+
+  public static getInstance(): DeviceToggleService {
+    if (!DeviceToggleService.instance) {
+      DeviceToggleService.instance = new DeviceToggleService();
+    }
+    return DeviceToggleService.instance;
+  }
+
+  public static resetInstanceForTesting(instance?: DeviceToggleService | null): void {
+    DeviceToggleService.instance = instance || null;
+  }
+
+  private getTools(): any {
+    if (this.toolsOverride) return this.toolsOverride;
+    return resolveAgentTools();
+  }
+
+  public async executeToggle(toggleId: string, enabled: boolean): Promise<boolean> {
+    const tools = this.getTools();
+    const id = toggleId.toLowerCase();
+
+    if (id === 'torch' || id === 'flashlight') {
+      if (tools?.executeTool) {
+        await tools.executeTool('toggle_torch', JSON.stringify({ enabled }));
+        return true;
+      }
+      return false;
+    }
+
+    if (id === 'wifi') {
+      if (tools?.executeTool) {
+        try {
+          await tools.executeTool('open_settings', JSON.stringify({ setting: 'wifi' }));
+          return true;
+        } catch (e) {
+          Logger.debug('DeviceToggleService', 'tools.executeTool wifi threw; falling back to OS settings intent', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+          // fallback to OS settings intent
+        }
+      }
+      if (Platform.OS === 'android') {
+        await Linking.sendIntent('android.settings.WIFI_SETTINGS');
+        return true;
+      }
+      return false;
+    }
+
+    if (id === 'bluetooth') {
+      if (tools?.executeTool) {
+        try {
+          await tools.executeTool('open_settings', JSON.stringify({ setting: 'bluetooth' }));
+          return true;
+        } catch (e) {
+          Logger.debug('DeviceToggleService', 'tools.executeTool bluetooth threw; falling back to OS settings intent', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+          // fallback to OS settings intent
+        }
+      }
+      if (Platform.OS === 'android') {
+        await Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS');
+        return true;
+      }
+      return false;
+    }
+
+    return false;
+  }
+}

@@ -32,8 +32,26 @@ class ExpoBackgroundDownloaderModule : Module() {
         title,
         description,
         expectedBytes.toLong(),
+        useWorkManager = false,
       )
       startService(DownloadService.ACTION_START, id)
+      id
+    }
+
+    AsyncFunction("enqueueWorkManager") { id: String, url: String, fileName: String, relativeDirectory: String, title: String, description: String, expectedBytes: Double, requiresUnmetered: Boolean ->
+      DownloadRegistry.ensureLoaded(context)
+      DownloadRegistry.enqueue(
+        context,
+        id,
+        url,
+        fileName,
+        relativeDirectory,
+        title,
+        description,
+        expectedBytes.toLong(),
+        useWorkManager = true,
+        requiresUnmetered = requiresUnmetered,
+      )
       id
     }
 

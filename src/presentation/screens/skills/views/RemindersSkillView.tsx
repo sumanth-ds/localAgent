@@ -8,10 +8,11 @@ import {
   FlatList,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../constants/DesignTokens';
+import { useTheme } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { useRemindersStore } from '../../../../state/useRemindersStore';
 import { scheduleReminderNotification, parseReminderTimestamp } from '../../../../engine/skills/ReminderScheduler';
+import { Logger } from '../../../../engine/diagnostics/Logger';
 
 interface RemindersSkillViewProps {
   onBack: () => void;
@@ -46,7 +47,10 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
     try {
       const notifId = await scheduleReminderNotification(reminderTitle, timestamp, newReminder.id);
       store.setNotificationId(newReminder.id, notifId);
-    } catch {
+    } catch (e) {
+      Logger.debug('RemindersSkillView', 'scheduleReminderNotification failed in simulator/test', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Notification scheduling can fail in simulator/tests without breaking store
     }
 

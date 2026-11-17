@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { SettingsHeader } from './SettingsHeader';
 import { MemoryScreen } from '../MemoryScreen';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 
 interface MemorySettingsScreenProps {
   onBack: () => void;
