@@ -21,6 +21,7 @@ export class ModelLifecycleManager {
   private static instance: ModelLifecycleManager;
   private readonly maxMemoryBudgetMb: number;
   private loadedModels = new Map<string, LoadedModelInfo>();
+  private unloadHooks = new Map<string, () => Promise<void> | void>();
   private currentThermalState: ThermalState = 'NORMAL';
 
   constructor(maxMemoryBudgetMb = 1200) {
@@ -32,6 +33,14 @@ export class ModelLifecycleManager {
       ModelLifecycleManager.instance = new ModelLifecycleManager();
     }
     return ModelLifecycleManager.instance;
+  }
+
+  registerUnloadHook(modelId: string, hook: () => Promise<void> | void): void {
+    this.unloadHooks.set(modelId, hook);
+  }
+
+  unregisterUnloadHook(modelId: string): void {
+    this.unloadHooks.delete(modelId);
   }
 
   getTotalMemoryUsedMb(): number {
@@ -76,15 +85,46 @@ export class ModelLifecycleManager {
   }
 
   unloadModel(modelId: string): boolean {
-    return this.loadedModels.delete(modelId);
+    const hook = this.unloadHooks.get(modelId);
+    this.unloadHooks.delete(modelId);
+    const removed = this.loadedModels.delete(modelId);
+    if (hook) {
+      try {
+        const result = hook();
+        if (result instanceof Promise) {
+          result.catch((e) => {
+            console.warn(`[ModelLifecycleManager] Async error in unload hook for ${modelId}:`, e);
+          });
+        }
+      } catch (e) {
+        console.warn(`[ModelLifecycleManager] Error running unload hook for ${modelId}:`, e);
+      }
+    }
+    return removed;
   }
 
   setThermalState(state: ThermalState): void {
     this.currentThermalState = state;
     if (state === 'CRITICAL') {
       // Under critical thermal conditions, evict large LLM models to preserve device health
-      for (const [id, model] of this.loadedModels.entries()) {
+      for (const [id, model] of Array.from(this.loadedModels.entries())) {
         if (model.type === 'LLM') {
+          this.unloadModel(id);
+        }
+      }
+    }
+  }
+
+  handleMemoryPressure(pressure: 'MODERATE' | 'CRITICAL' | 'high' | string): void {
+    if (pressure === 'CRITICAL' || pressure === 'high') {
+      // Under critical memory pressure, evict all loaded models to avoid OS LMK termination
+      for (const [id] of Array.from(this.loadedModels.entries())) {
+        this.unloadModel(id);
+      }
+    } else if (pressure === 'MODERATE') {
+      // Under moderate memory pressure, evict non-essential models (TTS first)
+      for (const [id, model] of Array.from(this.loadedModels.entries())) {
+        if (model.type === 'TTS') {
           this.unloadModel(id);
         }
       }
@@ -127,6 +167,10 @@ export class ModelLifecycleManager {
   }
 
   clear(): void {
+    for (const id of Array.from(this.loadedModels.keys())) {
+      this.unloadModel(id);
+    }
     this.loadedModels.clear();
+    this.unloadHooks.clear();
   }
 }

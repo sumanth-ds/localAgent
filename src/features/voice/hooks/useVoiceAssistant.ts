@@ -105,7 +105,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
             false,
             false,
             onSentence,
-            { manageVoiceSessionState: false }
+            { turnSource: 'voice', manageVoiceSessionState: false }
           );
           if (signal.aborted) return '';
 

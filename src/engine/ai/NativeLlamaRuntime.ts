@@ -35,8 +35,18 @@ export class NativeLlamaRuntime implements IModelRuntime {
   constructor() {
     DeviceEventEmitter.addListener('onMemoryPressure', async (pressure: string) => {
       if (pressure === 'CRITICAL' || pressure === 'high') {
-        console.warn('[NativeLlamaRuntime] Critical memory pressure received from OS. Unloading active LLM context to prevent OOM.');
+        console.warn('[NativeLlamaRuntime] Critical memory pressure received from OS. Gracefully releasing context to prevent OOM termination.');
+        if (this.isInferenceInProgress()) {
+          try {
+            await this.cancel();
+          } catch (cancelErr) {
+            console.warn('[NativeLlamaRuntime] Could not cancel active inference during memory trim:', cancelErr);
+          }
+        }
+        ModelLifecycleManager.getInstance().handleMemoryPressure(pressure);
         await this.unload();
+      } else if (pressure === 'MODERATE') {
+        ModelLifecycleManager.getInstance().handleMemoryPressure(pressure);
       }
     });
   }
@@ -220,6 +230,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
         this.loadedModelPath = targetPath;
         this.lastInitializationError = null;
         ModelLifecycleManager.getInstance().registerLoadedModel(activeModelId, 'LLM', 1100);
+        ModelLifecycleManager.getInstance().registerUnloadHook(activeModelId, async () => {
+          await this.unload();
+        });
         telemetryStore.setActiveBackend(this.activeBackend, this.activeBackendName);
 
         return true;
@@ -532,8 +545,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
   }
 
   async unload(): Promise<void> {
-    if (this.loadedModelId) {
-      ModelLifecycleManager.getInstance().unloadModel(this.loadedModelId);
+    const modelId = this.loadedModelId;
+    if (modelId) {
+      ModelLifecycleManager.getInstance().unregisterUnloadHook(modelId);
+      ModelLifecycleManager.getInstance().unloadModel(modelId);
     }
     if (this.context) {
       try {

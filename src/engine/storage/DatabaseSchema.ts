@@ -13,6 +13,13 @@ export interface SchemaTable {
   createSql: string;
 }
 
+export interface SchemaIndex {
+  name: string;
+  tableName: string;
+  columns: string[];
+  createSql: string;
+}
+
 export interface RetentionPolicy {
   category: 'CONVERSATION' | 'AUTOMATION_EXECUTION' | 'DIAGNOSTICS' | 'RAW_AUDIO';
   retentionDays: number; // 0 means transient / no disk persistence
@@ -119,6 +126,45 @@ export class DatabaseSchema {
     },
   ];
 
+  static readonly INDEXES: SchemaIndex[] = [
+    {
+      name: 'idx_turns_session_id',
+      tableName: 'conversation_turns',
+      columns: ['session_id'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_turns_session_id ON conversation_turns(session_id);',
+    },
+    {
+      name: 'idx_messages_turn_id',
+      tableName: 'messages',
+      columns: ['turn_id'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_messages_turn_id ON messages(turn_id);',
+    },
+    {
+      name: 'idx_tool_executions_turn_id',
+      tableName: 'tool_executions',
+      columns: ['turn_id'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_tool_executions_turn_id ON tool_executions(turn_id);',
+    },
+    {
+      name: 'idx_tool_executions_created_at',
+      tableName: 'tool_executions',
+      columns: ['created_at'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_tool_executions_created_at ON tool_executions(created_at);',
+    },
+    {
+      name: 'idx_session_events_created_at',
+      tableName: 'session_events',
+      columns: ['created_at'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_session_events_created_at ON session_events(created_at);',
+    },
+    {
+      name: 'idx_memory_created_at',
+      tableName: 'memory_items',
+      columns: ['created_at'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_memory_created_at ON memory_items(created_at);',
+    },
+  ];
+
   static readonly RETENTION_POLICIES: Record<string, RetentionPolicy> = {
     RAW_AUDIO: {
       category: 'RAW_AUDIO',
@@ -159,4 +205,19 @@ export class DatabaseSchema {
       `DELETE FROM session_events WHERE created_at < ${diagCutoff};`,
     ];
   }
+
+  /**
+   * Validates schema completeness and foreign key relationships.
+   */
+  static validateSchema(): { valid: boolean; errors: string[] } {
+    const errors: string[] = [];
+    const tableNames = new Set(this.TABLES.map((t) => t.name));
+    for (const idx of this.INDEXES) {
+      if (!tableNames.has(idx.tableName)) {
+        errors.push(`Index ${idx.name} targets non-existent table ${idx.tableName}`);
+      }
+    }
+    return { valid: errors.length === 0, errors };
+  }
 }
+

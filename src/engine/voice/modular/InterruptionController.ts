@@ -11,6 +11,7 @@
 
 import { AudioPlaybackController } from './AudioPlaybackController';
 import { ResponseController } from './ResponseController';
+import { TurnCoordinator } from '../../orchestrator/TurnCoordinator';
 
 export interface InterruptionEvent {
   interruptedFrom: 'speaking' | 'thinking';
@@ -132,6 +133,7 @@ export class InterruptionController {
     try {
       // 1. Immediately cancel response token & abort in-flight LLM/tool calls
       this.responseController.cancelCurrentResponse(`Barge-in triggered (${reason})`);
+      TurnCoordinator.getInstance().cancelCurrentTurn(`Barge-in triggered (${reason})`);
 
       // 2. Smoothly fade out / stop assistant audio output (100ms rapid fade)
       await this.playbackController.fadeOut(100);

@@ -62,6 +62,10 @@ export class TurnCoordinator {
       return false;
     }
     this.activeTurn.cancelled = true;
+    try {
+      const { TurnCoordinator: CognitiveTurnCoordinator } = require('../orchestrator/TurnCoordinator');
+      CognitiveTurnCoordinator.getInstance().cancelCurrentTurn(reason);
+    } catch {}
     return true;
   }
 

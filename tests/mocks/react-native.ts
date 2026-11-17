@@ -54,10 +54,35 @@ export const TurboModuleRegistry = {
   get: () => null,
 };
 
+type DeviceEventListener = (...args: any[]) => void;
+const deviceEmitterListeners = new Map<string, Set<DeviceEventListener>>();
+
 export const DeviceEventEmitter = {
-  addListener: () => ({ remove() {} }),
-  emit: () => {},
-  removeAllListeners: () => {},
+  addListener: (event: string, callback: DeviceEventListener) => {
+    if (!deviceEmitterListeners.has(event)) {
+      deviceEmitterListeners.set(event, new Set());
+    }
+    deviceEmitterListeners.get(event)!.add(callback);
+    return {
+      remove() {
+        deviceEmitterListeners.get(event)?.delete(callback);
+      },
+    };
+  },
+  emit: (event: string, ...args: any[]) => {
+    deviceEmitterListeners.get(event)?.forEach((cb) => {
+      try {
+        cb(...args);
+      } catch {}
+    });
+  },
+  removeAllListeners: (event?: string) => {
+    if (event) {
+      deviceEmitterListeners.delete(event);
+    } else {
+      deviceEmitterListeners.clear();
+    }
+  },
 };
 
 export const NativeEventEmitter = class {
