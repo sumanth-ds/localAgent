@@ -17,6 +17,7 @@ import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
 import { DeterministicActionParser } from '../agent/DeterministicActionParser';
+import { CompoundActionChainer } from '../agent/CompoundActionChainer';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { cleanChatResponse } from '../ai/ChatResponse';
 import { classifyConfirmationReply, shouldRequireActionConfirmation } from '../security/ConfirmationPolicy';
@@ -79,6 +80,7 @@ export interface ProcessUtteranceOptions {
 
 export class AIOrchestrator {
   private static instance: AIOrchestrator | null = null;
+  private static toolsRegistered = false;
   private toolRegistry = ToolRegistry.getInstance();
   private runtime = RuntimeFactory.getRuntime();
   private tts = new LocalTTSEngine();
@@ -93,17 +95,20 @@ export class AIOrchestrator {
   }
 
   constructor() {
-    this.toolRegistry.registerTool(AlarmTool);
-    this.toolRegistry.registerTool(DeviceStatusTool);
-    this.toolRegistry.registerTool(TorchTool);
-    this.toolRegistry.registerTool(NotesTool);
-    this.toolRegistry.registerTool(CalendarTool);
-    this.toolRegistry.registerTool(DeleteEventTool);
-    const registryIssues = this.toolRegistry.validate();
-    if (registryIssues.length > 0) {
-      console.error('[ToolRegistry] Startup validation failed:', registryIssues);
-    } else {
-      console.info(`[ToolRegistry] Startup validation passed (${this.toolRegistry.getAllTools().length} native tools, ${SkillRegistry.getInstance().getAllSkills().length} skills).`);
+    if (!AIOrchestrator.toolsRegistered) {
+      this.toolRegistry.registerTool(AlarmTool);
+      this.toolRegistry.registerTool(DeviceStatusTool);
+      this.toolRegistry.registerTool(TorchTool);
+      this.toolRegistry.registerTool(NotesTool);
+      this.toolRegistry.registerTool(CalendarTool);
+      this.toolRegistry.registerTool(DeleteEventTool);
+      const registryIssues = this.toolRegistry.validate();
+      if (registryIssues.length > 0) {
+        console.error('[ToolRegistry] Startup validation failed:', registryIssues);
+      } else {
+        console.info(`[ToolRegistry] Startup validation passed (${this.toolRegistry.getAllTools().length} native tools, ${SkillRegistry.getInstance().getAllSkills().length} skills).`);
+      }
+      AIOrchestrator.toolsRegistered = true;
     }
   }
 
@@ -210,6 +215,19 @@ export class AIOrchestrator {
     const confirmationReply = classifyConfirmationReply(sanitized);
     if (pendingAction && confirmationReply) {
       if (confirmationReply === 'confirm') {
+        // Enforce physical touch on screen for Tier 3 / high-risk actions (AUDIT-ORCH-001)
+        if (
+          isVoiceInput &&
+          (pendingAction.riskLevel === 'high' ||
+            pendingAction.riskLevel === 'medium' ||
+            pendingAction.requiresConfirmation)
+        ) {
+          const warning = 'For your security, please tap Confirm on your screen to complete this action.';
+          session.appendStreamingResponse(warning);
+          this.speakIfVoice(warning, isVoiceInput, session);
+          return warning;
+        }
+
         const executed = await pendingActionStore.executePendingAction(pendingAction.id);
         const result = useAgentActionStore.getState().activeAction;
         const message = executed
@@ -556,8 +574,24 @@ export class AIOrchestrator {
         finalMessage = confirmationPrompt;
       }
 
-      // Handle multi-step chained workflow (e.g., "...and remind me tomorrow at 8 AM")
-      if (res.success && sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
+      // Handle multi-step chained workflow (AUDIT-ORCH-005)
+      if (res.success && CompoundActionChainer.isCompoundCommand(sanitized) && intent.skillId !== 'reminders') {
+        const subCommands = CompoundActionChainer.splitCompoundCommands(sanitized);
+        if (subCommands.length > 1) {
+          const subsequentCommand = subCommands.slice(1).join(' and ');
+          const remMatch = subsequentCommand.match(/remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
+          if (remMatch) {
+            const remTitle = remMatch[1].trim() || 'Follow-up';
+            const remTime = remMatch[2]?.trim() || 'at 8 AM tomorrow';
+            const remRes = await SkillRegistry.getInstance().executeSkill('reminders', 'create', {
+              title: remTitle,
+              dueTime: remTime,
+            }, { sessionId: `chain-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: false, signal });
+            if (signal.aborted) return '';
+            finalMessage += `\n\n⏰ ${remRes.message}`;
+          }
+        }
+      } else if (res.success && sanitized.toLowerCase().includes('and remind me') && intent.skillId !== 'reminders') {
         const remMatch = sanitized.match(/and remind me\s*(?:to\s*)?(.*?)(?:\s+(?:at|in|tomorrow)\s+(.*))?$/i);
         const remTitle = remMatch ? remMatch[1].trim() : 'Follow-up';
         const remTime = remMatch && remMatch[2] ? remMatch[2].trim() : 'at 8 AM tomorrow';
