@@ -12,7 +12,7 @@ import { ConversationIntelligenceEngine } from '../../../engine/conversation/Con
 import { Logger } from '../../../engine/diagnostics/Logger';
 import { statePresentation, type VoiceState } from '../../../types/voiceSessionState';
 
-const orchestrator = new AIOrchestrator();
+const orchestrator = AIOrchestrator.getInstance();
 
 export interface UseVoiceAssistantOptions {
   active?: boolean;

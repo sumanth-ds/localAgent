@@ -43,7 +43,7 @@ interface LLMHealthStore {
   resetHealthCheck: () => void;
 }
 
-const orchestrator = new AIOrchestrator();
+const orchestrator = AIOrchestrator.getInstance();
 
 export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
   const initialProfile = DeviceCapabilityService.getHardwareProfile();

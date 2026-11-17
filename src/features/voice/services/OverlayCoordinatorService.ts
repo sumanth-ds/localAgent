@@ -48,7 +48,7 @@ export class OverlayCoordinatorService {
   private isProcessing = false;
 
   public constructor(orchestrator?: IUtteranceProcessor, voiceService?: VoiceServiceContract) {
-    this.orchestrator = orchestrator || new AIOrchestrator();
+    this.orchestrator = orchestrator || AIOrchestrator.getInstance();
     this.voiceServiceOverride = voiceService || null;
   }
 

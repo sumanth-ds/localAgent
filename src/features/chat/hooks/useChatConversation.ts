@@ -14,7 +14,7 @@ import type { SelectedDocumentState } from './useChatAttachments';
 import type { AgentActionPayload } from '../../../types/agentControl';
 import type { HardwareAccelerationType } from '../../../engine/ai/HardwareAccelerationDetector';
 
-const orchestrator = new AIOrchestrator();
+const orchestrator = AIOrchestrator.getInstance();
 
 function formatInferenceBackend(backend: HardwareAccelerationType, backendName: string): string {
   const deviceName = backendName.match(/\(([^)]+)\)/)?.[1];

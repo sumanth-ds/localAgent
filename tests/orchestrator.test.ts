@@ -6,6 +6,8 @@ import { MemoryEngine } from '../src/engine/memory/MemoryEngine';
 import { SentenceChunker } from '../src/engine/voice/SentenceChunker';
 import { useMemoryStore } from '../src/state/useMemoryStore';
 import { useVoiceSessionStore } from '../src/state/useVoiceSessionStore';
+import { useAgentActionStore } from '../src/state/useAgentActionStore';
+import type { AgentActionPayload } from '../src/types/agentControl';
 
 describe('AIOrchestrator Offline Intelligence Loop', () => {
   beforeEach(() => {
@@ -92,7 +94,7 @@ describe('AIOrchestrator Offline Intelligence Loop', () => {
   });
 
   it('rejects unconfirmed execution of Tier 3 tools', async () => {
-    const orchestrator = new AIOrchestrator();
+    const orchestrator = AIOrchestrator.getInstance();
     const registry = orchestrator.getRegistry();
 
     await assert.rejects(
@@ -104,5 +106,101 @@ describe('AIOrchestrator Offline Intelligence Loop', () => {
       },
       /Security Tier 3 policy violation/
     );
+  });
+
+  it('guarantees singleton instance of AIOrchestrator across multiple accessors', () => {
+    const instanceA = AIOrchestrator.getInstance();
+    const instanceB = AIOrchestrator.getInstance();
+    assert.equal(instanceA, instanceB);
+  });
+
+  it('enforces physical touch confirmation for pending high-risk actions on voice input (AUDIT-ORCH-001)', async () => {
+    const orchestrator = AIOrchestrator.getInstance();
+    let executed = false;
+
+    const highRiskAction: AgentActionPayload = {
+      id: 'action-test-sms-1',
+      app: 'sms',
+      action: 'send_message',
+      title: 'Send SMS to Alice',
+      details: { contact: 'Alice', message: 'Hello' },
+      riskLevel: 'high',
+      state: 'CONFIRMATION_REQUIRED',
+      requiresConfirmation: true,
+      createdAt: Date.now(),
+    };
+
+    useAgentActionStore.getState().setPendingAction(highRiskAction, async () => {
+      executed = true;
+      return { success: true, message: 'SMS sent' };
+    });
+
+    // Voice input says "yes, confirm" -> must be blocked from executing!
+    const response = await orchestrator.processUtterance('Yes, confirm it', undefined, true);
+
+    assert.ok(response.includes('please tap Confirm on your screen'), 'Must require screen touch');
+    assert.equal(executed, false, 'Pending action must NOT execute via verbal confirmation');
+    assert.notEqual(useAgentActionStore.getState().pendingAction, null, 'Action must remain pending');
+
+    // Clean up
+    useAgentActionStore.getState().cancelPendingAction();
+  });
+
+  it('allows verbal cancellation of pending actions on voice input', async () => {
+    const orchestrator = AIOrchestrator.getInstance();
+    let executed = false;
+
+    const highRiskAction: AgentActionPayload = {
+      id: 'action-test-phone-1',
+      app: 'phone',
+      action: 'call',
+      title: 'Call Bob',
+      details: { contact: 'Bob' },
+      riskLevel: 'high',
+      state: 'CONFIRMATION_REQUIRED',
+      requiresConfirmation: true,
+      createdAt: Date.now(),
+    };
+
+    useAgentActionStore.getState().setPendingAction(highRiskAction, async () => {
+      executed = true;
+      return { success: true, message: 'Calling Bob' };
+    });
+
+    // Voice input says "cancel" -> cancels safely
+    const response = await orchestrator.processUtterance('cancel that', undefined, true);
+
+    assert.ok(response.includes('Cancelled'), 'Must confirm cancellation');
+    assert.equal(executed, false, 'Action must not be executed');
+    assert.equal(useAgentActionStore.getState().pendingAction, null, 'Action must be cancelled and cleared');
+  });
+
+  it('permits non-voice confirmation for pending actions', async () => {
+    const orchestrator = AIOrchestrator.getInstance();
+    let executed = false;
+
+    const action: AgentActionPayload = {
+      id: 'action-test-touch-1',
+      app: 'system',
+      action: 'toggle_torch',
+      title: 'Turn on Flashlight',
+      details: { enabled: true },
+      riskLevel: 'low',
+      state: 'CONFIRMATION_REQUIRED',
+      requiresConfirmation: false,
+      createdAt: Date.now(),
+    };
+
+    useAgentActionStore.getState().setPendingAction(action, async () => {
+      executed = true;
+      return { success: true, message: 'Torch toggled' };
+    });
+
+    // Non-voice input (e.g. touch button in chat) confirms
+    const response = await orchestrator.processUtterance('yes', undefined, false);
+
+    assert.ok(response.includes('Confirmed'), 'Must execute and confirm');
+    assert.equal(executed, true, 'Action must execute on non-voice confirmation');
+    assert.equal(useAgentActionStore.getState().pendingAction, null, 'Pending action must be resolved');
   });
 });
