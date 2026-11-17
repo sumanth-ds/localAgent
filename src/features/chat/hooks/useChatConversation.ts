@@ -183,7 +183,7 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         const modelLabel = formatModelInfo(modelName, inferenceBackend);
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
-        const currentAction = useAgentActionStore.getState().activeAction;
+        const currentAction = useAgentActionStore.getState().pendingAction || useAgentActionStore.getState().activeAction;
 
         if (reply.startsWith('Error:')) {
           const errorMessage = reply.slice('Error:'.length).trim();

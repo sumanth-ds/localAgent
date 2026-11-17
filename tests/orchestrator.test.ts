@@ -203,4 +203,89 @@ describe('AIOrchestrator Offline Intelligence Loop', () => {
     assert.equal(executed, true, 'Action must execute on non-voice confirmation');
     assert.equal(useAgentActionStore.getState().pendingAction, null, 'Pending action must be resolved');
   });
+
+  it('synchronizes pendingAction and activeAction so UI renders AgentActionCard', () => {
+    const action: AgentActionPayload = {
+      id: 'action-test-ui-sync',
+      app: 'sms',
+      action: 'send_message',
+      title: 'Send SMS',
+      details: { contact: 'Alice', message: 'Hello' },
+      riskLevel: 'high',
+      state: 'CONFIRMATION_REQUIRED',
+      requiresConfirmation: true,
+      createdAt: Date.now(),
+    };
+
+    useAgentActionStore.getState().setPendingAction(action);
+
+    // Both pendingAction and activeAction must be set
+    assert.equal(useAgentActionStore.getState().pendingAction?.id, 'action-test-ui-sync');
+    assert.equal(useAgentActionStore.getState().activeAction?.id, 'action-test-ui-sync');
+    assert.equal(useAgentActionStore.getState().activeAction?.state, 'CONFIRMATION_REQUIRED');
+
+    // Cancelling pending action clears both pending and activeAction (dismissing card) and adds to history
+    useAgentActionStore.getState().cancelPendingAction();
+    assert.equal(useAgentActionStore.getState().pendingAction, null);
+    assert.equal(useAgentActionStore.getState().activeAction, null);
+    assert.equal(useAgentActionStore.getState().actionHistory[0]?.errorMessage, 'Cancelled by user.');
+  });
+
+  it('recognizes extended cancellation phrases ("abort", "no thanks", "forget it")', async () => {
+    const orchestrator = AIOrchestrator.getInstance();
+
+    const cancellationPhrases = ['abort', 'no thanks', 'forget it', 'decline that', 'don\'t do it'];
+    for (const phrase of cancellationPhrases) {
+      let executed = false;
+      const action: AgentActionPayload = {
+        id: `action-cancel-${phrase.replace(/\s+/g, '-')}`,
+        app: 'phone',
+        action: 'call',
+        title: 'Call Test',
+        details: {},
+        riskLevel: 'high',
+        state: 'CONFIRMATION_REQUIRED',
+        requiresConfirmation: true,
+        createdAt: Date.now(),
+      };
+      useAgentActionStore.getState().setPendingAction(action, async () => {
+        executed = true;
+        return { success: true, message: 'Called' };
+      });
+
+      const response = await orchestrator.processUtterance(phrase, undefined, true);
+      assert.ok(response.includes('Cancelled'), `Phrase "${phrase}" must cancel action`);
+      assert.equal(executed, false, `Action must not execute for "${phrase}"`);
+      assert.equal(useAgentActionStore.getState().pendingAction, null);
+    }
+  });
+
+  it('recognizes extended affirmative phrases ("ok", "okay", "sounds good") in non-voice mode', async () => {
+    const orchestrator = AIOrchestrator.getInstance();
+
+    const affirmativePhrases = ['ok', 'okay', 'sounds good', 'sure', 'definitely'];
+    for (const phrase of affirmativePhrases) {
+      let executed = false;
+      const action: AgentActionPayload = {
+        id: `action-confirm-${phrase.replace(/\s+/g, '-')}`,
+        app: 'system',
+        action: 'toggle_torch',
+        title: 'Torch',
+        details: {},
+        riskLevel: 'low',
+        state: 'CONFIRMATION_REQUIRED',
+        requiresConfirmation: false,
+        createdAt: Date.now(),
+      };
+      useAgentActionStore.getState().setPendingAction(action, async () => {
+        executed = true;
+        return { success: true, message: 'Toggled' };
+      });
+
+      const response = await orchestrator.processUtterance(phrase, undefined, false);
+      assert.ok(response.includes('Confirmed'), `Phrase "${phrase}" must confirm action`);
+      assert.equal(executed, true, `Action must execute for "${phrase}"`);
+      assert.equal(useAgentActionStore.getState().pendingAction, null);
+    }
+  });
 });

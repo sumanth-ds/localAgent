@@ -58,7 +58,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const createConversation = useConversationStore((s) => s.createConversation);
   const addMessage = useConversationStore((s) => s.addMessage);
 
-  const activeAction = useAgentActionStore((s) => s.activeAction);
+  const activeAction = useAgentActionStore((s) => s.pendingAction || s.activeAction);
   const actionHistory = useAgentActionStore((s) => s.actionHistory);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
