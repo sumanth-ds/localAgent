@@ -26,10 +26,11 @@ export const useAgentActionStore = create<AgentActionState>((set, get) => ({
   activeAction: null,
   actionHistory: [],
 
-  setPendingAction: (action, executor) => set({
+  setPendingAction: (action, executor) => set((s) => ({
     pendingAction: action,
+    activeAction: action ?? (s.activeAction?.state === 'CONFIRMATION_REQUIRED' ? null : s.activeAction),
     pendingActionExecutor: action ? executor ?? null : null,
-  }),
+  })),
   setActiveAction: (action) => set({ activeAction: action }),
 
   updateActionState: (id, state, errorMsg) => {

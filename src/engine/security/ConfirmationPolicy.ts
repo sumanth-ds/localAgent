@@ -51,16 +51,20 @@ export function shouldRequireActionConfirmation(
 
 export function classifyConfirmationReply(input: string): 'confirm' | 'cancel' | null {
   const normalized = input.trim().toLowerCase().replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (
-    /^(?:yes|yeah|yep|sure|confirm|confirmed|do it|go ahead|send it|proceed)(?: please| it| that)?$/.test(normalized) ||
-    /^(?:yes|yeah|yep)\s+(?:please|confirm|do it|go ahead|proceed)(?: it| that)?$/.test(normalized)
-  ) {
+  const confirmPatterns = [
+    /^(?:yes|yeah|yep|sure|confirm|confirmed|proceed|continue|ok|okay|definitely|absolutely|correct|fine)(?:\s+(?:please|it|that|do it|go ahead))?$/,
+    /^(?:do it|go ahead|send it|sounds good)$/,
+    /^(?:yes|yeah|yep|sure|ok|okay)\s+(?:please|confirm|do it|go ahead|proceed|send it)(?:\s+(?:it|that))?$/,
+  ];
+  const cancelPatterns = [
+    /^(?:no|nope|nah|cancel|stop|abort|reject|decline|dismiss|negative|never mind|nevermind|forget it|don't|do not|drop it)(?:\s+(?:please|it|that|now|do it))?$/,
+    /^(?:no thanks|no thank you)$/,
+    /^(?:no|nope|nah)\s+(?:please\s+)?(?:cancel|stop|abort|reject|decline|never mind|don't|do not)(?:\s+(?:it|that|do it))?$/,
+  ];
+  if (confirmPatterns.some((pattern) => pattern.test(normalized))) {
     return 'confirm';
   }
-  if (
-    /^(?:no|nope|cancel|stop|never mind|nevermind|don't|do not)(?: please| it| that)?$/.test(normalized) ||
-    /^(?:no|nope)\s+(?:cancel|stop|never mind|don't)(?: it| that)?$/.test(normalized)
-  ) {
+  if (cancelPatterns.some((pattern) => pattern.test(normalized))) {
     return 'cancel';
   }
   return null;

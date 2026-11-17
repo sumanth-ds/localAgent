@@ -6,7 +6,7 @@ export function useVoiceActionHandler() {
   const [undoVisible, setUndoVisible] = useState(false);
   const [undoMessage, setUndoMessage] = useState('');
 
-  const activeAction = useAgentActionStore((s) => s.activeAction);
+  const activeAction = useAgentActionStore((s) => s.pendingAction || s.activeAction);
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
