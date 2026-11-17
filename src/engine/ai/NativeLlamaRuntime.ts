@@ -241,6 +241,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
         console.warn('[NativeLlamaRuntime] Model init failed completely:', this.lastInitializationError);
         this.ready = false;
         this.context = null;
+        if (activeModelId) {
+          ModelLifecycleManager.getInstance().unregisterUnloadHook(activeModelId);
+          ModelLifecycleManager.getInstance().unloadModel(activeModelId);
+        }
         this.loadedModelId = null;
         this.loadedModelPath = null;
         this.modelAvailable = false;
