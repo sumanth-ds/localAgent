@@ -20,28 +20,48 @@ export type WorkflowStep = z.infer<typeof WorkflowStepSchema>;
 
 export interface WorkflowSkillAdapter {
   getSkill(id: SkillId): { supportedActions: string[]; securityTier: SecurityTier } | undefined;
-  executeSkill(id: SkillId, action: string, params: Record<string, unknown>, context: ToolContext): Promise<SkillActionResult>;
+  executeSkill(
+    id: SkillId,
+    action: string,
+    params: Record<string, unknown>,
+    context: ToolContext
+  ): Promise<SkillActionResult>;
   canRunWithoutConfirmation(id: SkillId): boolean;
 }
 
 export async function executeWorkflow(
   input: z.infer<typeof WorkflowSchema>,
   adapter: WorkflowSkillAdapter,
-  context: ToolContext,
+  context: ToolContext
 ): Promise<SkillActionResult> {
   const parsed = WorkflowSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, message: `Invalid workflow: ${parsed.error.issues[0]?.message || 'check the step definitions.'}`, error: 'INVALID_WORKFLOW' };
+    return {
+      success: false,
+      message: `Invalid workflow: ${parsed.error.issues[0]?.message || 'check the step definitions.'}`,
+      error: 'INVALID_WORKFLOW',
+    };
   }
   const steps = parsed.data.steps;
   const byId = new Map(steps.map((step) => [step.id, step]));
   if (byId.size !== steps.length) {
-    return { success: false, message: 'Workflow step IDs must be unique. No steps were run.', error: 'INVALID_WORKFLOW' };
+    return {
+      success: false,
+      message: 'Workflow step IDs must be unique. No steps were run.',
+      error: 'INVALID_WORKFLOW',
+    };
   }
 
   for (const step of steps) {
-    if (step.dependsOn.includes(step.id) || step.dependsOn.some((dependency) => !byId.has(dependency))) {
-      return { success: false, message: `Step "${step.id}" has a missing or invalid dependency. No steps were run.`, error: 'INVALID_WORKFLOW' };
+    if (
+      step.dependsOn.includes(step.id) ||
+      step.dependsOn.some((dependency) => !byId.has(dependency))
+    ) {
+      return {
+        success: false,
+        message: `Step "${step.id}" has a missing or invalid dependency. No steps were run.`,
+        error: 'INVALID_WORKFLOW',
+      };
     }
   }
 
@@ -60,17 +80,32 @@ export async function executeWorkflow(
     return true;
   };
   if (!steps.every((step) => visit(step.id))) {
-    return { success: false, message: 'Workflow dependencies contain a cycle. No steps were run.', error: 'INVALID_WORKFLOW' };
+    return {
+      success: false,
+      message: 'Workflow dependencies contain a cycle. No steps were run.',
+      error: 'INVALID_WORKFLOW',
+    };
   }
 
   for (const step of ordered) {
     const skillId = step.skillId as SkillId;
     const skill = adapter.getSkill(skillId);
-    if (!skill || skillId === 'agent_orchestrator' || !skill.supportedActions.includes(step.action)) {
-      return { success: false, message: `Step "${step.id}" requests an unknown skill or unsupported action. No steps were run.`, error: 'INVALID_WORKFLOW' };
+    if (
+      !skill ||
+      skillId === 'agent_orchestrator' ||
+      !skill.supportedActions.includes(step.action)
+    ) {
+      return {
+        success: false,
+        message: `Step "${step.id}" requests an unknown skill or unsupported action. No steps were run.`,
+        error: 'INVALID_WORKFLOW',
+      };
     }
-    if (requiresSkillActionConfirmation(skillId, step.action, skill.securityTier, false) ||
-        skill.securityTier === 3 || !adapter.canRunWithoutConfirmation(skillId)) {
+    if (
+      requiresSkillActionConfirmation(skillId, step.action, skill.securityTier, false) ||
+      skill.securityTier >= 3 ||
+      !adapter.canRunWithoutConfirmation(skillId)
+    ) {
       return {
         success: false,
         message: `Step "${step.id}" needs its own confirmation or is blocked by App Permissions. Run that action separately; no workflow steps were run.`,
@@ -79,15 +114,26 @@ export async function executeWorkflow(
     }
   }
 
-  const results = new Map<string, { success: boolean; message: string; status: 'success' | 'failed' | 'skipped' }>();
+  const results = new Map<
+    string,
+    { success: boolean; message: string; status: 'success' | 'failed' | 'skipped' }
+  >();
   for (const step of ordered) {
     if (context.signal?.aborted) {
-      results.set(step.id, { success: false, message: 'Skipped because the workflow was cancelled.', status: 'skipped' });
+      results.set(step.id, {
+        success: false,
+        message: 'Skipped because the workflow was cancelled.',
+        status: 'skipped',
+      });
       continue;
     }
     const blockedDependency = step.dependsOn.find((id) => results.get(id)?.status !== 'success');
     if (blockedDependency) {
-      results.set(step.id, { success: false, message: `Skipped because dependency "${blockedDependency}" did not complete.`, status: 'skipped' });
+      results.set(step.id, {
+        success: false,
+        message: `Skipped because dependency "${blockedDependency}" did not complete.`,
+        status: 'skipped',
+      });
       continue;
     }
 
@@ -97,7 +143,11 @@ export async function executeWorkflow(
         isConfirmedByUser: false,
       });
       if (context.signal?.aborted) {
-        results.set(step.id, { success: false, message: 'Cancellation was requested while this step was running.', status: 'failed' });
+        results.set(step.id, {
+          success: false,
+          message: 'Cancellation was requested while this step was running.',
+          status: 'failed',
+        });
         continue;
       }
       results.set(step.id, {

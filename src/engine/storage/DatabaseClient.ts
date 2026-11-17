@@ -105,6 +105,10 @@ export class DatabaseClient {
     return this.instance;
   }
 
+  static resetInstanceForTesting(): void {
+    this.instance = null;
+  }
+
   isReady(): boolean {
     return this.isInitialized;
   }
@@ -151,12 +155,22 @@ export class DatabaseClient {
       await this.checkpoint();
 
       this.isInitialized = true;
-      Logger.info('DatabaseClient', `Database initialized successfully at schema version ${this.currentSchemaVersion}`);
+
+      // Step 5: Automatically enforce retention policy pruning for expired records
+      await this.pruneExpiredLogs();
+      Logger.info(
+        'DatabaseClient',
+        `Database initialized successfully at schema version ${this.currentSchemaVersion}`
+      );
       return true;
     } catch (error) {
-      Logger.warn('DatabaseClient', 'Database initialization encountered error; initializing in-memory fallback', {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      Logger.warn(
+        'DatabaseClient',
+        'Database initialization encountered error; initializing in-memory fallback',
+        {
+          error: error instanceof Error ? error.message : String(error),
+        }
+      );
       // Fallback: initialize minimal in-memory schema
       this.currentSchemaVersion = DatabaseSchema.SCHEMA_VERSION;
       this.schemaMigrations.set(DatabaseSchema.SCHEMA_VERSION, Date.now());
@@ -304,12 +318,18 @@ export class DatabaseClient {
       else if (table === 'session_events') this.sessionEvents.delete(key);
     } else {
       if (table === 'sessions' && payload) this.sessions.set(key, payload as DatabaseSessionRecord);
-      else if (table === 'conversation_turns' && payload) this.conversationTurns.set(key, payload as DatabaseTurnRecord);
-      else if (table === 'messages' && payload) this.messages.set(key, payload as DatabaseMessageRecord);
-      else if (table === 'tool_executions' && payload) this.toolExecutions.set(key, payload as ToolInvocationRecord);
-      else if (table === 'tool_results' && payload) this.toolResults.set(key, payload as DatabaseToolResultRecord);
-      else if (table === 'memory_items' && payload) this.memoryItems.set(key, payload as MemoryRecord);
-      else if (table === 'session_events' && payload) this.sessionEvents.set(key, payload as DatabaseSessionEventRecord);
+      else if (table === 'conversation_turns' && payload)
+        this.conversationTurns.set(key, payload as DatabaseTurnRecord);
+      else if (table === 'messages' && payload)
+        this.messages.set(key, payload as DatabaseMessageRecord);
+      else if (table === 'tool_executions' && payload)
+        this.toolExecutions.set(key, payload as ToolInvocationRecord);
+      else if (table === 'tool_results' && payload)
+        this.toolResults.set(key, payload as DatabaseToolResultRecord);
+      else if (table === 'memory_items' && payload)
+        this.memoryItems.set(key, payload as MemoryRecord);
+      else if (table === 'session_events' && payload)
+        this.sessionEvents.set(key, payload as DatabaseSessionEventRecord);
     }
   }
 
@@ -363,7 +383,9 @@ export class DatabaseClient {
 
   async rollbackTransaction(txId: string): Promise<void> {
     if (this.activeTxId !== txId) {
-      throw new Error(`Invalid transaction rollback. Active: ${this.activeTxId}, provided: ${txId}`);
+      throw new Error(
+        `Invalid transaction rollback. Active: ${this.activeTxId}, provided: ${txId}`
+      );
     }
     this.activeTxId = null;
     this.stagedOperations = [];
@@ -426,10 +448,12 @@ export class DatabaseClient {
       .then(async () => {
         const snapshot: DatabaseSnapshot = {
           version: this.currentSchemaVersion || DatabaseSchema.SCHEMA_VERSION,
-          schemaMigrations: Array.from(this.schemaMigrations.entries()).map(([version, appliedAt]) => ({
-            version,
-            appliedAt,
-          })),
+          schemaMigrations: Array.from(this.schemaMigrations.entries()).map(
+            ([version, appliedAt]) => ({
+              version,
+              appliedAt,
+            })
+          ),
           sessions: Array.from(this.sessions.values()),
           conversationTurns: Array.from(this.conversationTurns.values()),
           messages: Array.from(this.messages.values()),
@@ -496,7 +520,9 @@ export class DatabaseClient {
     if (!this.sessions.has(sessionId)) return false;
 
     // Cascade 1: Find and delete all turns for this session
-    const turns = Array.from(this.conversationTurns.values()).filter((t) => t.sessionId === sessionId);
+    const turns = Array.from(this.conversationTurns.values()).filter(
+      (t) => t.sessionId === sessionId
+    );
     for (const turn of turns) {
       await this.deleteTurn(turn.turnId);
     }
@@ -579,7 +605,12 @@ export class DatabaseClient {
     return true;
   }
 
-  async recordMessage(messageId: string, turnId: string, role: string, content: string): Promise<void> {
+  async recordMessage(
+    messageId: string,
+    turnId: string,
+    role: string,
+    content: string
+  ): Promise<void> {
     if (!this.isInitialized) await this.initializeDatabase();
     const record: DatabaseMessageRecord = {
       messageId,
@@ -632,12 +663,16 @@ export class DatabaseClient {
 
     // If result exists, also record into tool_results
     if (record.result) {
-      const summary = typeof record.result === 'object' ? JSON.stringify(record.result) : String(record.result);
+      const summary =
+        typeof record.result === 'object' ? JSON.stringify(record.result) : String(record.result);
       await this.logToolResult(`res_${record.id}`, record.id, record.status, summary);
     }
   }
 
-  async getToolExecutions(filter?: { turnId?: string; status?: string }): Promise<ToolInvocationRecord[]> {
+  async getToolExecutions(filter?: {
+    turnId?: string;
+    status?: string;
+  }): Promise<ToolInvocationRecord[]> {
     if (!this.isInitialized) await this.initializeDatabase();
     let records = Array.from(this.toolExecutions.values());
     if (filter?.status) {
@@ -646,7 +681,12 @@ export class DatabaseClient {
     return records.sort((a, b) => b.executedAt - a.executedAt);
   }
 
-  async logToolResult(resultId: string, executionId: string, resultStatus: string, resultSummary?: string): Promise<void> {
+  async logToolResult(
+    resultId: string,
+    executionId: string,
+    resultStatus: string,
+    resultSummary?: string
+  ): Promise<void> {
     if (!this.isInitialized) await this.initializeDatabase();
     const record: DatabaseToolResultRecord = {
       resultId,
@@ -704,7 +744,9 @@ export class DatabaseClient {
     if (!this.isInitialized) await this.initializeDatabase();
     const lower = query.toLowerCase();
     return Array.from(this.memoryItems.values()).filter(
-      (m) => m.isActive && (m.factText.toLowerCase().includes(lower) || m.category.toLowerCase().includes(lower))
+      (m) =>
+        m.isActive &&
+        (m.factText.toLowerCase().includes(lower) || m.category.toLowerCase().includes(lower))
     );
   }
 
@@ -763,8 +805,11 @@ export class DatabaseClient {
     now = Date.now()
   ): Promise<{ prunedToolExecutions: number; prunedToolResults: number; prunedEvents: number }> {
     if (!this.isInitialized) await this.initializeDatabase();
-    const autoCutoff = now - DatabaseSchema.RETENTION_POLICIES.AUTOMATION_EXECUTION.retentionDays * 24 * 60 * 60 * 1000;
-    const diagCutoff = now - DatabaseSchema.RETENTION_POLICIES.DIAGNOSTICS.retentionDays * 24 * 60 * 60 * 1000;
+    const autoCutoff =
+      now -
+      DatabaseSchema.RETENTION_POLICIES.AUTOMATION_EXECUTION.retentionDays * 24 * 60 * 60 * 1000;
+    const diagCutoff =
+      now - DatabaseSchema.RETENTION_POLICIES.DIAGNOSTICS.retentionDays * 24 * 60 * 60 * 1000;
 
     const expiredExecIds = new Set<string>();
     let prunedToolExecutions = 0;
@@ -813,14 +858,18 @@ export class DatabaseClient {
     // Verify messages have valid turns or sessions
     for (const msg of this.messages.values()) {
       if (!this.conversationTurns.has(msg.turnId) && !this.sessions.has(msg.turnId)) {
-        issues.push(`Orphan message ${msg.messageId} references missing turn/session ${msg.turnId}`);
+        issues.push(
+          `Orphan message ${msg.messageId} references missing turn/session ${msg.turnId}`
+        );
       }
     }
 
     // Verify tool results reference valid executions
     for (const res of this.toolResults.values()) {
       if (!this.toolExecutions.has(res.executionId)) {
-        issues.push(`Orphan tool_result ${res.resultId} references missing execution ${res.executionId}`);
+        issues.push(
+          `Orphan tool_result ${res.resultId} references missing execution ${res.executionId}`
+        );
       }
     }
 

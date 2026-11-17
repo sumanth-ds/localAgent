@@ -87,8 +87,16 @@ describe('Structured Concurrency & Turn Coordination (AUDIT-CONC)', () => {
     it('stress tests rapid interleaved turn preemptions across multiple sources', () => {
       const coordinator = TurnCoordinator.getInstance();
       const sources: TurnSource[] = [
-        'voice', 'chat', 'overlay', 'health_check', 'system',
-        'voice', 'chat', 'overlay', 'health_check', 'voice'
+        'voice',
+        'chat',
+        'overlay',
+        'health_check',
+        'system',
+        'voice',
+        'chat',
+        'overlay',
+        'health_check',
+        'voice',
       ];
       const turns = [];
       const cancelledIds: number[] = [];
@@ -138,7 +146,11 @@ describe('Structured Concurrency & Turn Coordination (AUDIT-CONC)', () => {
         coordinator.cancelCurrentTurn('Safe cancellation');
       });
 
-      assert.equal(normalListenerCalled, true, 'Subsequent listeners must execute despite errors in prior listeners');
+      assert.equal(
+        normalListenerCalled,
+        true,
+        'Subsequent listeners must execute despite errors in prior listeners'
+      );
     });
 
     it('synchronizes cancellation bidirectionally with VoiceTurnCoordinator', () => {
@@ -154,14 +166,40 @@ describe('Structured Concurrency & Turn Coordination (AUDIT-CONC)', () => {
 
       voiceCoordinator.cancelCurrentTurn('User interruption');
       assert.equal(voiceCoordinator.getActiveTurn()?.cancelled, true);
-      assert.equal(cogTurn.signal.aborted, true, 'Cognitive turn must be cancelled when voice turn cancels');
+      assert.equal(
+        cogTurn.signal.aborted,
+        true,
+        'Cognitive turn must be cancelled when voice turn cancels'
+      );
 
       // 2. Starting voice turn and cancelling via cognitive coordinator
       const voiceTurn2 = voiceCoordinator.startNewTurn('session-sync-2');
       cognitiveCoordinator.beginTurn('chat');
       cognitiveCoordinator.cancelCurrentTurn('Cognitive cancel');
 
-      assert.equal(voiceTurn2.cancelled, true, 'Voice turn must be cancelled when cognitive turn cancels');
+      assert.equal(
+        voiceTurn2.cancelled,
+        true,
+        'Voice turn must be cancelled when cognitive turn cancels'
+      );
+    });
+
+    it('cancels active VoiceTurnCoordinator turn even when CognitiveTurnCoordinator has no active controller', () => {
+      const cognitiveCoordinator = TurnCoordinator.getInstance();
+      const voiceCoordinator = VoiceTurnCoordinator.getInstance();
+
+      const voiceTurn = voiceCoordinator.startNewTurn('voice-only-session');
+      assert.equal(voiceTurn.cancelled, false);
+      assert.equal(cognitiveCoordinator.getActiveSignal(), null);
+
+      // Cognitive coordinator has no active turn, but a cancel is triggered
+      cognitiveCoordinator.cancelCurrentTurn('Global cancellation event');
+
+      assert.equal(
+        voiceTurn.cancelled,
+        true,
+        'Voice turn must be cancelled even if cognitive controller was null'
+      );
     });
   });
 
@@ -191,7 +229,10 @@ describe('Structured Concurrency & Turn Coordination (AUDIT-CONC)', () => {
       assert.equal(remaining.length, 2);
       assert.ok(remaining.some((m) => m.modelId === 'llm-main'));
       assert.ok(remaining.some((m) => m.modelId === 'stt-sherpa'));
-      assert.equal(remaining.some((m) => m.modelId === 'tts-vits'), false);
+      assert.equal(
+        remaining.some((m) => m.modelId === 'tts-vits'),
+        false
+      );
 
       assert.equal(ttsHookExecuted, true, 'TTS unload hook must have executed');
       assert.equal(llmHookExecuted, false, 'LLM unload hook must NOT execute on MODERATE pressure');
@@ -254,6 +295,104 @@ describe('Structured Concurrency & Turn Coordination (AUDIT-CONC)', () => {
       });
 
       assert.equal(typeof result, 'string');
+    });
+
+    it('concurrent utterances from different sources preempt and serialize cleanly', async () => {
+      const orchestrator = AIOrchestrator.getInstance();
+      const coordinator = TurnCoordinator.getInstance();
+
+      // Start turn 1 (voice)
+      const voiceTurn = coordinator.beginTurn('voice');
+      assert.equal(voiceTurn.signal.aborted, false);
+
+      // Start turn 2 (chat) concurrently
+      const chatTurn = coordinator.beginTurn('chat');
+      // Turn 1 must have been aborted
+      assert.equal(voiceTurn.signal.aborted, true);
+      assert.equal(chatTurn.signal.aborted, false);
+      assert.equal(coordinator.getActiveSource(), 'chat');
+
+      // Processing an utterance with the aborted turn signal should be rejected or aborted early
+      const result = await orchestrator.processUtterance('voice query', false, true, undefined, {
+        manageVoiceSessionState: false,
+        turnSource: 'voice',
+      });
+      assert.equal(typeof result, 'string');
+    });
+
+    it('propagates cancellation across asynchronous sleep and streaming chunks', async () => {
+      const coordinator = TurnCoordinator.getInstance();
+      const turn = coordinator.beginTurn('voice');
+
+      let abortedDuringWork = false;
+      const simulateStreamingInference = async (signal: AbortSignal) => {
+        for (let i = 0; i < 10; i++) {
+          if (signal.aborted) {
+            abortedDuringWork = true;
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 10));
+        }
+      };
+
+      const promise = simulateStreamingInference(turn.signal);
+      // Cancel halfway through
+      setTimeout(() => {
+        coordinator.cancelCurrentTurn('User barge-in event');
+      }, 25);
+
+      await promise;
+      assert.equal(
+        abortedDuringWork,
+        true,
+        'Inference loop must detect signal.aborted and exit early'
+      );
+    });
+
+    it('handles critical memory pressure event during active turn natively without hanging', async () => {
+      const coordinator = TurnCoordinator.getInstance();
+      const turn = coordinator.beginTurn('voice');
+      assert.equal(turn.signal.aborted, false);
+
+      // Emitting onMemoryPressure should cause TurnCoordinator to natively cancel the active turn
+      DeviceEventEmitter.emit('onMemoryPressure', 'CRITICAL');
+      assert.equal(turn.signal.aborted, true, 'Turn must be aborted upon critical memory pressure');
+
+      // Subsequent attempt to begin turn during critical memory pressure should be immediately aborted
+      const blockedTurn = coordinator.beginTurn('chat');
+      assert.equal(
+        blockedTurn.signal.aborted,
+        true,
+        'Turns begun during critical memory pressure must abort immediately'
+      );
+
+      // Restoring memory pressure to NORMAL allows new turns
+      DeviceEventEmitter.emit('onMemoryPressure', 'NORMAL');
+      const resumedTurn = coordinator.beginTurn('voice');
+      assert.equal(
+        resumedTurn.signal.aborted,
+        false,
+        'Turn can begin normally once memory pressure clears'
+      );
+    });
+
+    it('prevents race conditions when multiple callers call cancelCurrentTurn simultaneously', () => {
+      const coordinator = TurnCoordinator.getInstance();
+      const turn = coordinator.beginTurn('voice');
+
+      let listenerCount = 0;
+      coordinator.onTurnCancelled(() => {
+        listenerCount++;
+      });
+
+      // Rapid multi-caller cancellation
+      coordinator.cancelCurrentTurn('Caller 1');
+      coordinator.cancelCurrentTurn('Caller 2');
+      coordinator.cancelCurrentTurn('Caller 3');
+
+      assert.equal(turn.signal.aborted, true);
+      // Listener should only fire once for the active turn
+      assert.equal(listenerCount, 1);
     });
   });
 });

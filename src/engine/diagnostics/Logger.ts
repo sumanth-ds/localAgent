@@ -1,40 +1,58 @@
+import { PIIRedactor } from '../privacy/PIIRedactor';
+
 export type LogLevel = 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
 /**
- * Production Centralized Logger (AUDIT-OBS-001, AUDIT-OBS-002, AUDIT-OBS-003).
+ * Production Centralized Logger (AUDIT-OBS-001, AUDIT-OBS-002, AUDIT-OBS-003, AUDIT-PRIV-002).
  * Enforces zero-PII leakage into Android Logcat by redacting speech transcripts,
- * contact names, phone numbers, and memory contents from log messages.
+ * contact names, phone numbers, email addresses, credentials, and memory contents
+ * from log messages and structured metadata objects.
  */
 export class Logger {
-  private static sanitizeText(text: string): string {
-    // Redact phone numbers, emails, and sensitive keys
-    return text
-      .replace(/\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/g, '[REDACTED_PHONE]')
-      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]');
+  static sanitizeText(text: string): string {
+    return PIIRedactor.redactText(text);
   }
 
-  static info(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
+  static sanitizeMetadata<T extends Record<string, unknown>>(metadata?: T): T | undefined {
+    if (!metadata) return undefined;
+    return PIIRedactor.sanitizeObject(metadata);
+  }
+
+  static info(tag: string, message: string, metadata?: Record<string, unknown>): void {
     if (__DEV__) {
-      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      const sanitizedMeta = this.sanitizeMetadata(metadata);
+      const meta = sanitizedMeta ? ` ${JSON.stringify(sanitizedMeta)}` : '';
       console.log(`[INFO][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }
 
-  static warn(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
+  static warn(tag: string, message: string, metadata?: Record<string, unknown>): void {
     if (__DEV__) {
-      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      const sanitizedMeta = this.sanitizeMetadata(metadata);
+      const meta = sanitizedMeta ? ` ${JSON.stringify(sanitizedMeta)}` : '';
       console.warn(`[WARN][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }
 
   static error(tag: string, message: string, error?: unknown): void {
-    const errorDetails = error instanceof Error ? error.message : String(error ?? '');
-    console.error(`[ERROR][${tag}] ${this.sanitizeText(message)} ${this.sanitizeText(errorDetails)}`.trim());
+    let errorDetails = '';
+    if (error instanceof Error) {
+      const sanitizedMsg = this.sanitizeText(error.message);
+      const sanitizedStack = error.stack ? `\n${this.sanitizeText(error.stack)}` : '';
+      errorDetails = `${sanitizedMsg}${sanitizedStack}`;
+    } else if (error && typeof error === 'object') {
+      const sanitizedMeta = this.sanitizeMetadata(error as Record<string, unknown>);
+      errorDetails = sanitizedMeta ? JSON.stringify(sanitizedMeta) : '';
+    } else if (error !== undefined && error !== null) {
+      errorDetails = this.sanitizeText(String(error));
+    }
+    console.error(`[ERROR][${tag}] ${this.sanitizeText(message)} ${errorDetails}`.trim());
   }
 
-  static debug(tag: string, message: string, metadata?: Record<string, string | number | boolean>): void {
+  static debug(tag: string, message: string, metadata?: Record<string, unknown>): void {
     if (__DEV__) {
-      const meta = metadata ? ` ${JSON.stringify(metadata)}` : '';
+      const sanitizedMeta = this.sanitizeMetadata(metadata);
+      const meta = sanitizedMeta ? ` ${JSON.stringify(sanitizedMeta)}` : '';
       console.debug(`[DEBUG][${tag}] ${this.sanitizeText(message)}${meta}`);
     }
   }

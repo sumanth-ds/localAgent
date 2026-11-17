@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { PrivacyNetworkGuard } from '../privacy/PrivacyNetworkGuard';
 import {
   normalizeVersion,
   toLatestRelease,
@@ -10,10 +11,10 @@ const DEFAULT_REPO = 'sumanth-ds/localAgent';
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
 
-const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const env =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 
-export const UPDATE_REPOSITORY =
-  env.EXPO_PUBLIC_UPDATE_REPO?.trim() || DEFAULT_REPO;
+export const UPDATE_REPOSITORY = env.EXPO_PUBLIC_UPDATE_REPO?.trim() || DEFAULT_REPO;
 
 let cachedRelease: { at: number; release: LatestRelease } | null = null;
 
@@ -41,6 +42,11 @@ export class UpdateCheckError extends Error {
  * `app-release.apk` asset. Never returns a debug or unsigned artifact.
  */
 export async function fetchLatestRelease(options: FetchOptions = {}): Promise<LatestRelease> {
+  PrivacyNetworkGuard.getInstance().assertEgressPermitted(
+    'APP_UPDATE_CHECK',
+    `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases/latest`
+  );
+
   if (!options.force && cachedRelease && Date.now() - cachedRelease.at < CACHE_TTL_MS) {
     return cachedRelease.release;
   }
@@ -97,7 +103,10 @@ export async function fetchLatestRelease(options: FetchOptions = {}): Promise<La
   try {
     payload = (await response.json()) as GitHubRelease;
   } catch {
-    throw new UpdateCheckError('The update server returned an unreadable response.', 'invalid_response');
+    throw new UpdateCheckError(
+      'The update server returned an unreadable response.',
+      'invalid_response'
+    );
   }
 
   const release = toLatestRelease(payload);
