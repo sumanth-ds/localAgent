@@ -59,6 +59,11 @@ export class ModelLifecycleManager {
   }
 
   registerLoadedModel(modelId: string, type: LoadedModelInfo['type'], memoryMb: number): boolean {
+    // If model is already registered, remove previous allocation to avoid double-counting
+    if (this.loadedModels.has(modelId)) {
+      this.loadedModels.delete(modelId);
+    }
+
     // If loading exceeds budget, attempt to evict least-recently used models of lower priority
     while (this.getTotalMemoryUsedMb() + memoryMb > this.maxMemoryBudgetMb) {
       const evicted = this.evictLruModel(type);

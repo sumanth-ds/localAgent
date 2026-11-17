@@ -377,5 +377,52 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
       assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
       assert.equal(useVoiceSessionStore.getState().partialTranscript, 'Friday', 'Spoken word must be preserved in transcript');
     });
+
+    it('stale playback completion callback arriving after new turn has started VAD/thinking does not abort the new turn', async () => {
+      const controller = VoiceSessionController.getInstance();
+
+      // Reset to idle
+      controller.dispatch({ type: 'END_SESSION' });
+      assert.equal(controller.getState().status, 'idle');
+
+      // Turn 1 starts and reaches speaking
+      controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-turn-test' });
+      controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'First query', requestId: 'req-turn-1' });
+      controller.dispatch({ type: 'RESPONSE_READY', text: 'This is the first answer.', requestId: 'req-turn-1' });
+      assert.equal(controller.getState().status, 'speaking');
+      assert.equal(controller.getState().requestId, 'req-turn-1');
+
+      // User barges in -> moves to listening
+      await controller.interruptAssistant('user_speech');
+      assert.equal(controller.getState().status, 'listening');
+
+      // New turn 2 initiates VAD endpointing and moves to thinking
+      controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Second query after barge-in', requestId: 'req-turn-2' });
+      assert.equal(controller.getState().status, 'thinking');
+      assert.equal(controller.getState().requestId, 'req-turn-2');
+
+      // Stale playback completion from turn 1 arrives while turn 2 is thinking
+      controller.handlePlaybackFinished('req-turn-1');
+
+      // The new turn must NOT be aborted; state must remain thinking with req-turn-2
+      assert.equal(controller.getState().status, 'thinking', 'Turn 2 thinking must not be aborted by stale completion');
+      assert.equal(controller.getState().requestId, 'req-turn-2');
+
+      // Turn 2 response arrives -> speaking
+      controller.dispatch({ type: 'RESPONSE_READY', text: 'This is the second answer.', requestId: 'req-turn-2' });
+      assert.equal(controller.getState().status, 'speaking');
+      assert.equal(controller.getState().requestId, 'req-turn-2');
+
+      // Stale playback completion from turn 1 arrives AGAIN while turn 2 is speaking
+      controller.handlePlaybackFinished('req-turn-1');
+
+      // Turn 2 must NOT be aborted; state must remain speaking with req-turn-2
+      assert.equal(controller.getState().status, 'speaking', 'Turn 2 speaking must not be aborted by stale completion');
+      assert.equal(controller.getState().requestId, 'req-turn-2');
+
+      // Turn 2 completion arrives -> transitions to follow_up / listening
+      controller.handlePlaybackFinished('req-turn-2');
+      assert.notEqual(controller.getState().status, 'speaking');
+    });
   });
 });
