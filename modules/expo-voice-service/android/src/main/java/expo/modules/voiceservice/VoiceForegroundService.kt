@@ -51,7 +51,7 @@ class VoiceForegroundService : Service() {
                     context = context.applicationContext,
                     assets = context.assets,
                     onWakeDetected = { telemetry ->
-                        android.util.Log.i(TAG, "Wake word detected: ${telemetry.keyword}")
+                        android.util.Log.i(TAG, "Wake word detected: backend=${telemetry.backend} confidence=${telemetry.verifierConfidence}")
                         ExpoVoiceServiceModule.dispatchAssistantInvocation()
                     },
                     onError = { error ->

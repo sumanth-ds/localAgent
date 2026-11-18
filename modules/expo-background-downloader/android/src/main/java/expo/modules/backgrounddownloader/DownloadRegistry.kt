@@ -250,7 +250,8 @@ internal object DownloadRegistry {
     if (existingFuture != null && !existingFuture.isDone && workers[job.id] !== Thread.currentThread()) {
       return
     }
-    val future = executor.submit {
+    lateinit var future: java.util.concurrent.Future<*>
+    future = executor.submit {
       synchronized(this) {
         workers[job.id] = Thread.currentThread()
       }
