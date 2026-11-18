@@ -13,12 +13,22 @@ import { BackendDownloadManager, type BackendDownloadProgress, type BackendType 
  */
 describe('BackendDownloadManager', () => {
   beforeEach(() => {
-    // Clear any previous test state
+    // Clear any previous test state and enforce hermetic offline mock for fetch
     vi.clearAllMocks();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => ({
+        ok: false,
+        status: 404,
+        statusText: 'Hermetic Test Environment - Offline Mock',
+        blob: async () => new Blob([new Uint8Array(0)]),
+      }))
+    );
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   describe('initialization', () => {
