@@ -46,15 +46,20 @@ An enterprise-grade, privacy-first, on-device AI voice assistant engineered to r
 
 The assistant includes 14 offline built-in skills and native device integrations:
 
-1. **Notes**: Local note creation, full-text search, pinning, and deletion.
-2. **Tasks & Reminders**: Local task planning with Android notification scheduling and snooze.
-3. **Calendar**: Local event scheduling and conflict detection.
-4. **Contacts & Direct Calling**: Contact name resolution and speakerphone-assisted dialing.
-5. **SMS & WhatsApp Messaging**: Structured intent parsing with physical touch confirmation.
-6. **Device Controls**: Flashlight, battery telemetry, volume, and settings navigation.
-7. **Document Summarization**: Offline PDF text extraction and key takeaway extraction.
-8. **Mathematical Calculator**: Safe local arithmetic and unit conversions.
-9. **Private Memory Vault**: Encrypted declarative fact storage and semantic ranking.
+1. **Notes**: Local note creation, full-text search, pinning, and deletion (`NotesSkill.ts`).
+2. **Tasks**: Local task planning with priorities, due dates, and completion toggling (`TasksSkill.ts`).
+3. **Reminders**: Alarm and reminder scheduling with +10m snooze and cancellation (`RemindersSkill.ts`).
+4. **Mathematical Calculator**: Safe local arithmetic, brackets, powers, and unit conversions (`CalculatorSkill.ts`).
+5. **Calendar**: Local event scheduling, time slot structuring, and conflict detection (`CalendarSkill.ts`).
+6. **Contacts**: Contact search query formatting and fuzzy name resolution (`ContactsSkill.ts`).
+7. **File Search**: Scoped filename, extension matching, and sandboxed storage queries (`FileSearchSkill.ts`).
+8. **Document Summarization**: Offline PDF text chunking, key takeaways, and action items (`DocumentSummarizerSkill.ts`).
+9. **Translation**: Local phrase transliteration and dictionary lookups (`TranslationSkill.ts`).
+10. **Writing Assistant**: Tone styles (professional, casual, concise, formal) and grammatical polish (`WritingAssistantSkill.ts`).
+11. **Meeting Notes**: Audio transcript structuring, meeting summaries, and task bridges (`MeetingNotesSkill.ts`).
+12. **Personal Memory Vault**: Encrypted declarative fact storage, search, and memory recall (`PersonalMemorySkill.ts`).
+13. **Device Commands**: Flashlight, battery telemetry, volume, and settings navigation (`DeviceCommandSkill.ts`).
+14. **Agent Orchestrator**: Sub-5ms deterministic intent classification and structured parameter parsing (`AIOrchestrator.ts`).
 
 ---
 
@@ -64,6 +69,7 @@ The assistant includes 14 offline built-in skills and native device integrations
 ├── android/                    # Native Android project (Activities, JNI bindings, Manifest)
 ├── audit/                      # Complete 23-dossier engineering audit & scorecards
 ├── constants/                  # Model catalogs, design tokens, and system defaults
+├── docs/                       # Master 72-specification suite & Architecture Decision Records (ADRs)
 ├── modules/
 │   ├── expo-agent-tools/       # Native device automation bridge & notification listeners
 │   └── expo-voice-service/     # Native foreground audio recorder & audio focus manager
@@ -88,11 +94,15 @@ The assistant includes 14 offline built-in skills and native device integrations
 
 ## Developer Quickstart
 
+For full native NDK setup, CMake requirements, and Hexagon DSP configuration, see the authoritative [Developer Onboarding & Setup Guide](./docs/10_quality_and_operations/developer_setup_guide.md).
+
 ### Prerequisites
 
 - **Node.js**: $\ge 20.0.0$ (LTS recommended)
 - **Java**: JDK 17
-- **Android SDK**: API 34+ (NDK 26+)
+- **Android SDK**: API 35 (Android 15)
+- **Android NDK**: r26b (`26.1.10909125` mandatory for C++20 `llama.rn`)
+- **CMake**: `3.22.1`
 - **Device**: Android 10+ (ARM64-v8a architecture required for native AI runtimes)
 
 ### Installation
@@ -115,11 +125,14 @@ npm run typecheck
 # Run ESLint across source and test directories
 npm run lint
 
-# Run full unified test suite (320+ unit & integration tests)
+# Run full unified test suite (491 unit & integration tests across 36 test files)
 npm test
 
-# Run backend download manager unit tests
+# Run Vitest offline AI backend manager test suite (33 tests)
 npm run test:backend
+
+# Run comprehensive all-in-one test suite (524 tests passing 100% offline)
+npm run test:all
 ```
 
 ### Running on Device / Emulator
@@ -143,9 +156,18 @@ npm run android
 
 ---
 
+## Architecture & Specifications
+
+- [Master Documentation Suite (`docs/README.md`)](./docs/README.md)
+- [Architecture Decision Records (ADRs)](./docs/02_core_architecture/adrs/README.md)
+- [Developer Onboarding & Toolchain Setup Guide](./docs/10_quality_and_operations/developer_setup_guide.md)
+
+---
+
 ## Engineering Audit
 
 A comprehensive, evidence-based engineering audit covering 16 technical dimensions is available in the [`audit/`](./audit/) directory:
+
 - [Audit Executive Summary](./audit/executive-summary.md)
 - [Quantitative Engineering Scorecard](./audit/engineering-scorecard.md)
 - [Findings Register (100 Validated Issues)](./audit/findings-register.md)

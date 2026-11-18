@@ -160,6 +160,12 @@ jobs:
           echo "ANDROID_RELEASE_KEY_ALIAS=ci-release" >> "$GITHUB_ENV"
           echo "ANDROID_RELEASE_KEY_PASSWORD=$store_password" >> "$GITHUB_ENV"
 
+      - name: Build Release Bundle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 :app:bundleRelease
+
       - name: Audit Android Bundle Size
         run: |
           python3 scripts/audit_android_bundle.py android/app/build/outputs/bundle/release/app-release.aab --baseline android/size-baseline.json
