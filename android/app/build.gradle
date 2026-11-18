@@ -118,7 +118,18 @@ android {
         versionCode 2
         versionName "1.0.1"
 
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
+    }
+
+    testOptions {
+        // Espresso waits for animations; disabling them keeps UI tests deterministic.
+        animationsDisabled = true
+        unitTests.returnDefaultValues = true
+        unitTests.all { test ->
+            test.useJUnitPlatform()
+        }
     }
     signingConfigs {
         debug {
@@ -261,4 +272,17 @@ dependencies {
 
     implementation "androidx.biometric:biometric:1.1.0"
     implementation "androidx.work:work-runtime-ktx:2.9.1"
+
+    // Local JVM tests (JUnit 5) for pure Kotlin app logic.
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+
+    // On-device instrumentation and Espresso UI tests.
+    androidTestImplementation "junit:junit:4.13.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test:rules:1.6.1"
+    androidTestImplementation "androidx.test:core-ktx:1.6.1"
+    androidTestImplementation "androidx.test.espresso:espresso-core:3.6.1"
+    androidTestImplementation "androidx.work:work-testing:2.9.1"
 }

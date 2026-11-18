@@ -13,6 +13,13 @@ android {
         minSdkVersion getExtOrDefault('minSdkVersion', 24)
         targetSdkVersion getExtOrDefault('targetSdkVersion', 35)
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.all { test ->
+            test.useJUnitPlatform()
+        }
+    }
 }
 
 dependencies {
@@ -20,4 +27,8 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
     implementation "androidx.core:core-ktx:1.12.0"
     compileOnly files('libs/sherpa-onnx.jar')
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testImplementation "io.mockk:mockk:1.13.13"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 }
