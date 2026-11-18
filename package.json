@@ -59,7 +59,7 @@
     "eslint": "^10.14.0",
     "expo-modules-core": "~58.0.28",
     "patch-package": "^8.0.1",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.1",
     "react-refresh": "^0.19.0",
     "tsx": "^4.23.15",
     "typescript": "^5.3.3",
