@@ -11,21 +11,31 @@ export type HardwareAccelerationType = 'GPU' | 'NPU' | 'CPU' | 'FALLBACK';
  * Known GPU/NPU identifiers for fallback detection when getBackendDevicesInfo fails
  */
 const KNOWN_GPU_PATTERNS = [
-  'adreno',    // Qualcomm Adreno GPU
-  'mali',      // ARM Mali GPU
-  'powervr',   // Imagination PowerVR GPU
+  'adreno', // Qualcomm Adreno GPU
+  'mali', // ARM Mali GPU
+  'powervr', // Imagination PowerVR GPU
   'intel uhd', // Intel integrated GPU
   'intel iris',
 ];
 
 const _KNOWN_NPU_PATTERNS = [
-  'hexagon',   // Qualcomm Hexagon NPU
-  'htp',       // Qualcomm Hexagon Tensor Processor
-  'npu',       // Generic NPU
-  'apu',       // MediaTek APU
-  'neural',    // Apple Neural Engine (iOS)
-  'a17',       // Apple bionic neural
+  'hexagon', // Qualcomm Hexagon NPU
+  'htp', // Qualcomm Hexagon Tensor Processor
+  'npu', // Generic NPU
+  'apu', // MediaTek APU
+  'neural', // Apple Neural Engine (iOS)
+  'a17', // Apple bionic neural
 ];
+
+/**
+ * Adreno 600 Series GPU OpenCL Guard (AUDIT-TECH-007 / AUDIT-AI-006):
+ * Older Adreno 600-series OpenCL drivers (Snapdragon 855/865/888) have severe memory
+ * segmentation bugs that crash native llama.cpp. Default to CPU vector engine instead.
+ */
+export function isAdreno600Gpu(gpuName: string | null | undefined): boolean {
+  if (!gpuName) return false;
+  return /adreno\s*(?:\(tm\)\s*)?6\d\d/i.test(gpuName);
+}
 
 export type KvCacheType = 'q8_0' | 'f16' | 'f32' | 'q4_0' | 'q4_1' | 'iq4_nl' | 'q5_0' | 'q5_1';
 
@@ -97,7 +107,9 @@ export class HardwareAccelerationDetector {
 
     const hasPhysicalGpu = Boolean(
       hwProfile.physicalGpuName &&
-      (KNOWN_GPU_PATTERNS.some((pattern) => hwProfile.physicalGpuName?.toLowerCase().includes(pattern)) ||
+      (KNOWN_GPU_PATTERNS.some((pattern) =>
+        hwProfile.physicalGpuName?.toLowerCase().includes(pattern)
+      ) ||
         hwProfile.physicalGpuName.trim().length > 0)
     );
 
@@ -134,10 +146,11 @@ export class HardwareAccelerationDetector {
     // Physical core configuration
     const totalRam = hwProfile.totalRamMb;
     const availableRam = hwProfile.availableRamMb;
-    const isLowMemory = hwProfile.isLowMemoryDevice || (availableRam !== null && availableRam < 1200);
+    const isLowMemory =
+      hwProfile.isLowMemoryDevice || (availableRam !== null && availableRam < 1200);
 
     // CPU thread sizing based on physical cores
-    const memoryBasedThreads = isLowMemory ? 2 : (totalRam !== null && totalRam >= 6000) ? 4 : 3;
+    const memoryBasedThreads = isLowMemory ? 2 : totalRam !== null && totalRam >= 6000 ? 4 : 3;
     const optimalThreads = Math.max(
       1,
       Math.min(hwProfile.cpuCores ?? memoryBasedThreads, memoryBasedThreads)
@@ -149,7 +162,7 @@ export class HardwareAccelerationDetector {
     // Adreno 600 Series GPU OpenCL Guard (AUDIT-TECH-007 / AUDIT-AI-006)
     // Older Adreno 600-series OpenCL drivers (Snapdragon 855/865/888) have severe memory
     // segmentation bugs that crash native llama.cpp. Default to CPU vector engine instead.
-    const isAdreno600Series = /adreno\s*(?:\(tm\)\s*)?6\d\d/i.test(detectedGpuName ?? '');
+    const isAdreno600Series = isAdreno600Gpu(detectedGpuName);
     const isGpuAvailable = hasGpuDevice && !isAdreno600Series;
 
     // 1. GPU Acceleration (OpenCL / Adreno / Mali / Metal)
@@ -195,7 +208,8 @@ export class HardwareAccelerationDetector {
     backends.push({
       type: 'CPU',
       name: 'CPU Vector Engine (ARM NEON DotProd)',
-      description: 'Multi-threaded SIMD acceleration on high-performance CPU cores with quantized weights.',
+      description:
+        'Multi-threaded SIMD acceleration on high-performance CPU cores with quantized weights.',
       isAvailable: true,
       priority: 3,
       config: {
@@ -212,7 +226,7 @@ export class HardwareAccelerationDetector {
     const vectorExtensions = detectCpuVectorExtensions(hwProfile.cpuFeatures);
 
     // Recommend only a backend that llama.cpp reported as available on this build.
-// Priority for lowest latency on mobile: NPU (fastest quantized) > GPU > CPU
+    // Priority for lowest latency on mobile: NPU (fastest quantized) > GPU > CPU
     let recommended: HardwareAccelerationType = 'CPU';
     if (hasNpuDevice) {
       recommended = 'NPU';
@@ -245,8 +259,8 @@ export class HardwareAccelerationDetector {
       physicalGpuName: hwProfile.physicalGpuName,
       gpuDeviceName: detectedGpuName,
       hasGpuDevice,
-      availableBackends: backends.map(b => ({ type: b.type, isAvailable: b.isAvailable })),
-      recommendedBackend: recommended
+      availableBackends: backends.map((b) => ({ type: b.type, isAvailable: b.isAvailable })),
+      recommendedBackend: recommended,
     });
 
     this.cachedResult = result;

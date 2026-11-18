@@ -193,6 +193,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                       : theme.accentPrimary,
                   },
                 ]}
+                accessibilityRole="button"
+                accessibilityLabel={isModelLoaded ? 'Unload model from RAM' : modelInstalled ? 'Load Model' : 'Download and Load Model'}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 {actionLoading ? (
                   <ActivityIndicator
@@ -219,6 +222,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     styles.testButton,
                     { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Run model benchmark health check"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   {isHealthChecking ? (
                     <ActivityIndicator size="small" color={theme.accentPrimary} />
@@ -351,6 +357,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                         styles.actionPill,
                         { backgroundColor: isInstalled ? theme.accentPrimary : theme.chipBg },
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={isInstalled ? `Set ${model.name} as primary` : `Download ${model.name}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text
                         style={[
@@ -365,6 +374,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     <TouchableOpacity
                       onPress={() => setDeleteConfirmModel(model)}
                       style={styles.deleteBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${model.name}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <AppIcon name="trash" size={16} color={theme.accentDanger} />
                     </TouchableOpacity>
@@ -413,6 +425,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                           { backgroundColor: theme.accentPrimary },
                         ],
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Reasoning mode ${mode}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text
                         style={[
@@ -443,6 +458,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     })
                   }
                   style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease creativity temperature"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
                 </TouchableOpacity>
@@ -456,6 +474,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     })
                   }
                   style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase creativity temperature"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
                 </TouchableOpacity>
@@ -476,6 +497,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     })
                   }
                   style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease maximum reply tokens"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
                 </TouchableOpacity>
@@ -489,6 +513,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                     })
                   }
                   style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase maximum reply tokens"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
                 </TouchableOpacity>
@@ -548,6 +575,9 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
             ]}
             onPress={() => confirmReplaceAndDownload(item, replaceTargetModel.target)}
+            accessibilityRole="button"
+            accessibilityLabel={`Replace ${item.name} with ${replaceTargetModel.target.name}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <View style={{ flex: 1 }}>
               <Text style={[styles.replaceTitle, { color: theme.textPrimary }]}>{item.name}</Text>

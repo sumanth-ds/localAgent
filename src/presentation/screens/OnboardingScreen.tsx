@@ -133,9 +133,17 @@ export const OnboardingScreen: React.FC = () => {
         )}
       </ScrollView>
 
-      <View style={styles.footer}>
-        <TouchableOpacity style={styles.button} onPress={handleNext}>
-          <Text style={styles.buttonText}>{step === 5 ? 'Get Started' : 'Continue'}</Text>
+      <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
+        <TouchableOpacity
+          style={[styles.button, { backgroundColor: theme.accentPrimary }]}
+          onPress={handleNext}
+          accessibilityRole="button"
+          accessibilityLabel={step === 5 ? 'Get Started' : 'Continue setup'}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Text style={[styles.buttonText, { color: theme.primaryActionText }]}>
+            {step === 5 ? 'Get Started' : 'Continue'}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -145,7 +153,7 @@ export const OnboardingScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F6FA',
+    backgroundColor: DesignTokens.colors.backgroundDark,
     paddingTop: 50,
   },
   progressBar: {
@@ -235,15 +243,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   cardSuccess: {
-    backgroundColor: '#064E3B',
-    borderColor: '#059669',
+    backgroundColor: DesignTokens.colors.surfaceElevated,
+    borderColor: DesignTokens.colors.accentSecondary,
     borderWidth: 1,
     borderRadius: 12,
     padding: 20,
     alignItems: 'center',
   },
   cardSuccessText: {
-    color: '#A7F3D0',
+    color: DesignTokens.colors.textPrimary,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -254,12 +262,14 @@ const styles = StyleSheet.create({
   },
   button: {
     backgroundColor: DesignTokens.colors.accentPrimary,
+    minHeight: 48,
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonText: {
-    color: '#FFFFFF',
+    color: DesignTokens.colors.textPrimary,
     fontWeight: '800',
     fontSize: 15,
   },

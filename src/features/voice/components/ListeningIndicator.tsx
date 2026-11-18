@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useAudioVisualizerStore } from '../../../state/useAudioVisualizerStore';
+import { useTheme } from '../../../shared/theme';
 
 interface ListeningIndicatorProps {
   isListening: boolean;
@@ -18,6 +19,7 @@ export const ListeningIndicator: React.FC<ListeningIndicatorProps> = ({
   isListening,
   audioLevel,
 }) => {
+  const theme = useTheme();
   const storeLevel = useAudioVisualizerStore((s) => s.rmsLevel);
   const level = audioLevel !== undefined ? audioLevel : storeLevel;
 
@@ -87,7 +89,7 @@ export const ListeningIndicator: React.FC<ListeningIndicatorProps> = ({
             styles.bar,
             {
               height: anim,
-              backgroundColor: isListening ? '#22c55e' : '#64748B',
+              backgroundColor: isListening ? theme.accentSecondary : theme.textMuted,
             },
           ]}
         />

@@ -78,7 +78,7 @@ export class LocalTTSEngine {
         this.pumpStreamingSpeech();
       });
       void this.speechEngine
-        .speak(next, this.speechRate, 1.0)
+        .speak(next, this.speechRate, 1.0, 1)
         .then((started) => {
           if (!started) {
             unsubscribe();

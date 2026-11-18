@@ -26,7 +26,11 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const isUser = message.sender === 'user';
   const [expanded, setExpanded] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
-  const messageColor = message.isError ? theme.accentDanger : isUser ? theme.isDark ? '#FFFFFF' : '#25234A' : theme.textPrimary;
+  const messageColor = message.isError
+    ? theme.accentDanger
+    : isUser
+    ? (theme.isDark ? theme.textPrimary : theme.textPrimary)
+    : theme.textPrimary;
   const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
   const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
 
@@ -116,19 +120,19 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                   ? [
                       styles.userBubble,
                       {
-                        backgroundColor: theme.isDark ? '#20232B' : '#EEF2FF',
-                        borderColor: theme.isDark ? '#343943' : '#C7D2FE',
+                        backgroundColor: theme.isDark ? theme.surfaceElevated : theme.activeTabBg,
+                        borderColor: theme.isDark ? theme.cardBorder : theme.border,
                       },
                     ]
                   : [
                       styles.assistantBubble,
                       {
                         backgroundColor: message.isError
-                          ? (theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2')
-                          : (theme.isDark ? '#141824' : '#EEF4FB'),
+                          ? (theme.isDark ? 'rgba(239,68,68,0.10)' : 'rgba(239,68,68,0.06)')
+                          : theme.surface,
                         borderColor: message.isError
-                          ? (theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA')
-                          : (theme.isDark ? '#232A3B' : '#DBEAFE'),
+                          ? theme.accentDanger
+                          : theme.cardBorder,
                       },
                     ],
               ]}
@@ -188,7 +192,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <View style={[styles.previewCloseButton, { backgroundColor: 'rgba(0,0,0,0.6)' }]}>
-                <AppIcon name="x" size={24} color="#FFFFFF" strokeWidth={2.5} />
+                <AppIcon name="x" size={24} color={DesignTokens.colors.white} strokeWidth={2.5} />
               </View>
             </TouchableOpacity>
 
@@ -303,7 +307,7 @@ const FormattedMessage: React.FC<{ text: string; color: string; theme: MessageTh
   return <View style={styles.formattedContent}>
     {blocks.map((block, index) => {
       if (block.type === 'spacer') return <View key={`s${index}`} style={styles.blockSpacer} />;
-      if (block.type === 'code') return <View key={`c${index}`} style={[styles.codeBlock, { backgroundColor: theme.isDark ? '#11131B' : '#F0F2F7', borderColor: theme.border }]}><Text selectable style={[styles.codeText, { color }]}>{block.text}</Text></View>;
+      if (block.type === 'code') return <View key={`c${index}`} style={[styles.codeBlock, { backgroundColor: theme.inputBg, borderColor: theme.border }]}><Text selectable style={[styles.codeText, { color }]}>{block.text}</Text></View>;
       if (block.type === 'bullet' || block.type === 'number') return <View key={`l${index}`} style={styles.listRow}><Text style={[styles.listMarker, { color: theme.accentPrimary }]}>{block.type === 'bullet' ? '•' : block.marker}</Text><Text selectable style={[styles.messageText, styles.listText, { color }]}>{renderInline(block.text, color, theme)}</Text></View>;
       if (block.type === 'quote') return <View key={`q${index}`} style={[styles.quoteBlock, { borderLeftColor: theme.accentPrimary }]}><Text selectable style={[styles.messageText, { color: theme.textSecondary, fontStyle: 'italic' }]}>{renderInline(block.text, color, theme)}</Text></View>;
       if (block.type === 'heading') return <Text key={`h${index}`} selectable style={[styles.heading, { color, fontSize: block.level === 1 ? 20 : block.level === 2 ? 18 : 16 }]}>{renderInline(block.text, color, theme)}</Text>;
@@ -369,7 +373,7 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
   },
-  attachmentImage: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, backgroundColor: '#17191F' },
+  attachmentImage: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, backgroundColor: DesignTokens.colors.surfaceDark },
   attachmentImageFallback: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center', gap: 4 },
   attachmentFileIcon: { width: 40, height: 40, borderRadius: DesignTokens.borderRadius.sm + 2, alignItems: 'center', justifyContent: 'center' },
   attachmentDetails: { flex: 1, minWidth: 0 },
@@ -422,9 +426,9 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.tiny,
     fontFamily: FontFamily.sans,
   },
-  expandButton: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
+  expandButton: { minHeight: 48, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
   expandText: { ...ChatTypography.actionButton },
-  retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
+  retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 8 },
   retryText: { ...Typography.secondary, fontWeight: FontWeights.medium },
   // Preview Modal
   previewModalOverlay: {
@@ -440,9 +444,9 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   previewCloseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },

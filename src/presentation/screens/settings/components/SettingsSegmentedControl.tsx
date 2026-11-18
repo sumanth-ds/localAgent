@@ -58,7 +58,9 @@ export function SettingsSegmentedControl<T extends string>({
             onPress={() => onChange(option.value)}
             activeOpacity={0.75}
             accessibilityRole="button"
+            accessibilityLabel={option.label}
             accessibilityState={{ selected: isSelected }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text
               style={[

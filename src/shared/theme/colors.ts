@@ -1,6 +1,19 @@
 import type { ThemeId } from '../../types/theme';
 
 // Minimalist Dark Theme
+export const brandColors = {
+  youtube: '#FF0000',
+  whatsapp: '#25D366',
+  telegram: '#229ED9',
+  google: '#4285F4',
+  music: '#A855F7',
+  maps: '#10B981',
+  phone: '#3B82F6',
+  sms: '#06B6D4',
+} as const;
+
+export type BrandColorKey = keyof typeof brandColors;
+
 export const DarkTheme = {
   background: '#0F172A',
   surface: '#1E293B',

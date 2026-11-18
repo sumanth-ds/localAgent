@@ -92,7 +92,12 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
             icon="mic"
             title="Default digital assistant"
             right={
-              <TouchableOpacity onPress={chooseSystemAssistant} accessibilityRole="button">
+              <TouchableOpacity
+                onPress={chooseSystemAssistant}
+                accessibilityRole="button"
+                accessibilityLabel={isDefaultAssistant ? 'Default digital assistant selected' : 'Set as default digital assistant'}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <Text
                   style={[
                     styles.actionText,

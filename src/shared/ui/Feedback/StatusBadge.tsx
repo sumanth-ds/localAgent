@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle, TextStyle } from 'react-native';
-import { useTheme, borderRadius, spacing } from '../../theme';
+import { useTheme, borderRadius, spacing, DesignTokens } from '../../theme';
 import { Typography } from '../../theme/typography';
 
 export type StatusBadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
@@ -26,26 +26,26 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     switch (variant) {
       case 'success':
         return {
-          bg: theme.isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5',
-          border: theme.isDark ? 'rgba(16, 185, 129, 0.3)' : '#A7F3D0',
+          bg: theme.isDark ? 'rgba(16, 185, 129, 0.15)' : DesignTokens.colors.badge.successBgLight,
+          border: theme.isDark ? 'rgba(16, 185, 129, 0.3)' : DesignTokens.colors.badge.successBorderLight,
           text: theme.accentSecondary,
         };
       case 'warning':
         return {
-          bg: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB',
-          border: theme.isDark ? 'rgba(245, 158, 11, 0.3)' : '#FDE68A',
+          bg: theme.isDark ? 'rgba(245, 158, 11, 0.15)' : DesignTokens.colors.badge.warningBgLight,
+          border: theme.isDark ? 'rgba(245, 158, 11, 0.3)' : DesignTokens.colors.badge.warningBorderLight,
           text: theme.accentWarning,
         };
       case 'danger':
         return {
-          bg: theme.isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2',
-          border: theme.isDark ? 'rgba(239, 68, 68, 0.3)' : '#FECACA',
+          bg: theme.isDark ? 'rgba(239, 68, 68, 0.15)' : DesignTokens.colors.badge.dangerBgLight,
+          border: theme.isDark ? 'rgba(239, 68, 68, 0.3)' : DesignTokens.colors.badge.dangerBorderLight,
           text: theme.accentDanger,
         };
       case 'info':
         return {
-          bg: theme.isDark ? 'rgba(129, 140, 248, 0.15)' : '#EEF2FF',
-          border: theme.isDark ? 'rgba(129, 140, 248, 0.3)' : '#C7D2FE',
+          bg: theme.isDark ? 'rgba(129, 140, 248, 0.15)' : DesignTokens.colors.badge.infoBgLight,
+          border: theme.isDark ? 'rgba(129, 140, 248, 0.3)' : DesignTokens.colors.badge.infoBorderLight,
           text: theme.accentPrimary,
         };
       case 'neutral':

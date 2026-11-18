@@ -9,6 +9,8 @@ export interface CardProps {
   style?: ViewStyle;
   onPress?: () => void;
   activeOpacity?: number;
+  accessibilityLabel?: string;
+  accessibilityRole?: 'button' | 'none';
 }
 
 export const Card: React.FC<CardProps> = ({
@@ -18,6 +20,8 @@ export const Card: React.FC<CardProps> = ({
   style,
   onPress,
   activeOpacity = 0.7,
+  accessibilityLabel,
+  accessibilityRole = 'button',
 }) => {
   const theme = useTheme();
 
@@ -71,6 +75,8 @@ export const Card: React.FC<CardProps> = ({
         style={[styles.base, cardStyle, style]}
         onPress={onPress}
         activeOpacity={activeOpacity}
+        accessibilityRole={accessibilityRole}
+        accessibilityLabel={accessibilityLabel}
       >
         {children}
       </TouchableOpacity>

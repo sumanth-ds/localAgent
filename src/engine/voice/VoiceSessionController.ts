@@ -22,7 +22,10 @@ import {
   type SpeechEngineAdapter,
 } from './modular';
 
-const isNodeTestEnv = typeof process !== 'undefined' && Boolean(process.versions?.node) && !process.env.REACT_NATIVE_RUN;
+const isNodeTestEnv =
+  typeof process !== 'undefined' &&
+  Boolean(process.versions?.node) &&
+  !process.env.REACT_NATIVE_RUN;
 
 function resolveSpeechEngine(): SpeechEngineAdapter {
   if (isNodeTestEnv) {
@@ -145,14 +148,17 @@ export class VoiceSessionController {
   private callbacksAttached = false;
   /** Timestamp set when the state machine transitions to 'speaking'. Used to enforce barge-in cooldown. */
   private ttsPlaybackStartedAt: number | null = null;
-  
+
   // Hybrid STT Engine for advanced quality
   private hybridSTT: HybridSTTEngine;
   private useHybridSTT = false; // Feature flag
 
   private responseController = ResponseController.getInstance();
   private playbackController = AudioPlaybackController.getInstance(this.tts);
-  private interruptionController = InterruptionController.getInstance(this.playbackController, this.responseController);
+  private interruptionController = InterruptionController.getInstance(
+    this.playbackController,
+    this.responseController
+  );
   private microphoneController = MicrophoneController.getInstance(this.speechEngine);
 
   static getInstance(): VoiceSessionController {
@@ -180,7 +186,7 @@ export class VoiceSessionController {
         this.handlePlaybackFinished(responseId);
       }
     });
-    
+
     // Initialize Hybrid STT Engine
     this.hybridSTT = new HybridSTTEngine({
       sampleRate: 16000,
@@ -295,9 +301,13 @@ export class VoiceSessionController {
           }
         });
       } catch (e) {
-        Logger.debug('VoiceSessionController', 'expo-voice-service barge-in listener registration failed', {
-          error: e instanceof Error ? e.message : String(e),
-        });
+        Logger.debug(
+          'VoiceSessionController',
+          'expo-voice-service barge-in listener registration failed',
+          {
+            error: e instanceof Error ? e.message : String(e),
+          }
+        );
       }
     }
   }
@@ -336,7 +346,9 @@ export class VoiceSessionController {
       try {
         listener(currentState);
       } catch (e) {
-        console.warn('[VoiceSessionController] Listener error:', e);
+        Logger.warn('VoiceSessionController', 'Listener error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
     });
   }
@@ -388,8 +400,9 @@ export class VoiceSessionController {
     this.playbackWatchdog = setTimeout(() => {
       this.playbackWatchdog = undefined;
       if (this.state.status === 'speaking' && this.state.requestId === responseId) {
-        console.warn(
-          `[VoiceSessionController] Playback watchdog fired for ${responseId}; recovering to listening.`
+        Logger.warn(
+          'VoiceSessionController',
+          `Playback watchdog fired for ${responseId}; recovering to listening`
         );
         this.cancelStreamingPlayback();
         this.handlePlaybackFinished(responseId);
@@ -495,7 +508,9 @@ export class VoiceSessionController {
       // sentence is enqueued below.
       await this.tts.beginStreamingSpeech?.(() => this.handlePlaybackFinished(requestId));
     } catch (err) {
-      console.warn('[VoiceSessionController] Early streaming TTS failed; falling back:', err);
+      Logger.warn('VoiceSessionController', 'Early streaming TTS failed; falling back', {
+        error: err instanceof Error ? err.message : String(err),
+      });
       stream.starting = false;
       stream.started = false;
       stream.startPromise = null;
@@ -622,7 +637,7 @@ export class VoiceSessionController {
     this.rearmAttempts = 0;
 
     const sessionId = `session-${Date.now()}-${++this.sessionCounter}`;
-    
+
     // Phase 1: ATTENTION (Google Voice-style instant feedback)
     this.dispatch({ type: 'ATTENTION', sessionId });
     this.playAttentionEarcon();
@@ -635,7 +650,10 @@ export class VoiceSessionController {
     const ok = await this.microphoneController.startCapture(targetLanguage);
     if (!ok) {
       this.clearAttentionTimer();
-      const err = mapInternalErrorToUserFacing('MIC_PERMISSION_ERROR', 'Microphone access denied or unavailable.');
+      const err = mapInternalErrorToUserFacing(
+        'MIC_PERMISSION_ERROR',
+        'Microphone access denied or unavailable.'
+      );
       this.dispatch({
         type: 'ERROR',
         code: 'MIC_PERMISSION_ERROR',
@@ -782,7 +800,9 @@ export class VoiceSessionController {
       this.clearFollowUpTimer();
       const currentAssistantText =
         this.activeResponseText ||
-        ('responseText' in this.state ? (this.state as { responseText?: string }).responseText : undefined);
+        ('responseText' in this.state
+          ? (this.state as { responseText?: string }).responseText
+          : undefined);
       const shouldBarge = this.interruptionController.shouldTriggerBargeIn(
         trimmed,
         currentAssistantText,
@@ -819,7 +839,7 @@ export class VoiceSessionController {
     }
 
     // Standard listening mode (interrupted is included so speech captured during
-// the barge-in transition is not dropped).
+    // the barge-in transition is not dropped).
     if (
       this.state.status === 'listening' ||
       this.state.status === 'attention' ||
@@ -877,16 +897,15 @@ export class VoiceSessionController {
 
       const status = this.state.status;
       const assistantText =
-        status === 'speaking'
-          ? this.activeResponseText || this.state.responseText
-          : '';
+        status === 'speaking' ? this.activeResponseText || this.state.responseText : '';
       const isDuplicateOfCurrentTurn =
         status === 'thinking' &&
         Boolean(this.lastFinalTranscript) &&
         trimmedInput.toLowerCase() === this.lastFinalTranscript.toLowerCase();
       const isEcho =
         isDuplicateOfCurrentTurn ||
-        (status === 'speaking' && this.interruptionController.isLikelyEcho(trimmedInput, assistantText));
+        (status === 'speaking' &&
+          this.interruptionController.isLikelyEcho(trimmedInput, assistantText));
 
       if (isEcho) {
         // Speaker bleed, not a new question: keep speaking, but make sure the
@@ -972,17 +991,13 @@ export class VoiceSessionController {
     };
     this.activeTurnStream = stream;
     this.activeResponseText = '';
-    const chunker = new SentenceChunker((sentence) =>
-      this.handleStreamedChunk(stream, sentence)
-    );
+    const chunker = new SentenceChunker((sentence) => this.handleStreamedChunk(stream, sentence));
 
     const handler = processUtteranceHandler || this.utteranceProcessor;
     if (handler) {
       try {
-        const responseText = await handler(
-          trimmed,
-          token.abortController.signal,
-          (chunk: string) => chunker.appendToken(chunk)
+        const responseText = await handler(trimmed, token.abortController.signal, (chunk: string) =>
+          chunker.appendToken(chunk)
         );
         chunker.flush();
         if (stream.startPromise) {
@@ -1015,7 +1030,10 @@ export class VoiceSessionController {
         }
         this.clearActiveTurnStream();
         if (!token.abortController.signal.aborted) {
-          this.handleError('INFERENCE_ERROR', err instanceof Error ? err.message : 'Processing failed');
+          this.handleError(
+            'INFERENCE_ERROR',
+            err instanceof Error ? err.message : 'Processing failed'
+          );
         }
       }
     } else {
@@ -1056,9 +1074,13 @@ export class VoiceSessionController {
     if (stream && reqId && stream.requestId === reqId) {
       if (stream.startPromise) {
         await stream.startPromise.catch((err: unknown) => {
-          Logger.debug('VoiceSessionController', 'stream.startPromise in handleResponseReady threw', {
-            error: err instanceof Error ? err.message : String(err),
-          });
+          Logger.debug(
+            'VoiceSessionController',
+            'stream.startPromise in handleResponseReady threw',
+            {
+              error: err instanceof Error ? err.message : String(err),
+            }
+          );
         });
       }
       const streamedState = this.state;
@@ -1141,7 +1163,9 @@ export class VoiceSessionController {
         }
         this.tts.finishStreamingSpeech?.();
       } catch (err) {
-        console.warn('[VoiceSessionController] Streaming TTS failed, falling back:', err);
+        Logger.warn('VoiceSessionController', 'Streaming TTS failed, falling back', {
+          error: err instanceof Error ? err.message : String(err),
+        });
         this.clearPlaybackWatchdog();
         await this.playbackController.play(cleanResponse, { responseId: reqId });
       }
@@ -1188,7 +1212,9 @@ export class VoiceSessionController {
    * conversation.
    */
   private async rearmListening(): Promise<boolean> {
-    const ok = await this.microphoneController.ensureCapture(this.currentLanguage).catch(() => false);
+    const ok = await this.microphoneController
+      .ensureCapture(this.currentLanguage)
+      .catch(() => false);
     if (!ok) {
       this.rearmAttempts += 1;
       if (this.rearmAttempts <= 1) {
@@ -1389,7 +1415,11 @@ export class VoiceSessionController {
     let history: string[] = [];
     if (this.hybridSTT.getConfig().enableContextAwareness) {
       try {
-        history = useConversationStore.getState().activeMessages?.slice(-10).map((m: { text?: string }) => m.text || '') || [];
+        history =
+          useConversationStore
+            .getState()
+            .activeMessages?.slice(-10)
+            .map((m: { text?: string }) => m.text || '') || [];
       } catch (e) {
         Logger.debug('VoiceSessionController', 'Contextual conversation history query threw', {
           error: e instanceof Error ? e.message : String(e),

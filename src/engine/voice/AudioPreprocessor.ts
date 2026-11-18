@@ -24,6 +24,23 @@ export interface PreprocessorConfig {
   vadZcrMax: number;
 }
 
+/**
+ * Adaptive VAD silence endpointing calculation (AUDIT-PERF-001):
+ * For utterances longer than 2000ms where energy drops below noise floor,
+ * finalize at 180ms to minimize conversational turn-around latency.
+ */
+export function calculateEffectiveSilenceEndpoint(
+  totalSpeechDurationMs: number,
+  rms: number,
+  noiseFloor: number,
+  configuredEndpointMs = 220
+): number {
+  if (totalSpeechDurationMs >= 2000 && rms < noiseFloor * 1.2) {
+    return Math.min(configuredEndpointMs, 180);
+  }
+  return configuredEndpointMs;
+}
+
 export class AudioPreprocessor {
   private config: PreprocessorConfig;
   private noiseProfile: Float32Array | null = null;
@@ -107,7 +124,7 @@ export class AudioPreprocessor {
 
     for (let i = 0; i < samples.length; i++) {
       const amplitude = Math.abs(samples[i]);
-      
+
       if (amplitude > threshold) {
         // Compress signal above threshold
         const excess = amplitude - threshold;
@@ -148,10 +165,7 @@ export class AudioPreprocessor {
     // 2. Zero-crossing rate (speech has moderate ZCR, noise has high/low)
     let zeroCrossings = 0;
     for (let i = 1; i < samples.length; i++) {
-      if (
-        (samples[i] >= 0 && samples[i - 1] < 0) ||
-        (samples[i] < 0 && samples[i - 1] >= 0)
-      ) {
+      if ((samples[i] >= 0 && samples[i - 1] < 0) || (samples[i] < 0 && samples[i - 1] >= 0)) {
         zeroCrossings++;
       }
     }

@@ -99,6 +99,9 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             <TouchableOpacity
               style={[styles.warningButton, { backgroundColor: theme.accentDanger }]}
               onPress={dismissEnrollmentWarning}
+              accessibilityRole="button"
+              accessibilityLabel="Verify and re-arm cryptographic key"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text style={styles.warningButtonText}>Verify & Re-arm Key</Text>
             </TouchableOpacity>
@@ -128,15 +131,18 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             },
           ]}
           onPress={() => unlock()}
+          accessibilityRole="button"
+          accessibilityLabel="Unlock with biometrics"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           disabled={isAuthenticating}
           activeOpacity={0.8}
         >
           {isAuthenticating ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={theme.primaryActionText} />
           ) : (
             <View style={styles.buttonInner}>
-              <AppIcon name="shield" size={18} color="#FFFFFF" />
-              <Text style={styles.unlockButtonText}>Unlock with Biometrics</Text>
+              <AppIcon name="shield" size={18} color={theme.primaryActionText} />
+              <Text style={[styles.unlockButtonText, { color: theme.primaryActionText }]}>Unlock with Biometrics</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -206,14 +212,16 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   warningButton: {
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 14,
+    minHeight: 48,
     borderRadius: DesignTokens.borderRadius.sm,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   warningButtonText: {
     ...Typography.smallMeta,
-    color: '#FFFFFF',
+    color: DesignTokens.colors.white,
     fontWeight: '600',
   },
   errorCard: {
@@ -230,6 +238,7 @@ const styles = StyleSheet.create({
   },
   unlockButton: {
     width: '100%',
+    minHeight: 48,
     paddingVertical: 14,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
@@ -242,7 +251,7 @@ const styles = StyleSheet.create({
   },
   unlockButtonText: {
     ...Typography.bodyMedium,
-    color: '#FFFFFF',
+    color: DesignTokens.colors.white,
     fontWeight: '600',
   },
 });

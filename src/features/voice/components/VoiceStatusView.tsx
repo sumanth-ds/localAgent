@@ -46,9 +46,9 @@ export const VoiceStatusView: React.FC<VoiceStatusViewProps> = ({
     status === 'ERROR'
       ? theme.accentDanger
       : status === 'LISTENING'
-      ? '#22c55e'
+      ? theme.accentSecondary
       : status === 'SPEAKING'
-      ? '#3b82f6'
+      ? theme.accentPrimary
       : status === 'THINKING' || status === 'TRANSCRIBING'
       ? theme.accentWarning
       : theme.textSecondary;

@@ -38,6 +38,8 @@ export const ServiceStatusCard: React.FC<ServiceStatusCardProps> = ({
       activeOpacity={onPress ? 0.7 : 1}
       onPress={onPress}
       disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${serviceName}: ${statusText}`}
       style={[
         styles.serviceCard,
         {

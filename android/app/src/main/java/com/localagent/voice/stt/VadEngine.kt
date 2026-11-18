@@ -132,8 +132,17 @@ class VadEngine(
                 val silenceDuration = now - lastSpeechTimestampMs
                 val totalSpeechDuration = lastSpeechTimestampMs - speechStartTimeMs
 
-                if (silenceDuration >= silenceEndpointMs && totalSpeechDuration >= minSpeechDurationMs) {
-                    Log.i(TAG, "VAD speech endpoint reached: silence=${silenceDuration}ms, speech=${totalSpeechDuration}ms")
+                // Adaptive silence thresholding (AUDIT-PERF-001):
+                // For utterances longer than 2000ms where energy drops below noise floor,
+                // finalize at 180ms to minimize conversational turn-around latency.
+                val effectiveSilenceEndpoint = if (totalSpeechDuration >= 2000L && rms < noiseFloor * 1.2) {
+                    minOf(silenceEndpointMs, 180L)
+                } else {
+                    silenceEndpointMs
+                }
+
+                if (silenceDuration >= effectiveSilenceEndpoint && totalSpeechDuration >= minSpeechDurationMs) {
+                    Log.i(TAG, "VAD speech endpoint reached: silence=${silenceDuration}ms, speech=${totalSpeechDuration}ms, effectiveEndpoint=${effectiveSilenceEndpoint}ms")
                     isSpeechActive.set(false)
                     onVadEventListener?.onSpeechEndpoint()
                     reset()

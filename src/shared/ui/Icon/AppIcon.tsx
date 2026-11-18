@@ -1,4 +1,5 @@
 import React from 'react';
+import { DesignTokens } from '../../theme/tokens';
 import {
   Mic,
   MicOff,
@@ -142,7 +143,7 @@ interface AppIconProps {
 export const AppIcon: React.FC<AppIconProps> = ({
   name,
   size = 20,
-  color = '#FFFFFF',
+  color = DesignTokens.colors.white,
   strokeWidth = 2,
 }) => {
   switch (name) {

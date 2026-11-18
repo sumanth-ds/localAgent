@@ -751,7 +751,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
         }
 
         // ─── Real Native Android Text-To-Speech ──────────────────────────────────
-        AsyncFunction("speak") { text: String, rate: Double, pitch: Double ->
+        AsyncFunction("speak") { text: String, rate: Double, pitch: Double, queueMode: Int? ->
             mainHandler.post {
                 // Assistant speech plays on STREAM_MUSIC, which is muted while we
                 // hide the recognition earcons. Restore it before every utterance
@@ -763,7 +763,8 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         val uid = UUID.randomUUID().toString()
                         tts?.setSpeechRate(rate.toFloat().coerceIn(0.5f, 2.0f))
                         tts?.setPitch(pitch.toFloat().coerceIn(0.5f, 2.0f))
-                        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+                        val mode = if (queueMode == 1) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+                        tts?.speak(text, mode, null, uid)
                     } catch (e: Exception) {
                         sendEvent("onTtsError", mapOf("error" to (e.message ?: "TTS error")))
                     }

@@ -51,6 +51,7 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
         {
           backgroundColor: theme.surfaceElevated,
           borderColor: theme.accentPrimary,
+          shadowColor: theme.shadowColor,
           transform: [{ translateY: slideAnim }],
         },
       ]}
@@ -62,6 +63,9 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
         style={[styles.undoBtn, { backgroundColor: theme.accentPrimary }]}
         onPress={onUndo}
         activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel="Undo previous action"
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
         <Text style={[styles.undoText, { color: theme.primaryActionText }]}>UNDO</Text>
       </TouchableOpacity>
@@ -83,7 +87,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     elevation: 8,
-    shadowColor: '#000',
     shadowOpacity: 0.3,
     shadowRadius: 10,
     zIndex: 9999,
@@ -97,7 +100,11 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   undoBtn: {
-    paddingVertical: 6,
+    minHeight: 48,
+    minWidth: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 6,
   },

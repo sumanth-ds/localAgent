@@ -126,16 +126,16 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                       {
                         backgroundColor:
                           skill.securityTier === 1
-                            ? theme.isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7'
-                            : theme.isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
-                        borderColor: skill.securityTier === 1 ? '#10B981' : '#F59E0B',
+                            ? theme.isDark ? 'rgba(16, 185, 129, 0.15)' : 'rgba(16, 185, 129, 0.12)'
+                            : theme.isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(245, 158, 11, 0.12)',
+                        borderColor: skill.securityTier === 1 ? theme.accentSecondary : theme.accentWarning,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.tagText,
-                        { color: skill.securityTier === 1 ? '#10B981' : '#D97706', fontWeight: '700' },
+                        { color: skill.securityTier === 1 ? theme.accentSecondary : theme.accentWarning, fontWeight: '700' },
                       ]}
                     >
                       Tier {skill.securityTier}: {skill.securityTier === 1 ? 'Safe On-Device' : 'Confirmed'}
@@ -170,10 +170,10 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                   <View
                     style={[
                       styles.statusDot,
-                      { backgroundColor: health.isAvailable ? '#10B981' : '#EF4444' },
+                      { backgroundColor: health.isAvailable ? theme.accentSecondary : theme.accentDanger },
                     ]}
                   />
-                  <Text style={[styles.statusText, { color: health.isAvailable ? '#10B981' : '#EF4444' }]}>
+                  <Text style={[styles.statusText, { color: health.isAvailable ? theme.accentSecondary : theme.accentDanger }]}>
                     {health.status.toUpperCase()} ({health.executionCount} runs)
                   </Text>
                 </View>
@@ -202,6 +202,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                           borderColor: isSel ? theme.accentPrimary : theme.chipBorder,
                         },
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select action ${act}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text
                         style={[
@@ -246,6 +249,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                 onPress={handleRunAction}
                 disabled={isRunning}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Run action test"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 {isRunning ? (
                   <ActivityIndicator size="small" color={theme.textSecondary} />
@@ -266,9 +272,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                     styles.resultCard,
                     {
                       backgroundColor: executionResult.success
-                        ? theme.isDark ? 'rgba(16, 185, 129, 0.1)' : '#F0FDF4'
-                        : theme.isDark ? 'rgba(239, 68, 68, 0.1)' : '#FEF2F2',
-                      borderColor: executionResult.success ? '#10B981' : '#EF4444',
+                        ? theme.isDark ? 'rgba(16, 185, 129, 0.1)' : 'rgba(16, 185, 129, 0.08)'
+                        : theme.isDark ? 'rgba(239, 68, 68, 0.1)' : 'rgba(239, 68, 68, 0.08)',
+                      borderColor: executionResult.success ? theme.accentSecondary : theme.accentDanger,
                     },
                   ]}
                 >
@@ -276,12 +282,12 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                     <AppIcon
                       name={executionResult.success ? 'check-circle' : 'alert'}
                       size={16}
-                      color={executionResult.success ? '#10B981' : '#EF4444'}
+                      color={executionResult.success ? theme.accentSecondary : theme.accentDanger}
                     />
                     <Text
                       style={[
                         styles.resultStatus,
-                        { color: executionResult.success ? '#10B981' : '#EF4444' },
+                        { color: executionResult.success ? theme.accentSecondary : theme.accentDanger },
                       ]}
                     >
                       {executionResult.success ? 'Success' : 'Failed'}
@@ -314,6 +320,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                     onOpenWorkspace(skill.id);
                   }}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open dedicated workspace view"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <AppIcon name="maximize-2" size={16} color={theme.accentPrimary} />
                   <Text style={[styles.workspaceBtnText, { color: theme.accentPrimary }]}>
@@ -330,6 +339,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
                     onExecutePrompt(`Help me use the ${skill.name} skill.`);
                   }}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ask in Voice Assistant"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <AppIcon name="mic" size={16} color={theme.accentPrimary} />
                   <Text style={[styles.voiceBtnText, { color: theme.accentPrimary }]}>

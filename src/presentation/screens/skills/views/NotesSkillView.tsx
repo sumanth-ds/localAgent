@@ -8,7 +8,7 @@ import {
   FlatList,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../shared/theme';
+import { useTheme, DesignTokens } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { useNotesStore } from '../../../../state/useNotesStore';
 
@@ -127,6 +127,9 @@ export const NotesSkillView: React.FC<NotesSkillViewProps> = ({ onBack, onOpenDe
                 onPress={handleSaveNote}
                 disabled={!newTitle.trim() && !newContent.trim()}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Save note"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon
                   name="plus"
@@ -171,7 +174,12 @@ export const NotesSkillView: React.FC<NotesSkillViewProps> = ({ onBack, onOpenDe
                   onChangeText={setSearchQuery}
                 />
                 {searchQuery.length > 0 && (
-                  <TouchableOpacity onPress={() => setSearchQuery('')}>
+                  <TouchableOpacity
+                    onPress={() => setSearchQuery('')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search text"
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
                     <AppIcon name="close" size={16} color={theme.textMuted} />
                   </TouchableOpacity>
                 )}
@@ -246,7 +254,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 14,
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
       android: { elevation: 1 },
     }),
   },

@@ -8,7 +8,7 @@ import {
   FlatList,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../shared/theme';
+import { useTheme, DesignTokens } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { useTasksStore } from '../../../../state/useTasksStore';
 
@@ -135,6 +135,9 @@ export const TasksSkillView: React.FC<TasksSkillViewProps> = ({ onBack, onOpenDe
                         },
                       ]}
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set priority ${p}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <View
                         style={[
@@ -168,6 +171,9 @@ export const TasksSkillView: React.FC<TasksSkillViewProps> = ({ onBack, onOpenDe
                 onPress={handleAddTask}
                 disabled={!newTitle.trim()}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Add new task"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon
                   name="plus"
@@ -201,6 +207,10 @@ export const TasksSkillView: React.FC<TasksSkillViewProps> = ({ onBack, onOpenDe
                         borderColor: isActive ? theme.accentPrimary : theme.border,
                       },
                     ]}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={`Filter ${tab} tasks`}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Text
                       style={[
@@ -230,6 +240,9 @@ export const TasksSkillView: React.FC<TasksSkillViewProps> = ({ onBack, onOpenDe
               ]}
               onPress={() => useTasksStore.getState().toggleComplete(item.id)}
               activeOpacity={0.7}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: item.isCompleted }}
+              accessibilityLabel={`Task: ${item.title}. ${item.isCompleted ? 'Completed' : 'Pending'}. Double tap to toggle.`}
             >
               <View style={styles.cardInner}>
                 <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
@@ -322,7 +335,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 14,
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
       android: { elevation: 1 },
     }),
   },

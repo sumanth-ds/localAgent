@@ -587,6 +587,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                           <TouchableOpacity
                             style={styles.actionBtn}
                             onPress={() => handleSelectActive(model)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Set ${model.displayName} active`}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
                             <Text style={[styles.actionBtnText, { color: theme.accentPrimary }]}>
                               Set Active

@@ -71,7 +71,12 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
             <Text style={[styles.slashSkillsTitle, { color: theme.textSecondary }]}>
               Built-in Offline Skills
             </Text>
-            <TouchableOpacity onPress={onCloseSlashSuggestions} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity
+              onPress={onCloseSlashSuggestions}
+              accessibilityRole="button"
+              accessibilityLabel="Close offline skills suggestions"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <AppIcon name="close" size={16} color={theme.textMuted} />
             </TouchableOpacity>
           </View>

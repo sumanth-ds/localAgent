@@ -53,7 +53,9 @@ export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShor
             style={[styles.hubPill, { backgroundColor: theme.accentPrimary }]}
             onPress={onOpenSkillsHub}
             activeOpacity={0.8}
+            accessibilityRole="button"
             accessibilityLabel="Open 14 Skills Hub"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <AppIcon name="apps" size={13} color={theme.primaryActionText} />
             <Text style={[styles.hubPillText, { color: theme.primaryActionText }]}>14 Skills Hub</Text>
@@ -72,6 +74,9 @@ export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShor
             ]}
             onPress={() => onSelectShortcut(item.prompt)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`Shortcut: ${item.label}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <AppIcon name={item.icon} size={12} color={theme.textSecondary} />
             <Text style={[styles.pillText, { color: theme.textPrimary }]}>{item.label}</Text>

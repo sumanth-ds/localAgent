@@ -111,7 +111,7 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   };
 
   const isEnabled = activeToggle.isEnabled;
-  const activeColor = theme.accentWarning || '#F59E0B';
+  const activeColor = theme.accentWarning;
 
   return (
     <Animated.View
@@ -178,9 +178,9 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
           <Switch
             value={isEnabled}
             onValueChange={handleToggle}
-            thumbColor={Platform.OS === 'android' ? (isEnabled ? theme.accentPrimary : '#E2E8F0') : undefined}
+            thumbColor={Platform.OS === 'android' ? (isEnabled ? theme.accentPrimary : theme.cardBorder) : undefined}
             trackColor={{
-              false: theme.isDark ? '#334155' : '#CBD5E1',
+              false: theme.border,
               true: theme.accentPrimary,
             }}
           />
@@ -189,7 +189,9 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
         <TouchableOpacity
           onPress={handleClose}
           style={[styles.closeButton, { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' }]}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss device toggle"
         >
           <AppIcon name="stop" size={12} color={theme.textMuted} />
         </TouchableOpacity>
