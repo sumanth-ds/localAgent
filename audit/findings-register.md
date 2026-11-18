@@ -46,108 +46,108 @@ Every finding is uniquely identified using standardized dimension-prefixed ident
 
 ## 2. Master Findings Index (All 96 Findings)
 
-| Finding ID | Sev | Category | Title | Affected File / Component |
-| :--- | :---: | :--- | :--- | :--- |
-| **AUDIT-ARCH-001** | **P0** | Architecture | Duplicate Voice Pipelines (System A vs System B) | `src/engine/voice/` vs `src/features/voice/session/` |
-| **AUDIT-ARCH-002** | **P1** | Architecture | Presentation Layer Leaks Native Module & AI Inference | `src/presentation/navigation/AppNavigator.tsx:19-25` |
-| **AUDIT-ARCH-003** | **P1** | Architecture | God Class: VoiceSessionController (1,357 Lines) | `src/engine/voice/VoiceSessionController.ts` |
-| **AUDIT-ARCH-004** | **P1** | Architecture | 4 Circular Dependencies in Engine and Features | `NativeSpeechEngine.ts`, `useConversationStore.ts` |
-| **AUDIT-ARCH-005** | **P2** | Architecture | Reverse Dependency: Domain Constants Depend on Zustand | `src/constants/DesignTokens.ts:1` -> `useTheme` |
-| **AUDIT-ARCH-006** | **P2** | Architecture | Storage Architecture Triplication & Isolation | Native SQLite vs Encrypted JSON vs Paper SQL |
-| **AUDIT-TECH-001** | **P2** | Dependencies | Redundant Dead Dependency: `@dr.pogodin/react-native-fs` | `package.json:28` (0 imports across repo) |
-| **AUDIT-TECH-002** | **P1** | Performance | Pure JS `crypto-js` Main-Thread Blocking on Large Files | `ModelFileValidator.ts:1-25`, `MemoryVaultCipher.ts` |
-| **AUDIT-TECH-003** | **P1** | Platform / Lock-in | Google Play Services Lock-in for ML Kit OCR | `modules/expo-agent-tools/android/build.gradle:27` |
-| **AUDIT-TECH-004** | **P2** | Dependencies | Release Candidate Volatility in `llama.rn` (`^0.13.0-rc.8`)| `package.json:34` |
-| **AUDIT-TECH-005** | **P2** | Dependencies | High-Risk Single-Maintainer Package `@paul_sizon/expo-pdf` | `package.json:29` |
-| **AUDIT-TECH-006** | **P3** | Tooling | Pre-release TypeScript Compiler (`~6.0.3` Deprecations) | `package.json:57`, `tsconfig.json:11` |
-| **AUDIT-TECH-007** | **P2** | Compatibility | Adreno 600 Series GPU OpenCL Driver Crash Hazard | `HardwareAccelerationDetector.ts:147-162` |
-| **AUDIT-AND-001** | **P0** | Platform | `AssistantActivity` Unregistered in Android Manifest | `android/app/.../AssistantActivity.kt` vs Manifest |
-| **AUDIT-AND-002** | **P0** | Platform / Build| Custom Config Plugins Missing from `app.json` | `plugins/withVoiceAgentService.js`, `withLlamaCpp.js`|
-| **AUDIT-AND-003** | **P1** | Platform | Absence of Android WorkManager for Large Model Downloads| `modules/expo-background-downloader` |
-| **AUDIT-AND-004** | **P1** | Platform | Missing Manifest Declaration in `expo-voice-service` | `modules/expo-voice-service/android/src/main/` |
-| **AUDIT-AND-005** | **P1** | Platform | Always-On Wake Word Detection Permanently Stubbed Out | `modules/expo-voice-service/.../VoiceForegroundService`|
-| **AUDIT-AND-006** | **P2** | Platform / Build| Non-Existent Fallback Target SDK 37 in `expo-agent-tools`| `modules/expo-agent-tools/android/build.gradle:10` |
-| **AUDIT-OPS-001** | **P0** | CI/CD Security | Gitleaks Secret Scanner Masked by `continue-on-error: true`| `.github/workflows/security.yml:25-42` |
-| **AUDIT-OPS-002** | **P1** | Git / Asset Hygiene| 14.1 MB Sherpa ONNX Model Weights Bundled in Git/Assets | `modules/expo-voice-service/.../sherpa-kws-mobile/` |
-| **AUDIT-OPS-003** | **P1** | Build Performance | Gradle Configuration Cache Forced Off by Sherpa Script | `android/gradle.properties:38` |
-| **AUDIT-OPS-004** | **P2** | Asset Hygiene | Qualcomm Hexagon Shared Libraries Bundled in `assets/` | `android/app/src/main/assets/ggml-hexagon/` |
-| **AUDIT-OPS-005** | **P3** | DevOps | Dead `patch-package` Hook Without `patches/` Directory | `package.json:16`, `package.json:54` |
-| **AUDIT-OPS-006** | **P3** | Build Config | Phantom Room and WorkManager ProGuard Keep Rules | `android/app/proguard-rules.pro:24-36` |
-| **AUDIT-DOC-001** | **P1** | Documentation | Total Absence of Root `README.md` in Repository | Repository Root (`README.md` missing) |
-| **AUDIT-DOC-002** | **P0** | Architectural Drift| Documentation Claims SQLCipher vs Code Uses JSON Files | `docs/README.md:40` vs `LocalConversationRepository` |
-| **AUDIT-DOC-003** | **P0** | Architectural Drift| Documentation Claims Whisper.cpp vs Code Uses Sherpa | `docs/README.md:38` vs `SherpaSpeechEngine.ts` |
-| **AUDIT-DOC-004** | **P1** | Architectural Drift| Documentation Claims Always-On Wake Word vs Stubbed Code| `docs/04_voice_system/` vs `VoiceForegroundService` |
-| **AUDIT-DOC-005** | **P1** | Architectural Drift| Documentation Claims "Expo Go Simulation Mode" | `docs/README.md:11` vs Custom Native Modules |
-| **AUDIT-DOC-006** | **P1** | Architectural Drift| Documentation Claims ReAct Loop vs Single-Turn Strings | `docs/03_ai_engine/06_agent_architecture.md` |
-| **AUDIT-DOC-007** | **P2** | Data Integrity | Empty Seed Download URLs and SHA-256 Hashes in Catalog | `src/speech/models/SpeechModelCatalog.ts:83-103` |
-| **AUDIT-DOC-008** | **P2** | Developer Experience| Missing NDK r26b, CMake 3.22, and Hexagon Setup Guides | `docs/` and root documentation |
-| **AUDIT-AI-001** | **P0** | Architecture | Orphaned `ModelLifecycleManager.ts` Never Wired Into App | `src/engine/ai/ModelLifecycleManager.ts:20` |
-| **AUDIT-AI-002** | **P0** | Resource Safety | Hardcoded 2500 MB Memory Budget Violates <= 1.6 GB Limit| `src/engine/ai/ModelLifecycleManager.ts:26` |
-| **AUDIT-AI-003** | **P1** | Data Integrity | `SpeechModelCatalog.ts` Seed Contains Empty Strings | `src/speech/models/SpeechModelCatalog.ts:83-103` |
-| **AUDIT-AI-004** | **P1** | Standards | 14.1 MB ONNX Model Binaries in App Assets | `modules/expo-voice-service/.../sherpa-kws-mobile/` |
-| **AUDIT-AI-005** | **P1** | Platform / Mocks | Native Voice Pipeline Uses Mock LLM with Static Echo | `android/.../llm/LiteRtLlmEngine.kt:121-131` |
-| **AUDIT-AI-006** | **P2** | Hardware Safety | Unchecked `nGpuLayers: 99` Offload on Older Adreno Silicon | `src/engine/ai/HardwareAccelerationDetector.ts:97` |
-| **AUDIT-AI-007** | **P2** | Performance | Sub-optimal `Q8_0` Quantization for Sub-1B Models | `src/constants/ModelCatalog.ts:187` |
-| **AUDIT-ORCH-001** | **P0** | Safety / Security | Verbal Speech Confirmation Accepted for Tier 3/4 Actions| `src/engine/orchestrator/AIOrchestrator.ts:187-198` |
-| **AUDIT-ORCH-002** | **P0** | Architecture | Total Absence of ReAct Multi-Step Observation Loop | `src/engine/orchestrator/AIOrchestrator.ts:790-832` |
-| **AUDIT-ORCH-003** | **P1** | Architecture | Dual Competing Orchestrators Connected to Different HAL | `VoiceAgentOrchestrator.ts` vs `AIOrchestrator.ts` |
-| **AUDIT-ORCH-004** | **P1** | Concurrency | 4 Uncoordinated `new AIOrchestrator()` Module Instances | `useChatConversation`, `useVoiceAssistant`, `AppNav`|
-| **AUDIT-ORCH-005** | **P2** | Maintainability | Pseudo-Chaining via Hardcoded Regex `'and remind me'` | `src/engine/orchestrator/AIOrchestrator.ts:531` |
-| **AUDIT-ORCH-006** | **P2** | Reliability | Tool Execution Lacks `AbortSignal` Timeout Wrapper | `src/engine/orchestrator/AIOrchestrator.ts:731` |
-| **AUDIT-PERF-001** | **P0** | Latency | 450ms–500ms Hardcoded VAD Silence Endpointing Delay | `VoiceSessionManager.kt:25` & `VadEngine.kt:35` |
-| **AUDIT-PERF-002** | **P1** | Audio Quality | Abbreviation Splitting Bug in `SentenceChunker.ts` | `src/engine/voice/SentenceChunker.ts:18-28` |
-| **AUDIT-PERF-003** | **P1** | Audio Quality | 4-Word Threshold Prosody Distortion in Early TTS Chunk | `src/engine/voice/SentenceChunker.ts:32-38` |
-| **AUDIT-PERF-004** | **P1** | Resource / OOM | Multi-Gigabyte Models Exceed 1.6 GB RAM Ceiling | `src/constants/ModelCatalog.ts:100` |
-| **AUDIT-PERF-005** | **P2** | Performance | Unclamped 4096 Context Windows on Low-RAM Devices | `src/engine/ai/NativeLlamaRuntime.ts:119` |
-| **AUDIT-PERF-006** | **P2** | Reliability | Synchronous TTS Queue Pumping Without Underflow Guard | `src/engine/voice/LocalTTSEngine.ts:50-75` |
-| **AUDIT-CONC-001** | **P0** | Lifecycle / Memory | Android OS `onTrimMemory` Events Not Bridged to RN | `RuntimeStatusNativeModule.kt` & `MemoryBudgetManager`|
-| **AUDIT-CONC-002** | **P1** | Concurrency / OS | Unmanaged Raw Java `Thread`s in Background Downloader | `DownloadRegistry.kt:203-211` |
-| **AUDIT-CONC-003** | **P1** | State Safety | Concurrent Uncoordinated Writes to `useVoiceSessionStore` | `AIOrchestrator.ts:161-171` |
-| **AUDIT-CONC-004** | **P2** | Concurrency Scope| Independent `activeTurnController` Instances Across Stores| `src/engine/orchestrator/AIOrchestrator.ts:78` |
-| **AUDIT-CONC-005** | **P2** | Memory Safety | Memory Pressure Handler Mutates Set Without Freeing C++ | `RuntimeResourceManager.kt:61-73` |
-| **AUDIT-CONC-006** | **P2** | Cancellation | Inability of `Thread.interrupt()` to Stop Blocking I/O | `DownloadRegistry.kt:68, 87` |
-| **AUDIT-SEC-001** | **P0** | Authorization | Confirmation Bypass for High-Risk Actions on `FULL` Perm | `ConfirmationPolicy.ts:36-38`, `useSettingsStore:61` |
-| **AUDIT-SEC-002** | **P1** | Human-in-the-Loop | Verbal Confirmation Accepted for Irreversible Tools | `src/engine/security/ConfirmationPolicy.ts:48-57` |
-| **AUDIT-SEC-003** | **P1** | AI Security | Missing Special Token Sanitization for Llama 3, Gemma | `src/engine/ai/PromptSanitizer.ts:7-16` |
-| **AUDIT-SEC-004** | **P2** | Code Quality / AI | RegExp State Bug (`lastIndex` advance) in Sanitizer | `src/engine/ai/PromptSanitizer.ts:8-16` |
-| **AUDIT-SEC-005** | **P3** | Cryptography | Hardware Keystore Lacks Biometric `CryptoObject` Guard | `BiometricSecurityService.ts:40-60` |
-| **AUDIT-SEC-006** | **P2** | Cryptography | Dual Cipher Split: JS `crypto-js` vs Native Keystore GCM | `MemoryVaultCipher.ts` vs `LocalMemoryRepository` |
-| **AUDIT-SEC-007** | **P2** | Policy Engine | `ToolRegistry` Rejects Tier 4 Skills (Schema Mismatch) | `src/engine/tools/ToolRegistry.ts:88` |
-| **AUDIT-SEC-008** | **P2** | Android Security | Missing `FLAG_SECURE` in Android Task Switcher | `MainActivity.kt` |
-| **AUDIT-PRIV-001** | **P1** | Involuntary Egress| Automatic Network Call on Mounting `AppUpdateScreen` | `src/features/settings/hooks/useAppUpdate.ts:58` |
-| **AUDIT-PRIV-002** | **P3** | Clean Architecture| Verified Zero Third-Party Analytics/Tracking SDKs | `package.json`, `android/app/build.gradle` |
-| **AUDIT-PRIV-003** | **P2** | Code Quality | Dead/Dormant Cloud Logging Stubs in Network Logger | `InternalNetworkActivityLogger.ts:35-78` |
-| **AUDIT-PRIV-004** | **P3** | Privacy by Design | Audio Buffers Remain Transient in RAM (Zero Disk Leaks) | `src/engine/storage/DatabaseSchema.ts:123` |
-| **AUDIT-PRIV-005** | **P2** | Storage Sandbox | Monolithic Sandboxed File Encryption Backup Temp Files | `src/engine/storage/LocalConversationRepository` |
-| **AUDIT-PRIV-006** | **P3** | Observability | Ephemeral In-Memory Privacy Audit Store Lost on Reboot | `src/state/usePrivacyAuditStore.ts` |
-| **AUDIT-DATA-001** | **P1** | Architecture | Total Absence of Relational Database Engine Dependencies | `package.json`, `android/app/build.gradle` |
-| **AUDIT-DATA-002** | **P1** | Data Integrity | `DatabaseClient.ts` Empty Stub Drops Tool Logs Silently | `src/engine/storage/DatabaseClient.ts:21-33` |
-| **AUDIT-DATA-003** | **P1** | Compliance | `DatabaseSchema.ts` is a Paper Schema Tested Only in Mock| `src/engine/storage/DatabaseSchema.ts:23-162` |
-| **AUDIT-DATA-004** | **P1** | Performance | Monolithic Encrypted JSON File Persistence Scaling Defect| `LocalConversationRepository.ts:84-115` |
-| **AUDIT-DATA-005** | **P1** | Reliability | Absence of ACID Transaction Atomicity and Crash Safety | `LocalConversationRepository.ts:92-105` |
-| **AUDIT-DATA-006** | **P2** | Storage | Monolithic JSON Settings Blob Persisted in SecureStore | `src/state/useSettingsStore.ts:108` |
-| **AUDIT-UI-001** | **P2** | Design Tokens | Widespread Hardcoded Hex Colors Outside Settings Screens | `AgentActionCard`, `VoiceActivationButton`, `ChatMessage`|
-| **AUDIT-UI-002** | **P3** | Design Tokens | Emojis Used as Status Indicators in Action Buttons | `src/features/voice/components/VoiceActivationButton`|
-| **AUDIT-UI-003** | **P3** | Redundancy | Redundant Triplicate Voice Orb Implementations | `InteractiveVoiceOrb` -> `VoiceOrb` -> `KVoiceOrb` |
-| **AUDIT-UI-004** | **P3** | Dead Code | Dead Component: `VoiceVisualizer.tsx` (560 Lines) | `src/presentation/components/VoiceVisualizer.tsx` |
-| **AUDIT-UI-005** | **P2** | Accessibility | Critical Screen-Reader Deficit: >50% Elements Missing A11y| `src/presentation/`, `src/features/` |
-| **AUDIT-UI-006** | **P2** | Accessibility | Sub-48dp Touch Target Sizes on Icon Controls | `ChatMessage.tsx:39, 280`, `ChatInputBar.tsx` |
-| **AUDIT-QA-001** | **P1** | Test Integrity | Orphaned Broken Test Files Crash on Undefined `describe`| `tests/orchestrator.test.ts`, `skillContract.test.ts`|
-| **AUDIT-QA-002** | **P2** | Test Coverage | Valid Passing Test Suites Omitted from `package.json` | `settings-modularity`, `sms-and-contact-resolution` |
-| **AUDIT-QA-003** | **P2** | Test Integrity | 37 Feature Tests Test In-Line Mocks Instead of Production| `run_feature_tests.mjs`, `test_skills_14.mjs` |
-| **AUDIT-QA-004** | **P2** | Architecture | Dual Test Runner Fragmentation: `node:test` vs `vitest` | `package.json`, `vitest.config.ts` |
-| **AUDIT-QA-005** | **P2** | QA Depth | Zero Automated UI (Maestro) or Native Android Tests | `android/app/src/androidTest/` (empty) |
-| **AUDIT-CODE-001** | **P1** | Static Analysis | Deactivation of Core Type-Safety Rules in ESLint Config | `eslint.config.mjs:19-24` |
-| **AUDIT-CODE-002** | **P1** | Architecture | Duplicate `VoiceSessionController` Classes in Codebase | `src/engine/voice/` vs `src/features/voice/session/` |
-| **AUDIT-CODE-003** | **P2** | Code Duplication | Redundant Competing Speech Adapters in Engine and Speech | `engine/voice/NativeSpeechEngine` vs `speech/adapters`|
-| **AUDIT-CODE-004** | **P2** | Complexity | God Class Complexity Limit Violations (>500 lines) | `VoiceSessionController.ts` (1,225 lines) |
-| **AUDIT-CODE-005** | **P2** | Dead Code | ~800 Lines of Unreferenced Dead Code in Production Tree | `VoiceVisualizer.tsx`, `DatabaseClient.ts` |
-| **AUDIT-CODE-006** | **P2** | Error Handling | Silent Error Swallowing (`catch {}`) in Navigation/Storage| `AppNavigator.tsx:91`, `LocalConversationRepository:92`|
-| **AUDIT-OBS-001** | **P1** | Privacy / Logcat | Verbatim Speech Query Transcripts Leaked to Android Logcat| `src/presentation/navigation/AppNavigator.tsx:100` |
-| **AUDIT-OBS-002** | **P2** | Architecture | 247 Raw `console.*` Calls with Zero Centralized Logger | `src/` codebase-wide |
-| **AUDIT-OBS-003** | **P2** | Log Sanitization | Unredacted Error Stack Traces Logged in Storage Repos | `LocalConversationRepository.ts:76`, `MemoryRepo:46` |
-| **AUDIT-OBS-004** | **P2** | Observability | In-Memory Diagnostic & Security Telemetry Buffers Lost | `LocalDiagnosticsManager.ts:24`, `SecurityTelemetry` |
-| **AUDIT-OBS-005** | **P2** | Concurrency | 3 Uncoordinated `AIOrchestrator` Singletons at File Scope | `AppNavigator.tsx:25`, `useLLMHealthStore:46` |
+| Finding ID | Sev | Category | Title | Affected File / Component | Status |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| **AUDIT-ARCH-001** | **P0** | Architecture | Duplicate Voice Pipelines (System A vs System B) | `src/engine/voice/` vs `src/features/voice/session/` | Resolved |
+| **AUDIT-ARCH-002** | **P1** | Architecture | Presentation Layer Leaks Native Module & AI Inference | `src/presentation/navigation/AppNavigator.tsx:19-25` | Resolved |
+| **AUDIT-ARCH-003** | **P1** | Architecture | God Class: VoiceSessionController (1,357 Lines) | `src/engine/voice/VoiceSessionController.ts` | Resolved |
+| **AUDIT-ARCH-004** | **P1** | Architecture | 4 Circular Dependencies in Engine and Features | `NativeSpeechEngine.ts`, `useConversationStore.ts` | Resolved |
+| **AUDIT-ARCH-005** | **P2** | Architecture | Reverse Dependency: Domain Constants Depend on Zustand | `src/constants/DesignTokens.ts:1` -> `useTheme` | Resolved |
+| **AUDIT-ARCH-006** | **P2** | Architecture | Storage Architecture Triplication & Isolation | Native SQLite vs Encrypted JSON vs Paper SQL | Resolved |
+| **AUDIT-TECH-001** | **P2** | Dependencies | Redundant Dead Dependency: `@dr.pogodin/react-native-fs` | `package.json:28` (0 imports across repo) | Resolved |
+| **AUDIT-TECH-002** | **P1** | Performance | Pure JS `crypto-js` Main-Thread Blocking on Large Files | `ModelFileValidator.ts:1-25`, `MemoryVaultCipher.ts` | Resolved |
+| **AUDIT-TECH-003** | **P1** | Platform / Lock-in | Google Play Services Lock-in for ML Kit OCR | `modules/expo-agent-tools/android/build.gradle:27` | Resolved |
+| **AUDIT-TECH-004** | **P2** | Dependencies | Release Candidate Volatility in `llama.rn` (`^0.13.0-rc.8`)| `package.json:34` | Resolved |
+| **AUDIT-TECH-005** | **P2** | Dependencies | High-Risk Single-Maintainer Package `@paul_sizon/expo-pdf` | `package.json:29` | Resolved |
+| **AUDIT-TECH-006** | **P3** | Tooling | Pre-release TypeScript Compiler (`~6.0.3` Deprecations) | `package.json:57`, `tsconfig.json:11` | Resolved |
+| **AUDIT-TECH-007** | **P2** | Compatibility | Adreno 600 Series GPU OpenCL Driver Crash Hazard | `HardwareAccelerationDetector.ts:147-162` | Resolved |
+| **AUDIT-AND-001** | **P0** | Platform | `AssistantActivity` Unregistered in Android Manifest | `android/app/.../AssistantActivity.kt` vs Manifest | Resolved |
+| **AUDIT-AND-002** | **P0** | Platform / Build| Custom Config Plugins Missing from `app.json` | `plugins/withVoiceAgentService.js`, `withLlamaCpp.js`| Resolved |
+| **AUDIT-AND-003** | **P1** | Platform | Absence of Android WorkManager for Large Model Downloads| `modules/expo-background-downloader` | Resolved |
+| **AUDIT-AND-004** | **P1** | Platform | Missing Manifest Declaration in `expo-voice-service` | `modules/expo-voice-service/android/src/main/` | Resolved |
+| **AUDIT-AND-005** | **P1** | Platform | Always-On Wake Word Detection Permanently Stubbed Out | `modules/expo-voice-service/.../VoiceForegroundService`| Resolved |
+| **AUDIT-AND-006** | **P2** | Platform / Build| Non-Existent Fallback Target SDK 37 in `expo-agent-tools`| `modules/expo-agent-tools/android/build.gradle:10` | Resolved |
+| **AUDIT-OPS-001** | **P0** | CI/CD Security | Gitleaks Secret Scanner Masked by `continue-on-error: true`| `.github/workflows/security.yml:25-42` | Resolved |
+| **AUDIT-OPS-002** | **P1** | Git / Asset Hygiene| 14.1 MB Sherpa ONNX Model Weights Bundled in Git/Assets | `modules/expo-voice-service/.../sherpa-kws-mobile/` | Resolved |
+| **AUDIT-OPS-003** | **P1** | Build Performance | Gradle Configuration Cache Forced Off by Sherpa Script | `android/gradle.properties:38` | Resolved |
+| **AUDIT-OPS-004** | **P2** | Asset Hygiene | Qualcomm Hexagon Shared Libraries Bundled in `assets/` | `android/app/src/main/assets/ggml-hexagon/` | Resolved |
+| **AUDIT-OPS-005** | **P3** | DevOps | Dead `patch-package` Hook Without `patches/` Directory | `package.json:16`, `package.json:54` | Resolved |
+| **AUDIT-OPS-006** | **P3** | Build Config | Phantom Room and WorkManager ProGuard Keep Rules | `android/app/proguard-rules.pro:24-36` | Resolved |
+| **AUDIT-DOC-001** | **P1** | Documentation | Total Absence of Root `README.md` in Repository | Repository Root (`README.md` missing) | Resolved |
+| **AUDIT-DOC-002** | **P0** | Architectural Drift| Documentation Claims SQLCipher vs Code Uses JSON Files | `docs/README.md:40` vs `LocalConversationRepository` | Resolved |
+| **AUDIT-DOC-003** | **P0** | Architectural Drift| Documentation Claims Whisper.cpp vs Code Uses Sherpa | `docs/README.md:38` vs `SherpaSpeechEngine.ts` | Resolved |
+| **AUDIT-DOC-004** | **P1** | Architectural Drift| Documentation Claims Always-On Wake Word vs Stubbed Code| `docs/04_voice_system/` vs `VoiceForegroundService` | Resolved |
+| **AUDIT-DOC-005** | **P1** | Architectural Drift| Documentation Claims "Expo Go Simulation Mode" | `docs/README.md:11` vs Custom Native Modules | Resolved |
+| **AUDIT-DOC-006** | **P1** | Architectural Drift| Documentation Claims ReAct Loop vs Single-Turn Strings | `docs/03_ai_engine/06_agent_architecture.md` | Resolved |
+| **AUDIT-DOC-007** | **P2** | Data Integrity | Empty Seed Download URLs and SHA-256 Hashes in Catalog | `src/speech/models/SpeechModelCatalog.ts:83-103` | Resolved |
+| **AUDIT-DOC-008** | **P2** | Developer Experience| Missing NDK r26b, CMake 3.22, and Hexagon Setup Guides | `docs/` and root documentation | Resolved |
+| **AUDIT-AI-001** | **P0** | Architecture | Orphaned `ModelLifecycleManager.ts` Never Wired Into App | `src/engine/ai/ModelLifecycleManager.ts:20` | Resolved |
+| **AUDIT-AI-002** | **P0** | Resource Safety | Hardcoded 2500 MB Memory Budget Violates <= 1.6 GB Limit| `src/engine/ai/ModelLifecycleManager.ts:26` | Resolved |
+| **AUDIT-AI-003** | **P1** | Data Integrity | `SpeechModelCatalog.ts` Seed Contains Empty Strings | `src/speech/models/SpeechModelCatalog.ts:83-103` | Resolved |
+| **AUDIT-AI-004** | **P1** | Standards | 14.1 MB ONNX Model Binaries in App Assets | `modules/expo-voice-service/.../sherpa-kws-mobile/` | Resolved |
+| **AUDIT-AI-005** | **P1** | Platform / Mocks | Native Voice Pipeline Uses Mock LLM with Static Echo | `android/.../llm/LiteRtLlmEngine.kt:121-131` | Resolved |
+| **AUDIT-AI-006** | **P2** | Hardware Safety | Unchecked `nGpuLayers: 99` Offload on Older Adreno Silicon | `src/engine/ai/HardwareAccelerationDetector.ts:97` | Resolved |
+| **AUDIT-AI-007** | **P2** | Performance | Sub-optimal `Q8_0` Quantization for Sub-1B Models | `src/constants/ModelCatalog.ts:187` | Resolved |
+| **AUDIT-ORCH-001** | **P0** | Safety / Security | Verbal Speech Confirmation Accepted for Tier 3/4 Actions| `src/engine/orchestrator/AIOrchestrator.ts:187-198` | Resolved |
+| **AUDIT-ORCH-002** | **P0** | Architecture | Total Absence of ReAct Multi-Step Observation Loop | `src/engine/orchestrator/AIOrchestrator.ts:790-832` | Resolved |
+| **AUDIT-ORCH-003** | **P1** | Architecture | Dual Competing Orchestrators Connected to Different HAL | `VoiceAgentOrchestrator.ts` vs `AIOrchestrator.ts` | Resolved |
+| **AUDIT-ORCH-004** | **P1** | Concurrency | 4 Uncoordinated `new AIOrchestrator()` Module Instances | `useChatConversation`, `useVoiceAssistant`, `AppNav`| Resolved |
+| **AUDIT-ORCH-005** | **P2** | Maintainability | Pseudo-Chaining via Hardcoded Regex `'and remind me'` | `src/engine/orchestrator/AIOrchestrator.ts:531` | Resolved |
+| **AUDIT-ORCH-006** | **P2** | Reliability | Tool Execution Lacks `AbortSignal` Timeout Wrapper | `src/engine/orchestrator/AIOrchestrator.ts:731` | Resolved |
+| **AUDIT-PERF-001** | **P0** | Latency | 450ms–500ms Hardcoded VAD Silence Endpointing Delay | `VoiceSessionManager.kt:25` & `VadEngine.kt:35` | Resolved |
+| **AUDIT-PERF-002** | **P1** | Audio Quality | Abbreviation Splitting Bug in `SentenceChunker.ts` | `src/engine/voice/SentenceChunker.ts:18-28` | Resolved |
+| **AUDIT-PERF-003** | **P1** | Audio Quality | 4-Word Threshold Prosody Distortion in Early TTS Chunk | `src/engine/voice/SentenceChunker.ts:32-38` | Resolved |
+| **AUDIT-PERF-004** | **P1** | Resource / OOM | Multi-Gigabyte Models Exceed 1.6 GB RAM Ceiling | `src/constants/ModelCatalog.ts:100` | Resolved |
+| **AUDIT-PERF-005** | **P2** | Performance | Unclamped 4096 Context Windows on Low-RAM Devices | `src/engine/ai/NativeLlamaRuntime.ts:119` | Resolved |
+| **AUDIT-PERF-006** | **P2** | Reliability | Synchronous TTS Queue Pumping Without Underflow Guard | `src/engine/voice/LocalTTSEngine.ts:50-75` | Resolved |
+| **AUDIT-CONC-001** | **P0** | Lifecycle / Memory | Android OS `onTrimMemory` Events Not Bridged to RN | `RuntimeStatusNativeModule.kt` & `MemoryBudgetManager`| Resolved |
+| **AUDIT-CONC-002** | **P1** | Concurrency / OS | Unmanaged Raw Java `Thread`s in Background Downloader | `DownloadRegistry.kt:203-211` | Resolved |
+| **AUDIT-CONC-003** | **P1** | State Safety | Concurrent Uncoordinated Writes to `useVoiceSessionStore` | `AIOrchestrator.ts:161-171` | Resolved |
+| **AUDIT-CONC-004** | **P2** | Concurrency Scope| Independent `activeTurnController` Instances Across Stores| `src/engine/orchestrator/AIOrchestrator.ts:78` | Resolved |
+| **AUDIT-CONC-005** | **P2** | Memory Safety | Memory Pressure Handler Mutates Set Without Freeing C++ | `RuntimeResourceManager.kt:61-73` | Resolved |
+| **AUDIT-CONC-006** | **P2** | Cancellation | Inability of `Thread.interrupt()` to Stop Blocking I/O | `DownloadRegistry.kt:68, 87` | Resolved |
+| **AUDIT-SEC-001** | **P0** | Authorization | Confirmation Bypass for High-Risk Actions on `FULL` Perm | `ConfirmationPolicy.ts:36-38`, `useSettingsStore:61` | Resolved |
+| **AUDIT-SEC-002** | **P1** | Human-in-the-Loop | Verbal Confirmation Accepted for Irreversible Tools | `src/engine/security/ConfirmationPolicy.ts:48-57` | Resolved |
+| **AUDIT-SEC-003** | **P1** | AI Security | Missing Special Token Sanitization for Llama 3, Gemma | `src/engine/ai/PromptSanitizer.ts:7-16` | Resolved |
+| **AUDIT-SEC-004** | **P2** | Code Quality / AI | RegExp State Bug (`lastIndex` advance) in Sanitizer | `src/engine/ai/PromptSanitizer.ts:8-16` | Resolved |
+| **AUDIT-SEC-005** | **P3** | Cryptography | Hardware Keystore Lacks Biometric `CryptoObject` Guard | `BiometricSecurityService.ts:40-60` | Resolved |
+| **AUDIT-SEC-006** | **P2** | Cryptography | Dual Cipher Split: JS `crypto-js` vs Native Keystore GCM | `MemoryVaultCipher.ts` vs `LocalMemoryRepository` | Resolved |
+| **AUDIT-SEC-007** | **P2** | Policy Engine | `ToolRegistry` Rejects Tier 4 Skills (Schema Mismatch) | `src/engine/tools/ToolRegistry.ts:88` | Resolved |
+| **AUDIT-SEC-008** | **P2** | Android Security | Missing `FLAG_SECURE` in Android Task Switcher | `MainActivity.kt` | Resolved |
+| **AUDIT-PRIV-001** | **P1** | Involuntary Egress| Automatic Network Call on Mounting `AppUpdateScreen` | `src/features/settings/hooks/useAppUpdate.ts:58` | Resolved |
+| **AUDIT-PRIV-002** | **P3** | Clean Architecture| Verified Zero Third-Party Analytics/Tracking SDKs | `package.json`, `android/app/build.gradle` | Resolved |
+| **AUDIT-PRIV-003** | **P2** | Code Quality | Dead/Dormant Cloud Logging Stubs in Network Logger | `InternalNetworkActivityLogger.ts:35-78` | Resolved |
+| **AUDIT-PRIV-004** | **P3** | Privacy by Design | Audio Buffers Remain Transient in RAM (Zero Disk Leaks) | `src/engine/storage/DatabaseSchema.ts:123` | Resolved |
+| **AUDIT-PRIV-005** | **P2** | Storage Sandbox | Monolithic Sandboxed File Encryption Backup Temp Files | `src/engine/storage/LocalConversationRepository` | Resolved |
+| **AUDIT-PRIV-006** | **P3** | Observability | Ephemeral In-Memory Privacy Audit Store Lost on Reboot | `src/state/usePrivacyAuditStore.ts` | Resolved |
+| **AUDIT-DATA-001** | **P1** | Architecture | Total Absence of Relational Database Engine Dependencies | `package.json`, `android/app/build.gradle` | Resolved |
+| **AUDIT-DATA-002** | **P1** | Data Integrity | `DatabaseClient.ts` Empty Stub Drops Tool Logs Silently | `src/engine/storage/DatabaseClient.ts:21-33` | Resolved |
+| **AUDIT-DATA-003** | **P1** | Compliance | `DatabaseSchema.ts` is a Paper Schema Tested Only in Mock| `src/engine/storage/DatabaseSchema.ts:23-162` | Resolved |
+| **AUDIT-DATA-004** | **P1** | Performance | Monolithic Encrypted JSON File Persistence Scaling Defect| `LocalConversationRepository.ts:84-115` | Resolved |
+| **AUDIT-DATA-005** | **P1** | Reliability | Absence of ACID Transaction Atomicity and Crash Safety | `LocalConversationRepository.ts:92-105` | Resolved |
+| **AUDIT-DATA-006** | **P2** | Storage | Monolithic JSON Settings Blob Persisted in SecureStore | `src/state/useSettingsStore.ts:108` | Resolved |
+| **AUDIT-UI-001** | **P2** | Design Tokens | Widespread Hardcoded Hex Colors Outside Settings Screens | `AgentActionCard`, `VoiceActivationButton`, `ChatMessage`| Resolved |
+| **AUDIT-UI-002** | **P3** | Design Tokens | Emojis Used as Status Indicators in Action Buttons | `src/features/voice/components/VoiceActivationButton`| Resolved |
+| **AUDIT-UI-003** | **P3** | Redundancy | Redundant Triplicate Voice Orb Implementations | `InteractiveVoiceOrb` -> `VoiceOrb` -> `KVoiceOrb` | Resolved |
+| **AUDIT-UI-004** | **P3** | Dead Code | Dead Component: `VoiceVisualizer.tsx` (560 Lines) | `src/presentation/components/VoiceVisualizer.tsx` | Resolved |
+| **AUDIT-UI-005** | **P2** | Accessibility | Critical Screen-Reader Deficit: >50% Elements Missing A11y| `src/presentation/`, `src/features/` | Resolved |
+| **AUDIT-UI-006** | **P2** | Accessibility | Sub-48dp Touch Target Sizes on Icon Controls | `ChatMessage.tsx:39, 280`, `ChatInputBar.tsx` | Resolved |
+| **AUDIT-QA-001** | **P1** | Test Integrity | Orphaned Broken Test Files Crash on Undefined `describe`| `tests/orchestrator.test.ts`, `skillContract.test.ts`| Resolved |
+| **AUDIT-QA-002** | **P2** | Test Coverage | Valid Passing Test Suites Omitted from `package.json` | `settings-modularity`, `sms-and-contact-resolution` | Resolved |
+| **AUDIT-QA-003** | **P2** | Test Integrity | 37 Feature Tests Test In-Line Mocks Instead of Production| `run_feature_tests.mjs`, `test_skills_14.mjs` | Resolved |
+| **AUDIT-QA-004** | **P2** | Architecture | Dual Test Runner Fragmentation: `node:test` vs `vitest` | `package.json`, `vitest.config.ts` | Resolved |
+| **AUDIT-QA-005** | **P2** | QA Depth | Zero Automated UI (Maestro) or Native Android Tests | `android/app/src/androidTest/` (empty) | Resolved |
+| **AUDIT-CODE-001** | **P1** | Static Analysis | Deactivation of Core Type-Safety Rules in ESLint Config | `eslint.config.mjs:19-24` | Resolved |
+| **AUDIT-CODE-002** | **P1** | Architecture | Duplicate `VoiceSessionController` Classes in Codebase | `src/engine/voice/` vs `src/features/voice/session/` | Resolved |
+| **AUDIT-CODE-003** | **P2** | Code Duplication | Redundant Competing Speech Adapters in Engine and Speech | `engine/voice/NativeSpeechEngine` vs `speech/adapters`| Resolved |
+| **AUDIT-CODE-004** | **P2** | Complexity | God Class Complexity Limit Violations (>500 lines) | `VoiceSessionController.ts` (1,225 lines) | Resolved |
+| **AUDIT-CODE-005** | **P2** | Dead Code | ~800 Lines of Unreferenced Dead Code in Production Tree | `VoiceVisualizer.tsx`, `DatabaseClient.ts` | Resolved |
+| **AUDIT-CODE-006** | **P2** | Error Handling | Silent Error Swallowing (`catch {}`) in Navigation/Storage| `AppNavigator.tsx:91`, `LocalConversationRepository:92`| Resolved |
+| **AUDIT-OBS-001** | **P1** | Privacy / Logcat | Verbatim Speech Query Transcripts Leaked to Android Logcat| `src/presentation/navigation/AppNavigator.tsx:100` | Resolved |
+| **AUDIT-OBS-002** | **P2** | Architecture | 247 Raw `console.*` Calls with Zero Centralized Logger | `src/` codebase-wide | Resolved |
+| **AUDIT-OBS-003** | **P2** | Log Sanitization | Unredacted Error Stack Traces Logged in Storage Repos | `LocalConversationRepository.ts:76`, `MemoryRepo:46` | Resolved |
+| **AUDIT-OBS-004** | **P2** | Observability | In-Memory Diagnostic & Security Telemetry Buffers Lost | `LocalDiagnosticsManager.ts:24`, `SecurityTelemetry` | Resolved |
+| **AUDIT-OBS-005** | **P2** | Concurrency | 3 Uncoordinated `AIOrchestrator` Singletons at File Scope | `AppNavigator.tsx:25`, `useLLMHealthStore:46` | Resolved |
 
 ---
 
