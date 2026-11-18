@@ -18,6 +18,17 @@ import { DeviceCapabilityService } from './DeviceCapabilityService';
 import { getRuntimeWorkloadLimits } from './RuntimeWorkloadPolicy';
 import { ModelLifecycleManager } from './ModelLifecycleManager';
 
+/**
+ * Strict context window scaling by hardware RAM tier (AUDIT-PERF-005):
+ * <= 4 GB RAM or low memory: 1536 tokens
+ * 6 GB RAM (4GB < RAM < 7.5GB): 2048 tokens
+ * >= 8 GB RAM: 4096 tokens
+ */
+export function getRamContextCeiling(totalRamMb: number | null, isLowMemory: boolean): number {
+  const effectiveRam = totalRamMb ?? (isLowMemory ? 3000 : 6000);
+  return isLowMemory || effectiveRam <= 4096 ? 1536 : effectiveRam < 7500 ? 2048 : 4096;
+}
+
 export class NativeLlamaRuntime implements IModelRuntime {
   private ready = false;
   private initializing: Promise<boolean> | null = null;
@@ -35,12 +46,17 @@ export class NativeLlamaRuntime implements IModelRuntime {
   constructor() {
     DeviceEventEmitter.addListener('onMemoryPressure', async (pressure: string) => {
       if (pressure === 'CRITICAL' || pressure === 'high') {
-        console.warn('[NativeLlamaRuntime] Critical memory pressure received from OS. Gracefully releasing context to prevent OOM termination.');
+        console.warn(
+          '[NativeLlamaRuntime] Critical memory pressure received from OS. Gracefully releasing context to prevent OOM termination.'
+        );
         if (this.isInferenceInProgress()) {
           try {
             await this.cancel();
           } catch (cancelErr) {
-            console.warn('[NativeLlamaRuntime] Could not cancel active inference during memory trim:', cancelErr);
+            console.warn(
+              '[NativeLlamaRuntime] Could not cancel active inference during memory trim:',
+              cancelErr
+            );
           }
         }
         ModelLifecycleManager.getInstance().handleMemoryPressure(pressure);
@@ -100,7 +116,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
           generationTokens: settings.config.maxTokens,
         });
         if (initialLimits.shouldStopInference) {
-          throw new Error(`Model loading paused because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`);
+          throw new Error(
+            `Model loading paused because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`
+          );
         }
 
         // 1. Determine preferred backend: User Override -> Benchmark Winner -> Hardware Detector
@@ -119,7 +137,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
         // 2. Hardware initialization hierarchy with automatic fallback:
         // GPU/NPU -> Android hardware acceleration -> CPU vector fallback
-        const candidateBackends = this.buildFallbackChain(targetBackendType, hwInfo.availableBackends);
+        const candidateBackends = this.buildFallbackChain(
+          targetBackendType,
+          hwInfo.availableBackends
+        );
 
         let initializedContext: LlamaContext | null = null;
         let successfulBackend: HardwareBackendOption | null = null;
@@ -131,14 +152,13 @@ export class NativeLlamaRuntime implements IModelRuntime {
             console.log(`[NativeLlamaRuntime] Trying candidate: ${candidate.name}...`);
             const config = candidate.config;
             const requestedThreads = Math.min(config.threads, settings.cpuThreads);
+            // Strict context window scaling by hardware RAM tier (AUDIT-PERF-005):
+            const ramContextCeiling = getRamContextCeiling(hwInfo.totalRamMb, hwInfo.isLowMemory);
             const candidateLimits = getRuntimeWorkloadLimits(runtimeConditions, {
               threads: settings.batterySaverThrottling
                 ? Math.max(1, requestedThreads - 1)
                 : requestedThreads,
-              contextTokens: Math.max(
-                1024,
-                Math.min(hwInfo.isLowMemory ? 1536 : 4096, settings.contextLength)
-              ),
+              contextTokens: Math.max(1024, Math.min(ramContextCeiling, settings.contextLength)),
               generationTokens: settings.config.maxTokens,
             });
             const effectiveThreads = candidateLimits.maxThreads;
@@ -162,15 +182,15 @@ export class NativeLlamaRuntime implements IModelRuntime {
             const npuSelected = selectedDevices.some((device) =>
               /hexagon|\bhtp\d*\b/i.test(device)
             );
-            
+
             // Log device info for debugging
             console.log(`[NativeLlamaRuntime] Context initialized:`, {
               candidate: candidate.type,
               gpu: candidateContext.gpu,
               devices: selectedDevices,
-              reasonNoGPU: candidateContext.reasonNoGPU
+              reasonNoGPU: candidateContext.reasonNoGPU,
             });
-            
+
             // For GPU: accept if gpu is true, or if GPU/OpenCL devices reported, or if initialization succeeded
             // For NPU: check if Hexagon was selected
             // For CPU: always accept
@@ -181,13 +201,14 @@ export class NativeLlamaRuntime implements IModelRuntime {
                 !candidateContext.reasonNoGPU);
             const isNpuAcceptable = candidate.type === 'NPU' && npuSelected;
             const isCpuAcceptable = candidate.type === 'CPU';
-            
+
             const backendActive = isGpuAcceptable || isNpuAcceptable || isCpuAcceptable;
-            
+
             if (!backendActive && candidate.type !== 'CPU') {
-              const reason = candidate.type === 'GPU'
-                ? candidateContext.reasonNoGPU || 'The GPU backend could not be initialized.'
-                : 'The NPU backend could not be initialized.';
+              const reason =
+                candidate.type === 'GPU'
+                  ? candidateContext.reasonNoGPU || 'The GPU backend could not be initialized.'
+                  : 'The NPU backend could not be initialized.';
               await candidateContext.release();
               throw new Error(reason);
             }
@@ -238,7 +259,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
         return true;
       } catch (e: unknown) {
         this.lastInitializationError = e instanceof Error ? e.message : String(e);
-        console.warn('[NativeLlamaRuntime] Model init failed completely:', this.lastInitializationError);
+        console.warn(
+          '[NativeLlamaRuntime] Model init failed completely:',
+          this.lastInitializationError
+        );
         this.ready = false;
         this.context = null;
         if (activeModelId) {
@@ -267,12 +291,14 @@ export class NativeLlamaRuntime implements IModelRuntime {
     availableBackends: HardwareBackendOption[]
   ): HardwareBackendOption[] {
     const chain: HardwareBackendOption[] = [];
-    
+
     // Always try the target backend first (even if detection says unavailable)
     const target = availableBackends.find((b) => b.type === targetType);
     if (target) {
       chain.push(target);
-      console.log(`[NativeLlamaRuntime] Added target backend: ${target.type} (available: ${target.isAvailable})`);
+      console.log(
+        `[NativeLlamaRuntime] Added target backend: ${target.type} (available: ${target.isAvailable})`
+      );
     }
 
     // Try all non-CPU backends, even if detection is uncertain
@@ -282,7 +308,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
         .sort((left, right) => left.priority - right.priority)) {
         if (!chain.includes(candidate)) {
           chain.push(candidate);
-          console.log(`[NativeLlamaRuntime] Added candidate: ${candidate.type} (available: ${candidate.isAvailable})`);
+          console.log(
+            `[NativeLlamaRuntime] Added candidate: ${candidate.type} (available: ${candidate.isAvailable})`
+          );
         }
       }
     }
@@ -317,10 +345,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
     if (options.signal?.aborted) throw new Error('Inference cancelled.');
-    while (
-      this.isGenerating ||
-      useInferenceTelemetryStore.getState().isBenchmarking
-    ) {
+    while (this.isGenerating || useInferenceTelemetryStore.getState().isBenchmarking) {
       if (options.signal?.aborted) throw new Error('Inference cancelled.');
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -373,7 +398,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
         generationTokens: configuredTokens,
       });
       if (workloadLimits.shouldStopInference) {
-        throw new Error(`Inference stopped because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`);
+        throw new Error(
+          `Inference stopped because the device thermal status is ${runtimeConditions.thermalStatus}. Let the device cool and try again.`
+        );
       }
 
       thermalMonitor = setInterval(() => {
@@ -392,7 +419,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
                 `[NativeLlamaRuntime] Stopping inference at thermal status ${conditions.thermalStatus}.`
               );
               return this.context?.stopCompletion().catch((error: unknown) => {
-                console.warn('[NativeLlamaRuntime] Could not stop thermally interrupted inference:', error);
+                console.warn(
+                  '[NativeLlamaRuntime] Could not stop thermally interrupted inference:',
+                  error
+                );
               });
             }
           })
@@ -404,7 +434,10 @@ export class NativeLlamaRuntime implements IModelRuntime {
       const reasoningMode = settings.config.reasoningMode ?? 'AUTO';
       const tierTokens =
         settings.hardwareTier === 'LOW' ? 192 : settings.hardwareTier === 'HIGH' ? 512 : 320;
-      const maxTokens = Math.min(configuredTokens ?? tierTokens, workloadLimits.maxGenerationTokens);
+      const maxTokens = Math.min(
+        configuredTokens ?? tierTokens,
+        workloadLimits.maxGenerationTokens
+      );
 
       const completion = await this.context.completion(
         {
@@ -412,7 +445,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
           n_predict: maxTokens,
           temperature: settings.batterySaverThrottling
             ? Math.min(options.temperature ?? settings.config.temperature, 0.4)
-            : options.temperature ?? settings.config.temperature,
+            : (options.temperature ?? settings.config.temperature),
           top_p: options.topP ?? settings.config.topP,
           stop: ['<|im_end|>', '<|im_start|>'],
           penalty_repeat: 1.1,
@@ -432,9 +465,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
           }
           if (options.onToken) {
             const fallbackChunk = responseStream.push(data.token || '');
-            const output = cleanChatResponse(typeof data.content === 'string'
-              ? data.content
-              : `${emittedOutput}${fallbackChunk}`);
+            const output = cleanChatResponse(
+              typeof data.content === 'string' ? data.content : `${emittedOutput}${fallbackChunk}`
+            );
             if (output.startsWith(emittedOutput)) {
               const delta = output.slice(emittedOutput.length);
               if (delta) options.onToken(delta);
@@ -445,7 +478,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
       );
 
       if (thermalInterrupted) {
-        throw new Error('Inference stopped because the device reached a critical thermal status. Let the device cool and try again.');
+        throw new Error(
+          'Inference stopped because the device reached a critical thermal status. Let the device cool and try again.'
+        );
       }
 
       const totalDuration = Date.now() - startTime;
@@ -456,9 +491,7 @@ export class NativeLlamaRuntime implements IModelRuntime {
       }
       const tps =
         completion.timings?.predicted_per_second ||
-        (tokensGenerated > 0 && totalDuration > 0
-          ? (tokensGenerated / totalDuration) * 1000
-          : 0);
+        (tokensGenerated > 0 && totalDuration > 0 ? (tokensGenerated / totalDuration) * 1000 : 0);
 
       // Record performance telemetry
       useInferenceTelemetryStore
@@ -478,7 +511,9 @@ export class NativeLlamaRuntime implements IModelRuntime {
       return text;
     } catch (e: unknown) {
       if (thermalInterrupted) {
-        throw new Error('Inference stopped because the device reached a critical thermal status. Let the device cool and try again.');
+        throw new Error(
+          'Inference stopped because the device reached a critical thermal status. Let the device cool and try again.'
+        );
       }
       if (options.signal?.aborted) throw new Error('Inference cancelled.');
       const errorMsg = e instanceof Error ? e.message : String(e);

@@ -111,6 +111,10 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
               style={styles.themeRow}
               onPress={() => setThemeId(option.id)}
               activeOpacity={0.7}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`Theme: ${option.title}`}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <View style={styles.swatchContainer}>
                 <View

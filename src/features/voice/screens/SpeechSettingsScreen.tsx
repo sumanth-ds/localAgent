@@ -348,6 +348,9 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                     <TouchableOpacity
                       onPress={() => handleSelectModel(model.id)}
                       style={[styles.useButton, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use speech model ${model.name}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text style={[styles.useButtonText, { color: theme.accentPrimary }]}>
                         Use

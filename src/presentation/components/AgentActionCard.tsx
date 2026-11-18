@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
+import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings, brandColors } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 import type { AgentActionPayload } from '../../types/agentControl';
 
@@ -28,21 +28,21 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   const getAppTheme = (app: string) => {
     switch (app) {
       case 'youtube':
-        return { icon: 'youtube' as IconName, color: '#FF0000', label: 'YouTube' };
+        return { icon: 'youtube' as IconName, color: brandColors.youtube, label: 'YouTube' };
       case 'whatsapp':
-        return { icon: 'whatsapp' as IconName, color: '#25D366', label: 'WhatsApp' };
+        return { icon: 'whatsapp' as IconName, color: brandColors.whatsapp, label: 'WhatsApp' };
       case 'telegram':
-        return { icon: 'telegram' as IconName, color: '#229ED9', label: 'Telegram' };
+        return { icon: 'telegram' as IconName, color: brandColors.telegram, label: 'Telegram' };
       case 'google':
-        return { icon: 'search' as IconName, color: '#4285F4', label: 'Google Search' };
+        return { icon: 'search' as IconName, color: brandColors.google, label: 'Google Search' };
       case 'music':
-        return { icon: 'music' as IconName, color: '#A855F7', label: 'Music Player' };
+        return { icon: 'music' as IconName, color: brandColors.music, label: 'Music Player' };
       case 'maps':
-        return { icon: 'map-pin' as IconName, color: '#10B981', label: 'Google Maps' };
+        return { icon: 'map-pin' as IconName, color: brandColors.maps, label: 'Google Maps' };
       case 'phone':
-        return { icon: 'phone' as IconName, color: '#3B82F6', label: 'Phone' };
+        return { icon: 'phone' as IconName, color: brandColors.phone, label: 'Phone' };
       case 'sms':
-        return { icon: 'chat' as IconName, color: '#06B6D4', label: 'Messages' };
+        return { icon: 'chat' as IconName, color: brandColors.sms, label: 'Messages' };
       default:
         return { icon: 'apps' as IconName, color: theme.accentPrimary, label: 'System Action' };
     }
@@ -168,7 +168,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Cancel action"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
           </TouchableOpacity>
@@ -179,9 +179,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={`Confirm ${confirmLabel}`}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>{confirmLabel}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: DesignTokens.spacing.md,
     marginVertical: DesignTokens.spacing.sm,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOpacity: 0.15,
     shadowRadius: 8,
     elevation: 3,
@@ -297,14 +297,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: DesignTokens.spacing.md,
     paddingTop: DesignTokens.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   btn: {
+    minHeight: 48,
+    minWidth: 80,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -318,10 +321,9 @@ const styles = StyleSheet.create({
     fontWeight: FontWeights.semibold,
   },
   confirmBtn: {
-    minWidth: 100,
+    minWidth: 104,
   },
   confirmBtnText: {
-    color: '#FFFFFF',
     fontFamily: FontFamily.sans,
     fontSize: FontSizes.sub,
     fontWeight: FontWeights.bold,

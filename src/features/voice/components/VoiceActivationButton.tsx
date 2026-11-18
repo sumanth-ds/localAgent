@@ -6,7 +6,7 @@ import {
   View,
 } from 'react-native';
 import { Mic, Hourglass, Volume2, AlertCircle } from 'lucide-react-native';
-import { useTheme } from '../../../shared/theme';
+import { useTheme, DesignTokens } from '../../../shared/theme';
 
 type ButtonStatus = 'IDLE' | 'LISTENING' | 'PROCESSING' | 'SPEAKING' | 'ERROR';
 
@@ -16,14 +16,6 @@ interface VoiceActivationButtonProps {
   disabled?: boolean;
   size?: number;
 }
-
-const STATUS_COLORS: Record<ButtonStatus, string> = {
-  IDLE: '', // will use theme.accentPrimary at runtime
-  LISTENING: '#22c55e',
-  PROCESSING: '#f59e0b',
-  SPEAKING: '#3b82f6',
-  ERROR: '#ef4444',
-};
 
 const STATUS_LABELS: Record<ButtonStatus, string> = {
   IDLE: 'Activate voice assistant',
@@ -86,23 +78,33 @@ export const VoiceActivationButton: React.FC<VoiceActivationButtonProps> = ({
     };
   }, [status, pulseAnim, opacityAnim]);
 
-  const bgColor = disabled
-    ? theme.textMuted
-    : status === 'IDLE'
-    ? theme.accentPrimary
-    : STATUS_COLORS[status];
+  const getStatusColor = (btnStatus: ButtonStatus): string => {
+    switch (btnStatus) {
+      case 'LISTENING':
+        return theme.accentSecondary;
+      case 'PROCESSING':
+        return theme.accentWarning;
+      case 'SPEAKING':
+        return theme.accentPrimary;
+      case 'ERROR':
+        return theme.accentDanger;
+      case 'IDLE':
+      default:
+        return theme.accentPrimary;
+    }
+  };
 
-  const ringColor =
-    status === 'LISTENING' ? STATUS_COLORS.LISTENING : bgColor;
+  const statusColor = getStatusColor(status);
+  const bgColor = disabled ? theme.textMuted : statusColor;
+  const ringColor = status === 'LISTENING' ? theme.accentSecondary : bgColor;
+  const iconColor = theme.primaryActionText;
 
   const borderRadius = size / 2;
 
   return (
     <View
       style={[styles.wrapper, { width: size * 1.6, height: size * 1.6 }]}
-      accessibilityRole="button"
-      accessibilityLabel={STATUS_LABELS[status]}
-      accessibilityState={{ disabled }}
+      accessible={false}
     >
       {/* Pulsing ring */}
       <Animated.View
@@ -136,15 +138,16 @@ export const VoiceActivationButton: React.FC<VoiceActivationButtonProps> = ({
         accessibilityRole="button"
         accessibilityLabel={STATUS_LABELS[status]}
         accessibilityState={{ disabled }}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
         {status === 'IDLE' || status === 'LISTENING' ? (
-          <Mic size={size * 0.42} color="#FFFFFF" />
+          <Mic size={size * 0.42} color={iconColor} />
         ) : status === 'PROCESSING' ? (
-          <Hourglass size={size * 0.42} color="#FFFFFF" />
+          <Hourglass size={size * 0.42} color={iconColor} />
         ) : status === 'SPEAKING' ? (
-          <Volume2 size={size * 0.42} color="#FFFFFF" />
+          <Volume2 size={size * 0.42} color={iconColor} />
         ) : (
-          <AlertCircle size={size * 0.42} color="#FFFFFF" />
+          <AlertCircle size={size * 0.42} color={iconColor} />
         )}
       </TouchableOpacity>
     </View>
@@ -163,7 +166,7 @@ const styles = StyleSheet.create({
   button: {
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,

@@ -14,7 +14,7 @@ interface ExpoVoiceServiceContract extends Partial<NativeEventEmitterLike> {
   isSTTAvailable?: () => boolean;
   stopSpeaking?: () => Promise<boolean>;
   isSpeaking?: () => boolean;
-  speak?: (text: string, rate?: number, pitch?: number) => Promise<boolean>;
+  speak?: (text: string, rate?: number, pitch?: number, queueMode?: number) => Promise<boolean>;
   [key: string]: unknown;
 }
 
@@ -475,7 +475,7 @@ export class NativeSpeechEngine {
   }
 
   // Text To Speech API
-  async speak(text: string, rate = 1.0, pitch = 1.0): Promise<boolean> {
+  async speak(text: string, rate = 1.0, pitch = 1.0, queueMode?: number): Promise<boolean> {
     if (!ExpoVoiceService || typeof ExpoVoiceService.speak !== 'function') return false;
     // Strip markdown formatting for natural speech
     const cleanSpeech = text
@@ -488,7 +488,7 @@ export class NativeSpeechEngine {
 
     try {
       this.currentTtsText = cleanSpeech;
-      return await ExpoVoiceService.speak(cleanSpeech, rate, pitch);
+      return await ExpoVoiceService.speak(cleanSpeech, rate, pitch, queueMode);
     } catch (e) {
       console.warn('Native TTS speak error:', e);
       return false;

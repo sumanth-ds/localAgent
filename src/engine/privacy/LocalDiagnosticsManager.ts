@@ -1,13 +1,17 @@
 /**
  * Privacy-Preserving Local Diagnostics & Observability Engine (Subsystem: Local Data Layer).
  *
- * Implements ARC-012:
+ * Implements ARC-012, AUDIT-OBS-004:
  * - Collects structured diagnostic events for troubleshooting (latencies, error codes).
  * - Enforces strict Zero-PII filtering (excludes raw audio, transcripts, contact info, full UI hierarchy dumps).
  * - Stores logs strictly locally with zero involuntary network egress.
+ * - In-memory BoundedRingBuffer for fast access (200 events, 256KB ceiling).
+ * - Asynchronous persistence to local encrypted SQLite database (session_events table).
  */
 
 import { PIIRedactor } from './PIIRedactor';
+import { BoundedRingBuffer } from '../diagnostics/BoundedRingBuffer';
+import { DatabaseClient, type DatabaseSessionEventRecord } from '../storage/DatabaseClient';
 
 export interface VoiceDiagnosticEvent {
   eventId: string;
@@ -24,7 +28,7 @@ export interface VoiceDiagnosticEvent {
 export class LocalDiagnosticsManager {
   private static instance: LocalDiagnosticsManager;
   private readonly maxBufferSize = 200;
-  private eventBuffer: VoiceDiagnosticEvent[] = [];
+  private readonly ringBuffer = new BoundedRingBuffer<VoiceDiagnosticEvent>(200, 256 * 1024);
 
   static getInstance(): LocalDiagnosticsManager {
     if (!LocalDiagnosticsManager.instance) {
@@ -51,23 +55,58 @@ export class LocalDiagnosticsManager {
       metadata: sanitizedMetadata,
     };
 
-    this.eventBuffer.push(fullEvent);
-    if (this.eventBuffer.length > this.maxBufferSize) {
-      this.eventBuffer.shift();
-    }
+    this.ringBuffer.push(fullEvent);
+
+    // Asynchronously persist to local SQLite database (AUDIT-OBS-004)
+    this.persistEventToDatabase(fullEvent).catch(() => {
+      // Non-blocking catch to ensure diagnostics pipeline never interrupts runtime
+    });
 
     return fullEvent;
   }
 
+  private async persistEventToDatabase(event: VoiceDiagnosticEvent): Promise<void> {
+    try {
+      const record: DatabaseSessionEventRecord = {
+        eventId: event.eventId,
+        sessionId: event.sessionId,
+        eventType: `DIAG_${event.component}_${event.eventType}`,
+        createdAt: event.timestamp,
+        metadata: {
+          turnId: event.turnId,
+          component: event.component,
+          durationMs: event.durationMs,
+          errorCode: event.errorCode,
+          ...event.metadata,
+        },
+      };
+      await DatabaseClient.getInstance().insertSessionEvent(record);
+    } catch {
+      // Persist failure handled silently in background
+    }
+  }
+
   getRecentEvents(limit = 50): VoiceDiagnosticEvent[] {
-    return this.eventBuffer.slice(-limit);
+    return this.ringBuffer.slice(limit);
   }
 
   getEventsByComponent(component: VoiceDiagnosticEvent['component']): VoiceDiagnosticEvent[] {
-    return this.eventBuffer.filter((e) => e.component === component);
+    return this.ringBuffer.toArray().filter((e) => e.component === component);
   }
 
   clear(): void {
-    this.eventBuffer = [];
+    this.ringBuffer.clear();
+  }
+
+  exportDiagnosticsJson(): string {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        totalEvents: this.ringBuffer.size,
+        events: this.ringBuffer.toArray(),
+      },
+      null,
+      2
+    );
   }
 }

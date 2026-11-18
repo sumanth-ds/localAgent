@@ -1,11 +1,12 @@
 import { DevSettings, Platform } from 'react-native';
 import ExpoAgentTools from '../../modules/expo-agent-tools/src';
+import { Logger } from '../engine/diagnostics/Logger';
 
 /**
  * Automatically reloads or restarts the application after backend/model installation.
  */
 export async function restartApp(): Promise<void> {
-  console.log('[AppRestartService] Initiating application restart...');
+  Logger.info('AppRestartService', 'Initiating application restart');
 
   // 1. Try native Android restart
   try {
@@ -14,7 +15,9 @@ export async function restartApp(): Promise<void> {
       if (restarted) return;
     }
   } catch (error) {
-    console.warn('[AppRestartService] Native restart invocation failed:', error);
+    Logger.warn('AppRestartService', 'Native restart invocation failed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   // 2. Try DevSettings reload (Expo dev client / development bundle)
@@ -24,7 +27,9 @@ export async function restartApp(): Promise<void> {
       return;
     }
   } catch (error) {
-    console.warn('[AppRestartService] DevSettings reload failed:', error);
+    Logger.warn('AppRestartService', 'DevSettings reload failed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   // 3. Web reload fallback

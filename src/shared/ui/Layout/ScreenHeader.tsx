@@ -64,6 +64,8 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
           style={styles.actionBtn}
           activeOpacity={0.7}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel={rightAction.label || 'Header action'}
         >
           {rightAction.icon}
         </TouchableOpacity>

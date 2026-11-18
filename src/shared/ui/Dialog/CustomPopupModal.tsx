@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
-import { useTheme } from '../../theme';
+import { useTheme, DesignTokens } from '../../theme';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
 
 export interface PopupAction {
@@ -89,7 +89,7 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
 
               if (isDestructive) {
                 bg = theme.accentDanger;
-                textColor = '#FFFFFF';
+                textColor = theme.primaryActionText;
                 border = theme.accentDanger;
               } else if (isPrimary) {
                 bg = theme.accentPrimary;
@@ -113,6 +113,9 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
                   ]}
                   onPress={action.onPress}
                   activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.text}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.buttonText, { color: textColor }]}>
                     {action.text}
@@ -142,7 +145,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 22,
     elevation: 8,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.35,
     shadowRadius: 16,

@@ -18,6 +18,7 @@ import Svg, {
 } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AppIcon } from './AppIcon';
+import { DesignTokens } from '../../shared/theme';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
@@ -248,42 +249,42 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     outputRange: ['0deg', '360deg'],
   });
 
-  // Halo Aura Color by State (Matching Blender Guide)
+  // Halo Aura Color by State (Matching Blender Guide & DesignTokens.orb)
   const getHaloColors = () => {
     switch (state) {
       case 'success':
         return {
-          glow: '#10B981',
-          stop1: '#34D399',
-          stop2: '#10B981',
+          glow: DesignTokens.orb.success.glow,
+          stop1: DesignTokens.orb.success.stop1,
+          stop2: DesignTokens.orb.success.stop2,
           opacity: 0.65,
         };
       case 'error':
         return {
-          glow: '#EF4444',
-          stop1: '#F87171',
-          stop2: '#DC2626',
+          glow: DesignTokens.orb.error.glow,
+          stop1: DesignTokens.orb.error.stop1,
+          stop2: DesignTokens.orb.error.stop2,
           opacity: 0.7,
         };
       case 'listening':
         return {
-          glow: '#38BDF8',
-          stop1: '#38BDF8',
-          stop2: '#2563EB',
+          glow: DesignTokens.orb.listening.glow,
+          stop1: DesignTokens.orb.listening.stop1,
+          stop2: DesignTokens.orb.listening.stop2,
           opacity: 0.5,
         };
       case 'processing':
         return {
-          glow: '#60A5FA',
-          stop1: '#60A5FA',
-          stop2: '#3B82F6',
+          glow: DesignTokens.orb.thinking.glow,
+          stop1: DesignTokens.orb.thinking.stop1,
+          stop2: DesignTokens.orb.thinking.stop2,
           opacity: 0.45,
         };
       default:
         return {
-          glow: '#38BDF8',
-          stop1: '#60A5FA',
-          stop2: '#1D4ED8',
+          glow: DesignTokens.orb.speaking.glow,
+          stop1: DesignTokens.orb.speaking.stop1,
+          stop2: DesignTokens.orb.speaking.stop2,
           opacity: 0.35,
         };
     }
@@ -311,7 +312,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             width: size,
             height: size,
             borderRadius: size / 2,
-            borderColor: '#60A5FA',
+            borderColor: DesignTokens.orb.palette.blueMid,
             transform: [{ scale }],
             opacity,
           },
@@ -343,7 +344,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             // On iOS use shadow for glow; on Android it won't show (acceptable)
             ...Platform.select({
               ios: {
-                shadowColor: '#38BDF8',
+                shadowColor: DesignTokens.orb.palette.cyan,
                 shadowOffset: { width: 0, height: 0 },
                 shadowOpacity: halo.opacity * 0.4,
                 shadowRadius: size * 0.6,
@@ -365,7 +366,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
               height: size * scale,
               borderRadius: (size * scale) / 2,
               borderWidth: 1,
-              borderColor: '#38BDF8',
+              borderColor: DesignTokens.orb.palette.cyan,
               opacity: 0.08 + i * 0.04,
             }}
           />
@@ -389,8 +390,8 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
                     styles.waveformBar,
                     {
                       height: h,
-                      backgroundColor: '#38BDF8',
-                      shadowColor: '#38BDF8',
+                      backgroundColor: DesignTokens.orb.palette.cyan,
+                      shadowColor: DesignTokens.orb.palette.cyan,
                       shadowOffset: { width: 0, height: 0 },
                       shadowOpacity: 0.8,
                       shadowRadius: 4,
@@ -407,7 +408,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
                   styles.waveformBar,
                   {
                     height: baseBarHeight * scale,
-                    backgroundColor: '#60A5FA',
+                    backgroundColor: DesignTokens.orb.palette.blueMid,
                     opacity: 0.5 + scale * 0.2,
                   },
                 ]}
@@ -440,10 +441,10 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             <Defs>
               {/* Bright glowing arc — cyan/white like the reference */}
               <LinearGradient id="orbitalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-                <Stop offset="25%" stopColor="#38BDF8" stopOpacity="0.85" />
-                <Stop offset="55%" stopColor="#2563EB" stopOpacity="0.4" />
-                <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
+                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.95" />
+                <Stop offset="25%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.85" />
+                <Stop offset="55%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.4" />
+                <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
               </LinearGradient>
             </Defs>
             {/* Main glowing orbital arc */}
@@ -457,7 +458,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             {/* Counter accent arc (subtle, bottom-left) */}
             <Path
               d="M 80 150 A 70 30 0 0 1 20 90"
-              stroke="#60A5FA"
+              stroke={DesignTokens.orb.palette.blueMid}
               strokeWidth="1.5"
               strokeLinecap="round"
               strokeOpacity="0.4"
@@ -468,14 +469,14 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
               cx="148"
               cy="82"
               r="5"
-              fill="#38BDF8"
+              fill={DesignTokens.orb.palette.cyan}
               fillOpacity="0.95"
             />
             <Circle
               cx="148"
               cy="82"
               r="8"
-              fill="#38BDF8"
+              fill={DesignTokens.orb.palette.cyan}
               fillOpacity="0.25"
             />
           </Svg>
@@ -506,45 +507,45 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
             {/* 3D Glass Sphere Body */}
             <RadialGradient id="sphereGrad" cx="42%" cy="28%" r="66%">
-              <Stop offset="0%" stopColor="#93C5FD" stopOpacity="1" />
-              <Stop offset="20%" stopColor="#3B82F6" stopOpacity="1" />
-              <Stop offset="50%" stopColor="#2563EB" stopOpacity="1" />
-              <Stop offset="76%" stopColor="#1D4ED8" stopOpacity="1" />
-              <Stop offset="92%" stopColor="#1E3A8A" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#0B1C3D" stopOpacity="1" />
+              <Stop offset="0%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="1" />
+              <Stop offset="20%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="1" />
+              <Stop offset="50%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="1" />
+              <Stop offset="76%" stopColor={DesignTokens.orb.palette.blueDark} stopOpacity="1" />
+              <Stop offset="92%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="1" />
+              <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyMidnight} stopOpacity="1" />
             </RadialGradient>
 
             {/* Top Specular Curved Highlight */}
             <LinearGradient id="specularGrad" x1="30%" y1="0%" x2="55%" y2="80%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-              <Stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.32" />
-              <Stop offset="85%" stopColor="#93C5FD" stopOpacity="0.06" />
-              <Stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
+              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.88" />
+              <Stop offset="45%" stopColor={DesignTokens.colors.white} stopOpacity="0.32" />
+              <Stop offset="85%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="0.06" />
+              <Stop offset="100%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="0" />
             </LinearGradient>
 
             {/* Bottom Caustic Rim Accent */}
             <RadialGradient id="bottomRim" cx="30%" cy="85%" r="42%">
               <Stop
                 offset="0%"
-                stopColor={state === 'success' ? '#34D399' : state === 'error' ? '#F87171' : '#C084FC'}
+                stopColor={state === 'success' ? DesignTokens.orb.success.stop1 : state === 'error' ? DesignTokens.orb.error.stop1 : DesignTokens.orb.palette.purpleSoft}
                 stopOpacity="0.75"
               />
-              <Stop offset="50%" stopColor="#818CF8" stopOpacity="0.3" />
-              <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
+              <Stop offset="50%" stopColor={DesignTokens.orb.palette.indigoGlow} stopOpacity="0.3" />
+              <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
             </RadialGradient>
 
             {/* Brand Badge — light disc keeps the navy K legible and makes the
                 mark read like an organization logo rather than a decal. */}
             <RadialGradient id="badgeGrad" cx="38%" cy="30%" r="72%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
-              <Stop offset="55%" stopColor="#F1F5F9" stopOpacity="1" />
-              <Stop offset="82%" stopColor="#DBEAFE" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#BFDBFE" stopOpacity="1" />
+              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="1" />
+              <Stop offset="55%" stopColor={DesignTokens.orb.palette.slateLight} stopOpacity="1" />
+              <Stop offset="82%" stopColor={DesignTokens.orb.palette.bluePale} stopOpacity="1" />
+              <Stop offset="100%" stopColor={DesignTokens.orb.palette.blueIce} stopOpacity="1" />
             </RadialGradient>
             <LinearGradient id="badgeHighlight" x1="20%" y1="0%" x2="60%" y2="100%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-              <Stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.18" />
-              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.95" />
+              <Stop offset="60%" stopColor={DesignTokens.colors.white} stopOpacity="0.18" />
+              <Stop offset="100%" stopColor={DesignTokens.colors.white} stopOpacity="0" />
             </LinearGradient>
           </Defs>
 
@@ -560,13 +561,13 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           {/* Brand Badge: soft shadow ring + illuminated disc + hairline rim.
               Drawn beneath the glass reflection so the mark appears embedded
               inside the sphere rather than pasted on top. */}
-          <Circle cx="60" cy="60" r="34.5" fill="#0B1C3D" opacity="0.28" />
+          <Circle cx="60" cy="60" r="34.5" fill={DesignTokens.orb.palette.navyMidnight} opacity="0.28" />
           <Circle
             cx="60"
             cy="60"
             r="33"
             fill="url(#badgeGrad)"
-            stroke="#FFFFFF"
+            stroke={DesignTokens.colors.white}
             strokeWidth="1.2"
             strokeOpacity="0.9"
           />
@@ -574,7 +575,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             cx="60"
             cy="60"
             r="36.4"
-            stroke="#BFDBFE"
+            stroke={DesignTokens.orb.palette.blueIce}
             strokeWidth="1"
             strokeOpacity="0.55"
             fill="none"
@@ -590,7 +591,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             cx="60"
             cy="60"
             r="53.5"
-            stroke="#FFFFFF"
+            stroke={DesignTokens.colors.white}
             strokeWidth="0.8"
             strokeOpacity="0.5"
             fill="none"
@@ -606,15 +607,15 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
         {/* ── 5. Success State: Green Check Badge (Matching Blender Guide) ── */}
         {!isStatic && state === 'success' && (
-          <View style={[styles.badgeContainer, { backgroundColor: '#10B981' }]}>
-            <AppIcon name="check" size={12} color="#FFFFFF" />
+          <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentSecondary }]}>
+            <AppIcon name="check" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
 
         {/* ── 6. Error State: Red Warning Badge (Matching Blender Guide) ── */}
         {!isStatic && state === 'error' && (
-          <View style={[styles.badgeContainer, { backgroundColor: '#EF4444' }]}>
-            <AppIcon name="alert" size={12} color="#FFFFFF" />
+          <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentDanger }]}>
+            <AppIcon name="alert" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
       </Animated.View>
@@ -636,8 +637,8 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
                     styles.waveformBar,
                     {
                       height: h,
-                      backgroundColor: '#38BDF8',
-                      shadowColor: '#38BDF8',
+                      backgroundColor: DesignTokens.orb.palette.cyan,
+                      shadowColor: DesignTokens.orb.palette.cyan,
                       shadowOffset: { width: 0, height: 0 },
                       shadowOpacity: 0.8,
                       shadowRadius: 4,
@@ -654,7 +655,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
                   styles.waveformBar,
                   {
                     height: baseBarHeight * scale,
-                    backgroundColor: '#60A5FA',
+                    backgroundColor: DesignTokens.orb.palette.blueMid,
                     opacity: 0.5 + scale * 0.2,
                   },
                 ]}
@@ -681,7 +682,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#2563EB',
+        shadowColor: DesignTokens.orb.palette.blueDeep,
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.4,
         shadowRadius: 18,
@@ -708,12 +709,12 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: DesignTokens.colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: DesignTokens.colors.backgroundDark,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 3,

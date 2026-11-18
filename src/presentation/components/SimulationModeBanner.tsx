@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { isExpoGo } from '../../engine/ai/RuntimeFactory';
-import { useTheme } from '../../shared/theme';
+import { useTheme, DesignTokens } from '../../shared/theme';
 
 export const SimulationModeBanner: React.FC = () => {
   const theme = useTheme();
@@ -19,8 +19,8 @@ export const SimulationModeBanner: React.FC = () => {
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE',
+    backgroundColor: DesignTokens.colors.surfaceElevated,
+    borderColor: DesignTokens.colors.borderDark,
     borderWidth: 1,
     paddingVertical: 6,
     paddingHorizontal: 12,
@@ -32,8 +32,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   badge: {
-    backgroundColor: '#5145CD',
-    color: '#FFF',
+    backgroundColor: DesignTokens.colors.accentPrimary,
+    color: DesignTokens.colors.textPrimary,
     fontSize: 10,
     fontWeight: '800',
     paddingHorizontal: 6,
@@ -41,12 +41,12 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   text: {
-    color: '#475467',
+    color: DesignTokens.colors.textSecondary,
     fontSize: 11,
     flex: 1,
   },
   bold: {
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: DesignTokens.colors.textPrimary,
   },
 });

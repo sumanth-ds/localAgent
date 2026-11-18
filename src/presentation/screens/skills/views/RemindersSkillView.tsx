@@ -8,7 +8,7 @@ import {
   FlatList,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../shared/theme';
+import { useTheme, DesignTokens } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { useRemindersStore } from '../../../../state/useRemindersStore';
 import { scheduleReminderNotification, parseReminderTimestamp } from '../../../../engine/skills/ReminderScheduler';
@@ -150,6 +150,9 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                           borderColor: isSelected ? theme.accentPrimary : theme.chipBorder,
                         },
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Time preset ${p.label}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text
                         style={[
@@ -192,6 +195,9 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                 onPress={handleCreateReminder}
                 disabled={!title.trim()}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Create reminder"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon
                   name="clock"
@@ -251,6 +257,9 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                       styles.snoozeBtn,
                       { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
                     ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Snooze reminder by 10 minutes"
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Text style={[styles.snoozeText, { color: theme.textSecondary }]}>+10m Snooze</Text>
                   </TouchableOpacity>
@@ -293,7 +302,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 14,
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
       android: { elevation: 1 },
     }),
   },

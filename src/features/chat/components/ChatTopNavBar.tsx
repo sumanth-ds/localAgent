@@ -27,6 +27,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Open chat history drawer"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
         <AppIcon name="history" size={20} color={theme.textPrimary} />
       </TouchableOpacity>
@@ -37,7 +38,9 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
           style={[styles.topBarPillTab, styles.topBarPillTabActive, { backgroundColor: theme.surfaceElevated }]}
           activeOpacity={0.9}
           accessibilityRole="tab"
+          accessibilityLabel="Chat tab"
           accessibilityState={{ selected: true }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Text style={[styles.topBarPillText, { color: theme.textPrimary }]}>Chat</Text>
         </TouchableOpacity>
@@ -46,7 +49,9 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
           onPress={onSwitchToVoice}
           activeOpacity={0.7}
           accessibilityRole="tab"
+          accessibilityLabel="Switch to Voice tab"
           accessibilityState={{ selected: false }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Text style={[styles.topBarPillText, { color: theme.textSecondary }]}>Voice</Text>
         </TouchableOpacity>
@@ -59,6 +64,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Open settings"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
         <AppIcon name="settings" size={20} color={theme.textPrimary} />
       </TouchableOpacity>
@@ -97,7 +103,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   topBarPillTabActive: {
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOpacity: 0.1,
     shadowRadius: 3,
   },

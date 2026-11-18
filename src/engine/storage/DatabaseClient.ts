@@ -786,6 +786,16 @@ export class DatabaseClient {
     });
   }
 
+  async insertSessionEvent(record: DatabaseSessionEventRecord): Promise<void> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    this.stageOrExecute({
+      op: 'INSERT',
+      table: 'session_events',
+      key: record.eventId,
+      payload: record,
+    });
+  }
+
   async getSessionEvents(sessionId?: string): Promise<DatabaseSessionEventRecord[]> {
     if (!this.isInitialized) await this.initializeDatabase();
     let events = Array.from(this.sessionEvents.values());

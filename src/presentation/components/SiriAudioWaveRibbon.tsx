@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import { DesignTokens } from '../../shared/theme';
 import type { ConversationStatus } from '../../types/voice';
 
 interface SiriAudioWaveRibbonProps {
@@ -115,27 +116,27 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
       <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#00E5FF" stopOpacity="0" />
-            <Stop offset="25%" stopColor="#00E5FF" stopOpacity="0.85" />
-            <Stop offset="60%" stopColor="#3B82F6" stopOpacity="0.9" />
-            <Stop offset="85%" stopColor="#818CF8" stopOpacity="0.8" />
-            <Stop offset="100%" stopColor="#818CF8" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.cyan} stopOpacity="0" />
+            <Stop offset="25%" stopColor={DesignTokens.waveform.cyan} stopOpacity="0.85" />
+            <Stop offset="60%" stopColor={DesignTokens.waveform.blue} stopOpacity="0.9" />
+            <Stop offset="85%" stopColor={DesignTokens.waveform.indigo} stopOpacity="0.8" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.indigo} stopOpacity="0" />
           </LinearGradient>
 
           <LinearGradient id="magentaPink" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#EC4899" stopOpacity="0" />
-            <Stop offset="20%" stopColor="#F43F5E" stopOpacity="0.8" />
-            <Stop offset="50%" stopColor="#EC4899" stopOpacity="0.95" />
-            <Stop offset="80%" stopColor="#D946EF" stopOpacity="0.85" />
-            <Stop offset="100%" stopColor="#D946EF" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.pink} stopOpacity="0" />
+            <Stop offset="20%" stopColor={DesignTokens.waveform.rose} stopOpacity="0.8" />
+            <Stop offset="50%" stopColor={DesignTokens.waveform.pink} stopOpacity="0.95" />
+            <Stop offset="80%" stopColor={DesignTokens.waveform.fuchsia} stopOpacity="0.85" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.fuchsia} stopOpacity="0" />
           </LinearGradient>
 
           <LinearGradient id="violetTeal" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0" />
-            <Stop offset="30%" stopColor="#A855F7" stopOpacity="0.85" />
-            <Stop offset="65%" stopColor="#6366F1" stopOpacity="0.9" />
-            <Stop offset="85%" stopColor="#38BDF8" stopOpacity="0.8" />
-            <Stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.cyanMuted} stopOpacity="0" />
+            <Stop offset="30%" stopColor={DesignTokens.waveform.violet} stopOpacity="0.85" />
+            <Stop offset="65%" stopColor={DesignTokens.waveform.purple} stopOpacity="0.9" />
+            <Stop offset="85%" stopColor={DesignTokens.waveform.sky} stopOpacity="0.8" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.sky} stopOpacity="0" />
           </LinearGradient>
         </Defs>
 

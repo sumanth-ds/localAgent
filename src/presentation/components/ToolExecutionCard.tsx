@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
+import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import type { ToolInvocationRecord } from '../../types/tools';
 
 interface Props {
@@ -25,12 +25,12 @@ export const ToolExecutionCard: React.FC<Props> = ({ record }) => {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    padding: 10,
-    marginTop: 8,
+    backgroundColor: DesignTokens.colors.surfaceElevated,
+    borderRadius: DesignTokens.borderRadius.sm,
+    padding: DesignTokens.spacing.sm,
+    marginTop: DesignTokens.spacing.sm,
     borderLeftWidth: 3,
-    borderLeftColor: '#D97706',
+    borderLeftColor: DesignTokens.colors.accentWarning,
   },
   header: {
     flexDirection: 'row',
@@ -39,24 +39,24 @@ const styles = StyleSheet.create({
   },
   toolName: {
     fontFamily: FontFamily.sans,
-    color: '#101828',
+    color: DesignTokens.colors.textPrimary,
     fontWeight: FontWeights.bold,
     fontSize: FontSizes.sub,
   },
   tierBadge: {
     fontFamily: FontFamily.sans,
-    color: '#D97706',
+    color: DesignTokens.colors.accentWarning,
     fontSize: FontSizes.xs,
     fontWeight: FontWeights.semibold,
   },
   params: {
-    color: '#475467',
+    color: DesignTokens.colors.textSecondary,
     fontSize: FontSizes.sm,
     fontFamily: FontFamily.mono,
   },
   result: {
     fontFamily: FontFamily.sans,
-    color: '#059669',
+    color: DesignTokens.colors.accentSecondary,
     fontSize: FontSizes.sm,
     marginTop: 4,
     fontWeight: FontWeights.medium,

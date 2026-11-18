@@ -1,4 +1,14 @@
-import { DarkTheme, LightTheme, WhiteBlueTheme, NavySilverTheme, TealSilverTheme, getTheme, type AppTheme } from './colors';
+import {
+  DarkTheme,
+  LightTheme,
+  WhiteBlueTheme,
+  NavySilverTheme,
+  TealSilverTheme,
+  getTheme,
+  brandColors,
+  type BrandColorKey,
+  type AppTheme,
+} from './colors';
 import {
   Typography,
   SettingsTypography,
@@ -34,18 +44,22 @@ export {
   LetterSpacings,
   spacing,
   borderRadius,
+  brandColors,
 };
-export type { AppTheme, ThemeId };
+export type { AppTheme, ThemeId, BrandColorKey };
 
 export const DesignTokens = {
   spacing,
   borderRadius,
+  brand: brandColors,
   typography: SettingsTypography,
   fontSizes: FontSizes,
   fontWeights: FontWeights,
   lineHeights: LineHeights,
   letterSpacings: LetterSpacings,
   colors: {
+    white: '#FFFFFF',
+    black: '#000000',
     backgroundDark: '#0F172A',
     surfaceDark: '#1E293B',
     surfaceElevated: '#334155',
@@ -60,5 +74,80 @@ export const DesignTokens = {
     textSecondary: '#94A3B8',
     textMuted: '#64748B',
     borderDark: '#334155',
+    badge: {
+      successBgLight: '#ECFDF5',
+      successBorderLight: '#A7F3D0',
+      warningBgLight: '#FFFBEB',
+      warningBorderLight: '#FDE68A',
+      dangerBgLight: '#FEF2F2',
+      dangerBorderLight: '#FECACA',
+      infoBgLight: '#EEF2FF',
+      infoBorderLight: '#C7D2FE',
+    },
+  },
+  orb: {
+    idle: {
+      glow: '#38BDF8',
+      stop1: '#38BDF8',
+      stop2: '#2563EB',
+      border: '#60A5FA',
+    },
+    listening: {
+      glow: '#38BDF8',
+      stop1: '#38BDF8',
+      stop2: '#2563EB',
+      border: '#60A5FA',
+    },
+    thinking: {
+      glow: '#60A5FA',
+      stop1: '#60A5FA',
+      stop2: '#3B82F6',
+      border: '#60A5FA',
+    },
+    speaking: {
+      glow: '#38BDF8',
+      stop1: '#60A5FA',
+      stop2: '#1D4ED8',
+      border: '#38BDF8',
+    },
+    success: {
+      glow: '#10B981',
+      stop1: '#34D399',
+      stop2: '#10B981',
+      border: '#34D399',
+    },
+    error: {
+      glow: '#EF4444',
+      stop1: '#F87171',
+      stop2: '#DC2626',
+      border: '#F87171',
+    },
+    palette: {
+      cyan: '#38BDF8',
+      blueLight: '#93C5FD',
+      blueMid: '#60A5FA',
+      bluePrimary: '#3B82F6',
+      blueDeep: '#2563EB',
+      blueDark: '#1D4ED8',
+      navyDeep: '#1E3A8A',
+      navyMidnight: '#0B1C3D',
+      slateLight: '#F1F5F9',
+      bluePale: '#DBEAFE',
+      blueIce: '#BFDBFE',
+      purpleSoft: '#C084FC',
+      indigoGlow: '#818CF8',
+    },
+  },
+  waveform: {
+    cyan: '#00E5FF',
+    cyanMuted: '#06B6D4',
+    sky: '#38BDF8',
+    blue: '#3B82F6',
+    indigo: '#818CF8',
+    purple: '#6366F1',
+    violet: '#A855F7',
+    pink: '#EC4899',
+    rose: '#F43F5E',
+    fuchsia: '#D946EF',
   },
 } as const;

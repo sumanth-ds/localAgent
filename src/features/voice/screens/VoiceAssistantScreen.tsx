@@ -89,7 +89,9 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
             <TouchableOpacity
               onPress={onOpenModelManager}
               style={[styles.iconButton, { borderColor: theme.border }]}
+              accessibilityRole="button"
               accessibilityLabel="Open Model Manager"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '600' }}>Models</Text>
             </TouchableOpacity>
@@ -98,7 +100,9 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
             <TouchableOpacity
               onPress={onOpenSettings}
               style={[styles.iconButton, { borderColor: theme.border, marginLeft: 8 }]}
+              accessibilityRole="button"
               accessibilityLabel="Open Speech Settings"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '600' }}>Settings</Text>
             </TouchableOpacity>
@@ -187,7 +191,11 @@ const styles = StyleSheet.create({
   },
   iconButton: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
+    minHeight: 48,
+    minWidth: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
     borderWidth: 1,
   },

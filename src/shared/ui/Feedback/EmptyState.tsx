@@ -38,6 +38,9 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           style={[styles.actionButton, { backgroundColor: theme.accentPrimary }]}
           onPress={onAction}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Text style={[styles.actionText, { color: theme.primaryActionText }]}>{actionLabel}</Text>
         </TouchableOpacity>
@@ -61,6 +64,9 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
                 ]}
                 onPress={() => onSelectSuggestion?.(s)}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`Suggestion: ${s}`}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.chipText, { color: theme.textPrimary }]}>{s}</Text>
               </TouchableOpacity>

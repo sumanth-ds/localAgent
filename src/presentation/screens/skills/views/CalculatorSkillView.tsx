@@ -7,7 +7,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
-import { useTheme } from '../../../../shared/theme';
+import { useTheme, DesignTokens } from '../../../../shared/theme';
 import { AppIcon } from '../../../components/AppIcon';
 import { CalculatorSkill } from '../../../../engine/skills/CalculatorSkill';
 import { Logger } from '../../../../engine/diagnostics/Logger';
@@ -270,7 +270,12 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
           <View style={styles.historyTop}>
             <Text style={[styles.historyHeading, { color: theme.textPrimary }]}>Calculation History</Text>
             {history.length > 0 && (
-              <TouchableOpacity onPress={() => setHistory([])}>
+              <TouchableOpacity
+                onPress={() => setHistory([])}
+                accessibilityRole="button"
+                accessibilityLabel="Clear all history"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
                 <Text style={[styles.clearText, { color: theme.accentDanger }]}>Clear All</Text>
               </TouchableOpacity>
             )}
@@ -284,6 +289,9 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
                   key={h.id}
                   style={[styles.historyItem, { borderColor: theme.border }]}
                   onPress={() => restoreHistory(h)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Restore calculation: ${h.expression} equals ${h.result}`}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text style={[styles.historyExpr, { color: theme.textSecondary }]}>{h.expression}</Text>
                   <Text style={[styles.historyRes, { color: theme.accentPrimary }]}>= {h.result}</Text>
@@ -302,6 +310,9 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
             style={[styles.sciBtn, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}
             onPress={() => handleScientificInsert(k.insert)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`Insert function ${k.label}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={[styles.sciBtnText, { color: theme.textSecondary }]}>{k.label}</Text>
           </TouchableOpacity>
@@ -324,7 +335,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
                 btnBg = theme.accentPrimary;
                 btnTextColor = theme.primaryActionText;
               } else if (isOperator) {
-                btnBg = theme.isDark ? '#312E81' : '#EEF2FF';
+                btnBg = theme.activeTabBg;
                 btnTextColor = theme.accentPrimary;
               } else if (isFunc) {
                 btnBg = theme.chipBg;
@@ -343,6 +354,9 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
                   ]}
                   onPress={() => handleKeyPress(k)}
                   activeOpacity={0.65}
+                  accessibilityRole="button"
+                  accessibilityLabel={k.label === '⌫' ? 'Backspace' : k.label === '=' ? 'Calculate result' : `Key ${k.label}`}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 >
                   <Text
                     style={[
@@ -394,7 +408,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8 },
       android: { elevation: 1 },
     }),
   },
@@ -447,7 +461,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4 },
       android: { elevation: 1 },
     }),
   },
@@ -466,7 +480,7 @@ const styles = StyleSheet.create({
     padding: 16,
     zIndex: 100,
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 16 },
+      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 16 },
       android: { elevation: 6 },
     }),
   },

@@ -246,6 +246,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={handleClose}
+            accessibilityRole="button"
             accessibilityLabel="Close chat history"
           />
         </Animated.View>
@@ -334,7 +335,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 {searchQuery.length > 0 && (
                   <TouchableOpacity
                     onPress={() => setSearchQuery('')}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search input"
                   >
                     <AppIcon name="close" size={14} color={theme.textMuted} />
                   </TouchableOpacity>
@@ -353,9 +356,10 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               onBrowseSkills();
               handleClose();
             }}
-            activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel="Explore AI skills"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.75}
           >
             <View style={[styles.skillIconCircle, { backgroundColor: theme.accentPrimary + '15' }]}>
               <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
@@ -403,6 +407,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   ]}
                   onPress={() => handleSelect(item.id)}
                   activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Conversation: ${item.title || 'Untitled'}. ${timeDisplay}`}
                 >
                   {/* Left accent bar on active conversation */}
                   {isActive && (
@@ -452,7 +458,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                         <TouchableOpacity
                           style={styles.actionIconBtn}
                           onPress={() => handleOpenRename(item)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 13, bottom: 13, left: 13, right: 13 }}
                           accessibilityLabel="Rename conversation"
                         >
                           <AppIcon name="edit-3" size={14} color={theme.textMuted} />
@@ -462,7 +469,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                         <TouchableOpacity
                           style={styles.actionIconBtn}
                           onPress={() => handleConfirmDelete(item.id, item.title)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 13, bottom: 13, left: 13, right: 13 }}
                           accessibilityLabel="Delete conversation"
                         >
                           <AppIcon name="trash" size={14} color={theme.accentDanger + 'B0'} />
@@ -500,6 +508,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={styles.clearAllBtn}
                 onPress={handleConfirmClearAll}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Clear all chat history"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon name="trash" size={14} color={theme.accentDanger} />
                 <Text style={[styles.clearAllText, { color: theme.accentDanger }]}>
@@ -518,6 +529,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             style={styles.confirmationBackdrop}
             activeOpacity={1}
             onPress={() => setEditingConv(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss rename dialog"
           />
           <View
             style={[
@@ -557,6 +570,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[styles.confirmationButton, styles.cancelConfirmationButton, { borderColor: theme.border }]}
                 onPress={() => setEditingConv(null)}
                 activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel rename"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
@@ -564,6 +580,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[styles.confirmationButton, { backgroundColor: theme.accentPrimary }]}
                 onPress={handleSaveRename}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Save new conversation title"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.deleteConfirmationText, { color: theme.primaryActionText }]}>Save</Text>
               </TouchableOpacity>
@@ -579,6 +598,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             style={styles.confirmationBackdrop}
             activeOpacity={1}
             onPress={() => setPendingConfirmation(null)}
+            accessibilityRole="button"
             accessibilityLabel="Cancel confirmation"
           />
           <View
@@ -605,6 +625,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 onPress={() => setPendingConfirmation(null)}
                 activeOpacity={0.75}
                 accessibilityRole="button"
+                accessibilityLabel="Cancel delete"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
@@ -622,6 +644,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 }}
                 activeOpacity={0.8}
                 accessibilityRole="button"
+                accessibilityLabel="Confirm delete"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={styles.deleteConfirmationText}>
                   {pendingConfirmation.type === 'delete' ? 'Delete chat' : 'Clear all'}
@@ -656,7 +680,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: DesignTokens.borderRadius.xl,
     borderRightWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 4, height: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 18,
@@ -896,7 +920,7 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.xl,
     borderWidth: 1,
     elevation: 14,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.4,
     shadowRadius: 16,
@@ -934,7 +958,7 @@ const styles = StyleSheet.create({
   },
   confirmationButton: {
     minWidth: 96,
-    minHeight: 42,
+    minHeight: 48,
     paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
@@ -950,7 +974,7 @@ const styles = StyleSheet.create({
   },
   deleteConfirmationText: {
     ...Typography.bodyMedium,
-    color: '#FFFFFF',
+    color: DesignTokens.colors.white,
     fontSize: FontSizes.base,
     fontWeight: FontWeights.semibold,
   },

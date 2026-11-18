@@ -53,15 +53,13 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
   const isSendActive = canSend !== undefined ? canSend : hasContent && !isGenerating;
 
   // ChatGPT-style dynamic theme colors
-  const inputBgColor = theme.isDark ? '#212328' : '#F1F3F5';
+  const inputBgColor = theme.inputBg;
   const inputBorderColor = isListening
     ? theme.accentSecondary
-    : theme.isDark
-    ? '#31343C'
-    : '#E0E3E8';
-  const attachBtnBg = theme.isDark ? '#2C2E36' : '#E6E9EE';
-  const sendBtnBg = theme.isDark ? '#FFFFFF' : '#0D0E12';
-  const sendIconColor = theme.isDark ? '#0D0E12' : '#FFFFFF';
+    : theme.inputBorder;
+  const attachBtnBg = theme.surfaceElevated;
+  const sendBtnBg = theme.accentPrimary;
+  const sendIconColor = theme.primaryActionText;
 
   // Responsive bottom padding for tight alignment above the software keyboard
   const dynamicPaddingBottom = keyboardVisible
@@ -125,7 +123,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               accessibilityLabel="Stop generating"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <AppIcon name="stop" size={13} color="#FFFFFF" strokeWidth={3} />
+              <AppIcon name="stop" size={13} color={theme.primaryActionText} strokeWidth={3} />
             </TouchableOpacity>
           ) : isSendActive ? (
             <TouchableOpacity
@@ -158,7 +156,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               <AppIcon
                 name="mic"
                 size={19}
-                color={isListening ? '#FFFFFF' : theme.textMuted}
+                color={isListening ? theme.primaryActionText : theme.textMuted}
                 strokeWidth={2.1}
               />
             </TouchableOpacity>
@@ -180,7 +178,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 6,
     paddingHorizontal: 8,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -225,7 +223,7 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   activeMicPulse: {
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.2,
     shadowRadius: 3,

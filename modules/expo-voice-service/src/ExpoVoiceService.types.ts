@@ -108,7 +108,7 @@ export interface ExpoVoiceServiceModuleContract {
   isDefaultVoiceAssistant(): boolean;
   openVoiceAssistantSettings(): Promise<boolean>;
   consumeAssistantInvocation(): { invoked: boolean; transcript: string };
-  speak(text: string, rate: number, pitch: number): Promise<boolean>;
+  speak(text: string, rate: number, pitch: number, queueMode?: number): Promise<boolean>;
   stopSpeaking(): Promise<boolean>;
   isSpeaking(): boolean;
   isTTSAvailable(): boolean;

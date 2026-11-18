@@ -163,7 +163,13 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
         <View style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           {/* Modal Header */}
           <View style={[styles.modalHeader, { backgroundColor: theme.surface, borderBottomColor: theme.cardBorder }]}>
-            <TouchableOpacity onPress={() => setNetworkHistoryVisible(false)} style={styles.backButton}>
+            <TouchableOpacity
+              onPress={() => setNetworkHistoryVisible(false)}
+              style={styles.backButton}
+              accessibilityRole="button"
+              accessibilityLabel="Close network activity history"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <AppIcon name="back" size={24} color={theme.accentPrimary} />
             </TouchableOpacity>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Network Activity</Text>

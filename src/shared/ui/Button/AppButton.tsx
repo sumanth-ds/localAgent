@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../theme';
 import { Typography } from '../../theme/typography';
+import { DesignTokens } from '../../theme/tokens';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
 
 export interface AppButtonProps {
@@ -39,14 +40,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const theme = useTheme();
 
   const getBackgroundColor = () => {
-    if (disabled) return theme.isDark ? '#334155' : '#E2E8F0';
+    if (disabled) return theme.isDark ? theme.surfaceElevated : theme.border;
     switch (variant) {
       case 'primary':
         return theme.accentPrimary;
       case 'secondary':
         return theme.surface;
       case 'danger':
-        return theme.isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2';
+        return theme.isDark ? 'rgba(239, 68, 68, 0.12)' : DesignTokens.colors.badge.dangerBgLight;
       case 'outline':
       case 'ghost':
         return 'transparent';
@@ -104,6 +105,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
     >
       {loading ? (
         <ActivityIndicator size="small" color={getTextColor()} />
@@ -133,6 +135,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
     gap: 8,
-    minHeight: 44,
+    minHeight: 48,
   },
 });
