@@ -53,10 +53,18 @@ export class CalculatorSkill extends BaseSkill<z.infer<typeof CalculatorParamsSc
       }
     }
 
+    // Convert multiplication symbols like 12 x 5 or 12 × 5
+    clean = clean.replace(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/g, '$1 * $2');
+
     // Convert powers like 2^3 or 2**3
     clean = clean.replace(/\^/g, '**');
 
-    // Remove any letters or dangerous keywords, keeping only math symbols
+    // Reject dangerous keywords, function calls, or injection attempts
+    if (/[a-zA-Z_$]/.test(clean)) {
+      throw new Error('Expression contains invalid characters or code injection attempt.');
+    }
+
+    // Keep only safe math symbols
     const sanitized = clean.replace(/[^0-9+\-*/().% ]/g, '');
     if (!sanitized) throw new Error('Invalid mathematical expression.');
 
