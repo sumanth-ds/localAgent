@@ -166,6 +166,24 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       assert.ok(content.includes('<KVoiceOrb'), 'VoiceOrb must delegate to KVoiceOrb');
       assert.ok(content.includes('mapStatusToState'), 'VoiceOrb must map status to state');
     });
+
+    it('keeps native-driven opacity and JS-driven layout props on separate Animated.View nodes', () => {
+      const content = fs.readFileSync('src/features/voice/screens/HomeScreen.tsx', 'utf8');
+      const animatedTags = content.match(/<Animated\.View[\s\S]*?>/g) ?? [];
+
+      assert.ok(animatedTags.length > 0, 'HomeScreen must render Animated.View nodes');
+
+      for (const tag of animatedTags) {
+        const animatesOpacity = /\bopacity\s*:/.test(tag);
+        const animatesLayout = /\b(height|width|top|left|margin\w*|padding\w*)\s*:/.test(tag);
+        assert.equal(
+          animatesOpacity && animatesLayout,
+          false,
+          `React Native promotes every value on one Animated.View to the native graph, so ` +
+            `JS-driven layout props next to native-driven opacity throw at runtime: ${tag}`
+        );
+      }
+    });
   });
 
   describe('AUDIT-UI-005 & AUDIT-UI-006: Accessibility & Touch Target Standards', () => {

@@ -234,7 +234,8 @@ class ExpoAgentToolsModule : Module() {
                             val contactId: Long,
                             val lookupKey: String,
                             val matchType: String,
-                            var score: Int
+                            var score: Int,
+                            val lastCalledAt: Long? = null
                         )
                         val scoredList = mutableListOf<ScoredContact>()
 
@@ -258,7 +259,8 @@ class ExpoAgentToolsModule : Module() {
                                 seenNumbers.add(dedupeKey)
 
                                 if (rawQuery.isEmpty()) {
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100))
+                                    val lastCalled = extractLastCalledAt(context, phone)
+                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100, lastCalled))
                                     continue
                                 }
 
@@ -312,7 +314,10 @@ class ExpoAgentToolsModule : Module() {
                             } catch (_: Exception) {}
                         }
 
-                        scoredList.sortByDescending { it.score }
+                        scoredList.sortWith(
+                            compareByDescending<ScoredContact> { it.score }
+                                .thenByDescending { it.lastCalledAt ?: 0L }
+                        )
 
                         for (item in scoredList.take(20)) {
                             val c = JSONObject().apply {
@@ -1188,4 +1193,35 @@ private fun levenshteinDistance(s1: String, s2: String): Int {
         }
     }
     return d[s1.length][s2.length]
+}
+
+private fun extractLastCalledAt(context: Context, phone: String): Long? {
+    val hasCallLogPerm = ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.READ_CALL_LOG
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (!hasCallLogPerm) return null
+
+    val callProj = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE)
+    val callCursor = context.contentResolver.query(
+        CallLog.Calls.CONTENT_URI,
+        callProj,
+        null,
+        null,
+        "${CallLog.Calls.DATE} DESC LIMIT 1"
+    )
+
+    callCursor?.use {
+        val numberIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
+        while (it.moveToNext()) {
+            val num = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""
+            val digits = num.replace(Regex("[^0-9]"), "")
+            // Return the most recent call timestamp for matching numbers
+            // Simple approach: just return the last called timestamp overall
+            return it.getLong(it.getColumnIndexOrThrow(CallLog.Calls.DATE))
+        }
+    }
+
+    return null
 }

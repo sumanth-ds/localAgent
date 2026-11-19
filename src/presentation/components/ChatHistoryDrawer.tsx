@@ -9,6 +9,7 @@ import {
   TextInput,
   Animated,
   Easing,
+  PanResponder,
   useWindowDimensions,
   Platform,
 } from 'react-native';
@@ -117,6 +118,82 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       onClose();
     });
   };
+
+  // ─── Swipe-to-close gesture ────────────────────────────────────────────────
+  // The PanResponder is created once, so it reads every changing value through
+  // a ref. Capturing props/state directly would pin the first render's values.
+  const visibleRef = useRef(visible);
+  const editingConvRef = useRef(editingConv);
+  const drawerWidthRef = useRef(drawerWidth);
+  const handleCloseRef = useRef(handleClose);
+  const slideOffsetRef = useRef(-drawerWidth);
+  const gestureStartOffset = useRef(-drawerWidth);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+    editingConvRef.current = editingConv;
+    drawerWidthRef.current = drawerWidth;
+    handleCloseRef.current = handleClose;
+  });
+
+  // Mirror the native-driven slide animation so a drag starts from wherever the
+  // drawer currently sits, even if the user grabs it mid-animation.
+  useEffect(() => {
+    const listenerId = slideAnim.addListener(({ value }) => {
+      slideOffsetRef.current = value;
+    });
+    return () => slideAnim.removeListener(listenerId);
+  }, [slideAnim]);
+
+  const drawerPanResponderRef = useRef<ReturnType<typeof PanResponder.create> | null>(null);
+  if (!drawerPanResponderRef.current) {
+    drawerPanResponderRef.current = PanResponder.create({
+      onStartShouldSetPanResponder: () => visibleRef.current && !editingConvRef.current,
+      onMoveShouldSetPanResponder: (_, gesture) => {
+        if (editingConvRef.current) return false;
+        // Require clear horizontal intent before stealing the gesture
+        return Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5;
+      },
+      onPanResponderGrant: () => {
+        slideAnim.stopAnimation();
+        gestureStartOffset.current = slideOffsetRef.current;
+      },
+      onPanResponderMove: (_, gesture) => {
+        if (editingConvRef.current) return;
+        const nextX = Math.min(
+          0,
+          Math.max(-drawerWidthRef.current, gestureStartOffset.current + gesture.dx)
+        );
+        slideAnim.setValue(nextX);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (editingConvRef.current) {
+          setEditingConv(null);
+          return;
+        }
+        // Close once the drawer travels past 30% of its width
+        if (gesture.dx < -drawerWidthRef.current * 0.3) {
+          handleCloseRef.current();
+        } else {
+          Animated.spring(slideAnim, {
+            toValue: 0,
+            tension: 65,
+            friction: 11,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          tension: 65,
+          friction: 11,
+          useNativeDriver: true,
+        }).start();
+      },
+    });
+  }
+  const drawerPanResponder = drawerPanResponderRef.current;
 
   // ─── Date Grouping Logic ───────────────────────────────────────────────────
   const groupedConversations = useMemo<ConversationGroup[]>(() => {
@@ -253,6 +330,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
         {/* Animated Slide-in Sidebar */}
         <Animated.View
+          {...drawerPanResponder.panHandlers}
           style={[
             styles.sheetContainer,
             {

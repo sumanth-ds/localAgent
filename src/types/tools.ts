@@ -23,6 +23,47 @@ export interface ToolCallPayload {
   params: Record<string, unknown>;
 }
 
+export type ToolDisplayKind = 'call' | 'sms' | 'whatsapp' | 'contacts' | 'generic';
+
+export type ToolDisplayActionType = 'call' | 'sms' | 'whatsapp';
+
+/**
+ * A user-tappable action rendered on a tool card. Actions never leave the
+ * device: `call` places a call, `sms` opens the composer, `whatsapp` opens the
+ * chat composer. `sms` and `whatsapp` never send content on the user's behalf.
+ */
+export interface ToolDisplayAction {
+  type: ToolDisplayActionType;
+  label: string;
+  phoneNumber?: string;
+  contactName?: string;
+  message?: string;
+}
+
+export interface ToolDisplayDetail {
+  label: string;
+  value: string;
+}
+
+/**
+ * Presentation-ready, non-redacted view of a tool invocation.
+ *
+ * Built from the raw tool call *before* parameter redaction so the card can
+ * show a contact name, phone number, or message preview. It is persisted in
+ * app-private storage only; it must never be logged or transmitted.
+ */
+export interface ToolDisplayMetadata {
+  kind: ToolDisplayKind;
+  title: string;
+  subtitle?: string;
+  contactName?: string;
+  phoneNumber?: string;
+  messagePreview?: string;
+  lastCalledAt?: number;
+  details?: ToolDisplayDetail[];
+  actions: ToolDisplayAction[];
+}
+
 export interface ToolInvocationRecord {
   id: string;
   toolName: string;
@@ -31,4 +72,5 @@ export interface ToolInvocationRecord {
   status: 'pending' | 'approved' | 'rejected' | 'success' | 'failed';
   securityTier: SecurityTier;
   executedAt: number;
+  display?: ToolDisplayMetadata;
 }

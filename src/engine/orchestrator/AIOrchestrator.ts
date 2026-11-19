@@ -36,13 +36,14 @@ import { useConversationStore } from '../../state/useConversationStore';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
 import { useDeviceToggleStore } from '../../state/useDeviceToggleStore';
-import type { ToolCallPayload, ToolInvocationRecord } from '../../types/tools';
+import type { ToolCallPayload, ToolInvocationRecord, ToolDisplayMetadata } from '../../types/tools';
 import type { ConversationStatus } from '../../types/voice';
 import type { SkillId } from '../../types/skills';
 import type { AgentActionPayload, AppTarget } from '../../types/agentControl';
 import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNormalizer';
 import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
 import { resolveSkillAction } from '../tools/ToolManifest';
+import { buildToolDisplayMetadata } from '../tools/ToolDisplayMetadata';
 
 function didToolExecutionSucceed(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
@@ -1014,6 +1015,10 @@ export class AIOrchestrator {
               .find((skill) => skill.id === requestedSkillId))
           : undefined;
 
+      // Built from the raw (pre-redaction) params inside the try; the failure
+      // path below still needs it in scope to render the tool card.
+      let displayMetadata: ToolDisplayMetadata | undefined;
+
       try {
         if (securityTier >= 3 && !requestedSkill && !isConfirmedByUser) {
           const actionPayload = this.createToolConfirmationAction(
@@ -1079,6 +1084,21 @@ export class AIOrchestrator {
           });
         }
 
+        // Build display metadata from raw params *before* redaction, so contact/phone/message details survive
+        displayMetadata = buildToolDisplayMetadata(
+          {
+            id: `inv-${Date.now()}`,
+            toolName: toolCall.tool,
+            parameters: {},
+            result: undefined,
+            status: 'pending',
+            securityTier,
+            executedAt: Date.now(),
+          } as ToolInvocationRecord,
+          toolCall.params,
+          result,
+        );
+
         if (!didToolExecutionSucceed(result)) {
           const failureMessage =
             typeof result?.message === 'string'
@@ -1092,6 +1112,7 @@ export class AIOrchestrator {
             status: 'failed',
             securityTier,
             executedAt: Date.now(),
+            display: displayMetadata,
           };
           session.addToolInvocation(failedRecord);
           void DatabaseClient.getInstance()
@@ -1112,6 +1133,7 @@ export class AIOrchestrator {
           status: 'success',
           securityTier,
           executedAt: Date.now(),
+          display: displayMetadata,
         };
         session.addToolInvocation(successRecord);
         void DatabaseClient.getInstance()
@@ -1234,6 +1256,7 @@ export class AIOrchestrator {
           status: 'failed',
           securityTier,
           executedAt: Date.now(),
+          display: displayMetadata,
         };
         session.addToolInvocation(errorRecord);
         void DatabaseClient.getInstance()
