@@ -17,6 +17,8 @@ import { AgentActionCard } from '../../../presentation/components/AgentActionCar
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
+import type { ToolDisplayAction } from '../../../types/tools';
+import type { SkillId } from '../../../types/skills';
 import { useChatAttachments } from '../hooks/useChatAttachments';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
 import { useChatConversation } from '../hooks/useChatConversation';
@@ -44,6 +46,49 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
+
+  // Tool action handler - routes tappable actions from tool cards
+  const handleToolAction = useCallback((action: ToolDisplayAction) => {
+    if (!action) return;
+    const { type, phoneNumber, contactName } = action;
+    const skillRegistry = SkillRegistry.getInstance();
+    const runAction = (skillId: SkillId, skillAction: string, params: Record<string, unknown>) => {
+      void skillRegistry.executeSkill(skillId, skillAction, params).catch((error: unknown) => {
+        Logger.warn('ChatScreen', `Tool card action ${skillAction} failed for ${skillId}`, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    };
+
+    switch (type) {
+      case 'call':
+        // Initialize a phone call
+        runAction('phone', 'call', {
+          contact: contactName || phoneNumber,
+          phoneNumber,
+          requireConfirmation: false,
+        });
+        break;
+      case 'sms':
+        // Open SMS composer (never send directly)
+        runAction('sms', 'compose', {
+          contact: contactName,
+          phoneNumber,
+          requireConfirmation: false,
+        });
+        break;
+      case 'whatsapp':
+        // Open WhatsApp composer/chat (never send directly)
+        runAction('whatsapp', 'open', {
+          contact: contactName,
+          phoneNumber,
+          requireConfirmation: false,
+        });
+        break;
+      default:
+        Logger.debug('ChatScreen', `Unhandled tool action type: ${String(type)}`);
+    }
+  }, []);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -197,6 +242,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onConfirmAction={confirmMessageAction}
           onCancelAction={cancelMessageAction}
           onSelectSuggestion={(prompt) => void handleSend(prompt)}
+          onToolAction={handleToolAction}
           headerPaddingTop={headerPaddingTop}
         />
 

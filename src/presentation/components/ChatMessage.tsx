@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Mod
 import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import type { ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
+import type { ToolDisplayAction } from '../../types/tools';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
 import { AppIcon } from './AppIcon';
@@ -14,6 +15,7 @@ interface ChatMessageProps {
   onRetry?: (retryPrompt: string) => void;
   onConfirmAction?: (messageId: string, action: AgentActionPayload) => Promise<void>;
   onCancelAction?: (messageId: string, action: AgentActionPayload) => void;
+  onToolAction?: (action: ToolDisplayAction) => void;
 }
 
 const ChatMessageComponent: React.FC<ChatMessageProps> = ({
@@ -21,6 +23,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   onRetry,
   onConfirmAction,
   onCancelAction,
+  onToolAction,
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
@@ -55,7 +58,10 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <View style={styles.inlineToolGroup}>
               {message.toolInvocations.map((inv, idx) => (
                 <View key={inv.id || idx} style={styles.inlineToolItem}>
-                  <ToolExecutionCard record={inv} />
+                  <ToolExecutionCard
+                    record={inv}
+                    onToolAction={(action) => onToolAction?.(action)}
+                  />
                 </View>
               ))}
             </View>

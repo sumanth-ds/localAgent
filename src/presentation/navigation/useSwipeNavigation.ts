@@ -5,6 +5,13 @@ import {
   useWindowDimensions,
   type PanResponderInstance,
 } from 'react-native';
+import {
+  isHorizontalSwipe,
+  interpretSwipeGesture,
+  computeTargetIndex,
+  computeSpringVelocity,
+  getSensitiveThreshold,
+} from './swipeMath';
 
 export type MainTabType = 'chat' | 'voice' | 'settings';
 export const TABS: MainTabType[] = ['chat', 'voice', 'settings'];
@@ -12,6 +19,7 @@ export const TABS: MainTabType[] = ['chat', 'voice', 'settings'];
 export interface UseSwipeNavigationOptions {
   initialTab?: MainTabType;
   keyboardVisible?: boolean;
+  sensitivity?: 'high' | 'medium' | 'low';
 }
 
 export interface UseSwipeNavigationResult {
@@ -25,7 +33,12 @@ export interface UseSwipeNavigationResult {
 }
 
 export function useSwipeNavigation(options: UseSwipeNavigationOptions = {}): UseSwipeNavigationResult {
-  const { initialTab = 'chat', keyboardVisible = false } = options;
+  const {
+    initialTab = 'chat',
+    keyboardVisible = false,
+    sensitivity = 'medium',
+  } = options;
+
   const { width: screenWidth } = useWindowDimensions();
   const [activeTab, setActiveTab] = useState<MainTabType>(initialTab);
 
@@ -39,15 +52,22 @@ export function useSwipeNavigation(options: UseSwipeNavigationOptions = {}): Use
   const screenWidthRef = useRef(screenWidth);
   screenWidthRef.current = screenWidth;
 
+  const sensitivityRef = useRef(sensitivity);
+  sensitivityRef.current = sensitivity;
+
+  const adjustedThreshold = getSensitiveThreshold(0.2, sensitivity);
+
   const animateToTab = useCallback(
     (index: number, velocity?: number) => {
       const clampedIndex = Math.max(0, Math.min(TABS.length - 1, index));
       activeTabIndexRef.current = clampedIndex;
       setActiveTab(TABS[clampedIndex]);
 
+      const vel = computeSpringVelocity(velocity ?? 0, screenWidthRef.current);
+
       Animated.spring(translateX, {
         toValue: -clampedIndex * screenWidthRef.current,
-        velocity: velocity ? -velocity : undefined,
+        velocity: vel,
         tension: 68,
         friction: 12,
         useNativeDriver: true,
@@ -80,7 +100,8 @@ export function useSwipeNavigation(options: UseSwipeNavigationOptions = {}): Use
         if (keyboardVisibleRef.current) return false;
         const { dx, dy } = gestureState;
         // Require clear horizontal intent: at least 18px horizontal and 1.6x vertical
-        return Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6;
+        // Use the sensitive threshold from math helpers
+        return isHorizontalSwipe(dx, dy, 18, 1.6);
       },
       onPanResponderGrant: () => {
         const width = screenWidthRef.current;
@@ -105,19 +126,21 @@ export function useSwipeNavigation(options: UseSwipeNavigationOptions = {}): Use
         const width = screenWidthRef.current;
         const { dx, vx } = gestureState;
         const currentIndex = activeTabIndexRef.current;
+
+        // Use the math helper to interpret the gesture
+        const { direction, meetsThreshold } = interpretSwipeGesture(
+          dx,
+          gestureState.dy ?? 0,
+          adjustedThreshold,
+          width,
+        );
+
         let targetIndex = currentIndex;
 
-        if (dx < -width * 0.2 || (dx < -30 && vx < -0.35)) {
-          // Swipe Left -> next tab
-          if (currentIndex < TABS.length - 1) {
-            targetIndex = currentIndex + 1;
-          }
-        } else if (dx > width * 0.2 || (dx > 30 && vx > 0.35)) {
-          // Swipe Right -> previous tab
-          if (currentIndex > 0) {
-            targetIndex = currentIndex - 1;
-          }
+        if (meetsThreshold && direction !== 'none') {
+          targetIndex = computeTargetIndex(currentIndex, direction, TABS.length);
         }
+
         animateToTab(targetIndex, vx);
       },
       onPanResponderTerminate: () => {

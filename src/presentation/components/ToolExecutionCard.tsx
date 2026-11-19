@@ -1,23 +1,72 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
-import type { ToolInvocationRecord } from '../../types/tools';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  useTheme,
+  DesignTokens,
+  FontFamily,
+  FontSizes,
+  FontWeights,
+} from '../../shared/theme';
+import type { ToolInvocationRecord, ToolDisplayAction } from '../../types/tools';
 
 interface Props {
   record: ToolInvocationRecord;
+  onToolAction?: (action: ToolDisplayAction) => void;
 }
 
-export const ToolExecutionCard: React.FC<Props> = ({ record }) => {
+export const ToolExecutionCard: React.FC<Props> = ({ record, onToolAction }) => {
   const theme = useTheme();
+  const display = record.display;
+
+  const renderActionButtons = (): React.ReactElement[] => {
+    if (!display || !display.actions || display.actions.length === 0) return [];
+
+    return display.actions.map((action, idx) => (
+      <TouchableOpacity
+        key={`${action.type}-${idx}`}
+        style={styles.actionButton}
+        accessibilityRole="button"
+        accessibilityLabel={action.label}
+        onPress={() => onToolAction?.(action)}
+      >
+        <Text style={[styles.actionText, { color: theme.textPrimary }]}>{action.label}</Text>
+      </TouchableOpacity>
+    ));
+  };
+
   return (
-    <View style={[styles.card, { backgroundColor: theme.surfaceElevated, borderLeftColor: theme.accentWarning }]}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.surfaceElevated, borderLeftColor: theme.accentWarning },
+      ]}
+      accessibilityLabel={display ? `${display.title} tool execution` : 'Tool execution'}
+    >
       <View style={styles.header}>
-        <Text style={[styles.toolName, { color: theme.textPrimary }]}>🛠️ {record.toolName}</Text>
-        <Text style={[styles.tierBadge, { color: theme.accentWarning }]}>Tier {record.securityTier}</Text>
+        <Text style={[styles.toolName, { color: theme.textPrimary }]}>{record.toolName}</Text>
+        <Text style={[styles.tierBadge, { color: theme.accentWarning }]}>
+          Tier {record.securityTier}
+        </Text>
       </View>
-      <Text style={[styles.params, { color: theme.textSecondary }]}>{JSON.stringify(record.parameters)}</Text>
+
+      {display && display.details && display.details.length > 0 && (
+        <View style={styles.detailsSection}>
+          {display.details.map((detail, i) => (
+            <Text key={i} style={[styles.detailValue, { color: theme.textSecondary }]}>
+              {detail.label}: {detail.value}
+            </Text>
+          ))}
+        </View>
+      )}
+
       {record.result && (
-        <Text style={[styles.result, { color: theme.accentSecondary }]}>Result: {JSON.stringify(record.result)}</Text>
+        <Text style={[styles.result, { color: theme.accentSecondary }]} numberOfLines={3}>
+          Result: {JSON.stringify(record.result)}
+        </Text>
+      )}
+
+      {display && display.actions && display.actions.length > 0 && (
+        <View style={styles.actionRow}>{renderActionButtons()}</View>
       )}
     </View>
   );
@@ -35,7 +84,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    marginBottom: DesignTokens.spacing.xs,
   },
   toolName: {
     fontFamily: FontFamily.sans,
@@ -49,16 +98,41 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.xs,
     fontWeight: FontWeights.semibold,
   },
-  params: {
-    color: DesignTokens.colors.textSecondary,
-    fontSize: FontSizes.sm,
+  detailsSection: {
+    marginVertical: DesignTokens.spacing.xs,
+  },
+  detailValue: {
     fontFamily: FontFamily.mono,
+    color: DesignTokens.colors.textSecondary,
+    fontSize: FontSizes.xs,
+    marginBottom: DesignTokens.spacing.xs,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: DesignTokens.spacing.sm,
+  },
+  actionButton: {
+    flex: 1,
+    marginRight: DesignTokens.spacing.xs,
+    marginBottom: DesignTokens.spacing.xs,
+    paddingVertical: DesignTokens.spacing.xs,
+    paddingHorizontal: DesignTokens.spacing.sm,
+    borderRadius: DesignTokens.borderRadius.sm,
+    backgroundColor: DesignTokens.colors.surfaceDark,
+  },
+  actionText: {
+    fontFamily: FontFamily.sans,
+    color: DesignTokens.colors.textPrimary,
+    fontSize: FontSizes.xs,
+    fontWeight: FontWeights.medium,
+    textAlign: 'center',
   },
   result: {
     fontFamily: FontFamily.sans,
     color: DesignTokens.colors.accentSecondary,
     fontSize: FontSizes.sm,
-    marginTop: 4,
+    marginTop: DesignTokens.spacing.xs,
     fontWeight: FontWeights.medium,
   },
 });

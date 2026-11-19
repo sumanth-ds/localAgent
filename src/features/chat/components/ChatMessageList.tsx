@@ -4,6 +4,7 @@ import { ChatMessage } from '../../../presentation/components/ChatMessage';
 import { PromptSuggestions } from './PromptSuggestions';
 import type { ChatMessageItem } from '../../../state/useConversationStore';
 import type { AgentActionPayload } from '../../../types/agentControl';
+import type { ToolDisplayAction } from '../../../types/tools';
 import { DesignTokens } from '../../../shared/theme';
 
 export interface ChatMessageListProps {
@@ -14,6 +15,7 @@ export interface ChatMessageListProps {
   onConfirmAction: (messageId: string, action: AgentActionPayload) => Promise<void> | void;
   onCancelAction: (messageId: string, action: AgentActionPayload) => void;
   onSelectSuggestion: (text: string) => void;
+  onToolAction?: (action: ToolDisplayAction) => void;
   headerPaddingTop: number;
 }
 
@@ -27,6 +29,7 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
       onConfirmAction,
       onCancelAction,
       onSelectSuggestion,
+      onToolAction,
       headerPaddingTop,
     },
     ref
@@ -52,10 +55,11 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
               await onConfirmAction(id, action);
             }}
             onCancelAction={onCancelAction}
+            onToolAction={onToolAction}
           />
         );
       },
-      [activeAction, actionHistory, onRetry, onConfirmAction, onCancelAction]
+      [activeAction, actionHistory, onRetry, onConfirmAction, onCancelAction, onToolAction]
     );
 
     const keyExtractor = useCallback((item: ChatMessageItem) => item.id, []);
