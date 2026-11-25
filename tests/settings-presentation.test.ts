@@ -125,8 +125,9 @@ describe('Presentation & Configuration Integrity', () => {
     assert.ok(chatDrawer.includes('FontSizes'), 'ChatHistoryDrawer must use FontSizes');
 
     // Voice components
-    const voiceOrb = fs.readFileSync('src/features/voice/components/InteractiveVoiceOrb.tsx', 'utf8');
-    assert.ok(voiceOrb.includes('VoiceTypography'), 'InteractiveVoiceOrb must use VoiceTypography');
+    const voiceScreen = fs.readFileSync('src/features/voice/screens/HomeScreen.tsx', 'utf8');
+    assert.ok(voiceScreen.includes('FontFamily'), 'HomeScreen must use canonical font tokens');
+    assert.ok(voiceScreen.includes('FontSizes'), 'HomeScreen must use canonical size tokens');
 
     const voiceCard = fs.readFileSync('src/features/voice/components/LiveTranscriptionCard.tsx', 'utf8');
     assert.ok(voiceCard.includes('VoiceTypography'), 'LiveTranscriptionCard must use VoiceTypography');
@@ -196,7 +197,7 @@ describe('Presentation & Configuration Integrity', () => {
   it('Device commands skill covers wifi, hotspot, mobile_data, and bluetooth with fallbacks', async () => {
     const { DeviceCommandsSkill } = await import('../src/engine/skills/DeviceCommandsSkill');
     const skill = new DeviceCommandsSkill();
-    
+
     for (const action of ['wifi', 'hotspot', 'mobile_data', 'bluetooth']) {
       const res = await (skill as any).handleAction(action, { enabled: true }, {
         sessionId: 'test',

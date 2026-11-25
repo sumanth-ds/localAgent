@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   AppState,
   Keyboard,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../../features/voice';
@@ -18,29 +19,48 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../shared/theme';
 import { OverlayCoordinatorService } from '../../features/voice/services/OverlayCoordinatorService';
 import { AppLockGate } from '../components/AppLockGate';
-import { useSwipeNavigation } from './useSwipeNavigation';
+import { BottomTabBar } from './BottomTabBar';
 import { Logger } from '../../engine/diagnostics/Logger';
+
+type MainTab = 'chat' | 'voice' | 'settings';
+const MAIN_TABS: readonly MainTab[] = ['chat', 'voice', 'settings'];
 
 export const AppNavigator: React.FC = () => {
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
   const [assistantTranscript, setAssistantTranscript] = useState('');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  const {
-    activeTab,
-    handleTabChange,
-    translateX,
-    panResponder,
-    screenWidth,
-  } = useSwipeNavigation({
-    initialTab: 'chat',
-    keyboardVisible,
-  });
+  const [activeTab, setActiveTab] = useState<MainTab>('chat');
+  const { width: screenWidth } = useWindowDimensions();
+  const translateX = useRef(new Animated.Value(0)).current;
+  const activeTabIndexRef = useRef(0);
+  const screenWidthRef = useRef(screenWidth);
+  screenWidthRef.current = screenWidth;
 
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
+
+  const handleTabChange = useCallback(
+    (tab: MainTab) => {
+      const index = MAIN_TABS.indexOf(tab);
+      if (index < 0) return;
+
+      activeTabIndexRef.current = index;
+      setActiveTab(tab);
+      Animated.spring(translateX, {
+        toValue: -index * screenWidthRef.current,
+        tension: 68,
+        friction: 12,
+        useNativeDriver: true,
+      }).start();
+    },
+    [translateX]
+  );
+
+  useEffect(() => {
+    translateX.setValue(-activeTabIndexRef.current * screenWidth);
+  }, [screenWidth, translateX]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -138,13 +158,16 @@ export const AppNavigator: React.FC = () => {
 
   return (
     <AppLockGate>
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-        <View style={styles.screenContainer} {...panResponder.panHandlers}>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: theme.background }]}
+        edges={['top', 'left', 'right']}
+      >
+        <View style={styles.screenContainer}>
           <Animated.View
             style={[
               styles.animatedTrack,
               {
-                width: screenWidth * 3,
+                width: screenWidth * MAIN_TABS.length,
                 transform: [{ translateX }],
               },
             ]}
@@ -164,7 +187,6 @@ export const AppNavigator: React.FC = () => {
                 assistantInvocationKey={assistantInvocationKey}
                 assistantTranscript={assistantTranscript}
                 onAssistantInvocationHandled={clearAssistantInvocation}
-                onTabChange={handleTabChange}
               />
             </View>
             <View style={[styles.tabScreen, { width: screenWidth }]}>
@@ -172,6 +194,9 @@ export const AppNavigator: React.FC = () => {
             </View>
           </Animated.View>
         </View>
+        {!keyboardVisible && (
+          <BottomTabBar activeTab={activeTab} onTabChange={handleTabChange} />
+        )}
       </SafeAreaView>
     </AppLockGate>
   );

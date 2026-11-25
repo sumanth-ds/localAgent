@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Animated, type TextStyle } from 'react-native';
-import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
+import {
+  DesignTokens,
+  FontFamily,
+  FontSizes,
+  FontWeights,
+  LetterSpacings,
+  LineHeights,
+  spacing,
+} from '../../../shared/theme';
 
 export interface HighlightedTTSCardProps {
   /** The sentence currently being spoken (not the whole answer). */
@@ -40,7 +48,6 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
   isVisible,
   onWordChange,
 }) => {
-  const theme = useTheme();
   const [currentWordIndex, setCurrentWordIndex] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const riseAnim = useRef(new Animated.Value(10)).current;
@@ -122,11 +129,11 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
                 styles.word,
                 {
                   color: isCurrent
-                    ? theme.accentPrimary
+                    ? DesignTokens.orb.palette.cyan
                     : isSpoken
-                    ? theme.textSecondary
-                    : theme.textMuted,
-                  opacity: isCurrent ? 1 : isSpoken ? 0.9 : 0.55,
+                      ? DesignTokens.orb.palette.blueIce
+                      : DesignTokens.orb.palette.slateLight,
+                  opacity: isCurrent ? 1 : isSpoken ? 0.9 : 0.72,
                   fontWeight: isCurrent
                     ? (FontWeights.semibold as TextStyle['fontWeight'])
                     : (FontWeights.regular as TextStyle['fontWeight']),
@@ -145,10 +152,10 @@ export const HighlightedTTSCard: React.FC<HighlightedTTSCardProps> = ({
 const styles = StyleSheet.create({
   container: {
     maxWidth: 380,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    marginHorizontal: 20,
-    marginBottom: 8,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
   },
   wordsRow: {
     flexDirection: 'row',
@@ -160,7 +167,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.sans,
     fontSize: FontSizes.lg,
     lineHeight: LineHeights.lg,
-    letterSpacing: 0.2,
-    marginRight: 5,
+    letterSpacing: LetterSpacings.wide,
+    marginRight: spacing.xs,
   },
 });

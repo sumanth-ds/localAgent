@@ -7,6 +7,7 @@ import {
   Platform,
   Modal,
   BackHandler,
+  PanResponder,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore } from '../../../state/useConversationStore';
@@ -18,6 +19,7 @@ import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryD
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
 import type { ToolDisplayAction } from '../../../types/tools';
+import type { AgentActionPayload } from '../../../types/agentControl';
 import type { SkillId } from '../../../types/skills';
 import { useChatAttachments } from '../hooks/useChatAttachments';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
@@ -25,6 +27,7 @@ import { useChatConversation } from '../hooks/useChatConversation';
 import { ChatMessageList } from '../components/ChatMessageList';
 import { ChatInputToolbar } from '../components/ChatInputToolbar';
 import { ChatTopNavBar } from '../components/ChatTopNavBar';
+import { isHistoryDrawerOpenSwipe } from '../../../presentation/navigation/swipeMath';
 
 export interface ChatScreenProps {
   keyboardVisible?: boolean;
@@ -46,48 +49,87 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
+  const keyboardVisibleRef = useRef(keyboardVisible);
+  keyboardVisibleRef.current = keyboardVisible;
+  const historyDrawerVisibleRef = useRef(historyDrawerVisible);
+  historyDrawerVisibleRef.current = historyDrawerVisible;
+  const historySwipeResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_event, gestureState) =>
+        !keyboardVisibleRef.current &&
+        !historyDrawerVisibleRef.current &&
+        isHistoryDrawerOpenSwipe(gestureState.dx, gestureState.dy, gestureState.x0),
+      onPanResponderRelease: (_event, gestureState) => {
+        if (isHistoryDrawerOpenSwipe(gestureState.dx, gestureState.dy, gestureState.x0)) {
+          setHistoryDrawerVisible(true);
+        }
+      },
+    })
+  ).current;
 
   // Tool action handler - routes tappable actions from tool cards
   const handleToolAction = useCallback((action: ToolDisplayAction) => {
     if (!action) return;
     const { type, phoneNumber, contactName } = action;
     const skillRegistry = SkillRegistry.getInstance();
-    const runAction = (skillId: SkillId, skillAction: string, params: Record<string, unknown>) => {
-      void skillRegistry.executeSkill(skillId, skillAction, params).catch((error: unknown) => {
-        Logger.warn('ChatScreen', `Tool card action ${skillAction} failed for ${skillId}`, {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
+    const config: Record<
+      ToolDisplayAction['type'],
+      { skillId: SkillId; skillAction: string; label: string }
+    > = {
+      call: { skillId: 'phone', skillAction: 'call', label: 'Call' },
+      sms: { skillId: 'sms', skillAction: 'compose', label: 'Open SMS composer' },
+      whatsapp: { skillId: 'whatsapp', skillAction: 'open', label: 'Open WhatsApp' },
+    };
+    const selected = config[type];
+    const params: Record<string, unknown> = {
+      contact: contactName,
+      phoneNumber,
+      message: action.message,
+    };
+    const target = contactName || phoneNumber || 'this contact';
+    const actionId = `tool-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const pendingAction: AgentActionPayload = {
+      id: actionId,
+      app: type === 'call' ? 'phone' : type,
+      action: selected.skillAction,
+      title: `${selected.label} · ${target}`,
+      subtitle: phoneNumber,
+      details: {
+        contact: contactName,
+        phone: phoneNumber,
+        message: action.message,
+        lastCalledAt: action.lastCalledAt,
+      },
+      riskLevel: 'high' as const,
+      securityTier: 3 as const,
+      state: 'CONFIRMATION_REQUIRED' as const,
+      requiresConfirmation: true,
+      confirmationPrompt:
+        type === 'call'
+          ? `Call ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm before the call starts.`
+          : `Open ${type === 'sms' ? 'SMS' : 'WhatsApp'} for ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm to continue.`,
+      createdAt: Date.now(),
     };
 
-    switch (type) {
-      case 'call':
-        // Initialize a phone call
-        runAction('phone', 'call', {
-          contact: contactName || phoneNumber,
-          phoneNumber,
-          requireConfirmation: false,
+    useAgentActionStore.getState().setPendingAction(pendingAction, async () => {
+      const result = await skillRegistry.executeSkill(
+        selected.skillId,
+        selected.skillAction,
+        params,
+        {
+          sessionId: actionId,
+          timestamp: Date.now(),
+          isConfirmedByUser: true,
+        }
+      );
+      if (!result.success) {
+        Logger.warn('ChatScreen', `Confirmed tool-card action ${selected.skillAction} failed`, {
+          error: result.error || result.message,
         });
-        break;
-      case 'sms':
-        // Open SMS composer (never send directly)
-        runAction('sms', 'compose', {
-          contact: contactName,
-          phoneNumber,
-          requireConfirmation: false,
-        });
-        break;
-      case 'whatsapp':
-        // Open WhatsApp composer/chat (never send directly)
-        runAction('whatsapp', 'open', {
-          contact: contactName,
-          phoneNumber,
-          requireConfirmation: false,
-        });
-        break;
-      default:
-        Logger.debug('ChatScreen', `Unhandled tool action type: ${String(type)}`);
-    }
+      }
+      return { success: result.success, message: result.message };
+    });
   }, []);
 
   const flatListRef = useRef<FlatList>(null);
@@ -117,15 +159,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     }
   }, []);
 
-  const triggerScrollSequence = useCallback((delays: number[] = [0, 50, 150]) => {
-    delays.forEach((delay) => {
-      if (delay === 0) {
-        requestAnimationFrame(() => scrollToBottom(false));
-      } else {
-        setTimeout(() => scrollToBottom(false), delay);
-      }
-    });
-  }, [scrollToBottom]);
+  const triggerScrollSequence = useCallback(
+    (delays: number[] = [0, 50, 150]) => {
+      delays.forEach((delay) => {
+        if (delay === 0) {
+          requestAnimationFrame(() => scrollToBottom(false));
+        } else {
+          setTimeout(() => scrollToBottom(false), delay);
+        }
+      });
+    },
+    [scrollToBottom]
+  );
 
   // Chat conversation hook
   const { isGenerating, sendMessage, confirmMessageAction, cancelMessageAction } =
@@ -154,7 +199,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Slash skills resolution
   const allSkills = useMemo(() => SkillRegistry.getInstance().getAllSkills(), []);
   const slashSkillQuery = inputText.startsWith('/')
-    ? inputText.slice(1).trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    ? (inputText.slice(1).trim().split(/\s+/)[0]?.toLowerCase() ?? '')
     : null;
   const slashSkills = useMemo(() => {
     if (slashSkillQuery === null) return [];
@@ -218,7 +263,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const headerPaddingTop = 64;
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
+    <View
+      style={[styles.root, { backgroundColor: theme.background }]}
+      {...historySwipeResponder.panHandlers}
+    >
       {/* 1. Reusable Top Navigation Bar */}
       <ChatTopNavBar
         topInset={12}
@@ -241,7 +289,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onRetry={(prompt) => void handleSend(prompt)}
           onConfirmAction={confirmMessageAction}
           onCancelAction={cancelMessageAction}
-          onSelectSuggestion={(prompt) => void handleSend(prompt)}
           onToolAction={handleToolAction}
           headerPaddingTop={headerPaddingTop}
         />
@@ -271,7 +318,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onToggleMic={toggleMic}
           slashSkills={slashSkills}
           showSlashSuggestions={slashSkillQuery !== null}
-          onSelectSlashSkill={(skillName) => setInputText(`What can I do with the ${skillName} skill?`)}
+          onSelectSlashSkill={(skillName) =>
+            setInputText(`What can I do with the ${skillName} skill?`)
+          }
           onCloseSlashSuggestions={() => setInputText('')}
           keyboardVisible={keyboardVisible}
         />
@@ -293,7 +342,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         statusBarTranslucent={true}
         onRequestClose={() => setSkillsHubVisible(false)}
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }} edges={['top', 'bottom', 'left', 'right']}>
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['top', 'bottom', 'left', 'right']}
+        >
           <SkillsHubScreen
             onBack={() => setSkillsHubVisible(false)}
             onExecutePrompt={(prompt) => {

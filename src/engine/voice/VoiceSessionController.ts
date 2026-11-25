@@ -574,29 +574,9 @@ export class VoiceSessionController {
     }, durationMs);
   }
 
-  private playAttentionEarcon(): void {
-    // Trigger haptic feedback (like "Hey Google" ding)
-    if (!isNodeTestEnv) {
-      try {
-        const mod = 'expo-haptics';
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const Haptics = typeof require !== 'undefined' ? require(mod) : null;
-        Haptics?.impactAsync?.(Haptics.ImpactFeedbackStyle?.Light).catch((err: unknown) => {
-          Logger.debug('VoiceSessionController', 'impactAsync failed', {
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-      } catch (e) {
-        Logger.debug('VoiceSessionController', 'Haptics earcon error', {
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
-    }
-  }
-
   /**
    * Starts a new user-triggered voice session.
-   * Implements Google Voice attention phase: 200-300ms earcon/haptic before listening.
+   * Shows the attention state before switching the UI to listening.
    */
   async startSession(continuous = true, targetLanguage?: string): Promise<boolean> {
     // A second tap while the session is already starting/listening should not
@@ -640,8 +620,6 @@ export class VoiceSessionController {
 
     // Phase 1: ATTENTION (Google Voice-style instant feedback)
     this.dispatch({ type: 'ATTENTION', sessionId });
-    this.playAttentionEarcon();
-
     // Phase 2: Transition to LISTENING after 250ms (Google Voice timing)
     this.attentionTimer = setTimeout(() => {
       this.dispatch({ type: 'START_SESSION', sessionId });

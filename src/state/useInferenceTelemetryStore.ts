@@ -12,6 +12,18 @@ export interface BackendBenchmarkRecord {
   tokensGenerated: number;
   error?: string;
   timestamp: number;
+  modelId?: string;
+  quantization?: string;
+  deviceName?: string;
+  backendName?: string;
+  requestedGpuLayers?: number;
+  actualGpuLayers?: number | null;
+  contextLength?: number;
+  batchSize?: number;
+  uBatchSize?: number;
+  loadTimeMs?: number;
+  thermalBefore?: string;
+  thermalAfter?: string;
 }
 
 interface InferenceTelemetryStore {

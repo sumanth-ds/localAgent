@@ -38,6 +38,7 @@ export interface ToolDisplayAction {
   phoneNumber?: string;
   contactName?: string;
   message?: string;
+  lastCalledAt?: number;
 }
 
 export interface ToolDisplayDetail {

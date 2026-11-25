@@ -129,7 +129,7 @@ object AssistantOverlayManager {
                     elevation = 20 * density
                 }
 
-                // Top Header Row (Glass pill badge + Glass close button)
+                // Top Header Row (Glass pill badge)
                 val headerRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -176,30 +176,7 @@ object AssistantOverlayManager {
                 badgeContainer.addView(statusDot)
                 badgeContainer.addView(titleView)
 
-                // Header spacer
-                val headerSpacer = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-                }
-
-                // Frosted circular close button
-                val closeButton = TextView(context).apply {
-                    text = "✕"
-                    textSize = 12.5f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.argb(210, 255, 255, 255))
-                    val btnSize = (26 * density).toInt()
-                    layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(Color.argb(45, 255, 255, 255))
-                        setStroke((0.8f * density).toInt(), Color.argb(55, 255, 255, 255))
-                    }
-                    setOnClickListener { dismiss(context) }
-                }
-
                 headerRow.addView(badgeContainer)
-                headerRow.addView(headerSpacer)
-                headerRow.addView(closeButton)
                 cardLayout.addView(headerRow)
 
                 // Siri Orb Animation with tap-to-re-listen
@@ -219,14 +196,25 @@ object AssistantOverlayManager {
                 siriOrbView = orb
                 cardLayout.addView(orb)
 
-                // Live Transcript / Question text with soft drop-shadow
+                // Live Transcript / Question text in a glass bubble
                 val transcript = TextView(context).apply {
                     text = "Listening…"
                     textSize = 16.5f
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                     typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                    setShadowLayer(8 * density, 0f, 2 * density, Color.argb(160, 0, 0, 0))
+                    setPadding(
+                        (14 * density).toInt(),
+                        (8 * density).toInt(),
+                        (14 * density).toInt(),
+                        (8 * density).toInt()
+                    )
+                    maxLines = 3
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(50, 255, 255, 255))
+                        cornerRadius = 16 * density
+                        setStroke((0.8f * density).toInt(), Color.argb(55, 255, 255, 255))
+                    }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT

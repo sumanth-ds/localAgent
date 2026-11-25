@@ -1,6 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
-import { Vibration } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { useState, useCallback } from 'react';
 import { useConversationStore } from '../../../state/useConversationStore';
 import { useModelStore } from '../../../state/useModelStore';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
@@ -28,27 +26,12 @@ function formatModelInfo(modelName: string, backend?: string): string {
 
 export function useChatConversation(onScrollToBottom: (animated?: boolean) => void) {
   const [isGenerating, setIsGenerating] = useState(false);
-  const lastVibrationTimeRef = useRef(0);
 
   const addMessage = useConversationStore((s) => s.addMessage);
   const updateStreamingMessage = useConversationStore((s) => s.updateStreamingMessage);
   const finalizeStreamingMessage = useConversationStore((s) => s.finalizeStreamingMessage);
   const executePendingAction = useAgentActionStore((s) => s.executePendingAction);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
-
-  const triggerResponseWritingHaptic = useCallback(() => {
-    const now = Date.now();
-    if (now - lastVibrationTimeRef.current >= 90) {
-      lastVibrationTimeRef.current = now;
-      try {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
-          Vibration.vibrate(15);
-        });
-      } catch {
-        Vibration.vibrate(15);
-      }
-    }
-  }, []);
 
   const sendMessage = useCallback(
     async (
@@ -78,7 +61,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       if (!isReady) {
         for (const candidate of AvailableModels) {
           if (await downloader.isModelInstalled(candidate.id)) {
-            console.log('[useChatConversation] Auto-switching to installed model candidate: ' + candidate.id);
+            console.log(
+              '[useChatConversation] Auto-switching to installed model candidate: ' + candidate.id
+            );
             modelStore.setActiveModel(candidate.id);
             targetModelId = candidate.id;
             isReady = true;
@@ -159,15 +144,16 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           promptToProcess,
           false,
           options?.fromVoice ?? false,
-          (token) => {
-            updateStreamingMessage(token);
-            triggerResponseWritingHaptic();
-          },
+          (token) => updateStreamingMessage(token),
           { turnSource: options?.fromVoice ? 'voice' : 'chat' }
         );
 
         if (activeTurnId) {
-          void ConversationIntelligenceEngine.getInstance().completeTurn(activeTurnId, convId, reply);
+          void ConversationIntelligenceEngine.getInstance().completeTurn(
+            activeTurnId,
+            convId,
+            reply
+          );
         }
 
         setTimeout(() => onScrollToBottom(true), 40);
@@ -183,7 +169,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         const modelLabel = formatModelInfo(modelName, inferenceBackend);
         const allTools = useVoiceSessionStore.getState().recentToolInvocations;
         const newTools = allTools.slice(toolsCountBefore);
-        const currentAction = useAgentActionStore.getState().pendingAction || useAgentActionStore.getState().activeAction;
+        const currentAction =
+          useAgentActionStore.getState().pendingAction ||
+          useAgentActionStore.getState().activeAction;
 
         if (reply.startsWith('Error:')) {
           const errorMessage = reply.slice('Error:'.length).trim();
@@ -232,18 +220,20 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         onScrollToBottom(true);
       }
     },
-    [isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, triggerResponseWritingHaptic, onScrollToBottom]
+    [isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, onScrollToBottom]
   );
 
   const confirmMessageAction = useCallback(
     async (messageId: string, action: AgentActionPayload) => {
       const succeeded = await executePendingAction(action.id);
       const result = useAgentActionStore.getState().activeAction;
-      useConversationStore.getState().updateMessageActionState(
-        messageId,
-        succeeded ? 'SUCCESS' : 'FAILED',
-        succeeded ? undefined : result?.errorMessage || 'Action execution failed.'
-      );
+      useConversationStore
+        .getState()
+        .updateMessageActionState(
+          messageId,
+          succeeded ? 'SUCCESS' : 'FAILED',
+          succeeded ? undefined : result?.errorMessage || 'Action execution failed.'
+        );
     },
     [executePendingAction]
   );
@@ -251,7 +241,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
   const cancelMessageAction = useCallback(
     (messageId: string, action: AgentActionPayload) => {
       cancelPendingAction(action.id);
-      useConversationStore.getState().updateMessageActionState(messageId, 'FAILED', 'Action cancelled by user');
+      useConversationStore
+        .getState()
+        .updateMessageActionState(messageId, 'FAILED', 'Action cancelled by user');
     },
     [cancelPendingAction]
   );

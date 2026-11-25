@@ -166,7 +166,7 @@ export const MemorySkillView: React.FC<MemorySkillViewProps> = ({ onBack, onOpen
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon
-                  name="brain"
+                  name="sparkles"
                   size={16}
                   color={factText.trim() ? theme.primaryActionText : theme.textMuted}
                 />
@@ -225,7 +225,7 @@ export const MemorySkillView: React.FC<MemorySkillViewProps> = ({ onBack, onOpen
           >
             <View style={styles.cardInner}>
               <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
-                <AppIcon name="brain" size={20} color={theme.accentPrimary} />
+                <AppIcon name="sparkles" size={20} color={theme.accentPrimary} />
               </View>
               <View style={styles.cardDetails}>
                 <View style={styles.itemHeader}>
@@ -255,7 +255,7 @@ export const MemorySkillView: React.FC<MemorySkillViewProps> = ({ onBack, onOpen
         )}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <AppIcon name="brain" size={36} color={theme.textMuted} />
+            <AppIcon name="sparkles" size={36} color={theme.textMuted} />
             <Text style={[styles.emptyText, { color: theme.textMuted }]}>
               {search ? 'No facts found matching query.' : 'No personal memories recorded yet.'}
             </Text>
