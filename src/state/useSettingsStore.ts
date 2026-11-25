@@ -6,6 +6,15 @@ import type { AppTarget } from '../types/agentControl';
 import type { ThemeId } from '../types/theme';
 
 export type AppPermissionLevel = 'FULL' | 'CONFIRM' | 'BLOCKED';
+export type ConfirmationCategory = 'phone' | 'sms' | 'whatsapp' | 'other';
+export type CategoryConfirmationOverride = 'GLOBAL' | 'ALWAYS_ASK' | 'AUTO_EXECUTE';
+
+export interface ActionConfirmationOverrides {
+  phone: CategoryConfirmationOverride;
+  sms: CategoryConfirmationOverride;
+  whatsapp: CategoryConfirmationOverride;
+  other: CategoryConfirmationOverride;
+}
 
 export interface AppPermissionsConfig {
   whatsapp: AppPermissionLevel;
@@ -28,22 +37,39 @@ interface SettingsStore {
   hardwareTier: 'LOW' | 'MID' | 'HIGH';
   isDarkMode: boolean;
   isOnboarded: boolean;
+  silentMicrophoneMode: boolean;
+  micStartSoundEnabled: boolean;
+  micStopSoundEnabled: boolean;
+  recordingNotificationSoundEnabled: boolean;
   audioFeedbackEnabled: boolean;
+  generalNotificationSoundEnabled: boolean;
   cpuThreads: number;
   contextLength: number;
   batterySaverThrottling: boolean;
   appPermissions: AppPermissionsConfig;
+  globalActionConfirmationEnabled: boolean;
+  actionConfirmationOverrides: ActionConfirmationOverrides;
 
   updateConfig: (patch: Partial<typeof DefaultConfig>) => void;
   setOnboarded: (isOnboarded: boolean) => void;
   setThemeId: (themeId: ThemeId) => void;
   setDarkMode: (isDark: boolean) => void;
   setHardwareTier: (tier: 'LOW' | 'MID' | 'HIGH') => void;
+  setSilentMicrophoneMode: (enabled: boolean) => void;
+  setMicStartSoundEnabled: (enabled: boolean) => void;
+  setMicStopSoundEnabled: (enabled: boolean) => void;
+  setRecordingNotificationSoundEnabled: (enabled: boolean) => void;
   setAudioFeedback: (enabled: boolean) => void;
+  setGeneralNotificationSoundEnabled: (enabled: boolean) => void;
   setCpuThreads: (threads: number) => void;
   setContextLength: (len: number) => void;
   setBatterySaverThrottling: (enabled: boolean) => void;
   setAppPermission: (app: AppTarget, level: AppPermissionLevel) => void;
+  setGlobalActionConfirmationEnabled: (enabled: boolean) => void;
+  setActionConfirmationOverride: (
+    category: ConfirmationCategory,
+    override: CategoryConfirmationOverride
+  ) => void;
 }
 
 const SETTINGS_KEY = 'local-agent-settings-v1';
@@ -60,7 +86,12 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   themeId: 'dark',
   isDarkMode: true,
   isOnboarded: true,
+  silentMicrophoneMode: false,
+  micStartSoundEnabled: false,
+  micStopSoundEnabled: false,
+  recordingNotificationSoundEnabled: false,
   audioFeedbackEnabled: true,
+  generalNotificationSoundEnabled: true,
   cpuThreads: 4,
   contextLength: 2048,
   batterySaverThrottling: true,
@@ -76,6 +107,13 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     music: 'FULL',
     browser: 'FULL',
   },
+  globalActionConfirmationEnabled: true,
+  actionConfirmationOverrides: {
+    phone: 'GLOBAL',
+    sms: 'GLOBAL',
+    whatsapp: 'GLOBAL',
+    other: 'GLOBAL',
+  },
 
   updateConfig: (patch) =>
     set((state) => ({ config: { ...state.config, ...patch } })),
@@ -83,7 +121,14 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   setThemeId: (themeId) => set({ themeId, isDarkMode: themeId !== 'white_blue' && themeId !== 'light' }),
   setDarkMode: (isDarkMode) => set({ isDarkMode, themeId: isDarkMode ? 'dark' : 'white_blue' }),
   setHardwareTier: (hardwareTier) => set({ hardwareTier }),
+  setSilentMicrophoneMode: (silentMicrophoneMode) => set({ silentMicrophoneMode }),
+  setMicStartSoundEnabled: (micStartSoundEnabled) => set({ micStartSoundEnabled }),
+  setMicStopSoundEnabled: (micStopSoundEnabled) => set({ micStopSoundEnabled }),
+  setRecordingNotificationSoundEnabled: (recordingNotificationSoundEnabled) =>
+    set({ recordingNotificationSoundEnabled }),
   setAudioFeedback: (audioFeedbackEnabled) => set({ audioFeedbackEnabled }),
+  setGeneralNotificationSoundEnabled: (generalNotificationSoundEnabled) =>
+    set({ generalNotificationSoundEnabled }),
   setCpuThreads: (cpuThreads) => set({ cpuThreads }),
   setContextLength: (contextLength) => set({ contextLength }),
   setBatterySaverThrottling: (batterySaverThrottling) => set({ batterySaverThrottling }),
@@ -92,6 +137,15 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
       appPermissions: {
         ...state.appPermissions,
         [app]: level,
+      },
+    })),
+  setGlobalActionConfirmationEnabled: (globalActionConfirmationEnabled) =>
+    set({ globalActionConfirmationEnabled }),
+  setActionConfirmationOverride: (category, override) =>
+    set((state) => ({
+      actionConfirmationOverrides: {
+        ...state.actionConfirmationOverrides,
+        [category]: override,
       },
     })),
 }));
@@ -111,10 +165,17 @@ useSettingsStore.subscribe((state) => {
       themeId: state.themeId,
       isDarkMode: state.isDarkMode,
       isOnboarded: state.isOnboarded,
+      silentMicrophoneMode: state.silentMicrophoneMode,
+      micStartSoundEnabled: state.micStartSoundEnabled,
+      micStopSoundEnabled: state.micStopSoundEnabled,
+      recordingNotificationSoundEnabled: state.recordingNotificationSoundEnabled,
       audioFeedbackEnabled: state.audioFeedbackEnabled,
+      generalNotificationSoundEnabled: state.generalNotificationSoundEnabled,
       cpuThreads: state.cpuThreads,
       contextLength: state.contextLength,
       batterySaverThrottling: state.batterySaverThrottling,
+      globalActionConfirmationEnabled: state.globalActionConfirmationEnabled,
+      actionConfirmationOverrides: state.actionConfirmationOverrides,
     };
 
     // 1. Fast, non-blocking local storage for presentation & runtime preferences
@@ -186,10 +247,41 @@ export const settingsHydration = (async () => {
       ...current,
       ...generalData,
       themeId: generalData.themeId || (generalData.isDarkMode === false ? 'light' : 'dark'),
+      silentMicrophoneMode:
+        typeof generalData.silentMicrophoneMode === 'boolean'
+          ? generalData.silentMicrophoneMode
+          : current.silentMicrophoneMode,
+      micStartSoundEnabled:
+        typeof generalData.micStartSoundEnabled === 'boolean'
+          ? generalData.micStartSoundEnabled
+          : current.micStartSoundEnabled,
+      micStopSoundEnabled:
+        typeof generalData.micStopSoundEnabled === 'boolean'
+          ? generalData.micStopSoundEnabled
+          : current.micStopSoundEnabled,
+      recordingNotificationSoundEnabled:
+        typeof generalData.recordingNotificationSoundEnabled === 'boolean'
+          ? generalData.recordingNotificationSoundEnabled
+          : current.recordingNotificationSoundEnabled,
+      audioFeedbackEnabled:
+        typeof generalData.audioFeedbackEnabled === 'boolean'
+          ? generalData.audioFeedbackEnabled
+          : current.audioFeedbackEnabled,
+      generalNotificationSoundEnabled:
+        typeof generalData.generalNotificationSoundEnabled === 'boolean'
+          ? generalData.generalNotificationSoundEnabled
+          : current.generalNotificationSoundEnabled,
       config: { ...current.config, ...generalData.config },
       appPermissions: permissionsData
         ? { ...current.appPermissions, ...permissionsData }
         : current.appPermissions,
+      globalActionConfirmationEnabled:
+        typeof generalData.globalActionConfirmationEnabled === 'boolean'
+          ? generalData.globalActionConfirmationEnabled
+          : current.globalActionConfirmationEnabled,
+      actionConfirmationOverrides: generalData.actionConfirmationOverrides
+        ? { ...current.actionConfirmationOverrides, ...generalData.actionConfirmationOverrides }
+        : current.actionConfirmationOverrides,
     }));
   } catch (error) {
     console.warn('[SettingsStore] Settings hydration warning:', error);

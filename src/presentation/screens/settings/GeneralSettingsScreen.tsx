@@ -3,6 +3,7 @@ import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform } from 'r
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
+import { AudioFeedbackManager } from '../../../engine/voice/AudioFeedbackManager';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 
@@ -16,8 +17,25 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   onOpenSpeechSettings,
 }) => {
   const theme = useTheme();
-  const { audioFeedbackEnabled, setAudioFeedback } = useSettingsStore();
+  const {
+    silentMicrophoneMode,
+    micStartSoundEnabled,
+    micStopSoundEnabled,
+    recordingNotificationSoundEnabled,
+    audioFeedbackEnabled,
+    generalNotificationSoundEnabled,
+    setSilentMicrophoneMode,
+    setMicStartSoundEnabled,
+    setMicStopSoundEnabled,
+    setRecordingNotificationSoundEnabled,
+    setAudioFeedback,
+    setGeneralNotificationSoundEnabled,
+  } = useSettingsStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
+
+  const syncPolicy = () => {
+    void AudioFeedbackManager.getInstance().syncNativePolicy();
+  };
 
   React.useEffect(() => {
     let isMounted = true;
@@ -72,13 +90,96 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
       subtitle="Assistant speech and voice settings"
       onBack={onBack}
     >
-      <SettingsSection>
+      <SettingsSection title="Microphone & Sound Settings">
+        <SettingsRow
+          icon="mic"
+          title="Silent microphone mode"
+          description="Operate microphone without start/stop sounds"
+          right={
+            <SettingsSwitch
+              value={silentMicrophoneMode}
+              onValueChange={(val) => {
+                setSilentMicrophoneMode(val);
+                syncPolicy();
+              }}
+            />
+          }
+        />
         <SettingsRow
           icon="volume"
-          title="Read replies aloud"
-          right={<SettingsSwitch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} />}
-          last={!onOpenSpeechSettings && Platform.OS !== 'android'}
+          title="Microphone start sound"
+          description={
+            silentMicrophoneMode
+              ? 'Suppressed while Silent microphone mode is ON'
+              : 'Play sound when microphone activates'
+          }
+          right={
+            <SettingsSwitch
+              value={micStartSoundEnabled}
+              disabled={silentMicrophoneMode}
+              onValueChange={(val) => {
+                setMicStartSoundEnabled(val);
+                syncPolicy();
+              }}
+            />
+          }
         />
+        <SettingsRow
+          icon="volume"
+          title="Microphone stop sound"
+          description={
+            silentMicrophoneMode
+              ? 'Suppressed while Silent microphone mode is ON'
+              : 'Play sound when microphone stops'
+          }
+          right={
+            <SettingsSwitch
+              value={micStopSoundEnabled}
+              disabled={silentMicrophoneMode}
+              onValueChange={(val) => {
+                setMicStopSoundEnabled(val);
+                syncPolicy();
+              }}
+            />
+          }
+        />
+        <SettingsRow
+          icon="bell"
+          title="Recording notification sound"
+          description={
+            silentMicrophoneMode
+              ? 'Suppressed while Silent microphone mode is ON'
+              : 'Play recording status feedback'
+          }
+          right={
+            <SettingsSwitch
+              value={recordingNotificationSoundEnabled}
+              disabled={silentMicrophoneMode}
+              onValueChange={setRecordingNotificationSoundEnabled}
+            />
+          }
+        />
+        <SettingsRow
+          icon="volume"
+          title="Voice response sound"
+          description="Play assistant voice responses"
+          right={<SettingsSwitch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} />}
+        />
+        <SettingsRow
+          icon="bell"
+          title="General notification sound"
+          description="Play application notification sounds"
+          right={
+            <SettingsSwitch
+              value={generalNotificationSoundEnabled}
+              onValueChange={setGeneralNotificationSoundEnabled}
+            />
+          }
+          last
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Voice & Assistant">
         {onOpenSpeechSettings ? (
           <SettingsRow
             icon="sliders"

@@ -713,7 +713,13 @@ export class IntentRouter {
         message: `Action blocked: ${payload.app.toUpperCase()} is blocked in App Permissions settings.`,
       };
     }
-    const effectiveConfirmation = shouldRequireActionConfirmation(payload.riskLevel, payload.requiresConfirmation, userPerm);
+    const effectiveConfirmation = shouldRequireActionConfirmation(
+      payload.riskLevel,
+      payload.requiresConfirmation,
+      userPerm,
+      payload.securityTier,
+      payload.app
+    );
     if (effectiveConfirmation && !isConfirmedByUser) {
       return {
         success: false,
@@ -761,7 +767,13 @@ export class IntentRouter {
     confirmationPrompt?: string
   ): AgentActionPayload {
     const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
-    const effectiveConfirmation = shouldRequireActionConfirmation(riskLevel, requiresConfirmation, userPerm);
+    const effectiveConfirmation = shouldRequireActionConfirmation(
+      riskLevel,
+      requiresConfirmation,
+      userPerm,
+      undefined,
+      app
+    );
 
     return {
       id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,

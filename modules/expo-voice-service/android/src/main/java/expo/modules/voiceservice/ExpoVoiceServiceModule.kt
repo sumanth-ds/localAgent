@@ -78,6 +78,9 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     /** Tracks which streams we muted so recognition earcons never alter the user's volume. */
     private var mutedRecognitionStreams: MutableList<Pair<Int, Boolean>>? = null
     private var restoreRecognitionSoundTask: Runnable? = null
+    private var suppressionToken: Long = 0L
+    @Volatile private var suppressStartEarcon: Boolean = true
+    @Volatile private var suppressStopEarcon: Boolean = true
 
     private fun readRuntimeConditions(context: Context): Map<String, Any?> {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -164,7 +167,11 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
      * so the Android speech framework can fully release its binder before we create a new one.
      */
     private fun destroyRecognizerThen(delayMs: Long = 200L, onReady: () -> Unit) {
-        suppressRecognitionEarcons()
+        if (suppressStopEarcon) {
+            suppressRecognitionEarcons()
+        } else {
+            restoreRecognitionEarconStreams()
+        }
         try {
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
@@ -218,8 +225,14 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
                 } catch (_: Exception) {}
             }
 
+            suppressionToken += 1L
+            val activeToken = suppressionToken
             restoreRecognitionSoundTask?.let { mainHandler.removeCallbacks(it) }
-            val restoreTask = Runnable { restoreRecognitionEarconStreams() }
+            val restoreTask = Runnable {
+                if (suppressionToken == activeToken) {
+                    restoreRecognitionEarconStreams()
+                }
+            }
             restoreRecognitionSoundTask = restoreTask
             mainHandler.postDelayed(restoreTask, restoreAfterMs)
         } catch (_: Exception) {
@@ -412,6 +425,17 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         // ─── Real Native Android Speech-To-Text ──────────────────────────────────
+        AsyncFunction("setMicSoundPolicy") { suppressStart: Boolean, suppressStop: Boolean ->
+            mainHandler.post {
+                suppressStartEarcon = suppressStart
+                suppressStopEarcon = suppressStop
+                if (!suppressStart && !suppressStop) {
+                    restoreRecognitionEarconStreams()
+                }
+            }
+            true
+        }
+
         AsyncFunction("startSpeechRecognition") { language: String? ->
             val context = appContext.reactContext ?: return@AsyncFunction false
 
@@ -433,7 +457,11 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("stopSpeechRecognition") {
             mainHandler.post {
-                suppressRecognitionEarcons(restoreAfterMs = 400L)
+                if (suppressStopEarcon) {
+                    suppressRecognitionEarcons(restoreAfterMs = 400L)
+                } else {
+                    restoreRecognitionEarconStreams()
+                }
                 try {
                     speechRecognizer?.cancel()
                 } catch (_: Exception) {}
@@ -445,7 +473,11 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("cancelSpeechRecognition") {
             mainHandler.post {
-                suppressRecognitionEarcons(restoreAfterMs = 300L)
+                if (suppressStopEarcon) {
+                    suppressRecognitionEarcons(restoreAfterMs = 300L)
+                } else {
+                    restoreRecognitionEarconStreams()
+                }
                 try {
                     speechRecognizer?.cancel()
                 } catch (_: Exception) {}
@@ -978,14 +1010,22 @@ AsyncFunction("sendOverlayResponse") { response: String ->
 
                 override fun onEndOfSpeech() {
                     isListening = false
-                    suppressRecognitionEarcons(restoreAfterMs = 500L)
+                    if (suppressStopEarcon) {
+                        suppressRecognitionEarcons(restoreAfterMs = 500L)
+                    } else {
+                        restoreRecognitionEarconStreams()
+                    }
                     sendEvent("onSpeechEndpoint", mapOf("ended" to true))
                 }
 
                 override fun onError(error: Int) {
                     isListening = false
                     isRecognizerBusy = false
-                    suppressRecognitionEarcons(restoreAfterMs = 350L)
+                    if (suppressStopEarcon) {
+                        suppressRecognitionEarcons(restoreAfterMs = 350L)
+                    } else {
+                        restoreRecognitionEarconStreams()
+                    }
                     Log.w("ExpoVoiceService", "SpeechRecognizer: onError code=$error")
 
                     // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY: recognizer is briefly
@@ -1029,7 +1069,11 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     isRecognizerBusy = false
-                    suppressRecognitionEarcons(restoreAfterMs = 400L)
+                    if (suppressStopEarcon) {
+                        suppressRecognitionEarcons(restoreAfterMs = 400L)
+                    } else {
+                        restoreRecognitionEarconStreams()
+                    }
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                     val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
@@ -1061,9 +1105,14 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
-            suppressRecognitionEarcons(restoreAfterMs = 700L)
+            if (suppressStartEarcon) {
+                suppressRecognitionEarcons(restoreAfterMs = 700L)
+            } else {
+                restoreRecognitionEarconStreams()
+            }
             recognizer.startListening(intent)
         } catch (e: Exception) {
+            restoreRecognitionEarconStreams()
             isListening = false
             isRecognizerBusy = false
             sendEvent("onSpeechError", mapOf(

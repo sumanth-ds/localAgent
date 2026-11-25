@@ -243,7 +243,7 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       cancelPendingAction(action.id);
       useConversationStore
         .getState()
-        .updateMessageActionState(messageId, 'FAILED', 'Action cancelled by user');
+        .updateMessageActionState(messageId, 'CANCELLED', 'Action cancelled by user');
     },
     [cancelPendingAction]
   );

@@ -20,6 +20,7 @@ export type ActionExecutionState =
   | 'CONFIRMATION_REQUIRED'
   | 'EXECUTING'
   | 'SUCCESS'
+  | 'CANCELLED'
   | 'FAILED'
   | 'RECOVERY';
 
@@ -27,6 +28,8 @@ export interface ActionDetails {
   contact?: string;
   phone?: string;
   lastCalledAt?: number;
+  callStatus?: string;
+  callDurationSeconds?: number;
   message?: string;
   query?: string;
   url?: string;

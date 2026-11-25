@@ -6,6 +6,11 @@ import { DarkTheme, LightTheme, brandColors } from '../src/shared/theme/colors';
 import { DesignTokens } from '../src/shared/theme/tokens';
 import { isHistoryDrawerOpenSwipe } from '../src/presentation/navigation/swipeMath';
 import { buildToolDisplayMetadata } from '../src/engine/tools/ToolDisplayMetadata';
+import {
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../src/engine/security/ConfirmationPolicy';
+import { useAgentActionStore } from '../src/state/useAgentActionStore';
 
 describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', () => {
   describe('Chat history drawer and sensitive tool details', () => {
@@ -62,7 +67,7 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       assert.equal(orb.includes('statusRow'), false);
     });
 
-    it('includes private contact, phone, and last-call details in interactive call metadata', () => {
+    it('includes private contact, phone, status, duration, and last-call details in interactive call metadata', () => {
       const metadata = buildToolDisplayMetadata(
         {
           id: 'tool-call-test',
@@ -73,14 +78,111 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
           executedAt: 1_700_000_000_000,
         },
         { contact: 'Avery', phoneNumber: '+15551234567' },
-        { data: { callInitiated: true } }
+        { data: { callInitiated: true, callStatus: 'completed', durationSeconds: 85 } }
       );
 
       assert.equal(metadata.contactName, 'Avery');
       assert.equal(metadata.phoneNumber, '+15551234567');
       assert.equal(metadata.lastCalledAt, 1_700_000_000_000);
+      assert.equal(metadata.callStatus, 'Completed');
+      assert.equal(metadata.callDurationSeconds, 85);
+      assert.ok(metadata.details?.some((d) => d.label === 'Duration' && d.value === '1m 25s'));
       assert.equal(metadata.actions[0]?.type, 'call');
       assert.equal(metadata.actions[0]?.lastCalledAt, metadata.lastCalledAt);
+    });
+
+    it('resolves global action confirmation settings and per-category overrides consistently', () => {
+      const defaultOverrides = {
+        phone: 'GLOBAL' as const,
+        sms: 'GLOBAL' as const,
+        whatsapp: 'GLOBAL' as const,
+        other: 'GLOBAL' as const,
+      };
+
+      assert.equal(mapTargetToConfirmationCategory('phone_call'), 'phone');
+      assert.equal(mapTargetToConfirmationCategory('sms'), 'sms');
+      assert.equal(mapTargetToConfirmationCategory('whatsapp'), 'whatsapp');
+      assert.equal(mapTargetToConfirmationCategory('calendar'), 'other');
+
+      // Master ON + GLOBAL -> requires confirmation
+      assert.equal(
+        resolveConfirmationRequirement({
+          category: 'phone',
+          settings: { masterEnabled: true, overrides: defaultOverrides },
+        }),
+        true
+      );
+
+      // Master OFF + GLOBAL -> executes directly without confirmation
+      assert.equal(
+        resolveConfirmationRequirement({
+          category: 'phone',
+          settings: { masterEnabled: false, overrides: defaultOverrides },
+        }),
+        false
+      );
+
+      // Master OFF + ALWAYS_ASK override -> still requires confirmation
+      assert.equal(
+        resolveConfirmationRequirement({
+          category: 'phone',
+          settings: {
+            masterEnabled: false,
+            overrides: { ...defaultOverrides, phone: 'ALWAYS_ASK' },
+          },
+        }),
+        true
+      );
+
+      // Master ON + AUTO_EXECUTE override -> executes directly
+      assert.equal(
+        resolveConfirmationRequirement({
+          category: 'sms',
+          settings: {
+            masterEnabled: true,
+            overrides: { ...defaultOverrides, sms: 'AUTO_EXECUTE' },
+          },
+        }),
+        false
+      );
+    });
+
+    it('prevents duplicate concurrent execution and records CANCELLED state on cancel', async () => {
+      const store = useAgentActionStore.getState();
+      const action = {
+        id: 'act-dup-test',
+        app: 'phone' as const,
+        action: 'call',
+        title: 'Call · Avery',
+        details: { contact: 'Avery', phone: '+15551234567' },
+        riskLevel: 'high' as const,
+        state: 'CONFIRMATION_REQUIRED' as const,
+        requiresConfirmation: true,
+        createdAt: Date.now(),
+      };
+
+      let execCount = 0;
+      let resolveExec!: (val: { success: boolean; message: string }) => void;
+      const slowExecutor = () =>
+        new Promise<{ success: boolean; message: string }>((res) => {
+          execCount++;
+          resolveExec = res;
+        });
+
+      const firstRun = store.executeDirectAction(action, slowExecutor);
+      const secondRun = await store.executeDirectAction(action, slowExecutor);
+      assert.equal(secondRun.success, false);
+      assert.equal(execCount, 1);
+
+      resolveExec({ success: true, message: 'Call placed' });
+      const firstResult = await firstRun;
+      assert.equal(firstResult.success, true);
+
+      store.setPendingAction({ ...action, id: 'act-cancel-test' });
+      store.cancelPendingAction('act-cancel-test');
+      const latest = useAgentActionStore.getState().actionHistory[0];
+      assert.equal(latest?.id, 'act-cancel-test');
+      assert.equal(latest?.state, 'CANCELLED');
     });
   });
 

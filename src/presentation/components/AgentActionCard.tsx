@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -24,6 +24,23 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   compact: _compact = false,
 }) => {
   const theme = useTheme();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setIsSubmitting(false);
+  }, [action.id, action.state]);
+
+  const handleConfirmPress = () => {
+    if (isSubmitting || action.state !== 'CONFIRMATION_REQUIRED') return;
+    setIsSubmitting(true);
+    onConfirm?.();
+  };
+
+  const handleCancelPress = () => {
+    if (isSubmitting || action.state !== 'CONFIRMATION_REQUIRED') return;
+    setIsSubmitting(true);
+    onCancel?.();
+  };
 
   const getAppTheme = (app: string) => {
     switch (app) {
@@ -76,6 +93,12 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: theme.accentSecondary }]}>
             <AppIcon name="check" size={12} color={theme.accentSecondary} />
             <Text style={[styles.stateBadgeText, { color: theme.accentSecondary, marginLeft: 4 }]}>Done</Text>
+          </View>
+        );
+      case 'CANCELLED':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.textMuted }]}>Cancelled</Text>
           </View>
         );
       case 'FAILED':
@@ -141,6 +164,24 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         ) : null}
 
+        {action.details.callStatus ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Status:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>{action.details.callStatus}</Text>
+          </View>
+        ) : null}
+
+        {action.details.callDurationSeconds !== undefined ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Duration:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>
+              {Math.floor(action.details.callDurationSeconds / 60) > 0
+                ? `${Math.floor(action.details.callDurationSeconds / 60)}m ${action.details.callDurationSeconds % 60}s`
+                : `${action.details.callDurationSeconds}s`}
+            </Text>
+          </View>
+        ) : null}
+
         {action.details.query ? (
           <View style={styles.queryBox}>
             <Text style={[styles.queryText, { color: theme.textPrimary }]}>"{action.details.query}"</Text>
@@ -172,8 +213,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       {action.state === 'CONFIRMATION_REQUIRED' && (
         <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
           <TouchableOpacity
-            style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
-            onPress={onCancel}
+            style={[styles.btn, styles.cancelBtn, { borderColor: theme.border, opacity: isSubmitting ? 0.55 : 1 }]}
+            onPress={handleCancelPress}
+            disabled={isSubmitting}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Cancel action"
@@ -183,8 +225,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color }]}
-            onPress={onConfirm}
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color, opacity: isSubmitting ? 0.55 : 1 }]}
+            onPress={handleConfirmPress}
+            disabled={isSubmitting}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={`Confirm ${confirmLabel}`}

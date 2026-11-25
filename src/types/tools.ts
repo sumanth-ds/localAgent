@@ -25,7 +25,7 @@ export interface ToolCallPayload {
 
 export type ToolDisplayKind = 'call' | 'sms' | 'whatsapp' | 'contacts' | 'generic';
 
-export type ToolDisplayActionType = 'call' | 'sms' | 'whatsapp';
+export type ToolDisplayActionType = 'call' | 'sms' | 'whatsapp' | 'open' | 'rerun';
 
 /**
  * A user-tappable action rendered on a tool card. Actions never leave the
@@ -39,11 +39,16 @@ export interface ToolDisplayAction {
   contactName?: string;
   message?: string;
   lastCalledAt?: number;
+  callStatus?: string;
+  callDurationSeconds?: number;
+  toolName?: string;
+  params?: Record<string, unknown>;
 }
 
 export interface ToolDisplayDetail {
   label: string;
   value: string;
+  actionType?: ToolDisplayActionType;
 }
 
 /**
@@ -61,9 +66,14 @@ export interface ToolDisplayMetadata {
   phoneNumber?: string;
   messagePreview?: string;
   lastCalledAt?: number;
+  callStatus?: string;
+  callDurationSeconds?: number;
+  statusLabel?: string;
   details?: ToolDisplayDetail[];
   actions: ToolDisplayAction[];
 }
+
+export type ToolCardActionState = 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'failed';
 
 export interface ToolInvocationRecord {
   id: string;
@@ -74,4 +84,6 @@ export interface ToolInvocationRecord {
   securityTier: SecurityTier;
   executedAt: number;
   display?: ToolDisplayMetadata;
+  actionState?: ToolCardActionState;
+  actionStatusMessage?: string;
 }

@@ -27,48 +27,98 @@ export function buildToolDisplayMetadata(
   const kind = determineKind(record.toolName, rawParams);
   const title = record.toolName.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-  // Extract contact/phone/message info from raw params before redaction
+  // Extract contact/phone/message/call info from raw params before redaction
   let contactName: string | undefined;
   let phoneNumber: string | undefined;
   let messagePreview: string | undefined;
   let lastCalledAt: number | undefined;
+  let callStatus: string | undefined;
+  let callDurationSeconds: number | undefined;
+  let queryOrTarget: string | undefined;
   const details: ToolDisplayDetail[] = [];
   const actions: ToolDisplayAction[] = [];
 
   // Extract from raw parameters
   const paramsEntries = Object.entries(rawParams);
   for (const [key, value] of paramsEntries) {
+    if (value === undefined || value === null || value === '') continue;
     const keyLower = key.toLowerCase();
-    if (keyLower === 'contact' || keyLower === 'name') {
+    if (keyLower === 'contact' || keyLower === 'name' || keyLower === 'recipient') {
       contactName = String(value).trim();
     } else if (keyLower === 'phonenumber' || keyLower === 'phone' || keyLower === 'number') {
       phoneNumber = String(value).trim();
-    } else if (keyLower === 'message' || keyLower === 'body' || keyLower === 'text' || keyLower === 'query') {
-      messagePreview = String(value).trim().substring(0, 80) + (String(value).trim().length > 80 ? '…' : '');
+    } else if (keyLower === 'message' || keyLower === 'body' || keyLower === 'text') {
+      const str = String(value).trim();
+      messagePreview = str.substring(0, 80) + (str.length > 80 ? '…' : '');
+    } else if (keyLower === 'query' || keyLower === 'title' || keyLower === 'location' || keyLower === 'url') {
+      queryOrTarget = String(value).trim();
     }
-
   }
 
-  // If we have a phone number and a result with call log info, try to get last called time
-  if (phoneNumber && result) {
-    lastCalledAt =
-      extractLastCalledAtFromResult(result) ??
-      (kind === 'call' && isCallInitiatedResult(result) ? record.executedAt : undefined);
+  // Extract call status, duration, and last-called timestamp from result
+  if (result) {
+    callStatus = extractCallStatusFromResult(result, kind, record.status);
+    callDurationSeconds = extractCallDurationFromResult(result);
+    if (phoneNumber || contactName || kind === 'call') {
+      lastCalledAt =
+        extractLastCalledAtFromResult(result) ??
+        (kind === 'call' && isCallInitiatedResult(result) ? record.executedAt : undefined);
+    }
+  } else if (kind === 'call') {
+    callStatus = record.status === 'failed' ? 'Failed' : 'Pending';
   }
+
+  const statusLabel = callStatus ?? formatRecordStatus(record.status);
 
   // Build kind-specific actions
-  actions.push(...buildActionsForKind(kind, contactName, phoneNumber, messagePreview, lastCalledAt));
+  actions.push(
+    ...buildActionsForKind(
+      kind,
+      record.toolName,
+      rawParams,
+      contactName,
+      phoneNumber,
+      messagePreview,
+      lastCalledAt,
+      callStatus,
+      callDurationSeconds,
+      queryOrTarget
+    )
+  );
 
-  // Add details if we have info
-  if (contactName) details.push({ label: 'Contact', value: contactName });
-  if (phoneNumber) details.push({ label: 'Phone', value: phoneNumber });
+  // Add structured details
+  if (contactName) {
+    details.push({
+      label: 'Contact',
+      value: contactName,
+      actionType: kind === 'sms' ? 'sms' : kind === 'whatsapp' ? 'whatsapp' : 'call',
+    });
+  }
+  if (phoneNumber) {
+    details.push({
+      label: 'Phone',
+      value: phoneNumber,
+      actionType: kind === 'sms' ? 'sms' : kind === 'whatsapp' ? 'whatsapp' : 'call',
+    });
+  }
   if (messagePreview) details.push({ label: 'Message', value: messagePreview });
   if (lastCalledAt) details.push({ label: 'Last called', value: new Date(lastCalledAt).toLocaleString() });
+  if (callStatus) details.push({ label: 'Status', value: callStatus });
+  if (callDurationSeconds !== undefined) {
+    details.push({ label: 'Duration', value: formatDuration(callDurationSeconds) });
+  }
+  if (kind === 'generic' && queryOrTarget) {
+    details.push({ label: 'Target', value: queryOrTarget, actionType: 'rerun' });
+  }
+  if (kind === 'generic' && !callStatus && statusLabel) {
+    details.push({ label: 'Status', value: statusLabel });
+  }
 
   // Determine subtitle
   let subtitle: string | undefined;
   if (lastCalledAt) subtitle = `Last called ${new Date(lastCalledAt).toLocaleDateString()}`;
   else if (contactName) subtitle = `Contact: ${contactName}`;
+  else if (queryOrTarget) subtitle = queryOrTarget;
 
   return {
     kind,
@@ -78,6 +128,9 @@ export function buildToolDisplayMetadata(
     phoneNumber,
     messagePreview,
     lastCalledAt,
+    callStatus,
+    callDurationSeconds,
+    statusLabel,
     details,
     actions,
   };
@@ -112,12 +165,31 @@ function isCallInitiatedResult(result: unknown): boolean {
  */
 function buildActionsForKind(
   kind: ToolDisplayKind,
+  toolName: string,
+  rawParams: Record<string, unknown>,
   contactName?: string,
   phoneNumber?: string,
   messagePreview?: string,
   lastCalledAt?: number,
+  callStatus?: string,
+  callDurationSeconds?: number,
+  queryOrTarget?: string,
 ): ToolDisplayAction[] {
   const actions: ToolDisplayAction[] = [];
+
+  if (kind === 'generic') {
+    if (queryOrTarget || Object.keys(rawParams).length > 0) {
+      actions.push({
+        type: 'rerun',
+        label: `Run ${toolName.replace(/_/g, ' ')} again`,
+        toolName,
+        params: rawParams,
+        message: queryOrTarget,
+      });
+    }
+    return actions;
+  }
+
   if (!contactName && !phoneNumber) return actions;
 
   switch (kind) {
@@ -128,6 +200,8 @@ function buildActionsForKind(
         phoneNumber,
         contactName,
         lastCalledAt,
+        callStatus,
+        callDurationSeconds,
       });
       break;
 
@@ -159,6 +233,8 @@ function buildActionsForKind(
         label: contactName ? `Call ${contactName}` : 'View contact',
         phoneNumber,
         contactName,
+        callStatus,
+        callDurationSeconds,
       });
       actions.push({
         type: 'sms',
@@ -167,14 +243,76 @@ function buildActionsForKind(
         contactName,
       });
       break;
-
-    case 'generic':
-    default:
-      // No tappable actions for generic tools
-      break;
   }
 
   return actions;
+}
+
+function formatRecordStatus(status: ToolInvocationRecord['status']): string {
+  switch (status) {
+    case 'success':
+      return 'Completed';
+    case 'failed':
+      return 'Failed';
+    case 'rejected':
+      return 'Cancelled';
+    case 'approved':
+      return 'Confirmed';
+    case 'pending':
+    default:
+      return 'Pending';
+  }
+}
+
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
+
+function extractCallStatusFromResult(
+  result: unknown,
+  kind: ToolDisplayKind,
+  recordStatus: ToolInvocationRecord['status']
+): string | undefined {
+  if (!result || typeof result !== 'object') return undefined;
+  const obj = result as Record<string, unknown>;
+  const data = obj.data && typeof obj.data === 'object' ? (obj.data as Record<string, unknown>) : undefined;
+  const rawStatus =
+    (typeof obj.callStatus === 'string' && obj.callStatus) ||
+    (typeof data?.callStatus === 'string' && data.callStatus) ||
+    (typeof obj.status === 'string' && obj.status) ||
+    (typeof data?.status === 'string' && data.status);
+
+  if (rawStatus) {
+    return rawStatus.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  if (kind === 'call' && isCallInitiatedResult(result)) {
+    return 'Initiated';
+  }
+  if (obj.success === true) return 'Completed';
+  if (obj.success === false) return 'Failed';
+  return formatRecordStatus(recordStatus);
+}
+
+function extractCallDurationFromResult(result: unknown): number | undefined {
+  if (!result || typeof result !== 'object') return undefined;
+  const obj = result as Record<string, unknown>;
+  const data = obj.data && typeof obj.data === 'object' ? (obj.data as Record<string, unknown>) : undefined;
+  for (const candidate of [
+    obj.durationSeconds,
+    obj.duration,
+    obj.callDuration,
+    data?.durationSeconds,
+    data?.duration,
+    data?.callDuration,
+  ]) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 /**

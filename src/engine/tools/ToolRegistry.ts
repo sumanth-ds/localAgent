@@ -7,7 +7,11 @@ import {
   resolveNativeTool,
   resolveSkillAction,
 } from './ToolManifest';
-import { requiresSkillActionConfirmation } from '../security/ConfirmationPolicy';
+import {
+  requiresSkillActionConfirmation,
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../security/ConfirmationPolicy';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import type { SkillId } from '../../types/skills';
 
@@ -207,14 +211,17 @@ export class ToolRegistry {
         : 'FULL';
       if (appPermission === 'BLOCKED')
         errors.push('Feature is blocked in App Permissions settings.');
-      const confirmationRequired =
-        requiresSkillActionConfirmation(
+      const confirmationRequired = resolveConfirmationRequirement({
+        category: mapTargetToConfirmationCategory(action.skillId),
+        isConfirmedByUser,
+        appPermission,
+        defaultRequiresConfirmation: requiresSkillActionConfirmation(
           action.skillId,
           action.action,
           skill.securityTier,
           isConfirmedByUser
-        ) ||
-        (appPermission === 'CONFIRM' && !isConfirmedByUser);
+        ),
+      });
       return {
         canonicalId: `${action.skillId}.${action.action}`,
         valid: errors.length === 0,
@@ -392,15 +399,18 @@ export class ToolRegistry {
       }
 
       const isConfirmedByUser = context.isConfirmedByUser ?? false;
-      const requiresConfirmation =
-        requiresSkillActionConfirmation(
-          action.skillId,
-          action.action,
-          actionSkill.securityTier,
-          isConfirmedByUser
-        ) ||
-        (actionSkill.securityTier >= 3 && !isConfirmedByUser) ||
-        (appPermission === 'CONFIRM' && !isConfirmedByUser);
+      const requiresConfirmation = resolveConfirmationRequirement({
+        category: mapTargetToConfirmationCategory(action.skillId),
+        isConfirmedByUser,
+        appPermission,
+        defaultRequiresConfirmation:
+          requiresSkillActionConfirmation(
+            action.skillId,
+            action.action,
+            actionSkill.securityTier,
+            isConfirmedByUser
+          ) || actionSkill.securityTier >= 3,
+      });
 
       if (requiresConfirmation) {
         this.recordExecution({
