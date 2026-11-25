@@ -58,10 +58,9 @@ class AndroidSpeechRecognizerEngine(
         mainHandler.post {
             try {
                 if (speechRecognizer == null) {
-                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                        setRecognitionListener(createListener())
-                    }
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
                 }
+                speechRecognizer?.setRecognitionListener(createListener(sessionId))
 
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -88,6 +87,7 @@ class AndroidSpeechRecognizerEngine(
     }
 
     override fun stopListening() {
+        currentSessionId = null
         mainHandler.post {
             try {
                 speechRecognizer?.stopListening()
@@ -98,6 +98,7 @@ class AndroidSpeechRecognizerEngine(
     }
 
     override fun release() {
+        currentSessionId = null
         mainHandler.post {
             try {
                 speechRecognizer?.destroy()
@@ -108,13 +109,17 @@ class AndroidSpeechRecognizerEngine(
         }
     }
 
-    private fun createListener(): RecognitionListener {
+    private fun createListener(boundSessionId: String): RecognitionListener {
         return object : RecognitionListener {
+            private fun isCurrentSession(): Boolean = currentSessionId == boundSessionId
+
             override fun onReadyForSpeech(params: Bundle?) {
+                if (!isCurrentSession()) return
                 Log.d(TAG, "onReadyForSpeech")
             }
 
             override fun onBeginningOfSpeech() {
+                if (!isCurrentSession()) return
                 Log.d(TAG, "onBeginningOfSpeech")
             }
 
@@ -123,10 +128,12 @@ class AndroidSpeechRecognizerEngine(
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                if (!isCurrentSession()) return
                 Log.d(TAG, "onEndOfSpeech")
             }
 
             override fun onError(error: Int) {
+                if (!isCurrentSession()) return
                 val errorMsg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech input timeout"
@@ -140,6 +147,7 @@ class AndroidSpeechRecognizerEngine(
             }
 
             override fun onResults(results: Bundle?) {
+                if (!isCurrentSession()) return
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull() ?: ""
                 val confidences = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
@@ -157,6 +165,7 @@ class AndroidSpeechRecognizerEngine(
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (!isCurrentSession()) return
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull() ?: ""
                 if (text.isNotBlank()) {

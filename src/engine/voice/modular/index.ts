@@ -18,3 +18,10 @@ export {
   type SpeechEngineAdapter,
   type MicState,
 } from './MicrophoneController';
+export {
+  AudioSessionCoordinator,
+  type AudioSessionState,
+  type MicShutdownOutcome,
+  type PlaybackTerminalOutcome,
+  type AudioSessionCoordinatorOptions,
+} from './AudioSessionCoordinator';

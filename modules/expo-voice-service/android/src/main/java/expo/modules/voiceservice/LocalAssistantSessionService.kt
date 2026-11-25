@@ -412,6 +412,12 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
     }
 
     private fun speakAndDismiss(replyText: String, delayDismissMs: Long = 2500L) {
+        // Half-duplex: cancel & release local recognizer before TTS speaks
+        try {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        } catch (_: Exception) {}
+        recognizer = null
         showStatus(replyText)
         val utteranceId = "inplace_${System.currentTimeMillis()}"
         try {

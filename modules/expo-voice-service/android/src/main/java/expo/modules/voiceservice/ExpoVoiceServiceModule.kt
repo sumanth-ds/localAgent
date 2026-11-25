@@ -123,6 +123,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isListening = false
     private var isRecognizerBusy = false
+    @Volatile private var activeListeningSessionId: String? = null
     private var wakeBroadcastReceiver: BroadcastReceiver? = null
 
     override fun onInit(status: Int) {
@@ -313,6 +314,20 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         }
 
         OnDestroy {
+            activeListeningSessionId = null
+            mainHandler.post {
+                try {
+                    speechRecognizer?.cancel()
+                    speechRecognizer?.destroy()
+                } catch (_: Exception) {}
+                speechRecognizer = null
+                isListening = false
+                isRecognizerBusy = false
+                try { tts?.stop() } catch (_: Exception) {}
+            }
+        }
+
+        OnDestroy {
             if (instance == this@ExpoVoiceServiceModule) instance = null
             mainHandler.post {
                 restoreRecognitionEarconStreams()
@@ -436,55 +451,82 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             true
         }
 
-        AsyncFunction("startSpeechRecognition") { language: String? ->
+        AsyncFunction("startSpeechRecognition") { language: String?, listeningSessionId: String? ->
             val context = appContext.reactContext ?: return@AsyncFunction false
+            val sessionToken = listeningSessionId?.takeIf { it.isNotBlank() }
+                ?: "native-${UUID.randomUUID()}"
+            activeListeningSessionId = sessionToken
 
             mainHandler.post {
-                // Reuse the existing recognizer when it is idle. Tearing down and
-                // recreating the binder cost hundreds of milliseconds per turn
-                // and makes the platform speech service replay its start earcon.
+                if (activeListeningSessionId != sessionToken) {
+                    return@post
+                }
                 if (isRecognizerBusy) {
                     try { speechRecognizer?.cancel() } catch (_: Exception) {}
                     isListening = false
                     isRecognizerBusy = false
-                    mainHandler.postDelayed({ startRecognitionSession(context, language) }, 60L)
+                    mainHandler.postDelayed({
+                        if (activeListeningSessionId == sessionToken) {
+                            startRecognitionSession(context, language, sessionToken)
+                        }
+                    }, 60L)
                 } else {
-                    startRecognitionSession(context, language)
+                    startRecognitionSession(context, language, sessionToken)
                 }
             }
             true
         }
 
-        AsyncFunction("stopSpeechRecognition") {
+        AsyncFunction("stopSpeechRecognition") { promise: expo.modules.kotlin.Promise ->
+            activeListeningSessionId = null
             mainHandler.post {
                 if (suppressStopEarcon) {
                     suppressRecognitionEarcons(restoreAfterMs = 400L)
                 } else {
                     restoreRecognitionEarconStreams()
                 }
+                val wasIdle = !isListening && !isRecognizerBusy
                 try {
                     speechRecognizer?.cancel()
-                } catch (_: Exception) {}
-                isListening = false
-                isRecognizerBusy = false
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve(if (wasIdle) "LIFECYCLE_TERMINATED" else "CANCEL_REQUESTED")
+                } catch (_: Exception) {
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve("FAILED")
+                }
             }
-            true
         }
 
-        AsyncFunction("cancelSpeechRecognition") {
+        AsyncFunction("cancelSpeechRecognition") { promise: expo.modules.kotlin.Promise ->
+            activeListeningSessionId = null
             mainHandler.post {
                 if (suppressStopEarcon) {
                     suppressRecognitionEarcons(restoreAfterMs = 300L)
                 } else {
                     restoreRecognitionEarconStreams()
                 }
+                val wasIdle = !isListening && !isRecognizerBusy
                 try {
                     speechRecognizer?.cancel()
-                } catch (_: Exception) {}
-                isListening = false
-                isRecognizerBusy = false
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve(if (wasIdle) "LIFECYCLE_TERMINATED" else "CANCEL_REQUESTED")
+                } catch (_: Exception) {
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve("FAILED")
+                }
             }
-            true
+        }
+
+        Function("isAcousticEchoCancelerAvailable") {
+            try {
+                android.media.audiofx.AcousticEchoCanceler.isAvailable()
+            } catch (_: Exception) {
+                false
+            }
         }
 
         Function("isSTTAvailable") {
@@ -942,10 +984,11 @@ AsyncFunction("sendOverlayResponse") { response: String ->
     private fun startRecognitionSession(
         context: Context,
         requestedLanguage: String?,
+        boundSessionId: String,
         clientRetryAttempt: Int = 0,
         languageFallbackAttempt: Int = 0,
     ) {
-        if (isRecognizerBusy) return
+        if (isRecognizerBusy || activeListeningSessionId != boundSessionId) return
         isRecognizerBusy = true
 
         try {
@@ -991,19 +1034,25 @@ AsyncFunction("sendOverlayResponse") { response: String ->
             }
 
             recognizer.setRecognitionListener(object : RecognitionListener {
+                private fun isCurrentSession(): Boolean =
+                    activeListeningSessionId == boundSessionId
+
                 override fun onReadyForSpeech(params: Bundle?) {
+                    if (!isCurrentSession()) return
                     isListening = true
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onReadyForSpeech")
-                    sendEvent("onSpeechReady", mapOf("ready" to true))
+                    sendEvent("onSpeechReady", mapOf("ready" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onBeginningOfSpeech() {
+                    if (!isCurrentSession()) return
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onBeginningOfSpeech")
-                    sendEvent("onSpeechStart", mapOf("started" to true))
+                    sendEvent("onSpeechStart", mapOf("started" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onRmsChanged(rmsdB: Float) {
-                    sendEvent("onSpeechRms", mapOf("rms" to rmsdB))
+                    if (!isCurrentSession()) return
+                    sendEvent("onSpeechRms", mapOf("rms" to rmsdB, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -1015,7 +1064,8 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     } else {
                         restoreRecognitionEarconStreams()
                     }
-                    sendEvent("onSpeechEndpoint", mapOf("ended" to true))
+                    if (!isCurrentSession()) return
+                    sendEvent("onSpeechEndpoint", mapOf("ended" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onError(error: Int) {
@@ -1026,15 +1076,16 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     } else {
                         restoreRecognitionEarconStreams()
                     }
+                    if (!isCurrentSession()) return
                     Log.w("ExpoVoiceService", "SpeechRecognizer: onError code=$error")
 
-                    // ERROR_CLIENT / ERROR_RECOGNIZER_BUSY: recognizer is briefly
-                    // busy, so recreate it once after a short delay.
                     val retryable = error == SpeechRecognizer.ERROR_CLIENT ||
                         error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                     if (retryable && clientRetryAttempt < 1) {
                         destroyRecognizerThen(delayMs = 250L) {
-                            startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1, languageFallbackAttempt)
+                            if (isCurrentSession()) {
+                                startRecognitionSession(context, requestedLanguage, boundSessionId, clientRetryAttempt + 1, languageFallbackAttempt)
+                            }
                         }
                         return
                     }
@@ -1043,13 +1094,14 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         val baseLanguage = Locale.forLanguageTag(langTag).language
                         if (languageFallbackAttempt == 0 && baseLanguage.isNotBlank() && !baseLanguage.equals(langTag, ignoreCase = true)) {
                             destroyRecognizerThen(delayMs = 250L) {
-                                startRecognitionSession(context, baseLanguage, languageFallbackAttempt = 1)
+                                if (isCurrentSession()) {
+                                    startRecognitionSession(context, baseLanguage, boundSessionId, languageFallbackAttempt = 1)
+                                }
                             }
                             return
                         }
                     }
 
-                    // Treat only no-match and timeout as soft events; missing language data needs user action.
                     val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH ||
                                  error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
@@ -1063,7 +1115,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech recognized"
                         else -> "Speech recognition ended (code $error)"
                     }
-                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to isSoft))
+                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to isSoft, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -1074,6 +1126,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     } else {
                         restoreRecognitionEarconStreams()
                     }
+                    if (!isCurrentSession()) return
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                     val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
@@ -1082,23 +1135,26 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onResults recognized='$recognized'")
                     sendEvent("onSpeechResults", mapOf(
                         "text" to recognized,
-                        "matches" to (matches ?: emptyList<String>())
+                        "matches" to (matches ?: emptyList<String>()),
+                        "listeningSessionId" to boundSessionId
                     ))
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (!isCurrentSession()) return
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val partial = matches?.firstOrNull() ?: ""
                     if (partial.isNotEmpty()) {
-                        sendEvent("onSpeechPartialResults", mapOf("text" to partial))
+                        sendEvent("onSpeechPartialResults", mapOf("text" to partial, "listeningSessionId" to boundSessionId))
                     }
                 }
 
                 override fun onSegmentResults(segmentResults: Bundle) {
+                    if (!isCurrentSession()) return
                     val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val segment = matches?.firstOrNull() ?: ""
                     if (segment.isNotEmpty()) {
-                        sendEvent("onSpeechPartialResults", mapOf("text" to segment))
+                        sendEvent("onSpeechPartialResults", mapOf("text" to segment, "listeningSessionId" to boundSessionId))
                     }
                 }
 
@@ -1115,11 +1171,14 @@ AsyncFunction("sendOverlayResponse") { response: String ->
             restoreRecognitionEarconStreams()
             isListening = false
             isRecognizerBusy = false
-            sendEvent("onSpeechError", mapOf(
-                "code" to -1,
-                "message" to (e.message ?: "Failed to start recognition"),
-                "soft" to false
-            ))
+            if (activeListeningSessionId == boundSessionId) {
+                sendEvent("onSpeechError", mapOf(
+                    "code" to -1,
+                    "message" to (e.message ?: "Failed to start recognition"),
+                    "soft" to false,
+                    "listeningSessionId" to boundSessionId
+                ))
+            }
         }
     }
 
@@ -1128,6 +1187,8 @@ AsyncFunction("sendOverlayResponse") { response: String ->
     }
 
     private fun startFallbackRecognitionSession(context: Context, language: String) {
-        startRecognitionSession(context, language)
+        val token = activeListeningSessionId ?: "fallback-${UUID.randomUUID()}"
+        activeListeningSessionId = token
+        startRecognitionSession(context, language, token)
     }
 }

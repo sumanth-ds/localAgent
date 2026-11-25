@@ -42,11 +42,11 @@ export type STTState = 'IDLE' | 'STARTING' | 'LISTENING' | 'RECORDING' | 'PROCES
 
 export interface STTCallbacks {
   onStateChange?: (state: STTState) => void;
-  onPartialResult?: (partialText: string) => void;
-  onFinalResult?: (finalText: string) => void;
-  onError?: (error: string) => void;
-  onSpeechStarted?: () => void;
-  onSpeechEnded?: () => void;
+  onPartialResult?: (partialText: string, listeningSessionId?: string) => void;
+  onFinalResult?: (finalText: string, listeningSessionId?: string) => void;
+  onError?: (error: string, listeningSessionId?: string) => void;
+  onSpeechStarted?: (listeningSessionId?: string) => void;
+  onSpeechEnded?: (listeningSessionId?: string) => void;
   onAssistantSpeaking?: () => void;
   onAssistantSpeechEnded?: () => void;
 }

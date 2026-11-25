@@ -689,6 +689,8 @@ object AssistantOverlayManager {
             responseText?.text = speechText
             responseText?.visibility = View.VISIBLE
 
+            // Half-duplex: stop & release any active overlay recognizer before TTS speaks
+            releaseRecognizer()
             val tts = textToSpeech
             if (tts != null && isTtsReady) {
                 val utteranceId = "siri_response_${System.currentTimeMillis()}"
@@ -708,7 +710,6 @@ object AssistantOverlayManager {
                     }
                 })
                 tts.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-                startBargeInListener(context)
             } else {
                 mainHandler.postDelayed({
                     onDoneAction?.invoke()
