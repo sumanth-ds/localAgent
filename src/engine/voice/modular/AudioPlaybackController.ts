@@ -32,11 +32,11 @@ export type PlaybackCompletionListener = (event: PlaybackCompletionEvent) => voi
 export type PlaybackErrorListener = (responseId: string, error: string) => void;
 
 export interface TTSEngineAdapter {
-  speak: (text: string, onDone?: () => void) => Promise<boolean | void>;
+  speak: (text: string, onDone?: (outcome?: string, playbackId?: string) => void) => Promise<boolean | string | void>;
   stop: () => Promise<boolean | void>;
   fadeOut?: (durationMs?: number) => Promise<void>;
   cancelStreamingSpeech?: () => void;
-  beginStreamingSpeech?: (onDone?: () => void) => Promise<void> | void;
+  beginStreamingSpeech?: (onDone?: (outcome?: string, playbackId?: string) => void) => Promise<string | void> | void;
   enqueueStreamingSpeech?: (chunk: string) => void;
   finishStreamingSpeech?: () => void;
   isCurrentlySpeaking?: () => boolean;

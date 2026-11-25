@@ -313,7 +313,7 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
       assert.equal(controller.getState().status, 'listening', 'Late completion must not alter current listening state');
     });
 
-    it('partial transcript with interruption keyword during speaking immediately triggers barge-in', async () => {
+    it('ignores partial transcripts during speaking (half-duplex) and supports tap-to-interrupt', async () => {
       const controller = VoiceSessionController.getInstance();
 
       // Setup speaking state
@@ -324,21 +324,20 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
 
       assert.equal(controller.getState().status, 'speaking');
 
-      // User says "Stop" while assistant is speaking
+      // Half-duplex: recognition callbacks during speaking are ignored
       controller.handlePartialTranscript('stop');
-
-      // Allow async interruption to process
       await new Promise((r) => setTimeout(r, 20));
+      assert.equal(controller.getState().status, 'speaking', 'Half-duplex must ignore mic transcripts while speaking');
 
-      const statusAfterKeyword = controller.getState().status;
-      assert.equal(statusAfterKeyword, 'listening', 'Interruption keyword must trigger transition to listening');
+      // Tap-to-interrupt transitions cleanly to listening
+      await controller.interruptAssistant('user_action');
+      assert.equal(controller.getState().status, 'listening', 'Tap-to-interrupt must transition to listening');
       assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
     });
 
-    it('partial transcript with new query during speaking immediately triggers barge-in', async () => {
+    it('ignores query-like partial transcripts during speaking to prevent self-triggering', async () => {
       const controller = VoiceSessionController.getInstance();
 
-      // Setup speaking state
       controller.dispatch({ type: 'END_SESSION' });
       controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-query' });
       controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Check weather', requestId: 'req-weather' });
@@ -346,20 +345,15 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
 
       assert.equal(controller.getState().status, 'speaking');
 
-      // User interrupts: "What about tomorrow?"
       controller.handlePartialTranscript('what about tomorrow');
-
       await new Promise((r) => setTimeout(r, 20));
 
-      const statusAfterQuery = controller.getState().status;
-      assert.equal(statusAfterQuery, 'listening', 'New user query must trigger transition to listening');
-      assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
+      assert.equal(controller.getState().status, 'speaking', 'Query-like echo during speaking must not interrupt');
     });
 
-    it('partial transcript with ANY arbitrary word during speaking immediately triggers barge-in without boundaries', async () => {
+    it('ignores arbitrary partial words during speaking until tap-to-interrupt or playback completion', async () => {
       const controller = VoiceSessionController.getInstance();
 
-      // Setup speaking state
       controller.dispatch({ type: 'END_SESSION' });
       controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-any-word' });
       controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Schedule appointment', requestId: 'req-any' });
@@ -367,15 +361,14 @@ describe('Modular Voice Architecture: Barge-in & Playback Lifecycle', () => {
 
       assert.equal(controller.getState().status, 'speaking');
 
-      // User interrupts with an arbitrary word: "Friday"
       controller.handlePartialTranscript('Friday');
-
       await new Promise((r) => setTimeout(r, 20));
+      assert.equal(controller.getState().status, 'speaking');
 
-      const statusAfterWord = controller.getState().status;
-      assert.equal(statusAfterWord, 'listening', 'Any arbitrary word must trigger transition to listening');
+      await controller.interruptAssistant('user_action', 'Friday');
+      assert.equal(controller.getState().status, 'listening');
       assert.equal(useVoiceSessionStore.getState().status, 'LISTENING');
-      assert.equal(useVoiceSessionStore.getState().partialTranscript, 'Friday', 'Spoken word must be preserved in transcript');
+      assert.equal(useVoiceSessionStore.getState().partialTranscript, 'Friday', 'Tap-to-interrupt preserves transcript if provided');
     });
 
     it('stale playback completion callback arriving after new turn has started VAD/thinking does not abort the new turn', async () => {

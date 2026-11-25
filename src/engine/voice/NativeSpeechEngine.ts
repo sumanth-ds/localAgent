@@ -7,11 +7,11 @@ interface NativeEventEmitterLike {
 }
 
 interface ExpoVoiceServiceContract extends Partial<NativeEventEmitterLike> {
-  startSpeechRecognition?: (lang?: string) => Promise<void>;
+  startSpeechRecognition?: (lang?: string, listeningSessionId?: string) => Promise<boolean | void>;
   startVoiceCapture?: () => Promise<boolean | void>;
   stopVoiceCapture?: () => Promise<void>;
-  cancelSpeechRecognition?: () => Promise<void>;
-  stopSpeechRecognition?: () => Promise<void>;
+  cancelSpeechRecognition?: () => Promise<string | boolean | void>;
+  stopSpeechRecognition?: () => Promise<string | boolean | void>;
   isSTTAvailable?: () => boolean;
   stopSpeaking?: () => Promise<boolean>;
   isSpeaking?: () => boolean;
@@ -63,6 +63,7 @@ import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { SherpaSpeechEngine } from './SherpaSpeechEngine';
 import type { STTState, STTCallbacks } from '../../types/voice';
+import type { MicShutdownOutcome } from './modular/AudioSessionCoordinator';
 
 export type { STTState, STTCallbacks };
 
@@ -78,6 +79,15 @@ export class NativeSpeechEngine {
   private ttsProgressListeners = new Set<() => void>();
   private bargeInListeners = new Set<() => void>();
   private isQueuedSpeechActive = false;
+  /** Validation copy of coordinator-owned listening session token. */
+  private activeListeningSessionId: string | null = null;
+
+  private isValidListeningEvent(listeningSessionId?: string): boolean {
+    if (!listeningSessionId || !this.activeListeningSessionId) {
+      return false;
+    }
+    return listeningSessionId === this.activeListeningSessionId;
+  }
 
   private constructor() {
     this.setupEventListeners();
@@ -99,29 +109,33 @@ export class NativeSpeechEngine {
 
     try {
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechReady', () => {
+        emitter.addListener('onSpeechReady', (data?: { listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           this.setState('LISTENING');
         })
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechStart', () => {
+        emitter.addListener('onSpeechStart', (data?: { listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           this.setState('RECORDING');
-          this.notifySpeechStarted();
+          this.notifySpeechStarted(data?.listeningSessionId);
         })
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechEndpoint', () => {
+        emitter.addListener('onSpeechEndpoint', (data?: { listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           if (this.state !== 'IDLE') {
             this.setState('PROCESSING');
-            this.notifySpeechEnded();
+            this.notifySpeechEnded(data?.listeningSessionId);
           }
         })
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechRms', (data: { rms?: number }) => {
+        emitter.addListener('onSpeechRms', (data: { rms?: number; listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           if (this.state !== 'IDLE' && data && typeof data.rms === 'number') {
             // Normalize RMS dB (-2 to 10 typical Android range) to 0.0 - 1.0 for visualizer
             const normalized = Math.max(0.1, Math.min(1.0, (data.rms + 2) / 10));
@@ -131,25 +145,28 @@ export class NativeSpeechEngine {
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechPartialResults', (data: { text?: string }) => {
+        emitter.addListener('onSpeechPartialResults', (data: { text?: string; listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           if (data?.text) {
-            this.notifyPartialResult(data.text);
+            this.notifyPartialResult(data.text, data.listeningSessionId);
           }
         })
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechResults', (data: { text?: string }) => {
+        emitter.addListener('onSpeechResults', (data: { text?: string; listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           this.setState('IDLE');
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           if (data?.text) {
-            this.notifyFinalResult(data.text);
+            this.notifyFinalResult(data.text, data.listeningSessionId);
           }
         })
       );
 
       this.activeSubscriptions.push(
-        emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean }) => {
+        emitter.addListener('onSpeechError', (data: { message?: string; code?: number; soft?: boolean; listeningSessionId?: string }) => {
+          if (!this.isValidListeningEvent(data?.listeningSessionId)) return;
           useAudioVisualizerStore.getState().setAudioMetrics(0.05);
           const err = data?.message || 'No speech recognized';
           ExpoVoiceService?.stopVoiceCapture?.().catch((e: unknown) => {
@@ -167,12 +184,12 @@ export class NativeSpeechEngine {
             err.toLowerCase().includes('pack')
           ) {
             this.setState('IDLE');
-            this.notifyError(err);
+            this.notifyError(err, data?.listeningSessionId);
             return;
           }
 
           this.setState('ERROR');
-          this.notifyError(err);
+          this.notifyError(err, data?.listeningSessionId);
         })
       );
 
@@ -248,38 +265,38 @@ export class NativeSpeechEngine {
     });
   }
 
-  private notifyPartialResult(text: string) {
-    this.callbacks.onPartialResult?.(text);
+  private notifyPartialResult(text: string, listeningSessionId?: string) {
+    this.callbacks.onPartialResult?.(text, listeningSessionId);
     this.callbackListeners.forEach((cb) => {
-      if (cb !== this.callbacks) cb.onPartialResult?.(text);
+      if (cb !== this.callbacks) cb.onPartialResult?.(text, listeningSessionId);
     });
   }
 
-  private notifyFinalResult(text: string) {
-    this.callbacks.onFinalResult?.(text);
+  private notifyFinalResult(text: string, listeningSessionId?: string) {
+    this.callbacks.onFinalResult?.(text, listeningSessionId);
     this.callbackListeners.forEach((cb) => {
-      if (cb !== this.callbacks) cb.onFinalResult?.(text);
+      if (cb !== this.callbacks) cb.onFinalResult?.(text, listeningSessionId);
     });
   }
 
-  private notifySpeechStarted() {
-    this.callbacks.onSpeechStarted?.();
+  private notifySpeechStarted(listeningSessionId?: string) {
+    this.callbacks.onSpeechStarted?.(listeningSessionId);
     this.callbackListeners.forEach((cb) => {
-      if (cb !== this.callbacks) cb.onSpeechStarted?.();
+      if (cb !== this.callbacks) cb.onSpeechStarted?.(listeningSessionId);
     });
   }
 
-  private notifySpeechEnded() {
-    this.callbacks.onSpeechEnded?.();
+  private notifySpeechEnded(listeningSessionId?: string) {
+    this.callbacks.onSpeechEnded?.(listeningSessionId);
     this.callbackListeners.forEach((cb) => {
-      if (cb !== this.callbacks) cb.onSpeechEnded?.();
+      if (cb !== this.callbacks) cb.onSpeechEnded?.(listeningSessionId);
     });
   }
 
-  private notifyError(err: string) {
-    this.callbacks.onError?.(err);
+  private notifyError(err: string, listeningSessionId?: string) {
+    this.callbacks.onError?.(err, listeningSessionId);
     this.callbackListeners.forEach((cb) => {
-      if (cb !== this.callbacks) cb.onError?.(err);
+      if (cb !== this.callbacks) cb.onError?.(err, listeningSessionId);
     });
   }
 
@@ -389,15 +406,21 @@ export class NativeSpeechEngine {
     }
   }
 
-  async startListening(language?: string): Promise<boolean> {
+  async startListening(language?: string, listeningSessionId?: string): Promise<boolean> {
     const hasPermission = await this.checkAndRequestMicrophonePermission();
     if (!hasPermission) {
+      this.activeListeningSessionId = null;
       this.setState('ERROR');
       if (this.callbacks.onError) {
-        this.callbacks.onError('Microphone permission denied. Enable microphone in Android App Settings.');
+        this.callbacks.onError(
+          'Microphone permission denied. Enable microphone in Android App Settings.',
+          listeningSessionId
+        );
       }
       return false;
     }
+
+    this.activeListeningSessionId = listeningSessionId ?? null;
 
     const sherpa = SherpaSpeechEngine.getInstance();
     if (await sherpa.isAvailable()) {
@@ -409,9 +432,10 @@ export class NativeSpeechEngine {
     }
 
     if (!ExpoVoiceService || typeof ExpoVoiceService.startSpeechRecognition !== 'function') {
+      this.activeListeningSessionId = null;
       this.setState('ERROR');
       if (this.callbacks.onError) {
-        this.callbacks.onError('Native voice service is not available on this client.');
+        this.callbacks.onError('Native voice service is not available on this client.', listeningSessionId);
       }
       return false;
     }
@@ -427,10 +451,11 @@ export class NativeSpeechEngine {
       const recognitionLanguage =
         language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
       await feedback.nativeEarcons.enqueue(async () => {
-        await ExpoVoiceService.startSpeechRecognition!(recognitionLanguage);
+        await ExpoVoiceService.startSpeechRecognition!(recognitionLanguage, listeningSessionId);
       });
       return true;
     } catch (e: unknown) {
+      this.activeListeningSessionId = null;
       this.setState('ERROR');
       ExpoVoiceService.stopVoiceCapture?.().catch((err: unknown) => {
         Logger.debug('NativeSpeechEngine', 'stopVoiceCapture error on failure', {
@@ -438,43 +463,59 @@ export class NativeSpeechEngine {
         });
       });
       if (this.callbacks.onError) {
-        this.callbacks.onError(e instanceof Error ? e.message : 'Failed to start speech recognition.');
+        this.callbacks.onError(
+          e instanceof Error ? e.message : 'Failed to start speech recognition.',
+          listeningSessionId
+        );
       }
       return false;
     }
   }
 
-  async stopListening(): Promise<boolean> {
+  async stopListening(): Promise<MicShutdownOutcome> {
+    this.activeListeningSessionId = null;
     await SherpaSpeechEngine.getInstance().stopListening().catch((err: unknown) => {
       Logger.debug('NativeSpeechEngine', 'Sherpa stopListening threw', {
         error: err instanceof Error ? err.message : String(err),
       });
     });
     if (this.state === 'IDLE') {
-      return true;
+      return 'LIFECYCLE_TERMINATED';
     }
     this.state = 'IDLE';
     useAudioVisualizerStore.getState().setAudioMetrics(0.05);
 
-    if (!ExpoVoiceService) return false;
+    if (!ExpoVoiceService) return 'LIFECYCLE_TERMINATED';
     try {
       const feedback = AudioFeedbackManager.getInstance();
       await feedback.notifyMicStop();
-      const voiceServiceObj = ExpoVoiceService as { cancelSpeechRecognition?: () => Promise<void>; stopSpeechRecognition?: () => Promise<void> };
+      const voiceServiceObj = ExpoVoiceService as {
+        cancelSpeechRecognition?: () => Promise<string | boolean | void>;
+        stopSpeechRecognition?: () => Promise<string | boolean | void>;
+      };
+      let nativeOutcome: unknown = 'CANCEL_REQUESTED';
       await feedback.nativeEarcons.enqueue(async () => {
         if (typeof voiceServiceObj.cancelSpeechRecognition === 'function') {
-          await voiceServiceObj.cancelSpeechRecognition();
+          nativeOutcome = await voiceServiceObj.cancelSpeechRecognition();
         } else if (typeof voiceServiceObj.stopSpeechRecognition === 'function') {
-          await voiceServiceObj.stopSpeechRecognition();
+          nativeOutcome = await voiceServiceObj.stopSpeechRecognition();
         }
       });
       await ExpoVoiceService.stopVoiceCapture?.();
-      return true;
+      if (
+        nativeOutcome === 'LIFECYCLE_TERMINATED' ||
+        nativeOutcome === 'CANCEL_REQUESTED' ||
+        nativeOutcome === 'TIMEOUT' ||
+        nativeOutcome === 'FAILED'
+      ) {
+        return nativeOutcome;
+      }
+      return nativeOutcome === false ? 'FAILED' : 'CANCEL_REQUESTED';
     } catch (e: unknown) {
       Logger.debug('NativeSpeechEngine', 'stopListening threw', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return false;
+      return 'FAILED';
     }
   }
 

@@ -12,6 +12,8 @@ import { MemoryEngine } from '../memory/MemoryEngine';
 import { ContextManager, CURRENT_PROJECT_ID } from '../memory/ContextManager';
 import { SentenceChunker } from '../voice/SentenceChunker';
 import { LocalTTSEngine } from '../voice/LocalTTSEngine';
+import { AudioSessionCoordinator } from '../voice/modular/AudioSessionCoordinator';
+import { MicrophoneController } from '../voice/modular/MicrophoneController';
 import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
 import { IntentRouter } from '../agent/IntentRouter';
@@ -107,7 +109,9 @@ export class AIOrchestrator {
   private static toolsRegistered = false;
   private toolRegistry = ToolRegistry.getInstance();
   private runtime = RuntimeFactory.getRuntime();
-  private tts = new LocalTTSEngine();
+  private tts = LocalTTSEngine.getInstance();
+  private audioCoordinator = AudioSessionCoordinator.getInstance();
+  private microphoneController = MicrophoneController.getInstance();
   private turnVersion = 0;
   private activeTurnController: AbortController | null = null;
 
@@ -165,17 +169,33 @@ export class AIOrchestrator {
       session._canMutateState &&
       useSettingsStore.getState().audioFeedbackEnabled
     ) {
-      session.setStatus('SPEAKING');
-      this.tts.speak(message, () => {
-        // TTS completion also opens the short voice follow-up window. Do not
-        // overwrite its STARTING/LISTENING state with IDLE.
-        if (
-          useVoiceSessionStore.getState().status === 'SPEAKING' &&
-          NativeSpeechEngine.getInstance().getState() === 'IDLE'
+      void this.audioCoordinator
+        .beginAssistantSpeaking((timeoutMs) =>
+          this.microphoneController.stopCaptureAndAwait(timeoutMs)
         )
-          session.setStatus('IDLE');
-        session.setActiveTool(null);
-      });
+        .then(({ allowed }) => {
+          if (!allowed) {
+            session.setStatus('IDLE');
+            session.setActiveTool(null);
+            return;
+          }
+          session.setStatus('SPEAKING');
+          void this.tts.speak(message, (outcome) => {
+            void this.audioCoordinator.finishSpeakingAndMaybeResume({
+              outcome,
+              continueConversation: false,
+              isSessionActive: () => false,
+              startMic: (token) => this.microphoneController.startCapture(undefined, token),
+            });
+            if (
+              useVoiceSessionStore.getState().status === 'SPEAKING' &&
+              NativeSpeechEngine.getInstance().getState() === 'IDLE'
+            ) {
+              session.setStatus('IDLE');
+            }
+            session.setActiveTool(null);
+          });
+        });
     } else if (session._canMutateState) {
       session.setStatus('IDLE');
       session.setActiveTool(null);

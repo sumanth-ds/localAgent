@@ -85,10 +85,22 @@ describe('Voice streaming playback & barge-in', () => {
     );
   });
 
-  it('a new final transcript while speaking stops TTS and processes the new question', async () => {
+  it('tap-to-interrupt while speaking stops TTS and processes the new question', async () => {
     controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-barge-final' });
     controller.dispatch({ type: 'FINAL_TRANSCRIPT', text: 'Tell me a story', requestId: 'req-story' });
     await controller.handleResponseReady('Once upon a time in a faraway galaxy. It was very quiet.', 'req-story');
+
+    // Half-duplex: a recognition transcript arriving during speaking is ignored
+    let echoProcessed = false;
+    await controller.handleFinalTranscript('Actually, what time is it?', async () => {
+      echoProcessed = true;
+      return 'Should not happen';
+    });
+    assert.equal(echoProcessed, false, 'Transcript during speaking must be ignored');
+
+    // Tap-to-interrupt stops TTS and transitions to listening so the new question can be processed
+    await controller.interruptAssistant('user_action');
+    assert.equal(controller.getState().status, 'listening');
 
     let processedTranscript = '';
     await controller.handleFinalTranscript('Actually, what time is it?', async (text) => {
@@ -96,7 +108,7 @@ describe('Voice streaming playback & barge-in', () => {
       return 'It is seven PM.';
     });
 
-    assert.equal(processedTranscript, 'Actually, what time is it?', 'New question must be processed');
+    assert.equal(processedTranscript, 'Actually, what time is it?', 'New question must be processed after tap-to-interrupt');
     assert.equal(controller.getState().status, 'speaking', 'Assistant answers the new question');
     assert.deepEqual(tts.enqueued, ['It is seven PM.'], 'Old sentence queue must be replaced');
     assert.equal(useVoiceSessionStore.getState().currentSpokenSentence, 'It is seven PM.');
@@ -143,11 +155,6 @@ describe('Voice streaming playback & barge-in', () => {
 
   it('starts speaking on the first streamed phrase before generation finishes', async () => {
     controller.dispatch({ type: 'START_SESSION', sessionId: 'sess-early' });
-    controller.dispatch({
-      type: 'FINAL_TRANSCRIPT',
-      text: 'Tell me about batteries',
-      requestId: 'req-early',
-    });
 
     let finishTurn!: () => void;
     const task = controller.handleFinalTranscript(

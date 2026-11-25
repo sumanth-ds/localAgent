@@ -49,7 +49,7 @@ export class ConversationController {
 
   constructor(
     sessionController: VoiceSessionAdapter = VoiceSessionController.getInstance() as unknown as VoiceSessionAdapter,
-    pipeline = new ConversationPipeline()
+    pipeline = new ConversationPipeline({ audioCoordinator: null })
   ) {
     this.sessionController = sessionController;
     this.pipeline = pipeline;
