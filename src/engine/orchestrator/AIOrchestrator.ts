@@ -568,7 +568,9 @@ export class AIOrchestrator {
         const needsConfirmation = shouldRequireActionConfirmation(
           payload.riskLevel,
           payload.requiresConfirmation,
-          appPermission
+          appPermission,
+          payload.securityTier,
+          payload.app
         );
 
         if (needsConfirmation && !isConfirmedByUser) {

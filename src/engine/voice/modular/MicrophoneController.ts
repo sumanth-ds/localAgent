@@ -5,22 +5,34 @@
  */
 
 import { Logger } from '../../diagnostics/Logger';
+import { AudioFeedbackManager } from '../AudioFeedbackManager';
 
 export interface SpeechEngineAdapter {
   startListening: (language?: string) => Promise<boolean>;
   stopListening: () => Promise<boolean>;
   getState?: () => string;
+  checkPermission?: () => Promise<boolean>;
 }
 
-export type MicState = 'INACTIVE' | 'STARTING' | 'CAPTURING' | 'ERROR';
+export type MicState =
+  | 'INACTIVE'
+  | 'CHECKING_PERMISSION'
+  | 'STARTING'
+  | 'CAPTURING'
+  | 'STOPPING'
+  | 'ERROR';
 
 export class MicrophoneController {
   private static instance: MicrophoneController | null = null;
   private speechEngine: SpeechEngineAdapter;
+  private feedbackManager: AudioFeedbackManager;
   private micState: MicState = 'INACTIVE';
   private continuousMode = true;
   private currentLanguage?: string;
   private isCapturingRequested = false;
+  private sessionCounter = 0;
+  private activeSessionId: number | null = null;
+  private opQueue: Promise<unknown> = Promise.resolve();
 
   static getInstance(speechEngine?: SpeechEngineAdapter): MicrophoneController {
     if (!this.instance) {
@@ -31,8 +43,25 @@ export class MicrophoneController {
     return this.instance;
   }
 
-  constructor(speechEngine?: SpeechEngineAdapter) {
+  constructor(
+    speechEngine?: SpeechEngineAdapter,
+    feedbackManager = AudioFeedbackManager.getInstance()
+  ) {
     this.speechEngine = speechEngine || this.resolveDefaultEngine();
+    this.feedbackManager = feedbackManager;
+  }
+
+  private enqueueOp<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.opQueue.then(operation, operation);
+    this.opQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  getActiveSessionId(): number | null {
+    return this.activeSessionId;
   }
 
   setEngine(engine: SpeechEngineAdapter): void {
@@ -66,27 +95,61 @@ export class MicrophoneController {
 
   /**
    * Starts or resumes microphone capture for speech recognition and VAD.
+   * Serialized with stopCapture and guarded by monotonic session IDs.
    */
   async startCapture(language?: string): Promise<boolean> {
+    const sessionId = ++this.sessionCounter;
+    this.activeSessionId = sessionId;
     this.isCapturingRequested = true;
     this.currentLanguage = language;
-    this.micState = 'STARTING';
 
-    try {
-      const started = await this.speechEngine.startListening(language);
-      if (started) {
-        this.micState = 'CAPTURING';
-      } else {
-        this.micState = 'ERROR';
+    return this.enqueueOp(async () => {
+      if (this.activeSessionId !== sessionId || !this.isCapturingRequested) {
+        return false;
       }
-      return started;
-    } catch (err) {
-      Logger.warn('MicrophoneController', 'Error starting capture', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      this.micState = 'ERROR';
-      return false;
-    }
+
+      if (typeof this.speechEngine.checkPermission === 'function') {
+        this.micState = 'CHECKING_PERMISSION';
+        const permitted = await this.speechEngine.checkPermission().catch(() => false);
+        if (!permitted || this.activeSessionId !== sessionId || !this.isCapturingRequested) {
+          this.micState = permitted ? 'INACTIVE' : 'ERROR';
+          this.activeSessionId = null;
+          this.isCapturingRequested = false;
+          return false;
+        }
+      }
+
+      this.micState = 'STARTING';
+      try {
+        await this.feedbackManager.prepareMicStart();
+        if (this.activeSessionId !== sessionId || !this.isCapturingRequested) {
+          this.micState = 'INACTIVE';
+          return false;
+        }
+        const started = await this.speechEngine.startListening(language);
+        if (this.activeSessionId !== sessionId || !this.isCapturingRequested) {
+          if (started) {
+            await this.speechEngine.stopListening().catch(() => false);
+          }
+          this.micState = 'INACTIVE';
+          return false;
+        }
+        this.micState = started ? 'CAPTURING' : 'ERROR';
+        if (!started) {
+          this.activeSessionId = null;
+          this.isCapturingRequested = false;
+        }
+        return started;
+      } catch (err) {
+        Logger.warn('MicrophoneController', 'Error starting capture', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        this.micState = 'ERROR';
+        this.activeSessionId = null;
+        this.isCapturingRequested = false;
+        return false;
+      }
+    });
   }
 
   /**
@@ -136,19 +199,30 @@ export class MicrophoneController {
   }
 
   /**
-   * Stops microphone capture.
+   * Stops microphone capture and invalidates any pending start session.
    */
   async stopCapture(): Promise<boolean> {
     this.isCapturingRequested = false;
-    this.micState = 'INACTIVE';
-    try {
-      return await this.speechEngine.stopListening();
-    } catch (err) {
-      Logger.warn('MicrophoneController', 'Error stopping capture', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return false;
-    }
+    this.activeSessionId = null;
+    this.micState = 'STOPPING';
+    return this.enqueueOp(async () => {
+      try {
+        await this.feedbackManager.notifyMicStop();
+        const stopped = await this.speechEngine.stopListening();
+        this.micState = 'INACTIVE';
+        return stopped;
+      } catch (err) {
+        Logger.warn('MicrophoneController', 'Error stopping capture', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        this.micState = 'INACTIVE';
+        return false;
+      }
+    });
+  }
+
+  async destroy(): Promise<void> {
+    await this.stopCapture();
   }
 
   /**

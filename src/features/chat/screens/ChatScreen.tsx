@@ -12,7 +12,12 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
+import { useSettingsStore } from '../../../state/useSettingsStore';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
+import {
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../../../engine/security/ConfirmationPolicy';
 import { useTheme, DesignTokens } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
@@ -68,30 +73,55 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     })
   ).current;
 
-  // Tool action handler - routes tappable actions from tool cards
-  const handleToolAction = useCallback((action: ToolDisplayAction) => {
+  // Tool action handler - routes tappable actions from tool cards through centralized confirmation policy
+  const handleToolAction = useCallback(async (action: ToolDisplayAction) => {
     if (!action) return;
     const { type, phoneNumber, contactName } = action;
     const skillRegistry = SkillRegistry.getInstance();
+    const settingsState = useSettingsStore.getState();
+
     const config: Record<
       ToolDisplayAction['type'],
-      { skillId: SkillId; skillAction: string; label: string }
+      { skillId: SkillId; skillAction: string; label: string; appTarget: AgentActionPayload['app'] }
     > = {
-      call: { skillId: 'phone', skillAction: 'call', label: 'Call' },
-      sms: { skillId: 'sms', skillAction: 'compose', label: 'Open SMS composer' },
-      whatsapp: { skillId: 'whatsapp', skillAction: 'open', label: 'Open WhatsApp' },
+      call: { skillId: 'phone', skillAction: 'call', label: 'Call', appTarget: 'phone' },
+      sms: { skillId: 'sms', skillAction: 'compose', label: 'Open SMS composer', appTarget: 'sms' },
+      whatsapp: { skillId: 'whatsapp', skillAction: 'open', label: 'Open WhatsApp', appTarget: 'whatsapp' },
+      open: { skillId: 'device_commands', skillAction: 'open', label: 'Open', appTarget: 'system' },
+      rerun: { skillId: 'device_commands', skillAction: 'run', label: action.label || 'Run action', appTarget: 'system' },
     };
+
     const selected = config[type];
-    const params: Record<string, unknown> = {
-      contact: contactName,
-      phoneNumber,
-      message: action.message,
-    };
-    const target = contactName || phoneNumber || 'this contact';
+    const appPermission = settingsState.appPermissions[selected.appTarget] ?? 'FULL';
+    if (appPermission === 'BLOCKED') {
+      useConversationStore.getState().addMessage({
+        sender: 'assistant',
+        text: `${selected.appTarget.toUpperCase()} actions are blocked in Action Permissions settings.`,
+      });
+      return;
+    }
+
+    const category = mapTargetToConfirmationCategory(type === 'open' || type === 'rerun' ? action.toolName : type);
+    const needsConfirmation = resolveConfirmationRequirement({
+      category,
+      appPermission,
+      defaultRequiresConfirmation: type === 'call' || type === 'sms' || type === 'whatsapp',
+    });
+
+    const params: Record<string, unknown> =
+      type === 'rerun' && action.params
+        ? action.params
+        : {
+            contact: contactName,
+            phoneNumber,
+            message: action.message,
+          };
+
+    const target = contactName || phoneNumber || action.message || 'this action';
     const actionId = `tool-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const pendingAction: AgentActionPayload = {
+    const payload: AgentActionPayload = {
       id: actionId,
-      app: type === 'call' ? 'phone' : type,
+      app: selected.appTarget,
       action: selected.skillAction,
       title: `${selected.label} · ${target}`,
       subtitle: phoneNumber,
@@ -100,19 +130,23 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         phone: phoneNumber,
         message: action.message,
         lastCalledAt: action.lastCalledAt,
+        callStatus: action.callStatus,
+        callDurationSeconds: action.callDurationSeconds,
       },
-      riskLevel: 'high' as const,
-      securityTier: 3 as const,
-      state: 'CONFIRMATION_REQUIRED' as const,
-      requiresConfirmation: true,
+      riskLevel: type === 'call' || type === 'sms' || type === 'whatsapp' ? ('high' as const) : ('medium' as const),
+      securityTier: type === 'call' || type === 'sms' || type === 'whatsapp' ? (3 as const) : (2 as const),
+      state: needsConfirmation ? ('CONFIRMATION_REQUIRED' as const) : ('EXECUTING' as const),
+      requiresConfirmation: needsConfirmation,
       confirmationPrompt:
         type === 'call'
           ? `Call ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm before the call starts.`
-          : `Open ${type === 'sms' ? 'SMS' : 'WhatsApp'} for ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm to continue.`,
+          : type === 'sms' || type === 'whatsapp'
+            ? `Open ${type === 'sms' ? 'SMS' : 'WhatsApp'} for ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm to continue.`
+            : `${selected.label}? Review and confirm to continue.`,
       createdAt: Date.now(),
     };
 
-    useAgentActionStore.getState().setPendingAction(pendingAction, async () => {
+    const executor = async () => {
       const result = await skillRegistry.executeSkill(
         selected.skillId,
         selected.skillAction,
@@ -124,12 +158,18 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         }
       );
       if (!result.success) {
-        Logger.warn('ChatScreen', `Confirmed tool-card action ${selected.skillAction} failed`, {
+        Logger.warn('ChatScreen', `Tool-card action ${selected.skillAction} failed`, {
           error: result.error || result.message,
         });
       }
       return { success: result.success, message: result.message };
-    });
+    };
+
+    if (needsConfirmation) {
+      useAgentActionStore.getState().setPendingAction(payload, executor);
+    } else {
+      await useAgentActionStore.getState().executeDirectAction(payload, executor);
+    }
   }, []);
 
   const flatListRef = useRef<FlatList>(null);

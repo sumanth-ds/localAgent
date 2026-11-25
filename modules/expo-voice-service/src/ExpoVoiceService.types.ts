@@ -97,6 +97,7 @@ export interface ExpoVoiceServiceModuleContract {
   getWakeModelMetadata?(): Promise<WakeModelMetadataContract>;
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
+  setMicSoundPolicy?(suppressStart: boolean, suppressStop: boolean): Promise<boolean>;
   startSpeechRecognition(language?: string): Promise<boolean>;
   getSpeechRecognitionLanguages(): Promise<SpeechRecognitionLanguageSupport>;
   downloadSpeechRecognitionLanguage(language: string): Promise<boolean>;

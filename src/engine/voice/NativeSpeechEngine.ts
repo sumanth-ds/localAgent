@@ -1,4 +1,5 @@
 import { Logger } from '../diagnostics/Logger';
+import { AudioFeedbackManager } from './AudioFeedbackManager';
 
 interface NativeEventEmitterLike {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -417,13 +418,17 @@ export class NativeSpeechEngine {
 
     this.setState('STARTING');
     try {
+      const feedback = AudioFeedbackManager.getInstance();
+      await feedback.prepareMicStart();
       const captureStarted = await ExpoVoiceService.startVoiceCapture?.();
       if (captureStarted === false) {
         throw new Error('Android could not start the microphone foreground service.');
       }
       const recognitionLanguage =
         language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
-      await ExpoVoiceService.startSpeechRecognition(recognitionLanguage);
+      await feedback.nativeEarcons.enqueue(async () => {
+        await ExpoVoiceService.startSpeechRecognition!(recognitionLanguage);
+      });
       return true;
     } catch (e: unknown) {
       this.setState('ERROR');
@@ -453,12 +458,16 @@ export class NativeSpeechEngine {
 
     if (!ExpoVoiceService) return false;
     try {
+      const feedback = AudioFeedbackManager.getInstance();
+      await feedback.notifyMicStop();
       const voiceServiceObj = ExpoVoiceService as { cancelSpeechRecognition?: () => Promise<void>; stopSpeechRecognition?: () => Promise<void> };
-      if (typeof voiceServiceObj.cancelSpeechRecognition === 'function') {
-        await voiceServiceObj.cancelSpeechRecognition();
-      } else if (typeof voiceServiceObj.stopSpeechRecognition === 'function') {
-        await voiceServiceObj.stopSpeechRecognition();
-      }
+      await feedback.nativeEarcons.enqueue(async () => {
+        if (typeof voiceServiceObj.cancelSpeechRecognition === 'function') {
+          await voiceServiceObj.cancelSpeechRecognition();
+        } else if (typeof voiceServiceObj.stopSpeechRecognition === 'function') {
+          await voiceServiceObj.stopSpeechRecognition();
+        }
+      });
       await ExpoVoiceService.stopVoiceCapture?.();
       return true;
     } catch (e: unknown) {

@@ -19,7 +19,11 @@ import { SMSSkill } from './SMSSkill';
 import { WhatsAppSkill } from './WhatsAppSkill';
 import { EmailSkill } from './EmailSkill';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
-import { requiresSkillActionConfirmation } from '../security/ConfirmationPolicy';
+import {
+  requiresSkillActionConfirmation,
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../security/ConfirmationPolicy';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { ensureAndroidPermissions } from '../security/AndroidPermissionManager';
 
@@ -372,8 +376,18 @@ export class SkillRegistry {
     }
 
     const isConfirmedByUser = context?.isConfirmedByUser ?? false;
-    if (requiresSkillActionConfirmation(id, action, skill.securityTier, isConfirmedByUser) ||
-        (appPermission === 'CONFIRM' && !isConfirmedByUser)) {
+    const needsConfirmation = resolveConfirmationRequirement({
+      category: mapTargetToConfirmationCategory(id),
+      isConfirmedByUser,
+      appPermission,
+      defaultRequiresConfirmation: requiresSkillActionConfirmation(
+        id,
+        action,
+        skill.securityTier,
+        isConfirmedByUser
+      ),
+    });
+    if (needsConfirmation) {
       return {
         success: false,
         message: `Explicit user confirmation is required before ${skill.name} can run. No action was performed.`,
