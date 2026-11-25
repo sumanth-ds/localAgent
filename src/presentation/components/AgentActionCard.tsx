@@ -132,6 +132,15 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         ) : null}
 
+        {action.details.lastCalledAt ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Last called:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>
+              {new Date(action.details.lastCalledAt).toLocaleString()}
+            </Text>
+          </View>
+        ) : null}
+
         {action.details.query ? (
           <View style={styles.queryBox}>
             <Text style={[styles.queryText, { color: theme.textPrimary }]}>"{action.details.query}"</Text>

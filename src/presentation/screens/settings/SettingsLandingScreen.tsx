@@ -242,12 +242,11 @@ const styles = StyleSheet.create({
     paddingBottom: DesignTokens.spacing.lg,
   },
   orbContainer: {
-    marginVertical: DesignTokens.spacing.sm,
+    marginVertical: DesignTokens.spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    // Extra width/height to accommodate orbital ring + flanking waveform bars
-    minWidth: 240,
-    minHeight: 160,
+    minWidth: 140,
+    minHeight: 136,
   },
   heroTitle: {
     ...SettingsTypography.screenTitle,

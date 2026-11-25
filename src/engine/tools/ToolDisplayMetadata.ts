@@ -41,20 +41,23 @@ export function buildToolDisplayMetadata(
     const keyLower = key.toLowerCase();
     if (keyLower === 'contact' || keyLower === 'name') {
       contactName = String(value).trim();
-    } else if (keyLower === 'phoneNumber' || keyLower === 'phone' || keyLower === 'number') {
+    } else if (keyLower === 'phonenumber' || keyLower === 'phone' || keyLower === 'number') {
       phoneNumber = String(value).trim();
     } else if (keyLower === 'message' || keyLower === 'body' || keyLower === 'text' || keyLower === 'query') {
       messagePreview = String(value).trim().substring(0, 80) + (String(value).trim().length > 80 ? '…' : '');
     }
+
   }
 
   // If we have a phone number and a result with call log info, try to get last called time
   if (phoneNumber && result) {
-    lastCalledAt = extractLastCalledAtFromResult(result);
+    lastCalledAt =
+      extractLastCalledAtFromResult(result) ??
+      (kind === 'call' && isCallInitiatedResult(result) ? record.executedAt : undefined);
   }
 
   // Build kind-specific actions
-  actions.push(...buildActionsForKind(kind, contactName, phoneNumber, messagePreview));
+  actions.push(...buildActionsForKind(kind, contactName, phoneNumber, messagePreview, lastCalledAt));
 
   // Add details if we have info
   if (contactName) details.push({ label: 'Contact', value: contactName });
@@ -92,6 +95,18 @@ function determineKind(toolName: string, _rawParams: Record<string, unknown>): T
   return 'generic';
 }
 
+function isCallInitiatedResult(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  const value = result as Record<string, unknown>;
+  const data = value.data;
+  return (
+    value.callInitiated === true ||
+    (data !== null && typeof data === 'object' && 'callInitiated' in data &&
+      data.callInitiated === true) ||
+    (typeof value.status === 'string' && value.status.toLowerCase() === 'call_initiated')
+  );
+}
+
 /**
  * Builds tappable actions appropriate for the given kind.
  */
@@ -100,8 +115,10 @@ function buildActionsForKind(
   contactName?: string,
   phoneNumber?: string,
   messagePreview?: string,
+  lastCalledAt?: number,
 ): ToolDisplayAction[] {
   const actions: ToolDisplayAction[] = [];
+  if (!contactName && !phoneNumber) return actions;
 
   switch (kind) {
     case 'call':
@@ -110,6 +127,7 @@ function buildActionsForKind(
         label: contactName ? `Call ${contactName}` : 'Place call',
         phoneNumber,
         contactName,
+        lastCalledAt,
       });
       break;
 
@@ -119,6 +137,7 @@ function buildActionsForKind(
         label: contactName ? `SMS ${contactName}` : 'Send SMS',
         phoneNumber,
         contactName,
+        lastCalledAt,
         message: messagePreview,
       });
       break;
@@ -130,6 +149,7 @@ function buildActionsForKind(
         phoneNumber,
         contactName,
         message: messagePreview,
+        lastCalledAt,
       });
       break;
 

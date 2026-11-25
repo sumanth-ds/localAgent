@@ -26,6 +26,7 @@ export type ActionExecutionState =
 export interface ActionDetails {
   contact?: string;
   phone?: string;
+  lastCalledAt?: number;
   message?: string;
   query?: string;
   url?: string;

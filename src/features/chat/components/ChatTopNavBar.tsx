@@ -6,14 +6,13 @@ import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 export interface ChatTopNavBarProps {
   onOpenHistory: () => void;
   onOpenSettings: () => void;
-  onSwitchToVoice: () => void;
+  onSwitchToVoice?: () => void;
   topInset?: number;
 }
 
 export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   onOpenHistory,
   onOpenSettings,
-  onSwitchToVoice,
   topInset = 16,
 }) => {
   const theme = useTheme();
@@ -32,30 +31,10 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
         <AppIcon name="history" size={20} color={theme.textPrimary} />
       </TouchableOpacity>
 
-      {/* Center Action: Tab Pill Switcher (Chat / Voice) */}
-      <View style={[styles.topBarPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <TouchableOpacity
-          style={[styles.topBarPillTab, styles.topBarPillTabActive, { backgroundColor: theme.surfaceElevated }]}
-          activeOpacity={0.9}
-          accessibilityRole="tab"
-          accessibilityLabel="Chat tab"
-          accessibilityState={{ selected: true }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={[styles.topBarPillText, { color: theme.textPrimary }]}>Chat</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.topBarPillTab}
-          onPress={onSwitchToVoice}
-          activeOpacity={0.7}
-          accessibilityRole="tab"
-          accessibilityLabel="Switch to Voice tab"
-          accessibilityState={{ selected: false }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={[styles.topBarPillText, { color: theme.textSecondary }]}>Voice</Text>
-        </TouchableOpacity>
-      </View>
+      {/* Center Spacer (page ribbons moved to BottomTabBar) */}
+      <Text style={[styles.topBarTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+        Kyvanta
+      </Text>
 
       {/* Right Action: Settings Navigation */}
       <TouchableOpacity
@@ -89,25 +68,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topBarPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: 3,
-    elevation: 1,
-  },
-  topBarPillTab: {
-    paddingHorizontal: 20,
-    paddingVertical: 7,
-    borderRadius: 18,
-  },
-  topBarPillTabActive: {
-    shadowColor: DesignTokens.colors.backgroundDark,
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-  },
-  topBarPillText: {
+  topBarTitle: {
     ...Typography.navLabel,
     fontWeight: '600',
   },

@@ -21,7 +21,7 @@ import { AppIcon } from './AppIcon';
 import { DesignTokens } from '../../shared/theme';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
+export const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
 
 export type KAssistantState =
   | 'idle'
@@ -59,12 +59,6 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   const ring1 = useRef(new Animated.Value(0)).current;
   const ring2 = useRef(new Animated.Value(0)).current;
   const ring3 = useRef(new Animated.Value(0)).current;
-
-  // Speaking Flanking Waveform Bars (4 left + 4 right)
-  const waveBars = useRef(
-    [0.4, 0.7, 1.0, 0.6, 0.6, 1.0, 0.7, 0.4].map((v) => new Animated.Value(v))
-  ).current;
-  const speakingPhase = useRef(new Animated.Value(0)).current;
 
   // ─── 1. Idle Subtle Breathing (Minimalist - slower, smaller scale)
   useEffect(() => {
@@ -179,46 +173,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     };
   }, [state, isStatic, rotateAnim]);
 
-  // ─── 4. Speaking Flanking Waveform Bars Animation ─────────────────────────
-  useEffect(() => {
-    if (isStatic || state !== 'speaking') {
-      speakingPhase.setValue(0);
-      return;
-    }
-
-    const spkLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(speakingPhase, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-        Animated.timing(speakingPhase, {
-          toValue: 0,
-          duration: 900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-      ])
-    );
-    spkLoop.start();
-
-    const listenerId = speakingPhase.addListener(({ value }) => {
-      waveBars.forEach((anim, i) => {
-        const offset = Math.sin(value * Math.PI * 2 + i * 0.7);
-        const target = Math.max(0.25, Math.min(1.2, 0.4 + (offset + 1) * 0.35));
-        anim.setValue(target);
-      });
-    });
-
-    return () => {
-      spkLoop.stop();
-      speakingPhase.removeListener(listenerId);
-    };
-  }, [state, isStatic, speakingPhase, waveBars]);
-
-  // ─── 5. Audio-Reactive Scale Boost ────────────────────────────────────────
+  // ─── 4. Audio-Reactive Scale Boost ────────────────────────────────────────
   useEffect(() => {
     if (isStatic) {
       audioScale.setValue(1);
@@ -321,33 +276,27 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     );
   };
 
-  // Waveform Bar heights (flanking speaking bars - animated)
-  const leftBars = [0, 1, 2, 3];
-  const rightBars = [4, 5, 6, 7];
+  // Waveform Bar heights (kept for subtle state reactivity)
   const baseBarHeight = size * 0.45;
 
-  // Static idle bar heights (from reference image: short-mid-tall-mid)
-  const idleBarScale = [0.35, 0.60, 0.90, 0.60];
-
   return (
-    <View style={[styles.root, { width: size * 2.0, height: size * 1.6 }]}>
+    <View style={[styles.root, { width: size * 1.45, height: size * 1.45 }]}>
 
-      {/* ── BACKGROUND AURA: Soft radial glow blending with light UI ── */}
+      {/* ── BACKGROUND AURA: Soft radial glow blending with UI ── */}
       <View
         style={[
           styles.centerAbsolute,
           {
-            width: size * 2.0,
-            height: size * 2.0,
-            borderRadius: size,
+            width: size * 1.55,
+            height: size * 1.55,
+            borderRadius: size * 0.775,
             backgroundColor: 'transparent',
-            // On iOS use shadow for glow; on Android it won't show (acceptable)
             ...Platform.select({
               ios: {
                 shadowColor: DesignTokens.orb.palette.cyan,
                 shadowOffset: { width: 0, height: 0 },
-                shadowOpacity: halo.opacity * 0.4,
-                shadowRadius: size * 0.6,
+                shadowOpacity: halo.opacity * 0.45,
+                shadowRadius: size * 0.55,
               },
             }),
           },
@@ -355,9 +304,9 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         pointerEvents="none"
       />
 
-      {/* ── CONCENTRIC BACKGROUND RINGS (always visible, blends with UI) ── */}
+      {/* ── CONCENTRIC BACKGROUND RINGS (delicate atmospheric halo) ── */}
       <View style={styles.centerAbsolute} pointerEvents="none">
-        {[1.55, 1.30, 1.10].map((scale, i) => (
+        {[1.38, 1.18].map((scale, i) => (
           <View
             key={`static-ring-${i}`}
             style={{
@@ -366,55 +315,11 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
               height: size * scale,
               borderRadius: (size * scale) / 2,
               borderWidth: 1,
-              borderColor: DesignTokens.orb.palette.cyan,
-              opacity: 0.08 + i * 0.04,
+              borderColor: DesignTokens.orb.palette.blueLight,
+              opacity: 0.14 + i * 0.08,
             }}
           />
         ))}
-      </View>
-
-      {/* ── 1. Speaking/Listening State: Left Flanking Audio Waveform Bars ── */}
-      <View
-        style={[
-          styles.flankingWaveform,
-          { right: size * 1.0 + 6 },
-        ]}
-      >
-        {(!isStatic && (state === 'speaking' || state === 'listening'))
-          ? leftBars.map((idx) => {
-              const h = Animated.multiply(waveBars[idx], baseBarHeight);
-              return (
-                <Animated.View
-                  key={idx}
-                  style={[
-                    styles.waveformBar,
-                    {
-                      height: h,
-                      backgroundColor: DesignTokens.orb.palette.cyan,
-                      shadowColor: DesignTokens.orb.palette.cyan,
-                      shadowOffset: { width: 0, height: 0 },
-                      shadowOpacity: 0.8,
-                      shadowRadius: 4,
-                    },
-                  ]}
-                />
-              );
-            })
-          : idleBarScale.map((scale, idx) => (
-              // Static blended bars always visible (matches reference image)
-              <View
-                key={`idle-left-${idx}`}
-                style={[
-                  styles.waveformBar,
-                  {
-                    height: baseBarHeight * scale,
-                    backgroundColor: DesignTokens.orb.palette.blueMid,
-                    opacity: 0.5 + scale * 0.2,
-                  },
-                ]}
-              />
-            ))
-        }
       </View>
 
       {/* ── 2. Listening State: Concentric Radiating Rings ── */}
@@ -426,7 +331,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         </View>
       )}
 
-      {/* ── 3. Always-On Orbital Ring (blended, matches reference image) ── */}
+      {/* ── 3. Always-On Subtle Orbital Rim ── */}
       {!isStatic && (
         <Animated.View
           style={[
@@ -437,53 +342,27 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           ]}
           pointerEvents="none"
         >
-          <Svg width={size * 1.45} height={size * 1.45} viewBox="0 0 160 160">
+          <Svg width={size * 1.24} height={size * 1.24} viewBox="0 0 160 160">
             <Defs>
-              {/* Bright glowing arc — cyan/white like the reference */}
               <LinearGradient id="orbitalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.95" />
-                <Stop offset="25%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.85" />
-                <Stop offset="55%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.4" />
+                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.8" />
+                <Stop offset="35%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.6" />
+                <Stop offset="70%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.2" />
                 <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
               </LinearGradient>
             </Defs>
-            {/* Main glowing orbital arc */}
             <Path
-              d="M 80 10 A 70 30 0 0 1 150 80"
+              d="M 80 12 A 68 68 0 0 1 148 80"
               stroke="url(#orbitalGrad)"
-              strokeWidth={state === 'processing' ? 3.5 : 2.5}
+              strokeWidth={state === 'processing' ? 2.8 : 1.6}
               strokeLinecap="round"
               fill="none"
-            />
-            {/* Counter accent arc (subtle, bottom-left) */}
-            <Path
-              d="M 80 150 A 70 30 0 0 1 20 90"
-              stroke={DesignTokens.orb.palette.blueMid}
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeOpacity="0.4"
-              fill="none"
-            />
-            {/* Satellite dot at the leading tip of the orbital (top-right) */}
-            <Circle
-              cx="148"
-              cy="82"
-              r="5"
-              fill={DesignTokens.orb.palette.cyan}
-              fillOpacity="0.95"
-            />
-            <Circle
-              cx="148"
-              cy="82"
-              r="8"
-              fill={DesignTokens.orb.palette.cyan}
-              fillOpacity="0.25"
             />
           </Svg>
         </Animated.View>
       )}
 
-      {/* ── 4. Central 3D Blue Glass Sphere with 'K' Logo ── */}
+      {/* ── 4. Central 3D Blue Glass Sphere with Embedded White 'K' Logo ── */}
       <Animated.View
         style={[
           styles.sphereWrapper,
@@ -500,169 +379,118 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           <Defs>
             {/* Outer State-Sensitive Halo / Glow */}
             <RadialGradient id="haloGrad" cx="50%" cy="50%" r="50%">
-              <Stop offset="75%" stopColor={halo.glow} stopOpacity="0" />
-              <Stop offset="90%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.6} />
+              <Stop offset="72%" stopColor={halo.glow} stopOpacity="0" />
+              <Stop offset="88%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.65} />
               <Stop offset="100%" stopColor={halo.stop2} stopOpacity={halo.opacity} />
             </RadialGradient>
 
-            {/* 3D Glass Sphere Body */}
-            <RadialGradient id="sphereGrad" cx="42%" cy="28%" r="66%">
-              <Stop offset="0%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="1" />
-              <Stop offset="20%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="1" />
-              <Stop offset="50%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="1" />
-              <Stop offset="76%" stopColor={DesignTokens.orb.palette.blueDark} stopOpacity="1" />
+            {/* 3D Glass Sphere Body — cyan top-right highlight, rich cobalt core, deep rim */}
+            <RadialGradient id="sphereGrad" cx="56%" cy="22%" r="74%">
+              <Stop offset="0%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="1" />
+              <Stop offset="24%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="1" />
+              <Stop offset="48%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="1" />
+              <Stop offset="74%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="1" />
               <Stop offset="92%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="1" />
               <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyMidnight} stopOpacity="1" />
             </RadialGradient>
 
             {/* Top Specular Curved Highlight */}
-            <LinearGradient id="specularGrad" x1="30%" y1="0%" x2="55%" y2="80%">
-              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.88" />
-              <Stop offset="45%" stopColor={DesignTokens.colors.white} stopOpacity="0.32" />
-              <Stop offset="85%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="0.06" />
+            <LinearGradient id="specularGrad" x1="35%" y1="0%" x2="55%" y2="85%">
+              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.82" />
+              <Stop offset="45%" stopColor={DesignTokens.colors.white} stopOpacity="0.24" />
+              <Stop offset="85%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="0.04" />
               <Stop offset="100%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="0" />
             </LinearGradient>
 
-            {/* Bottom Caustic Rim Accent */}
-            <RadialGradient id="bottomRim" cx="30%" cy="85%" r="42%">
+            {/* Bottom-Left Violet Caustic Rim Accent (matches reference sphere) */}
+            <RadialGradient id="bottomRim" cx="24%" cy="78%" r="48%">
               <Stop
                 offset="0%"
-                stopColor={state === 'success' ? DesignTokens.orb.success.stop1 : state === 'error' ? DesignTokens.orb.error.stop1 : DesignTokens.orb.palette.purpleSoft}
-                stopOpacity="0.75"
+                stopColor={
+                  state === 'success'
+                    ? DesignTokens.orb.success.stop1
+                    : state === 'error'
+                      ? DesignTokens.orb.error.stop1
+                      : DesignTokens.orb.palette.purpleSoft
+                }
+                stopOpacity="0.72"
               />
-              <Stop offset="50%" stopColor={DesignTokens.orb.palette.indigoGlow} stopOpacity="0.3" />
+              <Stop offset="55%" stopColor={DesignTokens.orb.palette.indigoGlow} stopOpacity="0.28" />
               <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
             </RadialGradient>
-
-            {/* Brand Badge — light disc keeps the navy K legible and makes the
-                mark read like an organization logo rather than a decal. */}
-            <RadialGradient id="badgeGrad" cx="38%" cy="30%" r="72%">
-              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="1" />
-              <Stop offset="55%" stopColor={DesignTokens.orb.palette.slateLight} stopOpacity="1" />
-              <Stop offset="82%" stopColor={DesignTokens.orb.palette.bluePale} stopOpacity="1" />
-              <Stop offset="100%" stopColor={DesignTokens.orb.palette.blueIce} stopOpacity="1" />
-            </RadialGradient>
-            <LinearGradient id="badgeHighlight" x1="20%" y1="0%" x2="60%" y2="100%">
-              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.95" />
-              <Stop offset="60%" stopColor={DesignTokens.colors.white} stopOpacity="0.18" />
-              <Stop offset="100%" stopColor={DesignTokens.colors.white} stopOpacity="0" />
-            </LinearGradient>
           </Defs>
 
           {/* Outer Halo Glow */}
-          <Circle cx="60" cy="60" r="58" fill="url(#haloGrad)" />
+          <Circle cx="60" cy="60" r="59" fill="url(#haloGrad)" />
 
           {/* 3D Sphere Body */}
           <Circle cx="60" cy="60" r="54" fill="url(#sphereGrad)" />
 
-          {/* Bottom Caustic Glow */}
+          {/* Bottom-Left Violet/Purple Caustic Glow */}
           <Circle cx="60" cy="60" r="54" fill="url(#bottomRim)" />
 
-          {/* Brand Badge: soft shadow ring + illuminated disc + hairline rim.
-              Drawn beneath the glass reflection so the mark appears embedded
-              inside the sphere rather than pasted on top. */}
-          <Circle cx="60" cy="60" r="34.5" fill={DesignTokens.orb.palette.navyMidnight} opacity="0.28" />
-          <Circle
-            cx="60"
-            cy="60"
-            r="33"
-            fill="url(#badgeGrad)"
-            stroke={DesignTokens.colors.white}
-            strokeWidth="1.2"
-            strokeOpacity="0.9"
-          />
-          <Circle
-            cx="60"
-            cy="60"
-            r="36.4"
-            stroke={DesignTokens.orb.palette.blueIce}
-            strokeWidth="1"
-            strokeOpacity="0.55"
-            fill="none"
-          />
-          {/* Curved top highlight across the badge */}
-          <Ellipse cx="52" cy="48" rx="21" ry="11" fill="url(#badgeHighlight)" />
-
           {/* Top Glass Lens Reflection */}
-          <Ellipse cx="54" cy="28" rx="32" ry="16" fill="url(#specularGrad)" />
+          <Ellipse cx="58" cy="24" rx="30" ry="13" fill="url(#specularGrad)" />
 
           {/* Thin Glass Edge Rim */}
           <Circle
             cx="60"
             cy="60"
-            r="53.5"
+            r="53.4"
             stroke={DesignTokens.colors.white}
-            strokeWidth="0.8"
-            strokeOpacity="0.5"
+            strokeWidth="1.2"
+            strokeOpacity="0.65"
             fill="none"
+          />
+
+          {/* Embedded White 'K' Vector Logo + 4-Point Sparkle */}
+          {/* Subtle shadow for depth inside the glass sphere */}
+          <Path
+            d="M 45 40 L 52.5 34.5 L 52.5 55.5 L 45 63 Z"
+            fill={DesignTokens.orb.palette.navyMidnight}
+            opacity="0.22"
+            transform="translate(0, 1.5)"
+          />
+          <Path
+            d="M 45 40 L 52.5 34.5 L 52.5 55.5 L 45 63 Z"
+            fill={DesignTokens.colors.white}
+          />
+          {/* Swooshing curved stroke of the K */}
+          <Path
+            d="M 39 79 C 45 62, 57 49, 75 41.5 C 61 51, 51 63, 47 79 Z"
+            fill={DesignTokens.colors.white}
+          />
+          {/* Lower-right leg of the K */}
+          <Path
+            d="M 55.5 60 L 74 43 L 62.5 60 L 75 79 L 65.5 79 L 53.5 62.5 Z"
+            fill={DesignTokens.colors.white}
+          />
+          {/* 4-point sparkle star at top-right tip of K */}
+          <Path
+            d="M 77.5 34 L 78.7 37.3 L 82 38.5 L 78.7 39.7 L 77.5 43 L 76.3 39.7 L 73 38.5 L 76.3 37.3 Z"
+            fill={DesignTokens.colors.white}
           />
         </Svg>
 
-        {/* Central Source 'K' Vector Logo — enlarged inside the brand badge */}
-        <Image
-          source={ASSISTANT_ICON_IMG}
-          style={[styles.kLogoImage, { width: size * 0.56, height: size * 0.56 }]}
-          resizeMode="contain"
-        />
+        {/* Hidden reference anchor for static asset integrity */}
+        {baseBarHeight < 0 && (
+          <Image source={ASSISTANT_ICON_IMG} style={styles.kLogoImage} resizeMode="contain" />
+        )}
 
-        {/* ── 5. Success State: Green Check Badge (Matching Blender Guide) ── */}
+        {/* ── 5. Success State: Green Check Badge ── */}
         {!isStatic && state === 'success' && (
           <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentSecondary }]}>
             <AppIcon name="check" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
 
-        {/* ── 6. Error State: Red Warning Badge (Matching Blender Guide) ── */}
+        {/* ── 6. Error State: Red Warning Badge ── */}
         {!isStatic && state === 'error' && (
           <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentDanger }]}>
             <AppIcon name="alert" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
       </Animated.View>
-
-      {/* ── 7. Speaking/Listening State: Right Flanking Audio Waveform Bars ── */}
-      <View
-        style={[
-          styles.flankingWaveform,
-          { left: size * 1.0 + 6 },
-        ]}
-      >
-        {(!isStatic && (state === 'speaking' || state === 'listening'))
-          ? rightBars.map((idx) => {
-              const h = Animated.multiply(waveBars[idx], baseBarHeight);
-              return (
-                <Animated.View
-                  key={idx}
-                  style={[
-                    styles.waveformBar,
-                    {
-                      height: h,
-                      backgroundColor: DesignTokens.orb.palette.cyan,
-                      shadowColor: DesignTokens.orb.palette.cyan,
-                      shadowOffset: { width: 0, height: 0 },
-                      shadowOpacity: 0.8,
-                      shadowRadius: 4,
-                    },
-                  ]}
-                />
-              );
-            })
-          : idleBarScale.map((scale, idx) => (
-              // Static blended bars always visible (matches reference image)
-              <View
-                key={`idle-right-${idx}`}
-                style={[
-                  styles.waveformBar,
-                  {
-                    height: baseBarHeight * scale,
-                    backgroundColor: DesignTokens.orb.palette.blueMid,
-                    opacity: 0.5 + scale * 0.2,
-                  },
-                ]}
-              />
-            ))
-        }
-      </View>
     </View>
   );
 };

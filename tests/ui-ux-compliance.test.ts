@@ -4,8 +4,86 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DarkTheme, LightTheme, brandColors } from '../src/shared/theme/colors';
 import { DesignTokens } from '../src/shared/theme/tokens';
+import { isHistoryDrawerOpenSwipe } from '../src/presentation/navigation/swipeMath';
+import { buildToolDisplayMetadata } from '../src/engine/tools/ToolDisplayMetadata';
 
 describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', () => {
+  describe('Chat history drawer and sensitive tool details', () => {
+    it('opens history only for a rightward horizontal swipe starting at the left edge', () => {
+      assert.equal(isHistoryDrawerOpenSwipe(64, 2, 12), true);
+      assert.equal(isHistoryDrawerOpenSwipe(64, 2, 40), false);
+      assert.equal(isHistoryDrawerOpenSwipe(-64, 2, 12), false);
+      assert.equal(isHistoryDrawerOpenSwipe(64, 50, 12), false);
+    });
+
+    it('keeps prompt suggestion chips out of the empty chat state', () => {
+      const emptyState = fs.readFileSync(
+        'src/features/chat/components/PromptSuggestions.tsx',
+        'utf8'
+      );
+      assert.equal(emptyState.includes('suggestions='), false);
+    });
+
+    it('keeps microphone toggle feedback silent', () => {
+      const hook = fs.readFileSync('src/features/voice/hooks/useVoiceAssistant.ts', 'utf8');
+      const orb = fs.readFileSync('src/features/voice/components/InteractiveVoiceOrb.tsx', 'utf8');
+      const controller = fs.readFileSync('src/engine/voice/VoiceSessionController.ts', 'utf8');
+      const screen = fs.readFileSync('src/features/voice/screens/HomeScreen.tsx', 'utf8');
+      const chatConversation = fs.readFileSync(
+        'src/features/chat/hooks/useChatConversation.ts',
+        'utf8'
+      );
+      const deviceToggle = fs.readFileSync(
+        'src/presentation/components/DeviceToggleCard.tsx',
+        'utf8'
+      );
+
+      assert.equal(hook.includes('expo-haptics'), false);
+      assert.equal(orb.includes('expo-haptics'), false);
+      assert.equal(screen.includes('expo-haptics'), false);
+      assert.equal(controller.includes('playAttentionEarcon'), false);
+      assert.equal(chatConversation.includes('expo-haptics'), false);
+      assert.equal(chatConversation.includes('Vibration.vibrate'), false);
+      assert.equal(deviceToggle.includes('expo-haptics'), false);
+    });
+
+    it('uses an orb-focused voice stage while preserving the spoken-word highlight', () => {
+      const screen = fs.readFileSync('src/features/voice/screens/HomeScreen.tsx', 'utf8');
+      const orb = fs.readFileSync('src/features/voice/components/InteractiveVoiceOrb.tsx', 'utf8');
+
+      assert.ok(screen.includes('Voice Assistant'));
+      assert.ok(screen.includes("Say 'Hey Agent' or tap the orb to talk."));
+      assert.ok(screen.includes('DesignTokens.orb.palette'));
+      assert.equal(screen.includes('quickChip'), false);
+      assert.ok(screen.includes('<HighlightedTTSCard'));
+      assert.equal(screen.includes('<SiriAudioWaveRibbon'), false);
+      assert.ok(orb.includes('accessibilityHint'));
+      assert.equal(orb.includes('outerAura'), false);
+      assert.equal(orb.includes('statusRow'), false);
+    });
+
+    it('includes private contact, phone, and last-call details in interactive call metadata', () => {
+      const metadata = buildToolDisplayMetadata(
+        {
+          id: 'tool-call-test',
+          toolName: 'phone_call',
+          parameters: {},
+          status: 'success',
+          securityTier: 3,
+          executedAt: 1_700_000_000_000,
+        },
+        { contact: 'Avery', phoneNumber: '+15551234567' },
+        { data: { callInitiated: true } }
+      );
+
+      assert.equal(metadata.contactName, 'Avery');
+      assert.equal(metadata.phoneNumber, '+15551234567');
+      assert.equal(metadata.lastCalledAt, 1_700_000_000_000);
+      assert.equal(metadata.actions[0]?.type, 'call');
+      assert.equal(metadata.actions[0]?.lastCalledAt, metadata.lastCalledAt);
+    });
+  });
+
   describe('AUDIT-UI-001: Strict Design System & Centralized Brand Tokens', () => {
     it('brandColors defines all 8 core application brand tokens', () => {
       const requiredBrands = [
@@ -21,7 +99,11 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
 
       for (const brand of requiredBrands) {
         assert.ok(brandColors[brand], `brandColors must define token for ${brand}`);
-        assert.match(brandColors[brand], /^#[0-9A-Fa-f]{6}$/, `${brand} must be a valid 6-digit hex color`);
+        assert.match(
+          brandColors[brand],
+          /^#[0-9A-Fa-f]{6}$/,
+          `${brand} must be a valid 6-digit hex color`
+        );
       }
     });
 
@@ -43,15 +125,30 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
         false,
         'AgentActionCard must not contain raw #25D366'
       );
-      assert.ok(content.includes('brandColors.youtube'), 'AgentActionCard must use brandColors.youtube');
-      assert.ok(content.includes('brandColors.whatsapp'), 'AgentActionCard must use brandColors.whatsapp');
-      assert.ok(content.includes('brandColors.telegram'), 'AgentActionCard must use brandColors.telegram');
-      assert.ok(content.includes('brandColors.phone'), 'AgentActionCard must use brandColors.phone');
+      assert.ok(
+        content.includes('brandColors.youtube'),
+        'AgentActionCard must use brandColors.youtube'
+      );
+      assert.ok(
+        content.includes('brandColors.whatsapp'),
+        'AgentActionCard must use brandColors.whatsapp'
+      );
+      assert.ok(
+        content.includes('brandColors.telegram'),
+        'AgentActionCard must use brandColors.telegram'
+      );
+      assert.ok(
+        content.includes('brandColors.phone'),
+        'AgentActionCard must use brandColors.phone'
+      );
       assert.ok(content.includes('brandColors.sms'), 'AgentActionCard must use brandColors.sms');
     });
 
     it('VoiceActivationButton uses dynamic theme colors instead of static STATUS_COLORS hex map', () => {
-      const content = fs.readFileSync('src/features/voice/components/VoiceActivationButton.tsx', 'utf8');
+      const content = fs.readFileSync(
+        'src/features/voice/components/VoiceActivationButton.tsx',
+        'utf8'
+      );
       assert.equal(
         content.includes("LISTENING: '#22c55e'"),
         false,
@@ -137,18 +234,27 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
 
   describe('AUDIT-UI-002 & AUDIT-UI-003: Icons, Voice Orbs & State Feedback', () => {
     it('VoiceActivationButton uses vector icons (Mic, Hourglass, Volume2, AlertCircle) without emojis', () => {
-      const content = fs.readFileSync('src/features/voice/components/VoiceActivationButton.tsx', 'utf8');
+      const content = fs.readFileSync(
+        'src/features/voice/components/VoiceActivationButton.tsx',
+        'utf8'
+      );
       assert.ok(content.includes('<Mic'), 'VoiceActivationButton must render <Mic />');
       assert.ok(content.includes('<Hourglass'), 'VoiceActivationButton must render <Hourglass />');
       assert.ok(content.includes('<Volume2'), 'VoiceActivationButton must render <Volume2 />');
-      assert.ok(content.includes('<AlertCircle'), 'VoiceActivationButton must render <AlertCircle />');
+      assert.ok(
+        content.includes('<AlertCircle'),
+        'VoiceActivationButton must render <AlertCircle />'
+      );
       assert.equal(content.includes("'🎤'"), false, 'Must not use mic emoji');
       assert.equal(content.includes("'⏳'"), false, 'Must not use hourglass emoji');
     });
 
     it('VoiceStatusBanner supports all conversational statuses with semantic tokens and alert live region', () => {
       const content = fs.readFileSync('src/presentation/components/VoiceStatusBanner.tsx', 'utf8');
-      assert.ok(content.includes('accessibilityRole="alert"'), 'VoiceStatusBanner must declare alert role');
+      assert.ok(
+        content.includes('accessibilityRole="alert"'),
+        'VoiceStatusBanner must declare alert role'
+      );
       assert.ok(
         content.includes('accessibilityLiveRegion="polite"'),
         'VoiceStatusBanner must declare polite live region'
@@ -208,7 +314,10 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
     });
 
     it('VoiceActivationButton wrapper is accessible={false} while TouchableOpacity owns button role', () => {
-      const content = fs.readFileSync('src/features/voice/components/VoiceActivationButton.tsx', 'utf8');
+      const content = fs.readFileSync(
+        'src/features/voice/components/VoiceActivationButton.tsx',
+        'utf8'
+      );
       assert.ok(
         content.includes('accessible={false}'),
         'Outer wrapper must not duplicate button accessibility role'
@@ -235,22 +344,32 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       );
     });
 
-    it('ChatTopNavBar pill switcher tabs have accessibilityRole="tab" and labels', () => {
-      const content = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
+    it('BottomTabBar pill switcher tabs and ChatTopNavBar actions have accessibilityRole and labels', () => {
+      const bottomBar = fs.readFileSync('src/presentation/navigation/BottomTabBar.tsx', 'utf8');
       assert.ok(
-        content.includes('accessibilityLabel="Chat tab"'),
+        bottomBar.includes('accessibilityRole="tab"'),
+        'BottomTabBar tabs must declare accessibilityRole="tab"'
+      );
+      assert.ok(
+        bottomBar.includes('accessibilityLabel: \'Chat tab\''),
         'Chat tab must have accessibility label'
       );
       assert.ok(
-        content.includes('accessibilityLabel="Switch to Voice tab"'),
+        bottomBar.includes('accessibilityLabel: \'Voice tab\''),
         'Voice tab must have accessibility label'
       );
       assert.ok(
-        content.includes('accessibilityLabel="Open settings"'),
+        bottomBar.includes('accessibilityLabel: \'Settings tab\''),
+        'Settings tab must have accessibility label'
+      );
+
+      const topBar = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
+      assert.ok(
+        topBar.includes('accessibilityLabel="Open settings"'),
         'Settings icon button must have accessibility label'
       );
       assert.ok(
-        content.includes('accessibilityLabel="Open chat history drawer"'),
+        topBar.includes('accessibilityLabel="Open chat history drawer"'),
         'History icon button must have accessibility label'
       );
     });
@@ -345,7 +464,10 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       }
 
       checkDir('src');
-      assert.ok(totalInspected >= 120, `Must inspect all repository touchables (found ${totalInspected})`);
+      assert.ok(
+        totalInspected >= 120,
+        `Must inspect all repository touchables (found ${totalInspected})`
+      );
       assert.deepEqual(
         missingRole,
         [],
@@ -415,7 +537,10 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       const violations: Array<{ file: string; line: number; text: string }> = [];
 
       for (const f of files) {
-        if (f.includes('theme' + path.sep + 'colors.ts') || f.includes('theme' + path.sep + 'tokens.ts')) {
+        if (
+          f.includes('theme' + path.sep + 'colors.ts') ||
+          f.includes('theme' + path.sep + 'tokens.ts')
+        ) {
           continue;
         }
         const content = fs.readFileSync(f, 'utf8');
@@ -438,26 +563,59 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
 
     it('KVoiceOrb and SiriAudioWaveRibbon use DesignTokens.orb and DesignTokens.waveform', () => {
       const orbContent = fs.readFileSync('src/presentation/components/KVoiceOrb.tsx', 'utf8');
-      assert.ok(orbContent.includes('DesignTokens.orb.palette.cyan'), 'KVoiceOrb must reference DesignTokens.orb.palette.cyan');
-      assert.ok(orbContent.includes('DesignTokens.orb.palette.blueLight'), 'KVoiceOrb must reference DesignTokens.orb.palette.blueLight');
+      assert.ok(
+        orbContent.includes('DesignTokens.orb.palette.cyan'),
+        'KVoiceOrb must reference DesignTokens.orb.palette.cyan'
+      );
+      assert.ok(
+        orbContent.includes('DesignTokens.orb.palette.blueLight'),
+        'KVoiceOrb must reference DesignTokens.orb.palette.blueLight'
+      );
 
-      const waveContent = fs.readFileSync('src/presentation/components/SiriAudioWaveRibbon.tsx', 'utf8');
-      assert.ok(waveContent.includes('DesignTokens.waveform.cyan'), 'SiriAudioWaveRibbon must reference DesignTokens.waveform.cyan');
-      assert.ok(waveContent.includes('DesignTokens.waveform.pink'), 'SiriAudioWaveRibbon must reference DesignTokens.waveform.pink');
+      const waveContent = fs.readFileSync(
+        'src/presentation/components/SiriAudioWaveRibbon.tsx',
+        'utf8'
+      );
+      assert.ok(
+        waveContent.includes('DesignTokens.waveform.cyan'),
+        'SiriAudioWaveRibbon must reference DesignTokens.waveform.cyan'
+      );
+      assert.ok(
+        waveContent.includes('DesignTokens.waveform.pink'),
+        'SiriAudioWaveRibbon must reference DesignTokens.waveform.pink'
+      );
     });
 
     it('ChatHistoryDrawer and CustomOptionSelectModal enforce WCAG touch target and tokens', () => {
-      const drawerContent = fs.readFileSync('src/presentation/components/ChatHistoryDrawer.tsx', 'utf8');
-      assert.ok(drawerContent.includes('minHeight: 48'), 'ChatHistoryDrawer buttons must enforce minHeight: 48');
-      assert.ok(drawerContent.includes('DesignTokens.colors.white'), 'ChatHistoryDrawer must use DesignTokens.colors.white');
+      const drawerContent = fs.readFileSync(
+        'src/presentation/components/ChatHistoryDrawer.tsx',
+        'utf8'
+      );
+      assert.ok(
+        drawerContent.includes('minHeight: 48'),
+        'ChatHistoryDrawer buttons must enforce minHeight: 48'
+      );
+      assert.ok(
+        drawerContent.includes('DesignTokens.colors.white'),
+        'ChatHistoryDrawer must use DesignTokens.colors.white'
+      );
 
-      const modalContent = fs.readFileSync('src/presentation/components/CustomOptionSelectModal.tsx', 'utf8');
-      assert.ok(modalContent.includes('DesignTokens.colors.white'), 'CustomOptionSelectModal radioInner must use DesignTokens.colors.white');
+      const modalContent = fs.readFileSync(
+        'src/presentation/components/CustomOptionSelectModal.tsx',
+        'utf8'
+      );
+      assert.ok(
+        modalContent.includes('DesignTokens.colors.white'),
+        'CustomOptionSelectModal radioInner must use DesignTokens.colors.white'
+      );
     });
 
     it('MemoryScreen switch uses theme tokens instead of raw #666 / #333', () => {
       const content = fs.readFileSync('src/presentation/screens/MemoryScreen.tsx', 'utf8');
-      assert.equal(content.includes("thumbColor={memoryEnabled ? theme.accentPrimary : '#666'}"), false);
+      assert.equal(
+        content.includes("thumbColor={memoryEnabled ? theme.accentPrimary : '#666'}"),
+        false
+      );
       assert.equal(content.includes("trackColor={{ false: '#333'"), false);
       assert.ok(
         content.includes('thumbColor={memoryEnabled ? theme.accentPrimary : theme.cardBorder}'),
@@ -468,8 +626,13 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
     it('Theme color palettes maintain WCAG 2.1 AA contrast compliance', () => {
       // Helper to compute luminance
       function getLuminance(hex: string): number {
-        const rgb = hex.replace('#', '').match(/.{2}/g)?.map((c) => parseInt(c, 16) / 255) || [0, 0, 0];
-        const [r, g, b] = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+        const rgb = hex
+          .replace('#', '')
+          .match(/.{2}/g)
+          ?.map((c) => parseInt(c, 16) / 255) || [0, 0, 0];
+        const [r, g, b] = rgb.map((c) =>
+          c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+        );
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       }
 
@@ -483,11 +646,17 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
 
       // Check textPrimary on background for DarkTheme
       const darkContrast = getContrastRatio(DarkTheme.textPrimary, DarkTheme.background);
-      assert.ok(darkContrast >= 4.5, `Dark theme contrast must be >= 4.5:1 (got ${darkContrast.toFixed(2)})`);
+      assert.ok(
+        darkContrast >= 4.5,
+        `Dark theme contrast must be >= 4.5:1 (got ${darkContrast.toFixed(2)})`
+      );
 
       // Check textPrimary on background for LightTheme
       const lightContrast = getContrastRatio(LightTheme.textPrimary, LightTheme.background);
-      assert.ok(lightContrast >= 4.5, `Light theme contrast must be >= 4.5:1 (got ${lightContrast.toFixed(2)})`);
+      assert.ok(
+        lightContrast >= 4.5,
+        `Light theme contrast must be >= 4.5:1 (got ${lightContrast.toFixed(2)})`
+      );
     });
   });
 });

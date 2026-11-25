@@ -14,7 +14,6 @@ export interface ChatMessageListProps {
   onRetry: (prompt: string) => void;
   onConfirmAction: (messageId: string, action: AgentActionPayload) => Promise<void> | void;
   onCancelAction: (messageId: string, action: AgentActionPayload) => void;
-  onSelectSuggestion: (text: string) => void;
   onToolAction?: (action: ToolDisplayAction) => void;
   headerPaddingTop: number;
 }
@@ -28,7 +27,6 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
       onRetry,
       onConfirmAction,
       onCancelAction,
-      onSelectSuggestion,
       onToolAction,
       headerPaddingTop,
     },
@@ -39,7 +37,8 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
         const resolvedAction = item.actionPayload
           ? activeAction?.id === item.actionPayload.id
             ? activeAction
-            : actionHistory.find((action) => action.id === item.actionPayload?.id) || item.actionPayload
+            : actionHistory.find((action) => action.id === item.actionPayload?.id) ||
+              item.actionPayload
           : undefined;
 
         const message =
@@ -68,16 +67,13 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
       return (
         <ScrollView
           style={styles.list}
-          contentContainerStyle={[
-            styles.emptyScrollContent,
-            { paddingTop: headerPaddingTop },
-          ]}
+          contentContainerStyle={[styles.emptyScrollContent, { paddingTop: headerPaddingTop }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <PromptSuggestions onSelectSuggestion={onSelectSuggestion} />
+          <PromptSuggestions />
         </ScrollView>
       );
     }
@@ -89,10 +85,7 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         style={styles.list}
-        contentContainerStyle={[
-          styles.contentContainer,
-          { paddingTop: headerPaddingTop },
-        ]}
+        contentContainerStyle={[styles.contentContainer, { paddingTop: headerPaddingTop }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         maintainVisibleContentPosition={{

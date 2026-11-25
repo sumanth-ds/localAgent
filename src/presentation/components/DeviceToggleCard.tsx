@@ -9,12 +9,10 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 import { useDeviceToggleStore, type DeviceToggle } from '../../state/useDeviceToggleStore';
 import { DeviceToggleService } from '../../features/voice/services/DeviceToggleService';
-import { Logger } from '../../engine/diagnostics/Logger';
 
 export interface DeviceToggleCardProps {
   toggle?: DeviceToggle | null;
@@ -72,14 +70,6 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   if (!activeToggle) return null;
 
   const handleToggle = async (newValue: boolean) => {
-    try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch (e) {
-      Logger.debug('DeviceToggleCard', 'Haptics toggle impact failed', {
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-
     setIsBusy(true);
     // Optimistic store update
     updateToggleState(newValue);
@@ -96,13 +86,6 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   };
 
   const handleClose = () => {
-    try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) {
-      Logger.debug('DeviceToggleCard', 'Haptics close impact failed', {
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
     if (onDismiss) {
       onDismiss();
     } else {
@@ -134,8 +117,8 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
             backgroundColor: isEnabled
               ? 'rgba(245, 158, 11, 0.18)'
               : theme.isDark
-              ? 'rgba(255, 255, 255, 0.08)'
-              : 'rgba(0, 0, 0, 0.05)',
+                ? 'rgba(255, 255, 255, 0.08)'
+                : 'rgba(0, 0, 0, 0.05)',
             borderColor: isEnabled ? activeColor : theme.border,
           },
         ]}
@@ -178,7 +161,13 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
           <Switch
             value={isEnabled}
             onValueChange={handleToggle}
-            thumbColor={Platform.OS === 'android' ? (isEnabled ? theme.accentPrimary : theme.cardBorder) : undefined}
+            thumbColor={
+              Platform.OS === 'android'
+                ? isEnabled
+                  ? theme.accentPrimary
+                  : theme.cardBorder
+                : undefined
+            }
             trackColor={{
               false: theme.border,
               true: theme.accentPrimary,
@@ -188,7 +177,10 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
 
         <TouchableOpacity
           onPress={handleClose}
-          style={[styles.closeButton, { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' }]}
+          style={[
+            styles.closeButton,
+            { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' },
+          ]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityRole="button"
           accessibilityLabel="Dismiss device toggle"

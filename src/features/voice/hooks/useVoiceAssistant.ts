@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useCallback } from 'react';
 import { AppState } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { VoiceSessionController } from '../../../engine/voice/VoiceSessionController';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 import { useConversationStore } from '../../../state/useConversationStore';
@@ -33,7 +32,9 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   const voiceState = useVoiceSessionStore((s) => s.voiceState);
   const status = useVoiceSessionStore((s) => s.status);
   const streamingResponse = useVoiceSessionStore((s) => (active ? s.streamingResponse : ''));
-  const currentSpokenSentence = useVoiceSessionStore((s) => (active ? s.currentSpokenSentence : ''));
+  const currentSpokenSentence = useVoiceSessionStore((s) =>
+    active ? s.currentSpokenSentence : ''
+  );
   const error = useVoiceSessionStore((s) => s.error);
   const preferences = useSpeechPreferencesStore((s) => s.preferences);
 
@@ -44,11 +45,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   // orchestrator only produces text so the two never fight over session state.
   useEffect(() => {
     controller.setUtteranceProcessor(
-      async (
-        userUtterance: string,
-        signal: AbortSignal,
-        onSentence: (chunk: string) => void
-      ) => {
+      async (userUtterance: string, signal: AbortSignal, onSentence: (chunk: string) => void) => {
         // Barge-in / session teardown aborts this turn. Stop the LLM request and
         // any streaming audio the orchestrator may have started.
         const handleAbort = () => {
@@ -62,11 +59,13 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
         signal.addEventListener('abort', handleAbort, { once: true });
 
         try {
-          usePrivacyAuditStore.getState().logEvent(
-            'VOICE_SESSION',
-            `User speech transcribed locally: "${userUtterance}"`,
-            'Local Speech-to-Text'
-          );
+          usePrivacyAuditStore
+            .getState()
+            .logEvent(
+              'VOICE_SESSION',
+              `User speech transcribed locally: "${userUtterance}"`,
+              'Local Speech-to-Text'
+            );
           useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
 
           const convId = useConversationStore.getState().activeConversationId || 'conv_default';
@@ -246,14 +245,6 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   ]);
 
   const toggleMic = useCallback(async () => {
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) {
-      Logger.debug('useVoiceAssistant', 'Haptics light impact failed', {
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-
     switch (voiceState.status) {
       case 'listening':
       case 'attention':

@@ -32,8 +32,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const messageColor = message.isError
     ? theme.accentDanger
     : isUser
-    ? (theme.isDark ? theme.textPrimary : theme.textPrimary)
-    : theme.textPrimary;
+      ? (theme.isDark ? theme.textPrimary : theme.textPrimary)
+      : theme.textPrimary;
   const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
   const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
 
@@ -124,23 +124,23 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 styles.bubble,
                 isUser
                   ? [
-                      styles.userBubble,
-                      {
-                        backgroundColor: theme.isDark ? theme.surfaceElevated : theme.activeTabBg,
-                        borderColor: theme.isDark ? theme.cardBorder : theme.border,
-                      },
-                    ]
+                    styles.userBubble,
+                    {
+                      backgroundColor: theme.isDark ? theme.surfaceElevated : theme.activeTabBg,
+                      borderColor: theme.isDark ? theme.cardBorder : theme.border,
+                    },
+                  ]
                   : [
-                      styles.assistantBubble,
-                      {
-                        backgroundColor: message.isError
-                          ? (theme.isDark ? 'rgba(239,68,68,0.10)' : 'rgba(239,68,68,0.06)')
-                          : theme.surface,
-                        borderColor: message.isError
-                          ? theme.accentDanger
-                          : theme.cardBorder,
-                      },
-                    ],
+                    styles.assistantBubble,
+                    {
+                      backgroundColor: message.isError
+                        ? (theme.isDark ? 'rgba(239,68,68,0.10)' : 'rgba(239,68,68,0.06)')
+                        : theme.surface,
+                      borderColor: message.isError
+                        ? theme.accentDanger
+                        : theme.cardBorder,
+                    },
+                  ],
               ]}
             >
               {isUser ? (

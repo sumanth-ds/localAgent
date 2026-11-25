@@ -148,9 +148,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   const drawerPanResponderRef = useRef<ReturnType<typeof PanResponder.create> | null>(null);
   if (!drawerPanResponderRef.current) {
     drawerPanResponderRef.current = PanResponder.create({
-      onStartShouldSetPanResponder: () => visibleRef.current && !editingConvRef.current,
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, gesture) => {
-        if (editingConvRef.current) return false;
+        if (!visibleRef.current || editingConvRef.current) return false;
         // Require clear horizontal intent before stealing the gesture
         return Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5;
       },
