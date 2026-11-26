@@ -3,16 +3,11 @@ package expo.modules.agenttools.executor
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import expo.modules.agenttools.accessibility.FastUIMatcher
-import expo.modules.agenttools.accessibility.UIActionExecutor
-import expo.modules.agenttools.accessibility.UIHierarchyInspector
-import expo.modules.agenttools.accessibility.UIVisionFallback
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
 import expo.modules.agenttools.appresolver.AppResolver
 import expo.modules.agenttools.privilege.PrivilegeGuard
 import expo.modules.agenttools.automation.AutomationSessionCoordinator
-import expo.modules.agenttools.automation.WindowReadinessCondition
 import expo.modules.agenttools.policy.ActionPolicyEngine
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,7 +37,7 @@ object AndroidActionExecutor {
             resultJson.put("message", policyEvaluation.reason)
             return resultJson.toString()
         }
-        if (policyEvaluation.decision == ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION &&
+        if (policyEvaluation.decision == ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION &&
             !params.optBoolean("confirmed", false)) {
             val tx = AutomationSessionCoordinator.startTransaction(
                 sessionId = params.optString("sessionId", "session_default"),
@@ -99,14 +94,17 @@ object AndroidActionExecutor {
                     return resultJson.toString()
                 }
 
-                // Verify launch
-                val verified = ActionVerifier.verifyAppLaunched(pkg, timeoutMs = 800L)
+                // Verify launch honestly via AccessibilityBridge if available
+                val verification = ActionVerifier.verifyAppLaunchedWithOutcome(pkg, timeoutMs = 800L)
+                val verified = verification.outcome == ActionVerifier.VerificationOutcome.VERIFIED_COMPLETED
                 AutomationSessionCoordinator.recordForegroundPackage(pkg)
                 resultJson.put("status", "success")
                 resultJson.put("success", true)
                 resultJson.put("packageName", pkg)
                 resultJson.put("appLabel", resolveRes.label ?: query)
                 resultJson.put("verified", verified)
+                resultJson.put("evidenceLevel", if (verified) "VERIFIED_COMPLETED" else "HANDED_OFF")
+                resultJson.put("verificationReason", verification.reason)
                 resultJson.put("message", "Opening ${resolveRes.label ?: query}.")
             }
 
@@ -228,84 +226,49 @@ object AndroidActionExecutor {
                 }
             }
 
-            // UI Automation Actions
+            // UI Automation Actions (delegated to distribution-gated AccessibilityBridge)
             "UI_CLICK", "UI_TAP" -> {
                 val elementTarget = target ?: params.optString("target", "")
-                val currentPkg = AutomationSessionCoordinator.getCurrentForegroundPackage()
-                if (currentPkg.isNotBlank()) {
-                    WindowReadinessCondition.awaitReadiness(
-                        WindowReadinessCondition.Condition(
-                            expectedPackage = currentPkg,
-                            expectedElementText = elementTarget.takeIf { it.isNotBlank() },
-                            timeoutMs = 1200L
-                        )
-                    )
+                val bridgeRes = AccessibilityBridgeProvider.bridge.executeUiClick(elementTarget)
+                resultJson.put("success", bridgeRes.success)
+                resultJson.put("evidenceLevel", bridgeRes.evidenceLevel)
+                bridgeRes.confidence?.let { resultJson.put("confidence", it) }
+                bridgeRes.matchedNode?.let { resultJson.put("matchedNode", it) }
+                bridgeRes.method?.let { resultJson.put("method", it) }
+                if (bridgeRes.blockedByPolicy) {
+                    resultJson.put("blockedByPolicy", true)
+                    resultJson.put("status", "capability_denied")
                 }
-                val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
-                val matches = FastUIMatcher.matchTarget(elementTarget, nodes)
-
-                if (matches.isNotEmpty() && matches.first().confidence >= 0.70f) {
-                    val best = matches.first()
-                    val execRes = UIActionExecutor.executeAction(best.node.id, "CLICK")
-                    resultJson.put("success", execRes.success)
-                    resultJson.put("confidence", best.confidence)
-                    resultJson.put("matchedNode", best.node.displayText)
-                    resultJson.put("message", if (execRes.success) "Tapped ${best.node.displayText}." else execRes.message)
-                } else {
-                    // Try vision fallback
-                    val visionSuccess = runBlocking {
-                        UIVisionFallback.findAndClickTextViaVision(elementTarget)
-                    }
-                    if (visionSuccess) {
-                        resultJson.put("success", true)
-                        resultJson.put("confidence", 0.85)
-                        resultJson.put("method", "VISION_FALLBACK")
-                        resultJson.put("message", "Tapped $elementTarget via visual recognition.")
-                    } else {
-                        resultJson.put("success", false)
-                        resultJson.put("confidence", if (matches.isNotEmpty()) matches.first().confidence else 0.0)
-                        resultJson.put("message", "Couldn't find '$elementTarget' on the screen.")
-                    }
-                }
+                resultJson.put("message", bridgeRes.message)
             }
 
             "UI_TYPE" -> {
                 val text = params.optString("text", "")
                 val elementTarget = target ?: params.optString("target", "")
-                val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
-                val targetNode = if (elementTarget.isNotBlank()) {
-                    FastUIMatcher.matchTarget(elementTarget, nodes).firstOrNull()?.node
-                } else {
-                    nodes.find { it.isEditable && it.isFocused } ?: nodes.find { it.isEditable }
+                val bridgeRes = AccessibilityBridgeProvider.bridge.executeUiType(elementTarget, text)
+                resultJson.put("success", bridgeRes.success)
+                resultJson.put("evidenceLevel", bridgeRes.evidenceLevel)
+                if (bridgeRes.blockedByPolicy) {
+                    resultJson.put("blockedByPolicy", true)
+                    resultJson.put("status", "capability_denied")
                 }
-
-                if (targetNode != null) {
-                    val execRes = UIActionExecutor.executeAction(targetNode.id, "TYPE", mapOf("text" to text))
-                    resultJson.put("success", execRes.success)
-                    resultJson.put("message", if (execRes.success) "Entered text." else execRes.message)
-                } else {
-                    resultJson.put("success", false)
-                    resultJson.put("message", "No editable input field found.")
-                }
+                resultJson.put("message", bridgeRes.message)
             }
 
             "UI_SCROLL" -> {
                 val direction = params.optString("direction", target ?: "down")
-                val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
-                val scrollable = nodes.find { it.isScrollable } ?: nodes.firstOrNull()
-                if (scrollable != null) {
-                    val execRes = UIActionExecutor.executeAction(scrollable.id, "SCROLL", mapOf("direction" to direction))
-                    resultJson.put("success", execRes.success)
-                    resultJson.put("message", "Scrolled $direction.")
-                } else {
-                    resultJson.put("success", false)
-                    resultJson.put("message", "No scrollable container found.")
+                val bridgeRes = AccessibilityBridgeProvider.bridge.executeUiScroll(direction)
+                resultJson.put("success", bridgeRes.success)
+                resultJson.put("evidenceLevel", bridgeRes.evidenceLevel)
+                if (bridgeRes.blockedByPolicy) {
+                    resultJson.put("blockedByPolicy", true)
+                    resultJson.put("status", "capability_denied")
                 }
+                resultJson.put("message", bridgeRes.message)
             }
 
             "INSPECT_UI" -> {
-                val nodes = UIHierarchyInspector.inspectCurrentHierarchy(forceRefresh = true)
-                return UIHierarchyInspector.toCompactJson(nodes)
+                return AccessibilityBridgeProvider.bridge.inspectUiJson()
             }
 
             "RESOLVE_APP" -> {

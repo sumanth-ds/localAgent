@@ -38,20 +38,25 @@ export class NativeDeviceAgent {
       };
     }
 
-    // ─── 0. Check for Pending Confirmation ("Yes, proceed" / "Cancel") ─────
+    // ─── 0. Pending Confirmation requires physical touch, never voice-only ──
     const pendingAction = this.contextTracker.getContext().awaitingConfirmationAction;
     if (pendingAction) {
       const lower = raw.toLowerCase();
-      if (lower === 'yes' || lower === 'confirm' || lower === 'proceed' || lower === 'do it' || lower === 'sure') {
-        this.contextTracker.setAwaitingConfirmation(undefined);
-        return this.executeValidatedAction(pendingAction, 'deterministic');
-      } else if (lower === 'no' || lower === 'cancel' || lower === 'stop' || lower === 'abort') {
+      if (lower === 'no' || lower === 'cancel' || lower === 'stop' || lower === 'abort') {
         this.contextTracker.setAwaitingConfirmation(undefined);
         return {
           success: false,
           action: pendingAction.action,
           target: pendingAction.target,
           message: 'Action cancelled.',
+        };
+      }
+      if (lower === 'yes' || lower === 'confirm' || lower === 'proceed' || lower === 'do it' || lower === 'sure') {
+        return {
+          success: false,
+          action: pendingAction.action,
+          target: pendingAction.target,
+          message: 'Voice-only confirmation is not permitted for sensitive actions. Please tap Confirm on the card.',
         };
       }
     }

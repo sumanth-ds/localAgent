@@ -4,31 +4,18 @@ import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.PowerManager
-import expo.modules.agenttools.accessibility.AgentAccessibilityService
-import expo.modules.agenttools.testing.AccessibilityStateTestHook
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
 import io.mockk.every
 import io.mockk.mockk
 import org.json.JSONObject
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 @DisplayName("Settings and device state controllers")
 class DeviceControllersTest {
-
-    @BeforeEach
-    fun setUp() {
-        AccessibilityStateTestHook.reset()
-    }
-
-    @AfterEach
-    fun tearDown() {
-        AccessibilityStateTestHook.reset()
-    }
 
     @Test
     fun `settings categories are opened and echoed back`() {
@@ -64,18 +51,15 @@ class DeviceControllersTest {
     }
 
     @Test
-    fun `device state exposes accessibility and power information`() {
-        AccessibilityStateTestHook.setForeground("com.example.app", "com.example.app.MainActivity")
+    fun `device state exposes bridge availability and power information`() {
         val powerManager = mockk<PowerManager> { every { isInteractive } returns true }
         val context = mockk<Context>(relaxed = true)
         every { context.getSystemService(Context.POWER_SERVICE) } returns powerManager
 
         val state = DeviceStateController.getDeviceState(context)
 
-        assertEquals("com.example.app", state.getString("foregroundPackage"))
-        assertEquals("com.example.app.MainActivity", state.getString("foregroundActivity"))
         assertTrue(state.getBoolean("isScreenInteractive"))
-        assertEquals(AgentAccessibilityService.isServiceRunning, state.getBoolean("isAccessibilityRunning"))
+        assertEquals(AccessibilityBridgeProvider.bridge.isAvailable(), state.getBoolean("isAccessibilityRunning"))
     }
 
     @Test
@@ -87,11 +71,11 @@ class DeviceControllersTest {
     }
 
     @Test
-    fun `accessibility enabled mirrors service state`() {
+    fun `accessibility enabled mirrors bridge availability`() {
         val context = mockk<Context>(relaxed = true)
 
         assertEquals(
-            AgentAccessibilityService.isServiceRunning,
+            AccessibilityBridgeProvider.bridge.isAvailable(),
             DeviceStateController.isAccessibilityServiceEnabled(context)
         )
     }

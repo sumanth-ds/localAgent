@@ -67,6 +67,27 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         fun dispatchAssistantInvocation() {
             instance?.sendEvent("onAssistantInvocation", emptyMap<String, Any>())
         }
+
+        fun dispatchOverlayAction(action: String, payload: Map<String, Any?> = emptyMap()) {
+            val data = HashMap<String, Any?>(payload)
+            data["action"] = action
+            instance?.sendEvent("onOverlayAction", data)
+        }
+
+        fun dispatchVoiceCaptureBlocked(sessionId: String, code: String, reason: String) {
+            instance?.sendEvent(
+                "onVoiceCaptureBlocked",
+                mapOf("sessionId" to sessionId, "code" to code, "reason" to reason)
+            )
+        }
+
+        fun dispatchVoiceCaptureAuthorized(sessionId: String) {
+            instance?.sendEvent("onVoiceCaptureAuthorized", mapOf("sessionId" to sessionId))
+        }
+
+        fun dispatchVoiceCaptureStopped(reason: String) {
+            instance?.sendEvent("onVoiceCaptureStopped", mapOf("reason" to reason))
+        }
     }
 
     private var isMuted = false
@@ -274,6 +295,10 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onWakeWordHealth",
             "onAssistantInvocation",
             "onOverlayQuery",
+            "onOverlayAction",
+            "onVoiceCaptureBlocked",
+            "onVoiceCaptureAuthorized",
+            "onVoiceCaptureStopped",
             "onAudioAmplitude",
             "onSpeechEndpoint",
             "onSpeechReady",
@@ -427,10 +452,54 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("startVoiceCapture") {
             val context = appContext.reactContext ?: return@AsyncFunction false
-            try {
-                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_CAPTURE))
-            } catch (_: Exception) { return@AsyncFunction false }
+            VoiceForegroundService.startCaptureWithAuthorization(context, "").success
+        }
+
+        AsyncFunction("startAuthorizedVoiceCapture") { sessionId: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "success" to false,
+                "errorCode" to "NO_CONTEXT",
+                "reason" to "React context unavailable."
+            )
+            val res = VoiceForegroundService.startCaptureWithAuthorization(context, sessionId)
+            mapOf(
+                "success" to res.success,
+                "usedTrampoline" to res.usedTrampoline,
+                "errorCode" to res.errorCode,
+                "reason" to res.reason
+            )
+        }
+
+        AsyncFunction("showFloatingIcon") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            AssistantOverlayManager.show(context)
             true
+        }
+
+        AsyncFunction("hideFloatingIcon") {
+            AssistantOverlayManager.dismiss(appContext.reactContext)
+            true
+        }
+
+        AsyncFunction("updateFloatingIconState") { state: String ->
+            AssistantOverlayManager.updateState(state)
+            true
+        }
+
+        AsyncFunction("getOverlayDiagnostics") {
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "overlayPermissionGranted" to false,
+                "overlayVisible" to false,
+                "recordAudioGranted" to false,
+                "postNotificationsGranted" to false,
+                "appInForeground" to false
+            )
+            OverlayPermissionManager.getDiagnostics(context).toMap()
+        }
+
+        AsyncFunction("requestOverlayPermission") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            OverlayPermissionManager.openOverlayPermissionSettings(context)
         }
 
         AsyncFunction("stopVoiceCapture") {

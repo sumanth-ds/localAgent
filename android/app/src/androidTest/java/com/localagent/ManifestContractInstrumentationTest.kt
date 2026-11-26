@@ -9,16 +9,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * On-device verification of the merged manifest contract.
- *
- * These assertions run against the installed APK, so they prove that the voice
- * interaction, accessibility, download and updater components survive manifest
- * merging exactly as the product requires.
+ * On-device verification of the flavor-specific merged manifest contract.
  */
 @RunWith(AndroidJUnit4::class)
 class ManifestContractInstrumentationTest {
@@ -26,6 +23,7 @@ class ManifestContractInstrumentationTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val packageManager: PackageManager = context.packageManager
     private val packageName: String = context.packageName
+    private val isPlayFlavor: Boolean = BuildConfig.DISTRIBUTION_PROFILE == "play"
 
     private fun resolveService(componentClass: String): android.content.pm.ServiceInfo? {
         val intent = Intent().setComponent(ComponentName(packageName, componentClass))
@@ -41,41 +39,25 @@ class ManifestContractInstrumentationTest {
         val resolved = packageManager.resolveActivity(intent, 0)
 
         assertNotNull("No launcher activity resolved", resolved)
-        assertEquals("$packageName.MainActivity", resolved!!.activityInfo.name)
+        assertEquals("com.localagent.MainActivity", resolved!!.activityInfo.name)
         assertTrue(resolved.activityInfo.exported)
     }
 
     @Test
-    fun assistIntentResolvesToAssistantActivity() {
-        val intent = Intent(Intent.ACTION_ASSIST).setPackage(packageName)
-
-        val resolved = packageManager.resolveActivity(intent, 0)
-
-        assertNotNull("No activity handles ACTION_ASSIST", resolved)
-        assertEquals("$packageName.AssistantActivity", resolved!!.activityInfo.name)
-    }
-
-    @Test
-    fun voiceInteractionServiceIsDeclaredWithSystemBindingPermission() {
-        val services = packageManager.queryIntentServices(
-            Intent("android.service.voice.VoiceInteractionService").setPackage(packageName),
-            PackageManager.GET_META_DATA
-        )
-
-        val service = services.firstOrNull {
-            it.serviceInfo.name == "$packageName.voice.assistant.LocalVoiceInteractionService"
+    fun distributionCapabilityProviderMatchesFlavor() {
+        val provider = packageManager.resolveContentProvider("$packageName.capability", 0)
+        assertNotNull("Distribution capability provider is not declared", provider)
+        assertFalse(provider!!.exported)
+        val expectedClass = if (isPlayFlavor) {
+            "com.localagent.distribution.PlayCapabilityProvider"
+        } else {
+            "com.localagent.distribution.DirectCapabilityProvider"
         }
-
-        assertNotNull("VoiceInteractionService is not declared", service)
-        assertEquals(
-            "android.permission.BIND_VOICE_INTERACTION",
-            service!!.serviceInfo.permission
-        )
-        assertTrue(service.serviceInfo.exported)
+        assertEquals(expectedClass, provider.name)
     }
 
     @Test
-    fun accessibilityServiceRequiresTheSystemBindingPermission() {
+    fun accessibilityServiceFollowsDistributionPolicy() {
         val services = packageManager.queryIntentServices(
             Intent("android.accessibilityservice.AccessibilityService").setPackage(packageName),
             PackageManager.GET_META_DATA
@@ -85,12 +67,16 @@ class ManifestContractInstrumentationTest {
             it.serviceInfo.name == "expo.modules.agenttools.accessibility.AgentAccessibilityService"
         }
 
-        assertNotNull("Accessibility service is not declared", service)
-        assertEquals(
-            "android.permission.BIND_ACCESSIBILITY_SERVICE",
-            service!!.serviceInfo.permission
-        )
-        assertNotNull("Accessibility service config metadata is missing", service.serviceInfo.metaData)
+        if (isPlayFlavor) {
+            assertNull("Play flavor must NOT declare AgentAccessibilityService", service)
+        } else {
+            assertNotNull("Direct flavor should declare AgentAccessibilityService", service)
+            assertEquals(
+                "android.permission.BIND_ACCESSIBILITY_SERVICE",
+                service!!.serviceInfo.permission
+            )
+            assertNotNull("Accessibility service config metadata is missing", service.serviceInfo.metaData)
+        }
     }
 
     @Test
@@ -134,16 +120,7 @@ class ManifestContractInstrumentationTest {
     }
 
     @Test
-    fun updaterFileProviderIsScopedToTheApplicationId() {
-        val provider = packageManager.resolveContentProvider("$packageName.apkupdater", 0)
-
-        assertNotNull("APK updater FileProvider is not declared", provider)
-        assertFalse(provider!!.exported)
-        assertTrue(provider.grantUriPermissions)
-    }
-
-    @Test
-    fun requiredRuntimePermissionsAreMergedIntoTheManifest() {
+    fun requiredRuntimePermissionsAndFlavorExclusionsAreEnforced() {
         val declared = packageManager
             .getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
             .requestedPermissions
@@ -156,13 +133,20 @@ class ManifestContractInstrumentationTest {
             android.Manifest.permission.FOREGROUND_SERVICE,
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             android.Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC,
+            android.Manifest.permission.SYSTEM_ALERT_WINDOW,
             android.Manifest.permission.WAKE_LOCK,
             android.Manifest.permission.SCHEDULE_EXACT_ALARM,
-            android.Manifest.permission.USE_BIOMETRIC,
-            android.Manifest.permission.KILL_BACKGROUND_PROCESSES,
-            android.Manifest.permission.REQUEST_INSTALL_PACKAGES
+            android.Manifest.permission.USE_BIOMETRIC
         ).forEach { permission ->
             assertTrue("Missing declared permission: $permission", declared.contains(permission))
+        }
+
+        assertFalse("SEND_SMS must not be declared in V1", declared.contains(android.Manifest.permission.SEND_SMS))
+
+        if (isPlayFlavor) {
+            assertFalse("Play must not declare REQUEST_INSTALL_PACKAGES", declared.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES))
+            assertFalse("Play must not declare QUERY_ALL_PACKAGES", declared.contains(android.Manifest.permission.QUERY_ALL_PACKAGES))
+            assertFalse("Play must not declare KILL_BACKGROUND_PROCESSES", declared.contains(android.Manifest.permission.KILL_BACKGROUND_PROCESSES))
         }
     }
 

@@ -144,17 +144,17 @@ describe('Presentation & Configuration Integrity', () => {
     assert.ok(actionCard.includes('FontSizes'), 'AgentActionCard must use FontSizes');
   });
 
-  it('Overlay permissions and background wakeup services are completely removed', () => {
+  it('Floating icon overlay permission is declared while background wake-word services remain removed', () => {
     const manifest = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
     assert.equal(
       manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'),
-      false,
-      'SYSTEM_ALERT_WINDOW must be removed to prevent overlay error'
+      true,
+      'SYSTEM_ALERT_WINDOW is required for Kyvanta global floating icon'
     );
     assert.equal(
       manifest.includes('expo.modules.voiceservice.VoiceForegroundService'),
       false,
-      'VoiceForegroundService must be removed'
+      'VoiceForegroundService must not be duplicated in app main manifest'
     );
 
     const appJson = fs.readFileSync('app.json', 'utf8');

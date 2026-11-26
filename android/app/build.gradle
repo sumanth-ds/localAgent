@@ -123,6 +123,19 @@ android {
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
 
+    flavorDimensions "distribution"
+    productFlavors {
+        play {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_PROFILE", "\"play\""
+        }
+        direct {
+            dimension "distribution"
+            applicationIdSuffix ".direct"
+            buildConfigField "String", "DISTRIBUTION_PROFILE", "\"direct\""
+        }
+    }
+
     testOptions {
         // Espresso waits for animations; disabling them keeps UI tests deterministic.
         animationsDisabled = true
