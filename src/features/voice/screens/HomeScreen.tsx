@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Animated, StatusBar, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, Animated, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
 import { UndoSnackbar } from '../../../shared/ui/Feedback/UndoSnackbar';
+import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import { InteractiveVoiceOrb } from '../components/InteractiveVoiceOrb';
 import { VoiceWaveBackdrop } from '../components/VoiceWaveBackdrop';
 import { VoiceBarWaveform } from '../components/VoiceBarWaveform';
@@ -23,13 +24,16 @@ import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleC
 import { useVoiceAssistant, type UseVoiceAssistantOptions } from '../hooks/useVoiceAssistant';
 import { useVoiceActionHandler } from '../hooks/useVoiceActionHandler';
 
-export type HomeScreenProps = UseVoiceAssistantOptions;
+export interface HomeScreenProps extends UseVoiceAssistantOptions {
+  onBackToChat?: () => void;
+}
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   active = true,
   assistantInvocationKey = 0,
   assistantTranscript = '',
   onAssistantInvocationHandled,
+  onBackToChat,
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -128,7 +132,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <View style={[styles.root, { backgroundColor: screenBg }]}>
-      <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} />
+      {onBackToChat && (
+        <TouchableOpacity
+          onPress={onBackToChat}
+          style={[
+            styles.backToChatButton,
+            { borderColor: theme.isDark ? 'rgba(255,255,255,0.16)' : theme.border },
+          ]}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel="Back to chat"
+          accessibilityHint="Return to the chat workspace"
+        >
+          <AppIcon name="back" size={22} color={titleColor} strokeWidth={2.2} />
+        </TouchableOpacity>
+      )}
 
       <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFill}>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -267,6 +285,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  backToChatButton: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.md,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 30,
   },
 
   voiceIntro: {

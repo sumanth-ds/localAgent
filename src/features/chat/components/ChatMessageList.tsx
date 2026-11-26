@@ -1,11 +1,22 @@
-import React, { forwardRef, useCallback } from 'react';
-import { FlatList, ScrollView, StyleSheet } from 'react-native';
+import React, { forwardRef, useCallback, useRef } from 'react';
+import {
+  FlatList,
+  ScrollView,
+  View,
+  Text,
+  ActivityIndicator,
+  StyleSheet,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
+} from 'react-native';
 import { ChatMessage } from '../../../presentation/components/ChatMessage';
 import { PromptSuggestions } from './PromptSuggestions';
 import type { ChatMessageItem } from '../../../state/useConversationStore';
 import type { AgentActionPayload } from '../../../types/agentControl';
 import type { ToolDisplayAction } from '../../../types/tools';
-import { DesignTokens } from '../../../shared/theme';
+import { DesignTokens, Typography, useTheme } from '../../../shared/theme';
+
+const NEAR_BOTTOM_THRESHOLD_PX = 100;
 
 export interface ChatMessageListProps {
   messages: ChatMessageItem[];
@@ -15,6 +26,11 @@ export interface ChatMessageListProps {
   onConfirmAction: (messageId: string, action: AgentActionPayload) => Promise<void> | void;
   onCancelAction: (messageId: string, action: AgentActionPayload) => void;
   onToolAction?: (action: ToolDisplayAction) => void;
+  onSelectSuggestion?: (prompt: string) => void;
+  onNearBottomChange?: (isNearBottom: boolean) => void;
+  hydrated?: boolean;
+  storageError?: string | null;
+  isGenerating?: boolean;
   headerPaddingTop: number;
 }
 
@@ -28,10 +44,32 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
       onConfirmAction,
       onCancelAction,
       onToolAction,
+      onSelectSuggestion,
+      onNearBottomChange,
+      hydrated = true,
+      storageError = null,
+      isGenerating = false,
       headerPaddingTop,
     },
     ref
   ) => {
+    const theme = useTheme();
+    const isNearBottomRef = useRef(true);
+
+    const handleScroll = useCallback(
+      (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+        const distanceFromBottom =
+          contentSize.height - layoutMeasurement.height - contentOffset.y;
+        const nearBottom = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD_PX;
+        if (nearBottom !== isNearBottomRef.current) {
+          isNearBottomRef.current = nearBottom;
+          onNearBottomChange?.(nearBottom);
+        }
+      },
+      [onNearBottomChange]
+    );
+
     const renderItem = useCallback(
       ({ item }: { item: ChatMessageItem }) => {
         const resolvedAction = item.actionPayload
@@ -49,6 +87,7 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
         return (
           <ChatMessage
             message={message}
+            isGenerating={isGenerating}
             onRetry={onRetry}
             onConfirmAction={async (id, action) => {
               await onConfirmAction(id, action);
@@ -58,10 +97,31 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
           />
         );
       },
-      [activeAction, actionHistory, onRetry, onConfirmAction, onCancelAction, onToolAction]
+      [activeAction, actionHistory, isGenerating, onRetry, onConfirmAction, onCancelAction, onToolAction]
     );
 
     const keyExtractor = useCallback((item: ChatMessageItem) => item.id, []);
+
+    if (!hydrated) {
+      return (
+        <View style={[styles.centeredState, { paddingTop: headerPaddingTop }]}>
+          <ActivityIndicator size="small" color={theme.accentPrimary} />
+          <Text style={[styles.stateText, { color: theme.textSecondary }]}>
+            Loading conversations…
+          </Text>
+        </View>
+      );
+    }
+
+    if (storageError && messages.length === 0) {
+      return (
+        <View style={[styles.centeredState, { paddingTop: headerPaddingTop }]}>
+          <Text style={[styles.stateText, { color: theme.accentDanger }]}>
+            {storageError}
+          </Text>
+        </View>
+      );
+    }
 
     if (messages.length === 0) {
       return (
@@ -73,7 +133,7 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <PromptSuggestions />
+          <PromptSuggestions onSelectSuggestion={onSelectSuggestion} />
         </ScrollView>
       );
     }
@@ -88,6 +148,8 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
         contentContainerStyle={[styles.contentContainer, { paddingTop: headerPaddingTop }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         maintainVisibleContentPosition={{
           minIndexForVisible: 0,
         }}
@@ -116,5 +178,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: DesignTokens.spacing.md,
     paddingBottom: DesignTokens.spacing.md,
+  },
+  centeredState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: DesignTokens.spacing.sm,
+    paddingHorizontal: DesignTokens.spacing.lg,
+  },
+  stateText: {
+    ...Typography.bodyMedium,
+    textAlign: 'center',
   },
 });

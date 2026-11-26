@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { StatusBar as RNStatusBar } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/presentation/navigation/AppNavigator';
@@ -23,11 +22,6 @@ export default function App() {
     // Initialize global offline crash hooks (AUDIT-OBS-004)
     LocalCrashReporter.getInstance().initializeGlobalHandlers();
   }, []);
-
-  useEffect(() => {
-    // Ensure native status bar contrast matches the theme
-    RNStatusBar.setBarStyle?.(theme.isDark ? 'light-content' : 'dark-content', true);
-  }, [theme.isDark]);
 
   useEffect(() => {
     // Initialize network activity tracking

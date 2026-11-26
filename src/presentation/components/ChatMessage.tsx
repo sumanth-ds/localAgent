@@ -1,17 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
 import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
-import type { ChatMessageItem } from '../../state/useConversationStore';
+import { useConversationStore, type ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload } from '../../types/agentControl';
 import type { ToolDisplayAction } from '../../types/tools';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
+import { PrivacyBadge } from './PrivacyBadge';
 import { AppIcon } from './AppIcon';
+import { ClipboardService } from '../../shared/services/ClipboardService';
+import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
 import type { ChatAttachment } from '../../types/attachments';
 
 interface ChatMessageProps {
   message: ChatMessageItem;
+  isGenerating?: boolean;
   onRetry?: (retryPrompt: string) => void;
   onConfirmAction?: (messageId: string, action: AgentActionPayload) => Promise<void>;
   onCancelAction?: (messageId: string, action: AgentActionPayload) => void;
@@ -20,6 +24,7 @@ interface ChatMessageProps {
 
 const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   message,
+  isGenerating = false,
   onRetry,
   onConfirmAction,
   onCancelAction,
@@ -29,6 +34,68 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const isUser = message.sender === 'user';
   const [expanded, setExpanded] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [isSpeakingThisMessage, setIsSpeakingThisMessage] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toggleMessageLike = useConversationStore((s) => s.toggleMessageLike);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isUser) return;
+    const coordinator = AudioPlaybackCoordinator.getInstance();
+    return coordinator.subscribe((snapshot) => {
+      setIsSpeakingThisMessage(
+        snapshot.isSpeaking &&
+          snapshot.owner === 'chat' &&
+          snapshot.activeMessageId === message.id
+      );
+    });
+  }, [isUser, message.id]);
+
+  const handleCopy = async () => {
+    const result = await ClipboardService.copyText(message.text);
+    setCopyState(result.copied ? 'copied' : 'error');
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopyState('idle');
+    }, 1500);
+  };
+
+  const handleSpeakToggle = () => {
+    void AudioPlaybackCoordinator.getInstance().speakMessage(message.id, message.text);
+  };
+
+  const handleRegenerate = () => {
+    if (isGenerating || !onRetry) return;
+    const messages = useConversationStore.getState().activeMessages;
+    const linkedPrompt = message.replyToMessageId
+      ? messages.find((m) => m.id === message.replyToMessageId)?.text
+      : undefined;
+    const promptToRetry = linkedPrompt || message.retryPrompt;
+    if (promptToRetry) {
+      onRetry(promptToRetry);
+    }
+  };
+
+  const showOnDeviceBadge =
+    !message.isError && message.inferenceSource === 'on-device';
+  const showActionBar =
+    !isUser &&
+    !message.isStreaming &&
+    !message.isError &&
+    message.text.trim().length > 0;
+  const canRegenerate = Boolean(
+    onRetry && (message.replyToMessageId || message.retryPrompt)
+  );
   const messageColor = message.isError
     ? theme.accentDanger
     : isUser
@@ -43,11 +110,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
         <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
           {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
             <View style={styles.assistantMetaRow}>
-              <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
-              <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
-              {message.inferenceBackend ? (
-                <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
-              ) : null}
+              <AppIcon name="sparkles" size={14} color={theme.accentPrimary} />
+              <Text style={[styles.assistantLabel, { color: theme.textPrimary }]}>Kyvanta</Text>
+              {showOnDeviceBadge ? <PrivacyBadge label="On-Device" /> : null}
               {!message.isStreaming && message.timestamp ? (
                 <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text>
               ) : null}
@@ -158,6 +223,113 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                   {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
                 </>
               )}
+            </View>
+          )}
+          {isUser && message.timestamp ? (
+            <Text style={[styles.userTimestamp, { color: theme.textMuted }]}>
+              {message.timestamp}
+            </Text>
+          ) : null}
+          {showActionBar && (
+            <View style={styles.actionBarRow}>
+              <TouchableOpacity
+                onPress={() => void handleCopy()}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: copyState === 'error' ? theme.accentDanger : theme.border,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  copyState === 'copied'
+                    ? 'Copied to clipboard'
+                    : copyState === 'error'
+                      ? 'Clipboard unavailable'
+                      : 'Copy response'
+                }
+              >
+                <AppIcon
+                  name={copyState === 'copied' ? 'check' : copyState === 'error' ? 'alert' : 'copy'}
+                  size={15}
+                  color={
+                    copyState === 'copied'
+                      ? theme.accentSecondary
+                      : copyState === 'error'
+                        ? theme.accentDanger
+                        : theme.textSecondary
+                  }
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleSpeakToggle}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: isSpeakingThisMessage ? theme.activeTabBg : theme.surface,
+                    borderColor: isSpeakingThisMessage ? theme.accentPrimary : theme.border,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={isSpeakingThisMessage ? 'Stop reading aloud' : 'Read response aloud'}
+                accessibilityState={{ selected: isSpeakingThisMessage }}
+              >
+                <AppIcon
+                  name={isSpeakingThisMessage ? 'stop' : 'volume'}
+                  size={15}
+                  color={isSpeakingThisMessage ? theme.accentPrimary : theme.textSecondary}
+                />
+              </TouchableOpacity>
+
+              {canRegenerate && (
+                <TouchableOpacity
+                  onPress={handleRegenerate}
+                  disabled={isGenerating}
+                  style={[
+                    styles.messageActionBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                      opacity: isGenerating ? 0.45 : 1,
+                    },
+                  ]}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Regenerate response"
+                  accessibilityState={{ disabled: isGenerating }}
+                >
+                  <AppIcon name="refresh" size={15} color={theme.textSecondary} />
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={() => toggleMessageLike(message.id)}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: message.liked ? theme.activeTabBg : theme.surface,
+                    borderColor: message.liked ? theme.accentPrimary : theme.border,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={message.liked ? 'Unlike response' : 'Like response'}
+                accessibilityState={{ selected: Boolean(message.liked) }}
+              >
+                <AppIcon
+                  name="thumbs-up"
+                  size={15}
+                  color={message.liked ? theme.accentPrimary : theme.textSecondary}
+                />
+              </TouchableOpacity>
             </View>
           )}
           {canCollapse ? (
@@ -391,15 +563,29 @@ const styles = StyleSheet.create({
   userBubble: {
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm + 2,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderBottomRightRadius: 4,
+    borderRadius: 18,
+    borderBottomRightRadius: 6,
   },
   assistantBubble: {
     maxWidth: '100%',
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm + 3,
-    borderRadius: DesignTokens.borderRadius.md,
+    borderRadius: 18,
     borderTopLeftRadius: 6,
+  },
+  actionBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm,
+    marginTop: DesignTokens.spacing.sm,
+  },
+  messageActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: DesignTokens.borderRadius.sm + 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   thinkingContainer: {
     flexDirection: 'row',

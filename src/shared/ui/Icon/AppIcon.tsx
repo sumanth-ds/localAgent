@@ -61,6 +61,8 @@ import {
   ChevronRight,
   Maximize2,
   Download,
+  Copy,
+  ThumbsUp,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -131,7 +133,9 @@ export type IconName =
   | 'chevron-right'
   | 'maximize'
   | 'maximize-2'
-  | 'download';
+  | 'download'
+  | 'copy'
+  | 'thumbs-up';
 
 interface AppIconProps {
   name: IconName;
@@ -278,6 +282,10 @@ export const AppIcon: React.FC<AppIconProps> = ({
       return <Maximize2 size={size} color={color} strokeWidth={strokeWidth} />;
     case 'download':
       return <Download size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'copy':
+      return <Copy size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'thumbs-up':
+      return <ThumbsUp size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

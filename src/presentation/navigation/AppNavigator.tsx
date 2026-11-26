@@ -8,6 +8,8 @@ import {
   AppState,
   Keyboard,
   Animated,
+  Easing,
+  AccessibilityInfo,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,11 +18,11 @@ import { ChatScreen } from '../../features/chat';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { useSettingsStore } from '../../state/useSettingsStore';
-import { useTheme } from '../../shared/theme';
+import { useTheme, DesignTokens } from '../../shared/theme';
 import { OverlayCoordinatorService } from '../../features/voice/services/OverlayCoordinatorService';
 import { AppLockGate } from '../components/AppLockGate';
-import { BottomTabBar } from './BottomTabBar';
 import { Logger } from '../../engine/diagnostics/Logger';
+import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
 
 type MainTab = 'chat' | 'voice' | 'settings';
 const MAIN_TABS: readonly MainTab[] = ['chat', 'voice', 'settings'];
@@ -31,36 +33,68 @@ export const AppNavigator: React.FC = () => {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [activeTab, setActiveTab] = useState<MainTab>('chat');
+  const [mountedTabs, setMountedTabs] = useState<Record<MainTab, boolean>>({
+    chat: true,
+    voice: false,
+    settings: false,
+  });
+  const [reduceMotion, setReduceMotion] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
-  const translateX = useRef(new Animated.Value(0)).current;
-  const activeTabIndexRef = useRef(0);
-  const screenWidthRef = useRef(screenWidth);
-  screenWidthRef.current = screenWidth;
+  const transitionAnim = useRef(new Animated.Value(0)).current;
+  const activeTabRef = useRef<MainTab>('chat');
+  const isTransitioningRef = useRef(false);
 
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
 
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (active) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+
   const handleTabChange = useCallback(
     (tab: MainTab) => {
       const index = MAIN_TABS.indexOf(tab);
-      if (index < 0) return;
+      if (index < 0 || tab === activeTabRef.current || isTransitioningRef.current) return;
 
-      activeTabIndexRef.current = index;
+      if (activeTabRef.current === 'chat') {
+        Keyboard.dismiss();
+        setKeyboardVisible(false);
+      }
+
+      setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+      activeTabRef.current = tab;
       setActiveTab(tab);
-      Animated.spring(translateX, {
-        toValue: -index * screenWidthRef.current,
-        tension: 68,
-        friction: 12,
-        useNativeDriver: true,
-      }).start();
-    },
-    [translateX]
-  );
 
-  useEffect(() => {
-    translateX.setValue(-activeTabIndexRef.current * screenWidth);
-  }, [screenWidth, translateX]);
+      if (reduceMotion) {
+        transitionAnim.setValue(index);
+        return;
+      }
+
+      isTransitioningRef.current = true;
+      Animated.timing(transitionAnim, {
+        toValue: index,
+        duration: 220,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+      }).start(() => {
+        isTransitioningRef.current = false;
+      });
+    },
+    [reduceMotion, transitionAnim]
+  );
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -78,6 +112,8 @@ export const AppNavigator: React.FC = () => {
       if (state === 'active') {
         const visible = Keyboard.isVisible();
         setKeyboardVisible(visible);
+      } else if (state === 'background') {
+        void AudioPlaybackCoordinator.getInstance().stop();
       }
     });
     return () => {
@@ -128,13 +164,13 @@ export const AppNavigator: React.FC = () => {
 
   useEffect(() => {
     const onBackPress = () => {
-      // 1. If currently on Voice or Settings tab, smoothly animate back to Chat tab
+      // 1. If currently on Voice or Settings, return to Chat
       if (activeTab !== 'chat') {
         handleTabChange('chat');
         return true;
       }
 
-      // 2. If already on root Chat tab, double tap within 2 seconds to exit
+      // 2. If already on root Chat screen, double tap within 2 seconds to exit
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
         BackHandler.exitApp();
@@ -156,47 +192,106 @@ export const AppNavigator: React.FC = () => {
     return <OnboardingScreen />;
   }
 
+  const rootBackgroundColor =
+    activeTab === 'voice' && theme.isDark
+      ? DesignTokens.orb.palette.navyMidnight
+      : theme.background;
+
+  const chatStyle = {
+    opacity: transitionAnim.interpolate({
+      inputRange: [0, 1, 2],
+      outputRange: [1, 0, 0],
+    }),
+    transform: [
+      {
+        translateX: transitionAnim.interpolate({
+          inputRange: [0, 1, 2],
+          outputRange: [0, -screenWidth * 0.25, -screenWidth * 0.25],
+        }),
+      },
+    ],
+  };
+
+  const voiceStyle = {
+    opacity: transitionAnim.interpolate({
+      inputRange: [0, 1, 2],
+      outputRange: [0, 1, 0],
+    }),
+    transform: [
+      {
+        translateX: transitionAnim.interpolate({
+          inputRange: [0, 1, 2],
+          outputRange: [screenWidth * 0.25, 0, -screenWidth * 0.25],
+        }),
+      },
+    ],
+  };
+
+  const settingsStyle = {
+    opacity: transitionAnim.interpolate({
+      inputRange: [0, 1, 2],
+      outputRange: [0, 0, 1],
+    }),
+    transform: [
+      {
+        translateX: transitionAnim.interpolate({
+          inputRange: [0, 1, 2],
+          outputRange: [screenWidth * 0.25, screenWidth * 0.25, 0],
+        }),
+      },
+    ],
+  };
+
   return (
     <AppLockGate>
       <SafeAreaView
-        style={[styles.container, { backgroundColor: theme.background }]}
+        style={[styles.container, { backgroundColor: rootBackgroundColor }]}
         edges={['top', 'left', 'right']}
       >
         <View style={styles.screenContainer}>
           <Animated.View
-            style={[
-              styles.animatedTrack,
-              {
-                width: screenWidth * MAIN_TABS.length,
-                transform: [{ translateX }],
-              },
-            ]}
+            style={[styles.screen, chatStyle]}
+            pointerEvents={activeTab === 'chat' ? 'auto' : 'none'}
+            accessibilityElementsHidden={activeTab !== 'chat'}
+            importantForAccessibility={activeTab === 'chat' ? 'auto' : 'no-hide-descendants'}
           >
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
-              <ChatScreen
-                keyboardVisible={keyboardVisible}
-                keyboardHeight={keyboardHeight}
-                onKeyboardVisibilityChange={setKeyboardVisible}
-                activeTab={activeTab}
-                onTabChange={handleTabChange}
-              />
-            </View>
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
+            <ChatScreen
+              keyboardVisible={keyboardVisible}
+              keyboardHeight={keyboardHeight}
+              onKeyboardVisibilityChange={setKeyboardVisible}
+              activeTab={activeTab}
+              onTabChange={handleTabChange}
+            />
+          </Animated.View>
+
+          {mountedTabs.voice && (
+            <Animated.View
+              style={[styles.screen, voiceStyle]}
+              pointerEvents={activeTab === 'voice' ? 'auto' : 'none'}
+              accessibilityElementsHidden={activeTab !== 'voice'}
+              importantForAccessibility={activeTab === 'voice' ? 'auto' : 'no-hide-descendants'}
+            >
               <HomeScreen
                 active={activeTab === 'voice'}
                 assistantInvocationKey={assistantInvocationKey}
                 assistantTranscript={assistantTranscript}
                 onAssistantInvocationHandled={clearAssistantInvocation}
+                onBackToChat={() => handleTabChange('chat')}
               />
-            </View>
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
+            </Animated.View>
+          )}
+
+          {mountedTabs.settings && (
+            <Animated.View
+              style={[styles.screen, settingsStyle]}
+              pointerEvents={activeTab === 'settings' ? 'auto' : 'none'}
+              accessibilityElementsHidden={activeTab !== 'settings'}
+              importantForAccessibility={activeTab === 'settings' ? 'auto' : 'no-hide-descendants'}
+            >
               <SettingsScreen onBackToChat={() => handleTabChange('chat')} />
-            </View>
-          </Animated.View>
+            </Animated.View>
+          )}
         </View>
-        {!keyboardVisible && (
-          <BottomTabBar activeTab={activeTab} onTabChange={handleTabChange} />
-        )}
       </SafeAreaView>
     </AppLockGate>
   );
@@ -210,11 +305,11 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: 'hidden',
   },
-  animatedTrack: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  tabScreen: {
-    flex: 1,
+  screen: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
 });

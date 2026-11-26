@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   SectionList,
   TextInput,
   Animated,
@@ -24,6 +25,9 @@ interface ChatHistoryDrawerProps {
   onClose: () => void;
   onNewChat: () => void;
   onBrowseSkills: () => void;
+  onOpenVoice?: () => void;
+  onOpenSettings?: () => void;
+  activeTab?: 'chat' | 'voice' | 'settings';
 }
 
 interface ConversationGroup {
@@ -36,6 +40,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   onClose,
   onNewChat,
   onBrowseSkills,
+  onOpenVoice,
+  onOpenSettings,
+  activeTab = 'chat',
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -63,8 +70,11 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const [isRendered, setIsRendered] = useState(visible);
 
+  const isClosingRef = useRef(false);
+
   useEffect(() => {
     if (visible) {
+      isClosingRef.current = false;
       setIsRendered(true);
       Animated.parallel([
         Animated.timing(fadeAnim, {
@@ -95,12 +105,15 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           useNativeDriver: true,
         }),
       ]).start(() => {
+        isClosingRef.current = false;
         setIsRendered(false);
       });
     }
   }, [visible, drawerWidth, fadeAnim, slideAnim]);
 
-  const handleClose = () => {
+  const handleClose = (afterClose?: () => void) => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -115,7 +128,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         useNativeDriver: true,
       }),
     ]).start(() => {
+      isClosingRef.current = false;
       onClose();
+      afterClose?.();
     });
   };
 
@@ -299,6 +314,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       visible={visible}
       animationType="none"
       transparent={true}
+      statusBarTranslucent={true}
+      navigationBarTranslucent={true}
       onRequestClose={() => {
         if (editingConv) {
           setEditingConv(null);
@@ -322,7 +339,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
-            onPress={handleClose}
+            onPress={() => handleClose()}
             accessibilityRole="button"
             accessibilityLabel="Close chat history"
           />
@@ -356,7 +373,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
             <TouchableOpacity
               style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
-              onPress={handleClose}
+              onPress={() => handleClose()}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
@@ -595,6 +612,73 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   Clear all chat history
                 </Text>
               </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Transparent Floating Voice & Settings Buttons */}
+          {(onOpenVoice || onOpenSettings) && (
+            <View
+              style={[
+                styles.floatingNavContainer,
+                { bottom: insets.bottom + DesignTokens.spacing.md },
+              ]}
+              pointerEvents="box-none"
+            >
+              {onOpenVoice && (
+                <Pressable
+                  onPress={() => handleClose(onOpenVoice)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Voice Assistant"
+                  accessibilityHint="Switch to hands-free voice mode"
+                  accessibilityState={{ selected: activeTab === 'voice' }}
+                  style={({ pressed }) => [
+                    styles.floatingNavButton,
+                    {
+                      borderColor: activeTab === 'voice' ? theme.accentPrimary : theme.border,
+                      backgroundColor: pressed
+                        ? theme.surfaceElevated
+                        : activeTab === 'voice'
+                          ? theme.activeTabBg
+                          : 'transparent',
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="mic"
+                    size={21}
+                    color={activeTab === 'voice' ? theme.accentPrimary : theme.textPrimary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              )}
+
+              {onOpenSettings && (
+                <Pressable
+                  onPress={() => handleClose(onOpenSettings)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Settings"
+                  accessibilityHint="Configure models, voice, privacy, and appearance"
+                  accessibilityState={{ selected: activeTab === 'settings' }}
+                  style={({ pressed }) => [
+                    styles.floatingNavButton,
+                    {
+                      borderColor: activeTab === 'settings' ? theme.accentPrimary : theme.border,
+                      backgroundColor: pressed
+                        ? theme.surfaceElevated
+                        : activeTab === 'settings'
+                          ? theme.activeTabBg
+                          : 'transparent',
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="settings"
+                    size={21}
+                    color={activeTab === 'settings' ? theme.accentPrimary : theme.textPrimary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              )}
             </View>
           )}
         </Animated.View>
@@ -958,8 +1042,28 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: DesignTokens.spacing.lg,
     paddingVertical: DesignTokens.spacing.sm + 2,
+    paddingRight: DesignTokens.spacing.lg + 120,
     borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  floatingNavContainer: {
+    position: 'absolute',
+    right: DesignTokens.spacing.md,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    zIndex: 5,
+  },
+  floatingNavButton: {
+    width: 48,
+    height: 48,
+    minHeight: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearAllBtn: {
     flexDirection: 'row',
