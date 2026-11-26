@@ -21,18 +21,18 @@ describe('Production Voice Agent Architecture (DOC-VOICE-007 v3.0.0)', () => {
       assert.equal(inspectRes.decision, 'ALLOW');
     });
 
-    it('classifies external-state modifying actions as HIGH risk requiring voice confirmation', () => {
+    it('classifies external-state modifying actions as HIGH risk requiring physical confirmation', () => {
       const sendSmsRes = DeterministicPolicyEngine.evaluate('SEND_SMS', '+1234567890');
       assert.equal(sendSmsRes.riskTier, 'HIGH');
-      assert.equal(sendSmsRes.decision, 'REQUIRE_VOICE_CONFIRMATION');
+      assert.equal(sendSmsRes.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
 
       const makeCallRes = DeterministicPolicyEngine.evaluate('CALL_PHONE', 'Mom');
       assert.equal(makeCallRes.riskTier, 'HIGH');
-      assert.equal(makeCallRes.decision, 'REQUIRE_VOICE_CONFIRMATION');
+      assert.equal(makeCallRes.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
 
       const alarmRes = DeterministicPolicyEngine.evaluate('SET_ALARM');
       assert.equal(alarmRes.riskTier, 'HIGH');
-      assert.equal(alarmRes.decision, 'REQUIRE_VOICE_CONFIRMATION');
+      assert.equal(alarmRes.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
     });
 
     it('classifies destructive actions as requiring biometric authorization', () => {
@@ -52,7 +52,7 @@ describe('Production Voice Agent Architecture (DOC-VOICE-007 v3.0.0)', () => {
 
       const sensitiveClick = DeterministicPolicyEngine.evaluate('UI_CLICK', 'Authorize Bank Transfer');
       assert.equal(sensitiveClick.riskTier, 'HIGH');
-      assert.equal(sensitiveClick.decision, 'REQUIRE_VOICE_CONFIRMATION');
+      assert.equal(sensitiveClick.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
     });
 
     it('denies unrecognized arbitrary actions', () => {
@@ -60,21 +60,16 @@ describe('Production Voice Agent Architecture (DOC-VOICE-007 v3.0.0)', () => {
       assert.equal(unknownAction.decision, 'DENY');
     });
 
-    it('validates confirmations strictly bound to a pending transaction ID', () => {
-      // Rejects confirmation when no transaction is pending
+    it('rejects voice-only confirmations even when a transaction ID is provided', () => {
       assert.equal(DeterministicPolicyEngine.validateConfirmation('yes', null), false);
       assert.equal(DeterministicPolicyEngine.validateConfirmation('yes', undefined), false);
 
-      // Accepts affirmative confirmation when bound to a transaction ID
       const txId = 'tx-12345';
-      assert.equal(DeterministicPolicyEngine.validateConfirmation('yes', txId), true);
-      assert.equal(DeterministicPolicyEngine.validateConfirmation('Yeah', txId), true);
-      assert.equal(DeterministicPolicyEngine.validateConfirmation('proceed', txId), true);
-      assert.equal(DeterministicPolicyEngine.validateConfirmation('confirm', txId), true);
-
-      // Rejects non-affirmative utterances
+      assert.equal(DeterministicPolicyEngine.validateConfirmation('yes', txId), false);
+      assert.equal(DeterministicPolicyEngine.validateConfirmation('Yeah', txId), false);
+      assert.equal(DeterministicPolicyEngine.validateConfirmation('proceed', txId), false);
+      assert.equal(DeterministicPolicyEngine.validateConfirmation('confirm', txId), false);
       assert.equal(DeterministicPolicyEngine.validateConfirmation('no', txId), false);
-      assert.equal(DeterministicPolicyEngine.validateConfirmation('what time is it', txId), false);
     });
   });
 

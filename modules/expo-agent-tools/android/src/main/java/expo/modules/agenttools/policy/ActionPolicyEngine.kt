@@ -22,7 +22,7 @@ object ActionPolicyEngine {
 
     enum class Decision {
         ALLOW,
-        REQUIRE_VOICE_CONFIRMATION,
+        REQUIRE_PHYSICAL_CONFIRMATION,
         REQUIRE_BIOMETRIC_AUTH,
         DENY
     }
@@ -76,7 +76,7 @@ object ActionPolicyEngine {
             return PolicyEvaluation(
                 action = upper,
                 riskTier = RiskTier.HIGH,
-                decision = Decision.REQUIRE_VOICE_CONFIRMATION,
+                decision = Decision.REQUIRE_PHYSICAL_CONFIRMATION,
                 reason = "Action '$upper' modifies external state or incurs communication costs."
             )
         }
@@ -92,7 +92,7 @@ object ActionPolicyEngine {
                 return PolicyEvaluation(
                     action = upper,
                     riskTier = RiskTier.HIGH,
-                    decision = Decision.REQUIRE_VOICE_CONFIRMATION,
+                    decision = Decision.REQUIRE_PHYSICAL_CONFIRMATION,
                     reason = "Target '$target' is classified as sensitive financial/auth context."
                 )
             }
@@ -126,12 +126,15 @@ object ActionPolicyEngine {
     }
 
     /**
-     * Validates whether a confirmation utterance correctly authorizes a pending transaction.
+     * Validates confirmation for a pending transaction.
+     * Voice-only confirmation is prohibited for Tier 3/4 operations;
+     * physical touch confirmation (via ConfirmationAuthority) or biometric verification is required.
      */
     fun validateConfirmation(
         utterance: String,
         pendingTransactionId: String?,
-        isBiometricVerified: Boolean = false
+        isBiometricVerified: Boolean = false,
+        isPhysicalConfirmation: Boolean = false
     ): Boolean {
         if (pendingTransactionId.isNullOrBlank()) {
             Log.w(TAG, "Confirmation rejected: No active transaction pending confirmation.")
@@ -153,12 +156,8 @@ object ActionPolicyEngine {
             return false
         }
 
-        val normalized = utterance.trim().lowercase()
-        val affirmativeRegex = Regex("^(yes|yeah|yep|proceed|confirm|do it|sure|okay|ok)$")
-        val isAffirmative = affirmativeRegex.matches(normalized)
-
-        if (!isAffirmative && !isBiometricVerified) {
-            Log.i(TAG, "Utterance '$utterance' is not an affirmative confirmation.")
+        if (!isBiometricVerified && !isPhysicalConfirmation) {
+            Log.i(TAG, "Voice-only confirmation rejected for transaction $pendingTransactionId")
             return false
         }
 

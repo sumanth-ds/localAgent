@@ -1,6 +1,5 @@
 package expo.modules.agenttools.automation
 
-import expo.modules.agenttools.testing.AccessibilityStateTestHook
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -16,13 +15,11 @@ class AutomationSessionCoordinatorTest {
     @BeforeEach
     fun setUp() {
         AutomationSessionCoordinator.clearAll()
-        AccessibilityStateTestHook.reset()
     }
 
     @AfterEach
     fun tearDown() {
         AutomationSessionCoordinator.clearAll()
-        AccessibilityStateTestHook.reset()
     }
 
     @Test
@@ -118,13 +115,6 @@ class AutomationSessionCoordinatorTest {
         assertEquals(20, history.size)
         assertEquals("com.app5", history.first())
         assertEquals("com.app24", history.last())
-    }
-
-    @Test
-    fun `current foreground package mirrors the accessibility service`() {
-        AccessibilityStateTestHook.setForeground("com.example.foreground")
-
-        assertEquals("com.example.foreground", AutomationSessionCoordinator.getCurrentForegroundPackage())
     }
 
     @Test

@@ -242,7 +242,7 @@ describe('ISSUE-013: VoiceForegroundService resilience to process kill', () => {
     // Find the onStartCommand block where intent.action == ACTION_START_CAPTURE is handled
     const captureIdx = src.indexOf('intent.action == ACTION_START_CAPTURE');
     assert.ok(captureIdx !== -1, 'intent.action == ACTION_START_CAPTURE handler must exist');
-    const captureBlock = src.slice(captureIdx, captureIdx + 500);
+    const captureBlock = src.slice(captureIdx, captureIdx + 1200);
     assert.ok(
       captureBlock.includes('START_REDELIVER_INTENT'),
       'Voice capture service must use START_REDELIVER_INTENT so Android re-delivers intent after process kill'
@@ -386,20 +386,20 @@ describe('ISSUE-016 & A11y: Configurable silence endpoint and event-driven readi
     );
   });
 
-  it('WindowReadinessCondition uses event-driven CountDownLatch on window change', () => {
+  it('DirectAccessibilityBridge uses event-driven CountDownLatch on window change', () => {
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(
-      path.join(__dirname, '../modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/automation/WindowReadinessCondition.kt'),
+      path.join(__dirname, '../modules/expo-agent-tools/android/src/direct/java/expo/modules/agenttools/accessibility/DirectAccessibilityBridge.kt'),
       'utf8'
     );
     assert.ok(
       src.includes('AgentAccessibilityService.addWindowChangeListener'),
-      'WindowReadinessCondition must attach a window change listener for event-driven wakeups'
+      'DirectAccessibilityBridge must attach a window change listener for event-driven wakeups'
     );
     assert.ok(
       src.includes('latch.await'),
-      'WindowReadinessCondition must use CountDownLatch to avoid fixed sleep polling'
+      'DirectAccessibilityBridge must use CountDownLatch to avoid fixed sleep polling'
     );
   });
 });

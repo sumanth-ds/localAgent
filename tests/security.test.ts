@@ -207,10 +207,10 @@ test('DeterministicPolicyEngine: enforces risk tiers and default-deny boundary',
   assert.equal(destructive.riskTier, 'DESTRUCTIVE');
   assert.equal(destructive.decision, 'REQUIRE_BIOMETRIC_AUTH');
 
-  // High risk actions -> REQUIRE_VOICE_CONFIRMATION
+  // High risk actions -> REQUIRE_PHYSICAL_CONFIRMATION
   const highRisk = DeterministicPolicyEngine.evaluate('SEND_SMS');
   assert.equal(highRisk.riskTier, 'HIGH');
-  assert.equal(highRisk.decision, 'REQUIRE_VOICE_CONFIRMATION');
+  assert.equal(highRisk.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
 
   // Medium risk actions -> ALLOW
   const medium = DeterministicPolicyEngine.evaluate('UI_CLICK');
@@ -220,7 +220,7 @@ test('DeterministicPolicyEngine: enforces risk tiers and default-deny boundary',
   // Sensitive target context escalation -> HIGH
   const sensitiveEscalated = DeterministicPolicyEngine.evaluate('UI_CLICK', 'Mobile Banking App');
   assert.equal(sensitiveEscalated.riskTier, 'HIGH');
-  assert.equal(sensitiveEscalated.decision, 'REQUIRE_VOICE_CONFIRMATION');
+  assert.equal(sensitiveEscalated.decision, 'REQUIRE_PHYSICAL_CONFIRMATION');
 
   // Unknown arbitrary actions -> DENY (fail closed)
   const unknown = DeterministicPolicyEngine.evaluate('EXECUTE_ARBITRARY_SHELL');

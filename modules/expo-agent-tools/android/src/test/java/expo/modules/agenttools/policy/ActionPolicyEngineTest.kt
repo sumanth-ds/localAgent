@@ -34,12 +34,12 @@ class ActionPolicyEngineTest {
     }
 
     @Test
-    fun `high risk communication actions require voice confirmation`() {
+    fun `high risk communication actions require physical confirmation`() {
         listOf("SEND_SMS", "CALL_PHONE", "SET_ALARM", "MODIFY_SETTINGS").forEach { action ->
             val evaluation = ActionPolicyEngine.evaluate(action, null)
 
             assertEquals(ActionPolicyEngine.RiskTier.HIGH, evaluation.riskTier, action)
-            assertEquals(ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION, evaluation.decision, action)
+            assertEquals(ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION, evaluation.decision, action)
         }
     }
 
@@ -58,7 +58,7 @@ class ActionPolicyEngineTest {
         val evaluation = ActionPolicyEngine.evaluate("UI_TYPE", "com.example.bank.wallet")
 
         assertEquals(ActionPolicyEngine.RiskTier.HIGH, evaluation.riskTier)
-        assertEquals(ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION, evaluation.decision)
+        assertEquals(ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION, evaluation.decision)
         assertTrue(evaluation.reason.contains("sensitive"))
     }
 
@@ -75,27 +75,40 @@ class ActionPolicyEngineTest {
         val evaluation = ActionPolicyEngine.evaluate("   send_sms   ", null)
 
         assertEquals("SEND_SMS", evaluation.action)
-        assertEquals(ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION, evaluation.decision)
+        assertEquals(ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION, evaluation.decision)
     }
 
     @Test
-    fun `confirmation is accepted for an affirmative utterance on a live transaction`() {
+    fun `voice-only confirmation is rejected for high risk transactions`() {
         val transaction = AutomationSessionCoordinator.startTransaction("session-1", "SEND_SMS", null)
 
         val accepted = ActionPolicyEngine.validateConfirmation("yes", transaction.transactionId)
+
+        assertFalse(accepted)
+    }
+
+    @Test
+    fun `physical confirmation is accepted for a live transaction`() {
+        val transaction = AutomationSessionCoordinator.startTransaction("session-1", "SEND_SMS", null)
+
+        val accepted = ActionPolicyEngine.validateConfirmation(
+            utterance = "",
+            pendingTransactionId = transaction.transactionId,
+            isPhysicalConfirmation = true
+        )
 
         assertTrue(accepted)
     }
 
     @Test
     fun `confirmation rejects missing transaction ids`() {
-        assertFalse(ActionPolicyEngine.validateConfirmation("yes", null))
-        assertFalse(ActionPolicyEngine.validateConfirmation("yes", ""))
-        assertFalse(ActionPolicyEngine.validateConfirmation("yes", "unknown-transaction"))
+        assertFalse(ActionPolicyEngine.validateConfirmation("yes", null, isPhysicalConfirmation = true))
+        assertFalse(ActionPolicyEngine.validateConfirmation("yes", "", isPhysicalConfirmation = true))
+        assertFalse(ActionPolicyEngine.validateConfirmation("yes", "unknown-transaction", isPhysicalConfirmation = true))
     }
 
     @Test
-    fun `non-affirmative utterance is rejected without biometric proof`() {
+    fun `non-affirmative utterance is rejected without biometric or physical proof`() {
         val transaction = AutomationSessionCoordinator.startTransaction("session-1", "SEND_SMS", null)
 
         assertFalse(ActionPolicyEngine.validateConfirmation("nope", transaction.transactionId))
@@ -120,7 +133,11 @@ class ActionPolicyEngineTest {
             "session-1", "SEND_SMS", null, timeoutMs = -1L
         )
 
-        val accepted = ActionPolicyEngine.validateConfirmation("yes", transaction.transactionId)
+        val accepted = ActionPolicyEngine.validateConfirmation(
+            utterance = "",
+            pendingTransactionId = transaction.transactionId,
+            isPhysicalConfirmation = true
+        )
 
         assertFalse(accepted)
         assertEquals(null, AutomationSessionCoordinator.getTransaction(transaction.transactionId))
@@ -134,14 +151,12 @@ class ActionPolicyEngineTest {
             expo.modules.agenttools.automation.AutomationTransaction.TransactionStatus.SUCCEEDED
         )
 
-        assertFalse(ActionPolicyEngine.validateConfirmation("yes", transaction.transactionId))
-    }
-
-    @Test
-    fun `affirmative matching is case insensitive and trimmed`() {
-        val transaction = AutomationSessionCoordinator.startTransaction("session-1", "SEND_SMS", null)
-
-        assertTrue(ActionPolicyEngine.validateConfirmation("  YeS  ", transaction.transactionId))
-        assertFalse(ActionPolicyEngine.validateConfirmation("yes please", transaction.transactionId))
+        assertFalse(
+            ActionPolicyEngine.validateConfirmation(
+                utterance = "",
+                pendingTransactionId = transaction.transactionId,
+                isPhysicalConfirmation = true
+            )
+        )
     }
 }

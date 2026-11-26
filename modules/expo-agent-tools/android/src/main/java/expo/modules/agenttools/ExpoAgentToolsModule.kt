@@ -30,8 +30,8 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import expo.modules.agenttools.accessibility.AgentAccessibilityService
-import expo.modules.agenttools.accessibility.UIHierarchyInspector
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
+import expo.modules.agenttools.accessibility.ForegroundContext
 import expo.modules.agenttools.appresolver.AppResolver
 import expo.modules.agenttools.executor.AndroidActionExecutor
 import expo.modules.agenttools.executor.PermissionController
@@ -68,7 +68,7 @@ class ExpoAgentToolsModule : Module() {
                 }
                 val targetStr = params.optString("name", params.optString("phoneNumber", ""))
                 val evaluation = expo.modules.agenttools.policy.ActionPolicyEngine.evaluate(actionName, targetStr)
-                if (evaluation.decision == expo.modules.agenttools.policy.ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION &&
+                if (evaluation.decision == expo.modules.agenttools.policy.ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION &&
                     !params.optBoolean("confirmed", false)) {
                     return@AsyncFunction JSONObject().apply {
                         put("status", "pending_confirmation")
@@ -967,13 +967,7 @@ class ExpoAgentToolsModule : Module() {
         }
 
         Function("inspectUI") {
-            val nodes = UIHierarchyInspector.inspectCurrentHierarchy(true)
-            val array = JSONArray()
-            nodes.forEach { array.put(it.toJsonObject()) }
-            JSONObject().apply {
-                put("nodes", array)
-                put("count", nodes.size)
-            }.toString()
+            AccessibilityBridgeProvider.bridge.inspectUiJson()
         }
 
         Function("resolveApp") { query: String ->
@@ -992,9 +986,12 @@ class ExpoAgentToolsModule : Module() {
         Function("getDeviceAutomationStatus") {
             val context = appContext.reactContext ?: return@Function "{}"
             val perms = PermissionController.checkDeviceAutomationPermissions(context)
+            val bridge = AccessibilityBridgeProvider.bridge
+            val fgPkg = (bridge.getForegroundContext() as? ForegroundContext.Available)?.packageName ?: ""
             JSONObject().apply {
-                put("accessibilityServiceRunning", AgentAccessibilityService.isServiceRunning)
-                put("foregroundPackage", AgentAccessibilityService.currentForegroundPackage)
+                put("distributionProfile", bridge.getDistributionProfile())
+                put("accessibilityServiceRunning", bridge.isAvailable())
+                put("foregroundPackage", fgPkg)
                 put("canDrawOverlays", perms.optBoolean("canDrawOverlays", false))
             }.toString()
         }
@@ -1011,6 +1008,44 @@ class ExpoAgentToolsModule : Module() {
 
         Function("validateConfirmation") { utterance: String, transactionId: String ->
             expo.modules.agenttools.policy.ActionPolicyEngine.validateConfirmation(utterance, transactionId)
+        }
+
+        Function("issueConfirmationChallenge") { payloadJson: String ->
+            val obj = JSONObject(payloadJson)
+            val record = expo.modules.agenttools.policy.ConfirmationAuthority.issueChallenge(
+                requestId = obj.optString("requestId", ""),
+                taskId = obj.optString("taskId", ""),
+                app = obj.optString("app", ""),
+                packageName = obj.optString("packageName", ""),
+                operation = obj.optString("operation", ""),
+                target = obj.optString("target", ""),
+                parametersJson = obj.optString("parametersJson", "{}"),
+                ttlMs = obj.optLong("ttlMs", 120_000L)
+            )
+            JSONObject().apply {
+                put("confirmationId", record.confirmationId)
+                put("requestId", record.requestId)
+                put("taskId", record.taskId)
+                put("actionHash", record.actionHash)
+                put("nonce", record.nonce)
+                put("expiresAt", record.expiresAt)
+            }.toString()
+        }
+
+        Function("consumeConfirmationChallenge") { confirmationId: String, expectedActionHash: String? ->
+            val res = expo.modules.agenttools.policy.ConfirmationAuthority.consumeChallenge(
+                confirmationId = confirmationId,
+                expectedActionHash = expectedActionHash
+            )
+            JSONObject().apply {
+                put("valid", res.valid)
+                put("state", res.state?.name)
+                put("reason", res.reason)
+            }.toString()
+        }
+
+        Function("revokeTaskConfirmations") { taskId: String ->
+            expo.modules.agenttools.policy.ConfirmationAuthority.revokeForTask(taskId)
         }
 
         Function("cancelAutomationTransaction") { transactionId: String, reason: String? ->

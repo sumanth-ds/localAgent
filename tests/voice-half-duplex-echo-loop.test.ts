@@ -309,7 +309,8 @@ describe('Half-Duplex Audio Session Coordination & Echo Prevention', () => {
       'utf8'
     );
     assert.equal(overlayMgr.includes('startBargeInListener(context)'), false);
-    assert.ok(overlayMgr.includes('releaseRecognizer()'));
+    assert.equal(overlayMgr.includes('android.speech.SpeechRecognizer'), false);
+    assert.equal(overlayMgr.includes('android.speech.tts.TextToSpeech'), false);
 
     const sessionSvc = fs.readFileSync(
       path.join(__dirname, '../modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/LocalAssistantSessionService.kt'),
