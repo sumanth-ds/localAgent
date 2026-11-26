@@ -175,6 +175,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const flatListRef = useRef<FlatList>(null);
 
   const activeMessages = useConversationStore((s) => s.activeMessages);
+  const hydrated = useConversationStore((s) => s.hydrated);
+  const storageError = useConversationStore((s) => s.storageError);
   const createConversation = useConversationStore((s) => s.createConversation);
   const addMessage = useConversationStore((s) => s.addMessage);
 
@@ -182,9 +184,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const actionHistory = useAgentActionStore((s) => s.actionHistory);
   const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
 
-  // Scroll utilities
-  const scrollToBottom = useCallback((animated = false) => {
-    if (!flatListRef.current) return;
+  const isNearBottomRef = useRef(true);
+
+  // Scroll utilities — only auto-scroll when near bottom unless forced (e.g. user sent a message)
+  const scrollToBottom = useCallback((animated = false, force = false) => {
+    if (!flatListRef.current || (!force && !isNearBottomRef.current)) return;
     try {
       flatListRef.current.scrollToOffset({ offset: 999999, animated });
       flatListRef.current.getScrollResponder()?.scrollToEnd({ animated });
@@ -200,12 +204,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, []);
 
   const triggerScrollSequence = useCallback(
-    (delays: number[] = [0, 50, 150]) => {
+    (delays: number[] = [0, 50, 150], force = false) => {
       delays.forEach((delay) => {
         if (delay === 0) {
-          requestAnimationFrame(() => scrollToBottom(false));
+          requestAnimationFrame(() => scrollToBottom(false, force));
         } else {
-          setTimeout(() => scrollToBottom(false), delay);
+          setTimeout(() => scrollToBottom(false, force), delay);
         }
       });
     },
@@ -295,12 +299,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         setInputText('');
         clearSelectedDocument();
       }
+      isNearBottomRef.current = true;
+      triggerScrollSequence([0, 60], true);
       await sendMessage(text, doc, { textOverride: Boolean(textOverride) });
     },
-    [inputText, selectedDocument, clearSelectedDocument, sendMessage]
+    [inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
   );
 
-  const headerPaddingTop = 64;
+  const headerPaddingTop = 68;
 
   return (
     <View
@@ -309,10 +315,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     >
       {/* 1. Reusable Top Navigation Bar */}
       <ChatTopNavBar
-        topInset={12}
+        topInset={8}
         onOpenHistory={() => setHistoryDrawerVisible(true)}
-        onSwitchToVoice={() => onTabChange?.('voice')}
-        onOpenSettings={() => onTabChange?.('settings')}
+        onNewChat={() => createConversation()}
       />
 
       {/* 2. Message List with Keyboard Avoidance */}
@@ -330,6 +335,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onConfirmAction={confirmMessageAction}
           onCancelAction={cancelMessageAction}
           onToolAction={handleToolAction}
+          onSelectSuggestion={(prompt) => void handleSend(prompt)}
+          onNearBottomChange={(near) => {
+            isNearBottomRef.current = near;
+          }}
+          hydrated={hydrated}
+          storageError={storageError}
+          isGenerating={isGenerating}
           headerPaddingTop={headerPaddingTop}
         />
 
@@ -372,6 +384,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         onClose={() => setHistoryDrawerVisible(false)}
         onNewChat={() => createConversation()}
         onBrowseSkills={() => setSkillsHubVisible(true)}
+        onOpenVoice={() => onTabChange?.('voice')}
+        onOpenSettings={() => onTabChange?.('settings')}
+        activeTab={activeTab}
       />
 
       {/* 4. Skills Hub Modal */}
@@ -380,6 +395,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         animationType="slide"
         presentationStyle="fullScreen"
         statusBarTranslucent={true}
+        navigationBarTranslucent={true}
         onRequestClose={() => setSkillsHubVisible(false)}
       >
         <SafeAreaView

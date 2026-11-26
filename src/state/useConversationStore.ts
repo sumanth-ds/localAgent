@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ToolInvocationRecord } from '../types/tools';
 import type { AgentActionPayload } from '../types/agentControl';
-import type { ChatMessageItem, Conversation } from '../types/conversation';
+import type { ChatMessageItem, Conversation, InferenceSource } from '../types/conversation';
 import { LocalConversationRepository } from '../engine/storage/LocalConversationRepository';
 import { removePersistedAttachment } from '../engine/documents/ChatAttachmentStorage';
 
@@ -16,7 +16,7 @@ interface ConversationStore {
 
   createConversation: (initialTitle?: string) => string;
   setActiveConversation: (id: string) => void;
-  addMessage: (message: Omit<ChatMessageItem, 'id' | 'timestamp'>) => void;
+  addMessage: (message: Omit<ChatMessageItem, 'id' | 'timestamp'>) => string;
   updateStreamingMessage: (token: string) => void;
   finalizeStreamingMessage: (
     finalText?: string,
@@ -25,8 +25,10 @@ interface ConversationStore {
     isError?: boolean,
     retryPrompt?: string,
     inferenceBackend?: string,
-    modelLabel?: string
+    modelLabel?: string,
+    inferenceSource?: InferenceSource
   ) => void;
+  toggleMessageLike: (messageId: string) => void;
   updateMessageActionState: (
     messageId: string,
     state: AgentActionPayload['state'],
@@ -129,6 +131,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
       activeMessages: updatedMessages,
       conversations: updatedConversations,
     });
+    return fullMsg.id;
   },
 
   updateStreamingMessage: (token: string) => {
@@ -167,7 +170,8 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     isError?: boolean,
     retryPrompt?: string,
     inferenceBackend?: string,
-    modelLabel?: string
+    modelLabel?: string,
+    inferenceSource?: InferenceSource
   ) => {
     const { activeConversationId, conversations, activeMessages } = get();
     if (activeMessages.length === 0) return;
@@ -181,9 +185,10 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         text: finalText !== undefined ? finalText : lastMsg.text,
         isStreaming: false,
         isError: isError || false,
-        retryPrompt,
+        retryPrompt: retryPrompt ?? lastMsg.retryPrompt,
         inferenceBackend,
         modelLabel,
+        inferenceSource: inferenceSource ?? lastMsg.inferenceSource ?? 'unknown',
         toolInvocations: toolInvocations || lastMsg.toolInvocations,
         actionPayload: actionPayload || lastMsg.actionPayload,
       };
@@ -206,6 +211,20 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         conversations: updatedConversations,
       });
     }
+  },
+
+  toggleMessageLike: (messageId: string) => {
+    const { activeConversationId, conversations, activeMessages } = get();
+    const updatedMessages = activeMessages.map((m) =>
+      m.id === messageId ? { ...m, liked: !m.liked } : m
+    );
+    const updatedConversations = conversations.map((c) =>
+      c.id === activeConversationId ? { ...c, messages: updatedMessages } : c
+    );
+    set({
+      activeMessages: updatedMessages,
+      conversations: updatedConversations,
+    });
   },
 
   updateMessageActionState: (messageId, state, errorMessage) => {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { DesignTokens, useTheme } from '../../shared/theme';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { ensureAndroidPermissions } from '../../engine/security/AndroidPermissionManager';
@@ -20,7 +21,10 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.background }]}
+      edges={['top', 'bottom', 'left', 'right']}
+    >
       <View style={styles.progressBar}>
         {[1, 2, 3, 4, 5].map((s) => (
           <View
@@ -146,7 +150,7 @@ export const OnboardingScreen: React.FC = () => {
           </Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </SafeAreaView>
   );
 };
 
@@ -154,7 +158,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: DesignTokens.colors.backgroundDark,
-    paddingTop: 50,
+    paddingTop: DesignTokens.spacing.md,
   },
   progressBar: {
     flexDirection: 'row',

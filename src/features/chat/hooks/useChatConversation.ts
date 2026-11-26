@@ -84,7 +84,7 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       }
 
       // 1. Add user message
-      addMessage({
+      const userMessageId = addMessage({
         sender: 'user',
         text: typedPrompt || (attachment ? `Attached ${attachment.originalName}` : prompt),
         attachments: attachment ? [{ ...attachment, status: 'attached' }] : undefined,
@@ -98,6 +98,8 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         sender: 'assistant',
         text: '',
         isStreaming: true,
+        replyToMessageId: userMessageId,
+        retryPrompt: typedPrompt || prompt,
       });
       onScrollToBottom(false);
 
@@ -183,7 +185,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
             undefined,
             true,
             prompt,
-            inferenceBackend
+            inferenceBackend,
+            undefined,
+            'unknown'
           );
           return true;
         }
@@ -195,7 +199,8 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           false,
           undefined,
           inferenceBackend,
-          modelLabel
+          modelLabel,
+          'on-device'
         );
         return true;
       } catch (err: unknown) {
@@ -212,7 +217,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
                 useInferenceTelemetryStore.getState().activeBackend,
                 useInferenceTelemetryStore.getState().backendName
               )
-            : undefined
+            : undefined,
+          undefined,
+          'unknown'
         );
         return true;
       } finally {

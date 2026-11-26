@@ -21,12 +21,15 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       assert.equal(isHistoryDrawerOpenSwipe(64, 50, 12), false);
     });
 
-    it('keeps prompt suggestion chips out of the empty chat state', () => {
+    it('renders concise wrapped prompt suggestion chips in the empty chat state', () => {
       const emptyState = fs.readFileSync(
         'src/features/chat/components/PromptSuggestions.tsx',
         'utf8'
       );
-      assert.equal(emptyState.includes('suggestions='), false);
+      assert.ok(emptyState.includes('How can I help you today?'));
+      assert.ok(emptyState.includes('What can you do?'));
+      assert.ok(emptyState.includes('Explain machine learning'));
+      assert.ok(emptyState.includes('Tell me a tech fact'));
     });
 
     it('keeps microphone toggle feedback silent', () => {
@@ -446,33 +449,40 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       );
     });
 
-    it('BottomTabBar pill switcher tabs and ChatTopNavBar actions have accessibilityRole and labels', () => {
-      const bottomBar = fs.readFileSync('src/presentation/navigation/BottomTabBar.tsx', 'utf8');
-      assert.ok(
-        bottomBar.includes('accessibilityRole="tab"'),
-        'BottomTabBar tabs must declare accessibilityRole="tab"'
+    it('AppNavigator removes BottomTabBar, isolates inactive screens, and ChatTopNavBar has accessible History and New Chat actions', () => {
+      const navigator = fs.readFileSync('src/presentation/navigation/AppNavigator.tsx', 'utf8');
+      assert.equal(
+        navigator.includes('<BottomTabBar'),
+        false,
+        'AppNavigator must not render BottomTabBar'
       );
       assert.ok(
-        bottomBar.includes('accessibilityLabel: \'Chat tab\''),
-        'Chat tab must have accessibility label'
+        navigator.includes('pointerEvents={activeTab ==='),
+        'AppNavigator must disable pointerEvents on inactive screens'
       );
       assert.ok(
-        bottomBar.includes('accessibilityLabel: \'Voice tab\''),
-        'Voice tab must have accessibility label'
-      );
-      assert.ok(
-        bottomBar.includes('accessibilityLabel: \'Settings tab\''),
-        'Settings tab must have accessibility label'
+        navigator.includes('accessibilityElementsHidden={activeTab !=='),
+        'AppNavigator must hide inactive screens from accessibility'
       );
 
       const topBar = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
       assert.ok(
-        topBar.includes('accessibilityLabel="Open settings"'),
-        'Settings icon button must have accessibility label'
+        topBar.includes('accessibilityLabel="Open chat history"'),
+        'History icon button must have accessibility label'
       );
       assert.ok(
-        topBar.includes('accessibilityLabel="Open chat history drawer"'),
-        'History icon button must have accessibility label'
+        topBar.includes('accessibilityLabel="Start a new chat"'),
+        'New chat icon button must have accessibility label'
+      );
+
+      const drawer = fs.readFileSync('src/presentation/components/ChatHistoryDrawer.tsx', 'utf8');
+      assert.ok(
+        drawer.includes('accessibilityLabel="Open Voice Assistant"'),
+        'ChatHistoryDrawer must expose accessible Voice floating button'
+      );
+      assert.ok(
+        drawer.includes('accessibilityLabel="Open Settings"'),
+        'ChatHistoryDrawer must expose accessible Settings floating button'
       );
     });
 

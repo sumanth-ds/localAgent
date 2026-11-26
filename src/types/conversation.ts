@@ -2,6 +2,8 @@ import type { ToolInvocationRecord } from './tools';
 import type { AgentActionPayload } from './agentControl';
 import type { ChatAttachment } from './attachments';
 
+export type InferenceSource = 'on-device' | 'cloud' | 'unknown';
+
 export interface ChatMessageItem {
   id: string;
   sender: 'user' | 'assistant';
@@ -10,6 +12,9 @@ export interface ChatMessageItem {
   isStreaming?: boolean;
   isError?: boolean;
   retryPrompt?: string;
+  replyToMessageId?: string;
+  inferenceSource?: InferenceSource;
+  liked?: boolean;
   inferenceBackend?: string;
   modelLabel?: string;
   toolInvocations?: ToolInvocationRecord[];
