@@ -19,6 +19,19 @@ class PlayAccessibilityBridgeTest {
         assertFalse(clickRes.success)
         assertTrue(clickRes.blockedByPolicy)
         assertEquals("NOT_ATTEMPTED", clickRes.evidenceLevel)
+
+        val clickNodeRes = bridge.clickNodeById("root/0/1")
+        assertFalse(clickNodeRes.success)
+        assertTrue(clickNodeRes.blockedByPolicy)
+        assertEquals("NOT_ATTEMPTED", clickNodeRes.evidenceLevel)
+
+        val playbackRes = bridge.verifyMediaPlayback("com.google.android.youtube", 50L)
+        assertFalse(playbackRes.success)
+        assertTrue(playbackRes.blockedByPolicy)
+        assertEquals("NOT_ATTEMPTED", playbackRes.evidenceLevel)
+
+        val listJson = bridge.extractListItemsJson(5)
+        assertTrue(listJson.contains("\"blockedByPolicy\":true"))
     }
 
     @Test

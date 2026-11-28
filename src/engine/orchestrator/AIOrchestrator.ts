@@ -20,6 +20,9 @@ import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
 import { DeterministicActionParser } from '../agent/DeterministicActionParser';
 import { CompoundActionChainer } from '../agent/CompoundActionChainer';
+import { VoiceInstructionService } from '../agent/VoiceInstructionService';
+import { ConversationTaskManager } from '../agent/ConversationTaskManager';
+import { ApplicationAutomationEngine } from '../automation/ApplicationAutomationEngine';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
 import { cleanChatResponse } from '../ai/ChatResponse';
 import {
@@ -46,6 +49,7 @@ import { containsToolCallSyntax, normalizeToolCallOutput } from './ToolCallNorma
 import { isExplicitContentRefinementRequest } from '../content/ContentRefinementPolicy';
 import { resolveSkillAction } from '../tools/ToolManifest';
 import { buildToolDisplayMetadata } from '../tools/ToolDisplayMetadata';
+import { ContactResolutionEngine } from '../contacts/ContactResolutionEngine';
 
 function didToolExecutionSucceed(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
@@ -281,7 +285,47 @@ export class AIOrchestrator {
     const pendingActionStore = useAgentActionStore.getState();
     const pendingAction = pendingActionStore.pendingAction;
     const confirmationReply = classifyConfirmationReply(sanitized);
-    if (pendingAction && confirmationReply) {
+    if (
+      pendingAction &&
+      pendingAction.state === 'AWAITING_SELECTION' &&
+      pendingAction.disambiguation?.candidates?.length
+    ) {
+      if (confirmationReply === 'cancel') {
+        pendingActionStore.cancelPendingAction(pendingAction.id);
+        const message = 'Cancelled. No action was performed.';
+        session.appendStreamingResponse(message);
+        this.speakIfVoice(message, isVoiceInput, session);
+        return message;
+      }
+      const matchedCandidate = ContactResolutionEngine.getInstance().matchSpokenSelection(
+        sanitized,
+        pendingAction.disambiguation.candidates
+      );
+      if (matchedCandidate) {
+        pendingActionStore.selectDisambiguationCandidate(pendingAction.id, matchedCandidate);
+        const updatedAction = useAgentActionStore.getState().pendingAction;
+        if (updatedAction?.requiresConfirmation) {
+          const confirmMsg =
+            updatedAction.confirmationPrompt ||
+            `Selected ${matchedCandidate.name} (${matchedCandidate.maskedPhone}). Tap Confirm on your screen to continue.`;
+          session.setStatus('IDLE');
+          session.resetStreamingResponse();
+          session.appendStreamingResponse(confirmMsg);
+          this.speakIfVoice(confirmMsg, isVoiceInput, session);
+          return confirmMsg;
+        }
+        const executed = await pendingActionStore.executePendingAction(pendingAction.id);
+        const result = useAgentActionStore.getState().activeAction;
+        const message = executed
+          ? `Selected ${matchedCandidate.name}. ${result?.handedOffApp ? `Opened ${result.handedOffApp}.` : 'Completed.'}`
+          : result?.errorMessage || `Could not complete action for ${matchedCandidate.name}.`;
+        session.resetStreamingResponse();
+        session.appendStreamingResponse(message);
+        this.speakIfVoice(message, isVoiceInput, session);
+        return message;
+      }
+    }
+    if (pendingAction && pendingAction.state === 'CONFIRMATION_REQUIRED' && confirmationReply) {
       if (confirmationReply === 'confirm') {
         // Enforce physical touch on screen for Tier 3/4 and high-risk actions (AUDIT-ORCH-001, Rule 5)
         if (
@@ -559,7 +603,62 @@ export class AIOrchestrator {
       return message;
     }
 
-    // 1. App Control & Intent Recognition (YouTube, WhatsApp, Telegram, Google, Music, Maps, Phone)
+    // 1. Continuous Voice Automation Pipeline (VoiceInstructionService -> ConversationTaskManager -> TaskExecutionManager)
+    const continuityEval = await ConversationTaskManager.getInstance().evaluateCommand(sanitized, {
+      localModelAvailable: false,
+      signal,
+    });
+    const isContinuousAutomation =
+      continuityEval.disposition !== 'NEW_TASK' ||
+      ['MULTI_STEP', 'OPEN_APP', 'SWITCH_APP', 'SEARCH', 'PLAY_ITEM', 'PLAY_NEXT', 'PLAY_PREVIOUS', 'SELECT_ITEM'].includes(
+        continuityEval.command.intent
+      );
+    const handledByLegacySkillOrComms =
+      ['whatsapp', 'telegram', 'phone', 'sms', 'maps', 'music'].includes(continuityEval.command.app ?? '');
+
+    if (isContinuousAutomation && !handledByLegacySkillOrComms && continuityEval.command.intent !== 'GENERAL_QA') {
+      session.setStatus('EXECUTING_TOOL');
+      const automationEngine = ApplicationAutomationEngine.getInstance();
+      const task = await VoiceInstructionService.getInstance().processInstruction(
+        {
+          requestId: `req_${Date.now()}`,
+          sessionId: `sess_${Date.now()}`,
+          utteranceId: `utt_${Date.now()}`,
+          source: isVoiceInput ? 'in_app_voice' : 'floating_icon',
+          transcript: sanitized,
+          locale: 'en-US',
+          createdAt: Date.now(),
+          signal,
+        },
+        {
+          distributionProfile: 'direct',
+          networkAllowed: true,
+          grantedPermissions: new Set<string>(),
+          localModelAvailable: this.runtime.isReady(),
+          executor: async (step, ctx) => automationEngine.execute(step.action, ctx),
+          observeScreen: () => automationEngine.observeScreenList(10),
+        }
+      );
+
+      const lastStepMsg =
+        task.steps
+          .map((s) => s.result?.message)
+          .filter(Boolean)
+          .join(' ') ||
+        task.summary ||
+        'Done.';
+
+      audit.logEvent(
+        'TOOL_EXEC',
+        `VoiceInstructionService: [${task.status}] -> ${task.steps.length} step(s)`
+      );
+      session.resetStreamingResponse();
+      session.appendStreamingResponse(lastStepMsg);
+      this.speakIfVoice(lastStepMsg, isVoiceInput, session);
+      return lastStepMsg;
+    }
+
+    // 1a. Legacy App Control & Intent Recognition (WhatsApp, Telegram, Google, Music, Maps, Phone)
     const appIntent = IntentRouter.getInstance().parseIntent(sanitized);
     if (appIntent) {
       if (appIntent.clarificationQuestion) {
@@ -584,6 +683,88 @@ export class AIOrchestrator {
           `App Control Intent: [${payload.app}] -> ${payload.action} (Risk: ${payload.riskLevel})`
         );
 
+        // Pre-confirmation contact resolution for contact-dependent actions so we never
+        // confirm or execute against an unverified or ambiguous contact (Phase 2).
+        const isContactDependentApp = ['phone', 'sms', 'whatsapp', 'telegram'].includes(payload.app);
+        const contactTarget = (payload.details.contact || '').trim();
+        const hasDirectPhone =
+          Boolean(payload.details.phone) &&
+          /^[+\d\s().-]+$/.test(String(payload.details.phone)) &&
+          String(payload.details.phone).replace(/\D/g, '').length >= 5;
+
+        if (
+          isContactDependentApp &&
+          payload.action !== 'open' &&
+          contactTarget &&
+          !hasDirectPhone
+        ) {
+          const resolution = await ContactResolutionEngine.getInstance().resolveForAction(
+            contactTarget,
+            { requirePhone: payload.action !== 'view_contact' }
+          );
+          if (resolution.status === 'permission_denied') {
+            const permPayload: AgentActionPayload = {
+              ...payload,
+              state: 'AWAITING_PERMISSION',
+              evidenceLevel: 'NONE',
+              permissionRequired: ['android.permission.READ_CONTACTS'],
+              errorMessage: resolution.message,
+            };
+            useAgentActionStore.getState().setActiveAction(permPayload);
+            const permMsg = resolution.message || 'Allow Contacts access to look up that person.';
+            session.resetStreamingResponse();
+            session.appendStreamingResponse(permMsg);
+            this.speakIfVoice(permMsg, isVoiceInput, session);
+            return permMsg;
+          }
+          if (resolution.status === 'ambiguous' && resolution.candidates.length > 1) {
+            const disambigPayload: AgentActionPayload = {
+              ...payload,
+              state: 'AWAITING_SELECTION',
+              evidenceLevel: 'NONE',
+              disambiguation: {
+                query: contactTarget,
+                candidates: resolution.candidates,
+              },
+            };
+            useAgentActionStore.getState().setActiveAction(disambigPayload);
+            useAgentActionStore.getState().setPendingAction(disambigPayload, async () => {
+              const latest = useAgentActionStore.getState().activeAction || disambigPayload;
+              return IntentRouter.getInstance().executeAction(latest, true);
+            });
+            const selectMsg = `Found ${resolution.candidates.length} matches for “${contactTarget}”. Please select one.`;
+            session.setStatus('IDLE');
+            session.resetStreamingResponse();
+            session.appendStreamingResponse(selectMsg);
+            this.speakIfVoice(selectMsg, isVoiceInput, session);
+            return selectMsg;
+          }
+          if (resolution.status === 'not_found' || resolution.status === 'error') {
+            const failMsg = resolution.message || `I couldn't find “${contactTarget}” in your contacts.`;
+            const failPayload: AgentActionPayload = {
+              ...payload,
+              state: 'FAILED',
+              evidenceLevel: 'FAILED',
+              errorMessage: failMsg,
+            };
+            useAgentActionStore.getState().setActiveAction(failPayload);
+            session.resetStreamingResponse();
+            session.appendStreamingResponse(failMsg);
+            this.speakIfVoice(failMsg, isVoiceInput, session);
+            return failMsg;
+          }
+          if (resolution.status === 'resolved' && resolution.candidate) {
+            payload.details.contact = resolution.candidate.name;
+            payload.details.phone = resolution.candidate.phone;
+            payload.subtitle = `${resolution.candidate.name} · ${resolution.candidate.maskedPhone}`;
+            if (payload.app === 'phone' && payload.action === 'call') {
+              payload.confirmationPrompt = `Call ${resolution.candidate.name} (${resolution.candidate.maskedPhone})?`;
+            } else if (payload.app === 'sms') {
+              payload.confirmationPrompt = `Send SMS to ${resolution.candidate.name} (${resolution.candidate.maskedPhone})?`;
+            }
+          }
+        }
+
         const appPermission = useSettingsStore.getState().appPermissions[payload.app] ?? 'CONFIRM';
         const needsConfirmation = shouldRequireActionConfirmation(
           payload.riskLevel,
@@ -607,13 +788,54 @@ export class AIOrchestrator {
 
         // Low risk or confirmed action: execute immediately
         session.setStatus('EXECUTING_TOOL');
-        useAgentActionStore.getState().updateActionState(payload.id, 'EXECUTING');
+        useAgentActionStore.getState().updateActionState(payload.id, 'EXECUTING', undefined, {
+          evidenceLevel: 'ATTEMPTED',
+        });
 
         const result = await IntentRouter.getInstance().executeAction(payload, isConfirmedByUser);
-        const outcomeState = result.success ? 'SUCCESS' : 'FAILED';
-        useAgentActionStore
-          .getState()
-          .updateActionState(payload.id, outcomeState, result.success ? undefined : result.message);
+        if (result.needsSelection && result.candidates) {
+          useAgentActionStore.getState().updateActionState(payload.id, 'AWAITING_SELECTION', undefined, {
+            evidenceLevel: 'NONE',
+            disambiguation: {
+              query: payload.details.contact || payload.details.phone || '',
+              candidates: result.candidates,
+            },
+          });
+          useAgentActionStore.getState().setPendingAction(
+            useAgentActionStore.getState().activeAction,
+            async () => IntentRouter.getInstance().executeAction(
+              useAgentActionStore.getState().activeAction || payload,
+              true
+            )
+          );
+        } else {
+          const outcomeState = !result.success
+            ? 'FAILED'
+            : result.handedOff || result.evidenceLevel === 'HANDED_OFF'
+              ? 'HANDED_OFF'
+              : 'SUCCESS';
+          const evidenceLevel = !result.success
+            ? 'FAILED'
+            : result.handedOff || result.evidenceLevel === 'HANDED_OFF'
+              ? 'HANDED_OFF'
+              : 'VERIFIED_COMPLETED';
+          useAgentActionStore
+            .getState()
+            .updateActionState(payload.id, outcomeState, result.success ? undefined : result.message, {
+              evidenceLevel,
+              handedOffApp: result.handedOffApp,
+            });
+        }
+
+        this.recordToolInvocation(
+          session,
+          `${payload.app}.${payload.action}`,
+          payload.details as Record<string, unknown>,
+          result,
+          payload.securityTier ?? 2,
+          result.success,
+          result.handedOff
+        );
 
         session.resetStreamingResponse();
         session.appendStreamingResponse(result.message);
@@ -632,6 +854,43 @@ export class AIOrchestrator {
       audit.logEvent(
         'TOOL_EXEC',
         `Native Device Action: [${devResult.action}] -> Success: ${devResult.success}`
+      );
+
+      const devEvidence = !devResult.success
+        ? 'FAILED'
+        : devResult.verified
+          ? 'VERIFIED_COMPLETED'
+          : 'HANDED_OFF';
+      const devState = !devResult.success
+        ? 'FAILED'
+        : devResult.verified
+          ? 'SUCCESS'
+          : 'HANDED_OFF';
+      const devPayload: AgentActionPayload = {
+        id: `native-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        app: 'system',
+        action: devResult.action.toLowerCase(),
+        title: `Device · ${devResult.action.replace(/_/g, ' ')}`,
+        subtitle: devResult.target,
+        details: { query: devResult.target, packageName: devResult.packageName },
+        riskLevel: 'low',
+        securityTier: 2,
+        state: devState,
+        evidenceLevel: devEvidence,
+        sourcePath: 'native_device',
+        requiresConfirmation: false,
+        errorMessage: devResult.success ? undefined : devResult.message,
+        createdAt: Date.now(),
+      };
+      useAgentActionStore.getState().setActiveAction(devPayload);
+      this.recordToolInvocation(
+        session,
+        devResult.action.toLowerCase(),
+        { target: devResult.target, packageName: devResult.packageName },
+        devResult,
+        2,
+        devResult.success,
+        devEvidence === 'HANDED_OFF'
       );
 
       session.resetStreamingResponse();
@@ -763,6 +1022,50 @@ export class AIOrchestrator {
           return { success: confirmedResult.success, message: confirmedResult.message };
         });
         finalMessage = confirmationPrompt;
+      } else {
+        const skillObj = skillRegistry.getSkill(intent.skillId);
+        const isFallbackHandoff = Boolean(
+          res.data &&
+          typeof res.data === 'object' &&
+          ('fallbackUsed' in res.data || 'settingOpened' in res.data)
+        );
+        const skillPayload: AgentActionPayload = {
+          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          app:
+            intent.skillId === 'phone'
+              ? 'phone'
+              : intent.skillId === 'sms'
+                ? 'sms'
+                : intent.skillId === 'whatsapp'
+                  ? 'whatsapp'
+                  : 'system',
+          action: intent.action,
+          title: `${skillObj?.name ?? intent.skillId.replace(/_/g, ' ')} · ${intent.action}`,
+          subtitle: res.message,
+          details: {
+            contact: typeof intent.params.contact === 'string' ? intent.params.contact : undefined,
+            phone: typeof intent.params.phoneNumber === 'string' ? intent.params.phoneNumber : undefined,
+            query: typeof intent.params.query === 'string' ? intent.params.query : typeof intent.params.title === 'string' ? intent.params.title : undefined,
+          },
+          riskLevel: (skillObj?.securityTier ?? 2) >= 3 ? 'high' : 'low',
+          securityTier: skillObj?.securityTier ?? 2,
+          state: !res.success ? 'FAILED' : isFallbackHandoff ? 'HANDED_OFF' : 'SUCCESS',
+          evidenceLevel: !res.success ? 'FAILED' : isFallbackHandoff ? 'HANDED_OFF' : 'VERIFIED_COMPLETED',
+          sourcePath: 'skill_registry',
+          requiresConfirmation: false,
+          errorMessage: res.success ? undefined : res.message,
+          createdAt: Date.now(),
+        };
+        useAgentActionStore.getState().setActiveAction(skillPayload);
+        this.recordToolInvocation(
+          session,
+          `${intent.skillId}.${intent.action}`,
+          intent.params,
+          res,
+          skillObj?.securityTier ?? 2,
+          res.success,
+          isFallbackHandoff
+        );
       }
 
       // Handle multi-step chained workflow (AUDIT-ORCH-005)
@@ -1386,6 +1689,50 @@ export class AIOrchestrator {
       confirmationPrompt,
       createdAt: Date.now(),
     };
+  }
+
+  private recordToolInvocation(
+    session: { addToolInvocation: (record: ToolInvocationRecord) => void },
+    toolName: string,
+    rawParams: Record<string, unknown>,
+    result: unknown,
+    securityTier: 1 | 2 | 3 | 4,
+    succeeded: boolean,
+    handedOff = false
+  ): void {
+    const recordId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const status: ToolInvocationRecord['status'] = succeeded ? 'success' : 'failed';
+    const display = buildToolDisplayMetadata(
+      {
+        id: recordId,
+        toolName,
+        parameters: {},
+        result: undefined,
+        status: 'pending',
+        securityTier,
+        executedAt: Date.now(),
+      } as ToolInvocationRecord,
+      rawParams,
+      result
+    );
+    if (handedOff && display) {
+      display.statusLabel = 'Handed Off';
+    }
+    const record: ToolInvocationRecord = {
+      id: recordId,
+      toolName,
+      parameters: redactToolParameters(rawParams),
+      result: redactToolResult(result),
+      status,
+      securityTier,
+      executedAt: Date.now(),
+      display,
+      actionState: !succeeded ? 'failed' : handedOff ? 'handed_off' : 'completed',
+    };
+    session.addToolInvocation(record);
+    void DatabaseClient.getInstance()
+      .logToolExecution(record)
+      .catch(() => {});
   }
 
   private extractToolCall(text: string): ToolCallPayload | null {

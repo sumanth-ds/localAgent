@@ -105,7 +105,16 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
 
       const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
       const inferenceCountBefore = useInferenceTelemetryStore.getState().totalInferenceCount;
-      useAgentActionStore.getState().setActiveAction(null);
+      const existingAction = useAgentActionStore.getState().activeAction;
+      if (
+        existingAction &&
+        existingAction.state !== 'CONFIRMATION_REQUIRED' &&
+        existingAction.state !== 'AWAITING_SELECTION' &&
+        existingAction.state !== 'AWAITING_PERMISSION' &&
+        existingAction.state !== 'EXECUTING'
+      ) {
+        useAgentActionStore.getState().setActiveAction(null);
+      }
 
       let promptToProcess = prompt;
       let activeTurnId: string | null = null;
@@ -234,12 +243,15 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
     async (messageId: string, action: AgentActionPayload) => {
       const succeeded = await executePendingAction(action.id);
       const result = useAgentActionStore.getState().activeAction;
+      const nextState = result?.id === action.id ? result.state : succeeded ? 'SUCCESS' : 'FAILED';
       useConversationStore
         .getState()
         .updateMessageActionState(
           messageId,
-          succeeded ? 'SUCCESS' : 'FAILED',
-          succeeded ? undefined : result?.errorMessage || 'Action execution failed.'
+          nextState,
+          succeeded || nextState === 'AWAITING_SELECTION'
+            ? undefined
+            : result?.errorMessage || 'Action execution failed.'
         );
     },
     [executePendingAction]
@@ -255,10 +267,39 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
     [cancelPendingAction]
   );
 
+  const selectMessageCandidate = useCallback(
+    async (
+      messageId: string,
+      action: AgentActionPayload,
+      candidate: import('../../../types/agentControl').ContactCandidate
+    ) => {
+      useAgentActionStore.getState().selectDisambiguationCandidate(action.id, candidate);
+      const updated = useAgentActionStore.getState().pendingAction;
+      if (updated && !updated.requiresConfirmation) {
+        const succeeded = await executePendingAction(updated.id);
+        const result = useAgentActionStore.getState().activeAction;
+        const nextState = result?.id === updated.id ? result.state : succeeded ? 'SUCCESS' : 'FAILED';
+        useConversationStore
+          .getState()
+          .updateMessageActionState(
+            messageId,
+            nextState,
+            succeeded ? undefined : result?.errorMessage || 'Action execution failed.'
+          );
+      } else if (updated) {
+        useConversationStore
+          .getState()
+          .updateMessageActionState(messageId, updated.state);
+      }
+    },
+    [executePendingAction]
+  );
+
   return {
     isGenerating,
     sendMessage,
     confirmMessageAction,
     cancelMessageAction,
+    selectMessageCandidate,
   };
 }

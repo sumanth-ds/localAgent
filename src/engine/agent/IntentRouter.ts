@@ -393,7 +393,7 @@ export class IntentRouter {
         message = match3[2].trim();
       } else if (match2) {
         contact = match2[1].trim();
-        message = 'The meeting starts at 5.';
+        message = '';
       } else {
         contact = cleaned.replace(/.*telegram\s*(?:to\s*)?/i, '').trim();
       }

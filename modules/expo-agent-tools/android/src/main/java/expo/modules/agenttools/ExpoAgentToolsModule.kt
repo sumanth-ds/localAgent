@@ -42,8 +42,55 @@ import org.json.JSONObject
 import java.io.File
 
 class ExpoAgentToolsModule : Module() {
+    @Volatile
+    private var currentTorchEnabled: Boolean? = null
+    private var torchCallback: CameraManager.TorchCallback? = null
+    private var primaryCameraId: String? = null
+
     override fun definition() = ModuleDefinition {
         Name("ExpoAgentTools")
+        Events("onTorchStateChanged")
+
+        OnCreate {
+            val ctx = appContext.reactContext ?: return@OnCreate
+            try {
+                val camManager = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return@OnCreate
+                primaryCameraId = camManager.cameraIdList.firstOrNull()
+                val cb = object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        if (primaryCameraId == null || cameraId == primaryCameraId) {
+                            currentTorchEnabled = enabled
+                            try {
+                                sendEvent("onTorchStateChanged", mapOf("torchEnabled" to enabled))
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    override fun onTorchModeUnavailable(cameraId: String) {
+                        if (primaryCameraId == null || cameraId == primaryCameraId) {
+                            currentTorchEnabled = false
+                            try {
+                                sendEvent("onTorchStateChanged", mapOf("torchEnabled" to false))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+                torchCallback = cb
+                camManager.registerTorchCallback(cb, Handler(Looper.getMainLooper()))
+            } catch (_: Exception) {}
+        }
+
+        OnDestroy {
+            val ctx = appContext.reactContext
+            val cb = torchCallback
+            if (ctx != null && cb != null) {
+                try {
+                    val camManager = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                    camManager?.unregisterTorchCallback(cb)
+                } catch (_: Exception) {}
+            }
+            torchCallback = null
+        }
 
         AsyncFunction("executeTool") { toolName: String, paramsJson: String ->
             val context = appContext.reactContext ?: return@AsyncFunction "{\"error\": \"No Context\"}"
@@ -136,11 +183,21 @@ class ExpoAgentToolsModule : Module() {
                 }
                 "toggle_torch" -> {
                     val enable = params.optBoolean("enabled", params.optBoolean("enable", true))
-                    val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                    val cameraId = camManager.cameraIdList.firstOrNull()
-                        ?: return@AsyncFunction "{\"status\":\"error\",\"message\":\"No camera flash is available on this device.\"}"
-                    camManager.setTorchMode(cameraId, enable)
-                    "{\"status\": \"success\", \"torchEnabled\": $enable}"
+                    try {
+                        val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                        val cameraId = primaryCameraId ?: camManager.cameraIdList.firstOrNull()
+                            ?: return@AsyncFunction "{\"status\":\"error\",\"message\":\"No camera flash is available on this device.\"}"
+                        camManager.setTorchMode(cameraId, enable)
+                        currentTorchEnabled = enable
+                        "{\"status\": \"success\", \"torchEnabled\": $enable}"
+                    } catch (e: Exception) {
+                        "{\"status\": \"error\", \"message\": \"${e.message ?: "Failed to toggle flashlight"}\"}"
+                    }
+                }
+                "get_torch_state" -> {
+                    val known = currentTorchEnabled != null
+                    val enabled = currentTorchEnabled ?: false
+                    "{\"status\": \"success\", \"torchEnabled\": $enabled, \"known\": $known}"
                 }
                 "create_calendar_event" -> {
                     val title = params.optString("title", "AI Scheduled Event")
@@ -223,7 +280,9 @@ class ExpoAgentToolsModule : Module() {
                             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                             ContactsContract.CommonDataKinds.Phone.NUMBER,
                             ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
+                            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+                            ContactsContract.CommonDataKinds.Phone.TYPE,
+                            ContactsContract.CommonDataKinds.Phone.LABEL
                         )
 
                         val cursor = context.contentResolver.query(uri, projection, null, null, null)
@@ -233,6 +292,8 @@ class ExpoAgentToolsModule : Module() {
                             val phone: String,
                             val contactId: Long,
                             val lookupKey: String,
+                            val phoneType: String,
+                            val phoneLabel: String,
                             val matchType: String,
                             var score: Int,
                             val lastCalledAt: Long? = null
@@ -244,12 +305,21 @@ class ExpoAgentToolsModule : Module() {
                             val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                             val idIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                             val keyIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
+                            val typeIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+                            val labelIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
 
                             while (it.moveToNext()) {
                                 val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
                                 val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
                                 val contactId = if (idIdx >= 0) it.getLong(idIdx) else -1L
                                 val lookupKey = if (keyIdx >= 0) it.getString(keyIdx) ?: "" else ""
+                                val rawPhoneType = if (typeIdx >= 0) it.getInt(typeIdx) else ContactsContract.CommonDataKinds.Phone.TYPE_OTHER
+                                val customLabel = if (labelIdx >= 0) it.getString(labelIdx) ?: "" else ""
+                                val phoneType = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+                                    context.resources,
+                                    rawPhoneType,
+                                    customLabel
+                                ).toString()
 
                                 val cleanNum = phone.replace(Regex("[^0-9]"), "")
                                 val dedupeKey = if (cleanNum.length >= 10) cleanNum.takeLast(10) else cleanNum
@@ -260,14 +330,14 @@ class ExpoAgentToolsModule : Module() {
 
                                 if (rawQuery.isEmpty()) {
                                     val lastCalled = extractLastCalledAt(context, phone)
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100, lastCalled))
+                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, phoneType, customLabel, "all", 100, lastCalled))
                                     continue
                                 }
 
                                 val (score, matchType) = scoreContactMatch(name, rawQuery)
 
                                 if (score >= 350) {
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, matchType, score))
+                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, phoneType, customLabel, matchType, score))
                                 }
                             }
                         }
@@ -325,6 +395,8 @@ class ExpoAgentToolsModule : Module() {
                                 put("phone", item.phone)
                                 put("contactId", item.contactId)
                                 put("lookupKey", item.lookupKey)
+                                put("phoneType", item.phoneType)
+                                put("phoneLabel", item.phoneLabel)
                                 put("matchType", item.matchType)
                                 put("score", item.score)
                             }
@@ -741,6 +813,7 @@ class ExpoAgentToolsModule : Module() {
                 "set_brightness",
                 "get_battery",
                 "toggle_torch",
+                "get_torch_state",
                 "create_calendar_event",
                 "search_contacts",
                 "search_smart_contact",

@@ -15,14 +15,46 @@ export type AppTarget =
 export type RiskLevel = 'low' | 'medium' | 'high';
 
 export type ActionExecutionState =
+  | 'REQUESTED'
   | 'UNDERSTANDING'
   | 'INTENT_DETECTED'
+  | 'AWAITING_SELECTION'
+  | 'AWAITING_PERMISSION'
   | 'CONFIRMATION_REQUIRED'
+  | 'ATTEMPTED'
   | 'EXECUTING'
+  | 'HANDED_OFF'
+  | 'COMPLETED'
   | 'SUCCESS'
   | 'CANCELLED'
   | 'FAILED'
   | 'RECOVERY';
+
+export type ExecutionEvidenceLevel =
+  | 'NONE'
+  | 'ATTEMPTED'
+  | 'HANDED_OFF'
+  | 'VERIFIED_COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface ContactCandidate {
+  id: string;
+  contactId?: number;
+  lookupKey?: string;
+  name: string;
+  phone: string;
+  maskedPhone: string;
+  phoneType?: string;
+  phoneLabel?: string;
+  matchType?: 'exact' | 'partial' | 'call_history' | 'fuzzy';
+}
+
+export interface ActionDisambiguation {
+  query: string;
+  candidates: ContactCandidate[];
+  selectedCandidate?: ContactCandidate;
+}
 
 export interface ActionDetails {
   contact?: string;
@@ -48,6 +80,13 @@ export interface ActionDetails {
 export type PendingActionExecutor = () => Promise<{
   success: boolean;
   message: string;
+  handedOff?: boolean;
+  handedOffApp?: string;
+  evidenceLevel?: ExecutionEvidenceLevel;
+  needsSelection?: boolean;
+  candidates?: ContactCandidate[];
+  permissionRequired?: string[];
+  errorCode?: string;
 }>;
 
 export interface AgentActionPayload {
@@ -60,6 +99,12 @@ export interface AgentActionPayload {
   riskLevel: RiskLevel;
   securityTier?: SecurityTier;
   state: ActionExecutionState;
+  evidenceLevel?: ExecutionEvidenceLevel;
+  handedOffApp?: string;
+  disambiguation?: ActionDisambiguation;
+  permissionRequired?: string[];
+  sourcePath?: 'intent_router' | 'native_device' | 'skill_registry' | 'llm_tool';
+  retryable?: boolean;
   requiresConfirmation: boolean;
   confirmationPrompt?: string;
   errorMessage?: string;

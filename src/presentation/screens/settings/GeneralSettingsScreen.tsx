@@ -1,9 +1,11 @@
 import React from 'react';
-import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform } from 'react-native';
+import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform, PermissionsAndroid, Linking } from 'react-native';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
 import { AudioFeedbackManager } from '../../../engine/voice/AudioFeedbackManager';
+import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
+import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 
@@ -32,38 +34,123 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
     setGeneralNotificationSoundEnabled,
   } = useSettingsStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
+  const [overlayPermissionGranted, setOverlayPermissionGranted] = React.useState(false);
+  const [overlayVisible, setOverlayVisible] = React.useState(false);
+  const [recordAudioGranted, setRecordAudioGranted] = React.useState(false);
+  const [distributionProfile, setDistributionProfile] = React.useState<'play' | 'direct'>('play');
+  const [accessibilityRunning, setAccessibilityRunning] = React.useState(false);
 
   const syncPolicy = () => {
     void AudioFeedbackManager.getInstance().syncNativePolicy();
   };
 
-  React.useEffect(() => {
-    let isMounted = true;
-    const refresh = async () => {
+  const refreshCapabilities = React.useCallback(async (isMountedCheck?: () => boolean) => {
+    try {
+      const roleBridge = AssistantRoleBridge.getInstance();
+      const status = await roleBridge.getRoleStatus();
+      if (!isMountedCheck || isMountedCheck()) {
+        setIsDefaultAssistant(status.isHeld);
+      }
+    } catch {
+      if (!isMountedCheck || isMountedCheck()) {
+        setIsDefaultAssistant(false);
+      }
+    }
+
+    if (Platform.OS === 'android') {
       try {
-        const roleBridge = AssistantRoleBridge.getInstance();
-        const status = await roleBridge.getRoleStatus();
-        if (isMounted) {
-          setIsDefaultAssistant(status.isHeld);
+        const diag = await VoiceCapabilityService.getInstance().getDiagnostics();
+        if (!isMountedCheck || isMountedCheck()) {
+          setOverlayPermissionGranted(diag.overlayPermissionGranted);
+          setOverlayVisible(diag.overlayVisible);
+          setRecordAudioGranted(diag.recordAudioGranted);
         }
       } catch {
-        if (isMounted) {
-          setIsDefaultAssistant(false);
-        }
+        // Ignore diagnostics errors outside native runtime
       }
-    };
 
-    refresh();
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const mod = require('../../../../modules/expo-agent-tools/src');
+        const agentTools = mod.default || mod;
+        if (agentTools?.getDeviceAutomationStatus) {
+          const parsed = JSON.parse(agentTools.getDeviceAutomationStatus()) as {
+            distributionProfile?: string;
+            accessibilityServiceRunning?: boolean;
+          };
+          if (!isMountedCheck || isMountedCheck()) {
+            setDistributionProfile(parsed.distributionProfile === 'direct' ? 'direct' : 'play');
+            setAccessibilityRunning(Boolean(parsed.accessibilityServiceRunning));
+          }
+        }
+      } catch {
+        // Ignore if native module unavailable
+      }
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    void refreshCapabilities(() => isMounted);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        refresh();
+        void refreshCapabilities(() => isMounted);
       }
     });
     return () => {
       isMounted = false;
       subscription.remove();
     };
-  }, []);
+  }, [refreshCapabilities]);
+
+  const handleToggleFloatingIcon = async (enabled: boolean) => {
+    if (!enabled) {
+      await GlobalAgentOverlay.getInstance().hide();
+      setOverlayVisible(false);
+      return;
+    }
+
+    if (!overlayPermissionGranted) {
+      Alert.alert(
+        'Display Over Other Apps Required',
+        'Kyvanta needs permission to show the floating voice icon over other apps. Voice audio is processed locally and only starts when you tap the icon.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Open Settings',
+            onPress: () => {
+              void VoiceCapabilityService.getInstance().requestOverlayPermission();
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    const shown = await GlobalAgentOverlay.getInstance().show();
+    setOverlayVisible(shown);
+  };
+
+  const handleRequestMicPermission = async () => {
+    if (Platform.OS !== 'android') return;
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (res === PermissionsAndroid.RESULTS.GRANTED) {
+      setRecordAudioGranted(true);
+    } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      await Linking.openSettings();
+    }
+  };
+
+  const handleOpenAccessibilitySettings = () => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('../../../../modules/expo-agent-tools/src');
+      const agentTools = mod.default || mod;
+      agentTools?.openAccessibilitySettings?.();
+    } catch {
+      void Linking.openSettings();
+    }
+  };
 
   const chooseSystemAssistant = async () => {
     const roleBridge = AssistantRoleBridge.getInstance();
@@ -90,6 +177,106 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
       subtitle="Assistant speech and voice settings"
       onBack={onBack}
     >
+      {Platform.OS === 'android' ? (
+        <SettingsSection title="Global Floating Agent">
+          <SettingsRow
+            icon="apps"
+            title="Floating voice icon"
+            description="Tap-activated floating icon over other apps (no wake word)"
+            right={
+              <SettingsSwitch
+                value={overlayVisible}
+                onValueChange={(val) => {
+                  void handleToggleFloatingIcon(val);
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            icon="shield"
+            title="Display over other apps"
+            description="Required to show the floating voice icon"
+            right={
+              <TouchableOpacity
+                onPress={() => {
+                  void VoiceCapabilityService.getInstance().requestOverlayPermission();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  overlayPermissionGranted
+                    ? 'Display over other apps enabled'
+                    : 'Grant display over other apps permission'
+                }
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text
+                  style={[
+                    styles.actionText,
+                    { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
+                  ]}
+                >
+                  {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
+                </Text>
+              </TouchableOpacity>
+            }
+          />
+          <SettingsRow
+            icon="mic"
+            title="Microphone permission"
+            description="Used only when you tap to speak"
+            right={
+              <TouchableOpacity
+                onPress={() => {
+                  void handleRequestMicPermission();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
+                }
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text
+                  style={[
+                    styles.actionText,
+                    { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
+                  ]}
+                >
+                  {recordAudioGranted ? 'Granted' : 'Grant Access'}
+                </Text>
+              </TouchableOpacity>
+            }
+            last={distributionProfile !== 'direct'}
+          />
+          {distributionProfile === 'direct' ? (
+            <SettingsRow
+              icon="zap"
+              title="UI Automation (Direct)"
+              description="Optional Accessibility service for Direct APK builds"
+              right={
+                <TouchableOpacity
+                  onPress={handleOpenAccessibilitySettings}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {accessibilityRunning ? 'Enabled' : 'Enable'}
+                  </Text>
+                </TouchableOpacity>
+              }
+              last
+            />
+          ) : null}
+        </SettingsSection>
+      ) : null}
+
       <SettingsSection title="Microphone & Sound Settings">
         <SettingsRow
           icon="mic"

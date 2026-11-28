@@ -21,6 +21,9 @@ export class BrowserHandler extends BaseAppHandler {
     await Linking.openURL(url);
     return {
       success: true,
+      handedOff: true,
+      handedOffApp: 'Browser',
+      evidenceLevel: 'HANDED_OFF',
       message: `Opening browser at ${url}.`,
       openedUrl: url,
     };

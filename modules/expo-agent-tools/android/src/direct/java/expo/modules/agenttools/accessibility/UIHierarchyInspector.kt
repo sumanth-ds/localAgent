@@ -128,4 +128,46 @@ object UIHierarchyInspector {
             put("nodes", array)
         }.toString()
     }
+
+    data class ListCandidateItem(
+        val index: Int,
+        val title: String,
+        val nodeId: String,
+        val resourceId: String,
+        val bounds: Rect,
+        val isClickable: Boolean
+    )
+
+    fun extractListCandidates(
+        nodes: List<NormalizedUINode> = inspectCurrentHierarchy(forceRefresh = true),
+        maxItems: Int = 10
+    ): List<ListCandidateItem> {
+        val seenTitles = mutableSetOf<String>()
+        val items = mutableListOf<ListCandidateItem>()
+
+        for (node in nodes) {
+            if (items.size >= maxItems) break
+            val rawTitle = (node.text.ifBlank { node.contentDescription }).trim()
+            if (rawTitle.length < 4) continue
+            // Skip common navigation/chrome labels
+            val lower = rawTitle.lowercase()
+            if (lower in setOf("search", "back", "home", "shorts", "subscriptions", "library", "you", "more options", "navigate up")) {
+                continue
+            }
+            if (!node.isClickable && node.depth < 3) continue
+            if (!seenTitles.add(lower)) continue
+
+            items.add(
+                ListCandidateItem(
+                    index = items.size,
+                    title = rawTitle,
+                    nodeId = node.id,
+                    resourceId = node.resourceId,
+                    bounds = node.bounds,
+                    isClickable = node.isClickable
+                )
+            )
+        }
+        return items
+    }
 }

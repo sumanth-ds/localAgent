@@ -14,7 +14,6 @@ import {
   useTheme,
 } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
-import { UndoSnackbar } from '../../../shared/ui/Feedback/UndoSnackbar';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import { InteractiveVoiceOrb } from '../components/InteractiveVoiceOrb';
 import { VoiceWaveBackdrop } from '../components/VoiceWaveBackdrop';
@@ -48,7 +47,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     onAssistantInvocationHandled,
   });
 
-  const { activeAction, undoVisible, undoMessage, confirmAction, dismissAction, dismissUndo } =
+  const { activeAction, confirmAction, selectCandidate, dismissAction } =
     useVoiceActionHandler();
 
   // Derive state flags. attention / endpointing / follow_up / interrupted all
@@ -254,7 +253,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <DeviceToggleCard />
       </View>
 
-      {activeAction && activeAction.state === 'CONFIRMATION_REQUIRED' && (
+      {activeAction &&
+        activeAction.action !== 'torch' &&
+        (activeAction.state === 'CONFIRMATION_REQUIRED' ||
+          activeAction.state === 'AWAITING_SELECTION' ||
+          activeAction.state === 'AWAITING_PERMISSION' ||
+          activeAction.state === 'EXECUTING' ||
+          activeAction.state === 'HANDED_OFF' ||
+          activeAction.state === 'FAILED') && (
         <View
           style={[
             styles.actionDock,
@@ -266,18 +272,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               action={activeAction}
               onConfirm={confirmAction}
               onCancel={dismissAction}
+              onSelectCandidate={(candidate) => void selectCandidate(candidate)}
             />
           </View>
         </View>
       )}
-
-      {/* Undo Snackbar */}
-      <UndoSnackbar
-        visible={undoVisible}
-        message={undoMessage}
-        onUndo={() => {}}
-        onDismiss={dismissUndo}
-      />
     </View>
   );
 };

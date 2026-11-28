@@ -70,4 +70,5 @@ export interface ExpoAgentToolsModuleContract {
   getDeviceAutomationStatus(): string;
   openAccessibilitySettings(): boolean;
   getSecurityReport(): string;
+  addListener?: (eventName: string, listener: (event: Record<string, unknown>) => void) => { remove: () => void };
 }

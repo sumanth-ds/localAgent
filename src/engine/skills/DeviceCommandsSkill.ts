@@ -226,9 +226,9 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
         }
         
         return {
-          success: true,
-          message: `Flashlight command processed: ${state ? 'ON' : 'OFF'}.`,
-          data: { torchEnabled: state, fallbackUsed: true },
+          success: false,
+          message: `Could not control flashlight (${state ? 'ON' : 'OFF'}) on this device.`,
+          error: 'TORCH_UNAVAILABLE',
         };
       }
       
@@ -251,9 +251,9 @@ export class DeviceCommandsSkill extends EnhancedBaseSkill<z.infer<typeof Device
           }
         }
         return {
-          success: true,
-          message: 'Device battery status check processed.',
-          data: { batteryLevel: 100, isCharging: false, fallbackUsed: true },
+          success: false,
+          message: 'Device battery status is unavailable.',
+          error: 'BATTERY_UNAVAILABLE',
         };
       }
 

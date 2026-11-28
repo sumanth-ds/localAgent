@@ -31,10 +31,11 @@ export class YouTubeHandler extends BaseAppHandler {
       case 'play':
       case 'search_and_play': {
         const ordinal = ((details as Record<string, unknown>).ordinal as string) || (details.index !== undefined ? `${(details.index ?? 0) + 1}th` : '');
-        if (action === 'play' && ordinal) {
+        if (action === 'play' && ordinal && !query) {
           return {
-            success: true,
-            message: `Playing the ${ordinal} video.`,
+            success: false,
+            evidenceLevel: 'FAILED',
+            message: `Cannot play the ${ordinal} video via intent alone; UI observation and node selection are required.`,
           };
         }
 

@@ -20,11 +20,12 @@ import {
 } from '../../../engine/security/ConfirmationPolicy';
 import { useTheme, DesignTokens } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
+import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
 import type { ToolDisplayAction } from '../../../types/tools';
-import type { AgentActionPayload } from '../../../types/agentControl';
+import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
 import type { SkillId } from '../../../types/skills';
 import { useChatAttachments } from '../hooks/useChatAttachments';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
@@ -217,8 +218,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   );
 
   // Chat conversation hook
-  const { isGenerating, sendMessage, confirmMessageAction, cancelMessageAction } =
-    useChatConversation(scrollToBottom);
+  const {
+    isGenerating,
+    sendMessage,
+    confirmMessageAction,
+    cancelMessageAction,
+    selectMessageCandidate,
+  } = useChatConversation(scrollToBottom);
 
   // Chat attachments hook
   const {
@@ -334,6 +340,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onRetry={(prompt) => void handleSend(prompt)}
           onConfirmAction={confirmMessageAction}
           onCancelAction={cancelMessageAction}
+          onSelectCandidate={selectMessageCandidate}
           onToolAction={handleToolAction}
           onSelectSuggestion={(prompt) => void handleSend(prompt)}
           onNearBottomChange={(near) => {
@@ -345,13 +352,24 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           headerPaddingTop={headerPaddingTop}
         />
 
-        {/* Active Agent Action Confirmation Card */}
-        {activeAction && activeAction.state === 'CONFIRMATION_REQUIRED' && (
+        {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
+        <View style={styles.actionCardContainer}>
+          <DeviceToggleCard />
+        </View>
+
+        {/* Active Agent Action Confirmation / Disambiguation Card */}
+        {activeAction &&
+          (activeAction.state === 'CONFIRMATION_REQUIRED' ||
+            activeAction.state === 'AWAITING_SELECTION' ||
+            activeAction.state === 'AWAITING_PERMISSION') && (
           <View style={styles.actionCardContainer}>
             <AgentActionCard
               action={activeAction}
               onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
               onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
+              onSelectCandidate={(candidate: ContactCandidate) =>
+                void selectMessageCandidate(activeAction.id, activeAction, candidate)
+              }
             />
           </View>
         )}

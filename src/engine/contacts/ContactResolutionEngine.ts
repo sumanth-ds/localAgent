@@ -1,15 +1,41 @@
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 import { PermissionsAndroid, Platform } from 'react-native';
+import type { ContactCandidate } from '../../types/agentControl';
 
 export interface Contact {
   id?: string;
+  contactId?: number;
+  lookupKey?: string;
   name: string;
   phone: string;
+  phoneType?: string;
+  phoneLabel?: string;
   email?: string;
   matchType: 'exact' | 'partial' | 'call_history' | 'fuzzy';
   matchConfidence: number;
   lastContacted?: number;
   callCount?: number;
+}
+
+export interface ActionContactResolutionResult {
+  status: 'resolved' | 'ambiguous' | 'not_found' | 'permission_denied' | 'error';
+  candidate?: ContactCandidate;
+  candidates: ContactCandidate[];
+  message?: string;
+  errorCode?: string;
+}
+
+export function maskPhoneNumber(phone: string): string {
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length <= 4) return trimmed;
+  const last4 = digits.slice(-4);
+  if (trimmed.startsWith('+') && digits.length > 10) {
+    const ccLen = digits.length - 10;
+    const cc = digits.slice(0, ccLen);
+    return `+${cc} ••••••${last4}`;
+  }
+  return `••••••${last4}`;
 }
 
 export interface ContactResolutionResult {
@@ -262,8 +288,26 @@ export class ContactResolutionEngine {
       }
 
       results.push({
+        id:
+          typeof nativeContact.contactId === 'number'
+            ? `${nativeContact.contactId}-${dedupeKey || index}`
+            : `${name}-${dedupeKey || index}`,
+        contactId:
+          typeof nativeContact.contactId === 'number' ? nativeContact.contactId : undefined,
+        lookupKey:
+          typeof nativeContact.lookupKey === 'string' && nativeContact.lookupKey
+            ? nativeContact.lookupKey
+            : undefined,
         name,
         phone,
+        phoneType:
+          typeof nativeContact.phoneType === 'string' && nativeContact.phoneType
+            ? nativeContact.phoneType
+            : undefined,
+        phoneLabel:
+          typeof nativeContact.phoneLabel === 'string' && nativeContact.phoneLabel
+            ? nativeContact.phoneLabel
+            : undefined,
         matchType,
         matchConfidence: Math.min(confidence, 1.0),
       });
@@ -344,5 +388,168 @@ export class ContactResolutionEngine {
       isValid: true,
       formatted,
     };
+  }
+
+  /**
+   * Strict contact resolution for action handlers (Call, View Contact, SMS, WhatsApp, Telegram).
+   * Never blindly selects matches[0] when multiple contacts or multiple phone numbers match.
+   */
+  async resolveForAction(
+    query: string,
+    options: { requirePhone?: boolean; maxResults?: number } = {}
+  ): Promise<ActionContactResolutionResult> {
+    const { requirePhone = true, maxResults = 8 } = options;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return {
+        status: 'not_found',
+        candidates: [],
+        message: 'No contact name provided.',
+        errorCode: 'NO_QUERY',
+      };
+    }
+
+    if (Platform.OS === 'android') {
+      try {
+        const perm = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.READ_CONTACTS
+        );
+        if (perm !== PermissionsAndroid.RESULTS.GRANTED) {
+          return {
+            status: 'permission_denied',
+            candidates: [],
+            message: 'Allow Contacts access to look up that person.',
+            errorCode: 'CONTACTS_PERMISSION_DENIED',
+          };
+        }
+      } catch (e) {
+        console.warn('[ContactResolution] Permission request error:', e);
+      }
+    }
+
+    if (!ExpoAgentTools || typeof ExpoAgentTools.executeTool !== 'function') {
+      return {
+        status: 'error',
+        candidates: [],
+        message: 'Contact lookup is unavailable on this device.',
+        errorCode: 'NATIVE_UNAVAILABLE',
+      };
+    }
+
+    try {
+      const res = await ExpoAgentTools.executeTool(
+        'search_smart_contact',
+        JSON.stringify({ query: trimmed })
+      );
+      const parsed = typeof res === 'string' ? JSON.parse(res) : res;
+      if (parsed?.status === 'error') {
+        const msg = typeof parsed.message === 'string' ? parsed.message : 'Contact lookup failed.';
+        const isPerm = /permission/i.test(msg);
+        return {
+          status: isPerm ? 'permission_denied' : 'error',
+          candidates: [],
+          message: msg,
+          errorCode: isPerm ? 'CONTACTS_PERMISSION_DENIED' : 'CONTACT_LOOKUP_FAILED',
+        };
+      }
+
+      const rawContacts: Array<Record<string, unknown>> = Array.isArray(parsed?.contacts)
+        ? parsed.contacts
+        : [];
+      const converted = this.convertNativeContacts(rawContacts, trimmed)
+        .filter((c) => !requirePhone || Boolean(c.phone && c.phone.trim()))
+        .slice(0, maxResults);
+
+      if (converted.length === 0) {
+        return {
+          status: 'not_found',
+          candidates: [],
+          message: `I couldn't find “${trimmed}” in your contacts.`,
+          errorCode: 'CONTACT_NOT_FOUND',
+        };
+      }
+
+      const candidates: ContactCandidate[] = converted.map((c, idx) => ({
+        id: c.id || `${c.name}-${idx}`,
+        contactId: c.contactId,
+        lookupKey: c.lookupKey,
+        name: c.name,
+        phone: c.phone,
+        maskedPhone: maskPhoneNumber(c.phone),
+        phoneType: c.phoneType,
+        phoneLabel: c.phoneLabel,
+        matchType: c.matchType,
+      }));
+
+      if (candidates.length === 1) {
+        return {
+          status: 'resolved',
+          candidate: candidates[0],
+          candidates,
+        };
+      }
+
+      return {
+        status: 'ambiguous',
+        candidates,
+        message: `Found ${candidates.length} matches for “${trimmed}”. Please select one.`,
+      };
+    } catch (error: unknown) {
+      return {
+        status: 'error',
+        candidates: [],
+        message: `Contact search failed: ${error instanceof Error ? error.message : String(error)}`,
+        errorCode: 'CONTACT_LOOKUP_FAILED',
+      };
+    }
+  }
+
+  /**
+   * Matches a spoken selection (ordinal, phone type, last digits, or name) against candidates.
+   */
+  matchSpokenSelection(utterance: string, candidates: ContactCandidate[]): ContactCandidate | null {
+    if (!candidates || candidates.length === 0) return null;
+    const lower = utterance.trim().toLowerCase();
+    if (!lower) return null;
+
+    const ordinalMap: Array<[RegExp, number]> = [
+      [/\b(first|1st)\b/i, 0],
+      [/\b(second|2nd)\b/i, 1],
+      [/\b(third|3rd)\b/i, 2],
+      [/\b(fourth|4th)\b/i, 3],
+      [/\b(fifth|5th)\b/i, 4],
+      [/\b(one)\b/i, 0],
+      [/\b(two)\b/i, 1],
+      [/\b(three)\b/i, 2],
+      [/\b(four)\b/i, 3],
+      [/\b(five)\b/i, 4],
+      [/\b(last)\b/i, candidates.length - 1],
+    ];
+    for (const [pattern, idx] of ordinalMap) {
+      if (pattern.test(lower) && idx >= 0 && idx < candidates.length) {
+        return candidates[idx];
+      }
+    }
+
+    const typeMatches = candidates.filter((c) => {
+      const t = (c.phoneType || '').toLowerCase();
+      const l = (c.phoneLabel || '').toLowerCase();
+      return (t && lower.includes(t)) || (l && lower.includes(l)) || (lower.includes('office') && t === 'work');
+    });
+    if (typeMatches.length === 1) return typeMatches[0];
+
+    const digits = lower.replace(/\D/g, '');
+    if (digits.length >= 3) {
+      const digitMatches = candidates.filter((c) => c.phone.replace(/\D/g, '').endsWith(digits));
+      if (digitMatches.length === 1) return digitMatches[0];
+    }
+
+    const exactNameMatches = candidates.filter((c) => c.name.toLowerCase() === lower);
+    if (exactNameMatches.length === 1) return exactNameMatches[0];
+
+    const nameMatches = candidates.filter((c) => lower.includes(c.name.toLowerCase()));
+    if (nameMatches.length === 1) return nameMatches[0];
+
+    return null;
   }
 }

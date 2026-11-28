@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
+  Linking,
+  PermissionsAndroid,
   Platform,
   StyleSheet,
   Text,
@@ -37,6 +39,8 @@ import {
 } from '../../../presentation/components/CustomPopupModal';
 import { AppIcon, type IconName } from '../../../presentation/components/AppIcon';
 import { useSettingsStore } from '../../../state/useSettingsStore';
+import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
+import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
 
 interface SpeechSettingsScreenProps {
   onBack: () => void;
@@ -87,6 +91,11 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     Record<string, { status: string; progress?: number }>
   >({});
   const [activePicker, setActivePicker] = useState<'performance' | 'language' | null>(null);
+  const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(false);
+  const [recordAudioGranted, setRecordAudioGranted] = useState(false);
+  const [distributionProfile, setDistributionProfile] = useState<'play' | 'direct'>('play');
+  const [accessibilityRunning, setAccessibilityRunning] = useState(false);
 
   const [popupModal, setPopupModal] = useState<{
     visible: boolean;
@@ -136,10 +145,42 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     }
   }, []);
 
+  const refreshFloatingCapabilities = useCallback(async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      const diag = await VoiceCapabilityService.getInstance().getDiagnostics();
+      setOverlayPermissionGranted(diag.overlayPermissionGranted);
+      setOverlayVisible(diag.overlayVisible);
+      setRecordAudioGranted(diag.recordAudioGranted);
+    } catch {
+      // Ignore outside native Android runtime
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('../../../../modules/expo-agent-tools/src');
+      const agentTools = mod.default || mod;
+      if (agentTools?.getDeviceAutomationStatus) {
+        const parsed = JSON.parse(agentTools.getDeviceAutomationStatus()) as {
+          distributionProfile?: string;
+          accessibilityServiceRunning?: boolean;
+        };
+        setDistributionProfile(parsed.distributionProfile === 'direct' ? 'direct' : 'play');
+        setAccessibilityRunning(Boolean(parsed.accessibilityServiceRunning));
+      }
+    } catch {
+      // Ignore outside native Android runtime
+    }
+  }, []);
+
   useEffect(() => {
     void refreshLanguages();
+    void refreshFloatingCapabilities();
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refreshLanguages();
+      if (state === 'active') {
+        void refreshLanguages();
+        void refreshFloatingCapabilities();
+      }
     });
     const downloadSub = ExpoVoiceService?.addListener?.(
       'onSpeechModelDownload',
@@ -224,6 +265,65 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
       enginePreference: 'sherpa-onnx',
     });
     showPopup('Active Speech Model Set', `Selected ${modelId} as the primary offline ASR model.`);
+  };
+
+  const handleToggleFloatingIcon = async (enabled: boolean) => {
+    if (!enabled) {
+      await GlobalAgentOverlay.getInstance().hide();
+      setOverlayVisible(false);
+      return;
+    }
+
+    if (!overlayPermissionGranted) {
+      setPopupModal({
+        visible: true,
+        title: 'Display Over Other Apps Required',
+        message:
+          'Kyvanta needs permission to show the floating voice icon over other apps. Voice audio is processed locally and only starts when you tap the icon.',
+        icon: 'shield',
+        iconColor: theme.accentPrimary,
+        actions: [
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setPopupModal((prev) => ({ ...prev, visible: false })),
+          },
+          {
+            text: 'Open Settings',
+            style: 'primary',
+            onPress: () => {
+              setPopupModal((prev) => ({ ...prev, visible: false }));
+              void VoiceCapabilityService.getInstance().requestOverlayPermission();
+            },
+          },
+        ],
+      });
+      return;
+    }
+
+    const shown = await GlobalAgentOverlay.getInstance().show();
+    setOverlayVisible(shown);
+  };
+
+  const handleRequestMicPermission = async () => {
+    if (Platform.OS !== 'android') return;
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (res === PermissionsAndroid.RESULTS.GRANTED) {
+      setRecordAudioGranted(true);
+    } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      await Linking.openSettings();
+    }
+  };
+
+  const handleOpenAccessibilitySettings = () => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('../../../../modules/expo-agent-tools/src');
+      const agentTools = mod.default || mod;
+      agentTools?.openAccessibilitySettings?.();
+    } catch {
+      void Linking.openSettings();
+    }
   };
 
   const isSherpa = preferences.enginePreference === 'sherpa-onnx';
@@ -398,6 +498,106 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             last
           />
         </SettingsSection>
+
+        {Platform.OS === 'android' ? (
+          <SettingsSection title="Global Floating Agent">
+            <SettingsRow
+              icon="apps"
+              title="Floating voice icon"
+              description="Tap-activated floating icon over other apps (no wake word)"
+              right={
+                <SettingsSwitch
+                  value={overlayVisible}
+                  onValueChange={(val) => {
+                    void handleToggleFloatingIcon(val);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="shield"
+              title="Display over other apps"
+              description="Required to show the floating voice icon"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void VoiceCapabilityService.getInstance().requestOverlayPermission();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    overlayPermissionGranted
+                      ? 'Display over other apps enabled'
+                      : 'Grant display over other apps permission'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
+                  </Text>
+                </TouchableOpacity>
+              }
+            />
+            <SettingsRow
+              icon="mic"
+              title="Microphone permission"
+              description="Used only when you tap to speak"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void handleRequestMicPermission();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {recordAudioGranted ? 'Granted' : 'Grant Access'}
+                  </Text>
+                </TouchableOpacity>
+              }
+              last={distributionProfile !== 'direct'}
+            />
+            {distributionProfile === 'direct' ? (
+              <SettingsRow
+                icon="zap"
+                title="UI Automation (Direct)"
+                description="Optional Accessibility service for Direct APK builds"
+                right={
+                  <TouchableOpacity
+                    onPress={handleOpenAccessibilitySettings}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text
+                      style={[
+                        styles.actionText,
+                        { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
+                      ]}
+                    >
+                      {accessibilityRunning ? 'Enabled' : 'Enable'}
+                    </Text>
+                  </TouchableOpacity>
+                }
+                last
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
       </SettingsScrollView>
 
       {/* Picker Modals */}
@@ -438,6 +638,9 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
+  actionText: {
+    ...SettingsTypography.actionText,
+  },
   container: {
     flex: 1,
   },

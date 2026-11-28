@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import type { MemoryRecord } from '../../types/memory';
 import type { ToolInvocationRecord } from '../../types/tools';
+import type { AgentTask } from '../agent/contracts/AgentTask';
+import type { PersistentTaskContext } from '../agent/contracts/TaskContext';
 import { DatabaseSchema } from './DatabaseSchema';
 import { Logger } from '../diagnostics/Logger';
 
@@ -62,6 +64,8 @@ export interface DatabaseSnapshot {
   toolResults: DatabaseToolResultRecord[];
   memoryItems: MemoryRecord[];
   sessionEvents: DatabaseSessionEventRecord[];
+  agentTasks?: AgentTask[];
+  taskContexts?: PersistentTaskContext[];
   updatedAt: number;
 }
 
@@ -93,6 +97,8 @@ export class DatabaseClient {
   private toolResults = new Map<string, DatabaseToolResultRecord>();
   private memoryItems = new Map<string, MemoryRecord>();
   private sessionEvents = new Map<string, DatabaseSessionEventRecord>();
+  private agentTasks = new Map<string, AgentTask>();
+  private taskContexts = new Map<string, PersistentTaskContext>();
 
   // Staged mutations for in-flight transactions
   private stagedOperations: WalEntry[] = [];
@@ -192,6 +198,10 @@ export class DatabaseClient {
         }
         this.schemaMigrations.set(1, Date.now());
         this.currentSchemaVersion = 1;
+      } else if (v === 2) {
+        // Migration V2: initialize agent_tasks and task_contexts tables without disturbing V1 data
+        this.schemaMigrations.set(2, Date.now());
+        this.currentSchemaVersion = 2;
       }
     }
   }
@@ -244,6 +254,12 @@ export class DatabaseClient {
       }
       if (Array.isArray(snapshot.sessionEvents)) {
         for (const evt of snapshot.sessionEvents) this.sessionEvents.set(evt.eventId, evt);
+      }
+      if (Array.isArray(snapshot.agentTasks)) {
+        for (const task of snapshot.agentTasks) this.agentTasks.set(task.taskId, task);
+      }
+      if (Array.isArray(snapshot.taskContexts)) {
+        for (const ctx of snapshot.taskContexts) this.taskContexts.set(ctx.taskId, ctx);
       }
     } catch (err) {
       Logger.warn('DatabaseClient', 'Could not read primary database snapshot; checking backup', {
@@ -316,6 +332,8 @@ export class DatabaseClient {
       else if (table === 'tool_results') this.toolResults.delete(key);
       else if (table === 'memory_items') this.memoryItems.delete(key);
       else if (table === 'session_events') this.sessionEvents.delete(key);
+      else if (table === 'agent_tasks') this.agentTasks.delete(key);
+      else if (table === 'task_contexts') this.taskContexts.delete(key);
     } else {
       if (table === 'sessions' && payload) this.sessions.set(key, payload as DatabaseSessionRecord);
       else if (table === 'conversation_turns' && payload)
@@ -330,6 +348,10 @@ export class DatabaseClient {
         this.memoryItems.set(key, payload as MemoryRecord);
       else if (table === 'session_events' && payload)
         this.sessionEvents.set(key, payload as DatabaseSessionEventRecord);
+      else if (table === 'agent_tasks' && payload)
+        this.agentTasks.set(key, payload as AgentTask);
+      else if (table === 'task_contexts' && payload)
+        this.taskContexts.set(key, payload as PersistentTaskContext);
     }
   }
 
@@ -461,6 +483,8 @@ export class DatabaseClient {
           toolResults: Array.from(this.toolResults.values()),
           memoryItems: Array.from(this.memoryItems.values()),
           sessionEvents: Array.from(this.sessionEvents.values()),
+          agentTasks: Array.from(this.agentTasks.values()),
+          taskContexts: Array.from(this.taskContexts.values()),
           updatedAt: Date.now(),
         };
 
@@ -805,6 +829,90 @@ export class DatabaseClient {
     return events.sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  // --- Agent Task & Persistent Task Context CRUD (Schema V2) ---
+
+  async saveAgentTask(task: AgentTask): Promise<void> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    const exists = this.agentTasks.has(task.taskId);
+    const cloned: AgentTask = {
+      ...task,
+      steps: task.steps.map((s) => ({ ...s })),
+      updatedAt: Date.now(),
+    };
+    this.stageOrExecute({
+      op: exists ? 'UPDATE' : 'INSERT',
+      table: 'agent_tasks',
+      key: task.taskId,
+      payload: cloned,
+    });
+  }
+
+  async getAgentTask(taskId: string): Promise<AgentTask | null> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    return this.agentTasks.get(taskId) ?? null;
+  }
+
+  async listAgentTasks(): Promise<AgentTask[]> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    return Array.from(this.agentTasks.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async saveTaskContext(context: PersistentTaskContext): Promise<void> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    const exists = this.taskContexts.has(context.taskId);
+    const cloned: PersistentTaskContext = {
+      ...context,
+      previousCommands: [...context.previousCommands],
+      completedSteps: [...context.completedSteps],
+      verifiedResults: [...context.verifiedResults],
+      observedResults: context.observedResults.map((item) => ({ ...item })),
+      playedItemIndices: [...context.playedItemIndices],
+      updatedAt: Date.now(),
+    };
+    this.stageOrExecute({
+      op: exists ? 'UPDATE' : 'INSERT',
+      table: 'task_contexts',
+      key: context.taskId,
+      payload: cloned,
+    });
+  }
+
+  async getTaskContext(taskId: string): Promise<PersistentTaskContext | null> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    return this.taskContexts.get(taskId) ?? null;
+  }
+
+  async getActiveTaskContext(): Promise<PersistentTaskContext | null> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    const activeStatuses = new Set([
+      'WAITING_FOR_USER_COMMAND',
+      'EXECUTING',
+      'WAITING_FOR_OBSERVATION',
+      'VERIFYING',
+      'AWAITING_CONFIRMATION',
+      'AWAITING_USER_INPUT',
+      'PLANNING',
+      'RESUMING',
+    ]);
+    const candidates = Array.from(this.taskContexts.values())
+      .filter((ctx) => activeStatuses.has(ctx.status))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return candidates[0] ?? null;
+  }
+
+  async getLatestPausedTaskContext(): Promise<PersistentTaskContext | null> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    const paused = Array.from(this.taskContexts.values())
+      .filter((ctx) => ctx.status === 'PAUSED')
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return paused[0] ?? null;
+  }
+
+  async listTaskContexts(): Promise<PersistentTaskContext[]> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    return Array.from(this.taskContexts.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
   /**
    * Enforces retention policy pruning per DatabaseSchema.RETENTION_POLICIES & DatabaseSchema.getPruneSql():
    * - RAW_AUDIO: 0 days (0 audio bytes persisted)
@@ -890,7 +998,9 @@ export class DatabaseClient {
       this.toolExecutions.size +
       this.toolResults.size +
       this.memoryItems.size +
-      this.sessionEvents.size;
+      this.sessionEvents.size +
+      this.agentTasks.size +
+      this.taskContexts.size;
 
     return {
       ok: issues.length === 0,
@@ -913,6 +1023,8 @@ export class DatabaseClient {
     this.toolResults.clear();
     this.memoryItems.clear();
     this.sessionEvents.clear();
+    this.agentTasks.clear();
+    this.taskContexts.clear();
     this.schemaMigrations.clear();
     this.stagedOperations = [];
     this.activeTxId = null;

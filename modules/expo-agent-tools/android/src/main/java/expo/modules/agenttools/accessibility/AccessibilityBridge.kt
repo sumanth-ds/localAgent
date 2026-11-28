@@ -29,5 +29,8 @@ interface AccessibilityBridge {
     fun executeUiScroll(direction: String): BridgeActionResult
     fun executeGlobalNavigation(actionName: String): Boolean
     fun inspectUiJson(): String
+    fun extractListItemsJson(maxItems: Int = 10): String
+    fun clickNodeById(nodeId: String): BridgeActionResult
+    fun verifyMediaPlayback(expectedPackage: String?, timeoutMs: Long = 1500L): BridgeActionResult
     fun awaitWindowReadiness(expectedPackage: String, expectedElementText: String?, timeoutMs: Long): Boolean
 }

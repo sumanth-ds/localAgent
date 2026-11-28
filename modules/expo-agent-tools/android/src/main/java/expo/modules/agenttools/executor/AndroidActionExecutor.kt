@@ -271,6 +271,37 @@ object AndroidActionExecutor {
                 return AccessibilityBridgeProvider.bridge.inspectUiJson()
             }
 
+            "EXTRACT_UI_LIST" -> {
+                val maxItems = params.optInt("maxItems", 10)
+                return AccessibilityBridgeProvider.bridge.extractListItemsJson(maxItems)
+            }
+
+            "UI_CLICK_NODE" -> {
+                val nodeId = target ?: params.optString("nodeId", "")
+                val bridgeRes = AccessibilityBridgeProvider.bridge.clickNodeById(nodeId)
+                resultJson.put("success", bridgeRes.success)
+                resultJson.put("evidenceLevel", bridgeRes.evidenceLevel)
+                bridgeRes.method?.let { resultJson.put("method", it) }
+                if (bridgeRes.blockedByPolicy) {
+                    resultJson.put("blockedByPolicy", true)
+                    resultJson.put("status", "capability_denied")
+                }
+                resultJson.put("message", bridgeRes.message)
+            }
+
+            "VERIFY_PLAYBACK" -> {
+                val expectedPkg = target?.takeIf { it.isNotBlank() } ?: params.optString("packageName").takeIf { it.isNotBlank() }
+                val timeoutMs = params.optLong("timeoutMs", 1500L)
+                val bridgeRes = AccessibilityBridgeProvider.bridge.verifyMediaPlayback(expectedPkg, timeoutMs)
+                resultJson.put("success", bridgeRes.success)
+                resultJson.put("evidenceLevel", bridgeRes.evidenceLevel)
+                if (bridgeRes.blockedByPolicy) {
+                    resultJson.put("blockedByPolicy", true)
+                    resultJson.put("status", "capability_denied")
+                }
+                resultJson.put("message", bridgeRes.message)
+            }
+
             "RESOLVE_APP" -> {
                 val query = target ?: params.optString("query", "")
                 val res = AppResolver.resolveApp(context, query)
