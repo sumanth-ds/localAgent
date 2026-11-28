@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import CryptoJS from 'crypto-js';
 
 export type ConfirmationState = 'ISSUED' | 'CONSUMED' | 'EXPIRED' | 'REVOKED';
 
@@ -80,12 +81,8 @@ export async function computeCanonicalActionHash(params: {
   try {
     return await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, canonical);
   } catch {
-    // Node test environment fallback
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const nodeCrypto = require('node:crypto') as {
-      createHash: (alg: string) => { update: (d: string, enc: string) => { digest: (enc: string) => string } };
-    };
-    return nodeCrypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+    // Node / non-native fallback without importing node:crypto (which breaks Metro bundling)
+    return CryptoJS.SHA256(canonical).toString(CryptoJS.enc.Hex);
   }
 }
 
@@ -136,10 +133,12 @@ export class ConfirmationManager {
     try {
       nonceBytes = await Crypto.getRandomBytesAsync(16);
     } catch {
-      // Node test environment fallback
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const nodeCrypto = require('node:crypto') as { randomBytes: (n: number) => Uint8Array };
-      nonceBytes = new Uint8Array(nodeCrypto.randomBytes(16));
+      // Node / non-native fallback using Web Crypto API without importing node:crypto
+      const webCrypto = (globalThis as { crypto?: { getRandomValues?: (arr: Uint8Array) => Uint8Array } }).crypto;
+      if (!webCrypto?.getRandomValues) {
+        throw new Error('Cryptographically secure random generator is unavailable.');
+      }
+      nonceBytes = webCrypto.getRandomValues(new Uint8Array(16));
     }
     const nonce = Array.from(nonceBytes)
       .map((b) => b.toString(16).padStart(2, '0'))
