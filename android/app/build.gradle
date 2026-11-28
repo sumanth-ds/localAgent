@@ -193,16 +193,6 @@ android {
                 '**/libsherpa-onnx-cxx-api.so',
                 '**/libsherpa-onnx-jni.so',
             ]
-            excludes += [
-                'lib/arm64-v8a/librnllama_v8.so',
-                'lib/arm64-v8a/librnllama_jni_v8.so',
-                'lib/arm64-v8a/librnllama_v8_2.so',
-                'lib/arm64-v8a/librnllama_jni_v8_2.so',
-                'lib/arm64-v8a/librnllama_v8_2_i8mm.so',
-                'lib/arm64-v8a/librnllama_jni_v8_2_i8mm.so',
-                'lib/arm64-v8a/librnllama_v8_2_dotprod_i8mm.so',
-                'lib/arm64-v8a/librnllama_jni_v8_2_dotprod_i8mm.so',
-            ]
         }
         resources {
             excludes += [

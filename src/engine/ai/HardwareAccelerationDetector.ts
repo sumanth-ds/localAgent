@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { getBackendDevicesInfo, type NativeBackendDeviceInfo } from 'llama.rn';
+import { getBackendDevicesInfo, type NativeBackendDeviceInfo } from './LlamaTypes';
 import { DeviceCapabilityService } from './DeviceCapabilityService';
 import { detectCpuVectorExtensions } from './CpuFeatureDetector';
 import { BackendDownloadManager } from './BackendDownloadManager';

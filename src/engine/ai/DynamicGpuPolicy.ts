@@ -1,4 +1,4 @@
-import type { NativeBackendDeviceInfo } from 'llama.rn';
+import type { NativeBackendDeviceInfo } from './LlamaTypes';
 import { GPU_OFFLOAD_ALL, type KvCacheType } from './HardwareAccelerationDetector';
 import type { RuntimeWorkloadLimits } from './RuntimeWorkloadPolicy';
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, Pressable, Modal, StyleSheet } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 
 export interface ChatTopNavBarProps {
   onOpenHistory: () => void;
@@ -24,6 +25,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   const hasQuickNav = Boolean(onOpenVoice || onOpenSettings);
 
   const handleNavigate = (callback?: () => void) => {
+    triggerHaptic('selection');
     setMenuVisible(false);
     callback?.();
   };
@@ -34,7 +36,10 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
       <View style={styles.centerTitleOverlay} pointerEvents="box-none">
         <TouchableOpacity
           onPress={() => {
-            if (hasQuickNav) setMenuVisible((prev) => !prev);
+            if (hasQuickNav) {
+              triggerHaptic('selection');
+              setMenuVisible((prev) => !prev);
+            }
           }}
           disabled={!hasQuickNav}
           activeOpacity={0.75}
@@ -45,8 +50,8 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
           style={[
             styles.brandRow,
             {
-              backgroundColor: theme.glassBg,
-              borderColor: menuVisible ? theme.accentPrimary : theme.glassBorder,
+              backgroundColor: theme.inputBg,
+              borderColor: menuVisible ? theme.accentPrimary : theme.border,
               shadowColor: theme.shadowColor,
             },
           ]}
@@ -129,12 +134,15 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
 
       {/* Left Action: Chat History Drawer */}
       <TouchableOpacity
-        onPress={onOpenHistory}
+        onPress={() => {
+          triggerHaptic('light');
+          onOpenHistory();
+        }}
         style={[
           styles.topBarIconButton,
           {
-            backgroundColor: theme.glassBg,
-            borderColor: theme.glassBorder,
+            backgroundColor: theme.inputBg,
+            borderColor: theme.border,
             shadowColor: theme.shadowColor,
           },
         ]}
@@ -148,12 +156,15 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
 
       {/* Right Action: Start New Chat */}
       <TouchableOpacity
-        onPress={onNewChat}
+        onPress={() => {
+          triggerHaptic('light');
+          onNewChat();
+        }}
         style={[
           styles.topBarIconButton,
           {
-            backgroundColor: theme.glassBg,
-            borderColor: theme.glassBorder,
+            backgroundColor: theme.inputBg,
+            borderColor: theme.border,
             shadowColor: theme.shadowColor,
           },
         ]}

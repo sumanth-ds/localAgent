@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, DesignTokens, FontFamily, FontSizes, LineHeights } from '../../theme';
 import { AppIcon } from '../Icon/AppIcon';
+import { triggerHaptic } from '../../utils/haptics';
 
 export interface ChatGPTInputBoxProps {
   value: string;
@@ -57,7 +58,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
   const inputBorderColor = isListening
     ? theme.accentSecondary
     : theme.inputBorder;
-  const attachBtnBg = theme.glassBgSecondary;
+  const attachBtnBg = theme.isDark ? theme.glassBgSecondary : theme.background;
   const sendBtnBg = theme.accentPrimary;
   const sendIconColor = theme.primaryActionText;
 
@@ -97,7 +98,10 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {/* Left Attachment Button */}
           {onAttach ? (
             <TouchableOpacity
-              onPress={onAttach}
+              onPress={() => {
+                triggerHaptic('light');
+                onAttach();
+              }}
               disabled={isAttaching || isGenerating}
               style={[styles.attachButton, { backgroundColor: attachBtnBg }]}
               activeOpacity={0.75}
@@ -118,7 +122,10 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {/* Right Action Button (Stop, Send, or Voice) */}
           {isGenerating ? (
             <TouchableOpacity
-              onPress={onStopGenerating}
+              onPress={() => {
+                triggerHaptic('light');
+                onStopGenerating?.();
+              }}
               style={[styles.actionCircle, { backgroundColor: theme.accentWarning }]}
               activeOpacity={0.75}
               accessibilityRole="button"
@@ -129,7 +136,10 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
             </TouchableOpacity>
           ) : isSendActive ? (
             <TouchableOpacity
-              onPress={onSend}
+              onPress={() => {
+                triggerHaptic('medium');
+                onSend();
+              }}
               style={[styles.actionCircle, { backgroundColor: sendBtnBg }]}
               activeOpacity={0.8}
               accessibilityRole="button"
@@ -186,6 +196,7 @@ const styles = StyleSheet.create({
   },
   textInput: {
     width: '100%',
+    backgroundColor: 'transparent',
     fontFamily: FontFamily.sans,
     fontSize: FontSizes.lg,
     lineHeight: LineHeights.lg,

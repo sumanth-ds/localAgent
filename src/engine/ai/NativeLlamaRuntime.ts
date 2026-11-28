@@ -1,7 +1,7 @@
 import { DeviceEventEmitter } from 'react-native';
 import type { IModelRuntime } from './IModelRuntime';
 import type { ModelRuntimeOptions } from '../../types/model';
-import { initLlama, type LlamaContext } from 'llama.rn';
+import { initLlama, type LlamaContext } from './LlamaTypes';
 import { ModelDownloader } from './ModelDownloader';
 import { ChatResponseStream, cleanChatResponse } from './ChatResponse';
 import { AvailableModels } from '../../constants/ModelCatalog';
