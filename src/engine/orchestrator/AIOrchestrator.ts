@@ -106,6 +106,14 @@ export interface ProcessUtteranceOptions {
    * The cognitive turn source initiating this turn (voice, chat, overlay, health_check, system).
    */
   turnSource?: TurnSource;
+  /**
+   * Stable ID of the current in-flight user message in ConversationStore for deduplication.
+   */
+  currentUserMessageId?: string;
+  /**
+   * Original user text before follow-up rewriting or attachment expansion for deduplication fallback.
+   */
+  rawUserMessage?: string;
 }
 
 export class AIOrchestrator {
@@ -228,7 +236,9 @@ export class AIOrchestrator {
         turnHandle.signal,
         // In voice mode, VoiceSessionController is the single owner of the session store.
         // Letting the orchestrator mutate voice session state causes transcript flicker and race conditions (AUDIT-CONC-003).
-        options.manageVoiceSessionState === true
+        options.manageVoiceSessionState === true,
+        options.currentUserMessageId,
+        options.rawUserMessage
       );
     } finally {
       TurnCoordinator.getInstance().endTurn(turnHandle.turnId);
@@ -243,7 +253,9 @@ export class AIOrchestrator {
     isVoiceInput = false,
     onResponseToken: ((token: string) => void) | undefined,
     signal: AbortSignal,
-    manageVoiceSessionState = true
+    manageVoiceSessionState = true,
+    currentUserMessageId?: string,
+    rawUserMessage?: string
   ): Promise<string> {
     const turnVersion = ++this.turnVersion;
     if (signal.aborted) return '';
@@ -373,7 +385,10 @@ export class AIOrchestrator {
     }
 
     // Memory writes, deletions, and listings require an explicit user command.
-    if (!useMemoryStore.getState().hydrated) await hydrateMemoryStore();
+    const memState = useMemoryStore.getState();
+    if (!memState.hydrated || (memState.storageError && !isAppLocked)) {
+      await hydrateMemoryStore();
+    }
     const memory = useMemoryStore.getState();
     if (memoryCommand) {
       const activeConversationId =
@@ -1140,7 +1155,11 @@ export class AIOrchestrator {
     const context = ContextManager.build(
       sanitized,
       conversation.activeMessages,
-      conversation.activeConversationId
+      conversation.activeConversationId,
+      {
+        currentUserMessageId,
+        rawUserMessage,
+      }
     );
     const relevantMemories = context.memories;
     if (relevantMemories.length > 0) {

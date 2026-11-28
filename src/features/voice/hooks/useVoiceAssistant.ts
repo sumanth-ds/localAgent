@@ -67,13 +67,18 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
               `User speech transcribed locally: "${userUtterance}"`,
               'Local Speech-to-Text'
             );
-          useConversationStore.getState().addMessage({ sender: 'user', text: userUtterance });
+          const userMessageId = useConversationStore
+            .getState()
+            .addMessage({ sender: 'user', text: userUtterance });
 
           const convId = useConversationStore.getState().activeConversationId || 'conv_default';
-          const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
-            userText: m.sender === 'user' ? m.text : '',
-            assistantText: m.sender === 'assistant' ? m.text : '',
-          }));
+          const historySnapshot = ConversationIntelligenceEngine.buildTurnHistory(
+            useConversationStore.getState().activeMessages,
+            {
+              excludeMessageId: userMessageId,
+              currentUserText: userUtterance,
+            }
+          );
 
           // Turn registration is bookkeeping. Kick it off in parallel with
           // context resolution and never await it on the response path.
@@ -106,7 +111,12 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
             false,
             false,
             onSentence,
-            { turnSource: 'voice', manageVoiceSessionState: false }
+            {
+              turnSource: 'voice',
+              manageVoiceSessionState: false,
+              currentUserMessageId: userMessageId,
+              rawUserMessage: userUtterance,
+            }
           );
           if (signal.aborted) return '';
 

@@ -1,31 +1,52 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, Pressable, Modal, StyleSheet } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 
 export interface ChatTopNavBarProps {
   onOpenHistory: () => void;
   onNewChat: () => void;
+  onOpenVoice?: () => void;
+  onOpenSettings?: () => void;
   topInset?: number;
 }
 
 export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   onOpenHistory,
   onNewChat,
+  onOpenVoice,
+  onOpenSettings,
   topInset = 8,
 }) => {
   const theme = useTheme();
+  const [menuVisible, setMenuVisible] = useState(false);
+
+  const hasQuickNav = Boolean(onOpenVoice || onOpenSettings);
+
+  const handleNavigate = (callback?: () => void) => {
+    setMenuVisible(false);
+    callback?.();
+  };
 
   return (
     <View style={[styles.topHeaderBar, { top: topInset }]}>
       {/* Independently centered brand identity */}
-      <View style={styles.centerTitleOverlay} pointerEvents="none">
-        <View
+      <View style={styles.centerTitleOverlay} pointerEvents="box-none">
+        <TouchableOpacity
+          onPress={() => {
+            if (hasQuickNav) setMenuVisible((prev) => !prev);
+          }}
+          disabled={!hasQuickNav}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel="Kyvanta quick navigation"
+          accessibilityHint="Opens quick shortcuts to Voice Assistant and Settings"
+          hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}
           style={[
             styles.brandRow,
             {
               backgroundColor: theme.glassBg,
-              borderColor: theme.glassBorder,
+              borderColor: menuVisible ? theme.accentPrimary : theme.glassBorder,
               shadowColor: theme.shadowColor,
             },
           ]}
@@ -38,8 +59,73 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
           >
             Kyvanta
           </Text>
-        </View>
+        </TouchableOpacity>
       </View>
+
+      {/* Quick Navigation Glass Tooltip */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <Pressable
+          style={styles.tooltipBackdrop}
+          onPress={() => setMenuVisible(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss quick navigation menu"
+        >
+          <View
+            style={[
+              styles.tooltipCard,
+              {
+                top: topInset + 56,
+                backgroundColor: theme.glassBgElevated,
+                borderColor: theme.glassBorder,
+                shadowColor: theme.shadowColor,
+              },
+            ]}
+          >
+            {onOpenVoice && (
+              <TouchableOpacity
+                style={styles.tooltipItem}
+                onPress={() => handleNavigate(onOpenVoice)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Go to Voice Assistant"
+              >
+                <View style={[styles.tooltipIconWrap, { backgroundColor: theme.accentSoft }]}>
+                  <AppIcon name="mic" size={17} color={theme.accentPrimary} strokeWidth={2} />
+                </View>
+                <Text style={[styles.tooltipLabel, { color: theme.textPrimary }]}>
+                  Voice
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {onOpenVoice && onOpenSettings && (
+              <View style={[styles.tooltipDivider, { backgroundColor: theme.glassBorder }]} />
+            )}
+
+            {onOpenSettings && (
+              <TouchableOpacity
+                style={styles.tooltipItem}
+                onPress={() => handleNavigate(onOpenSettings)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Go to Settings"
+              >
+                <View style={[styles.tooltipIconWrap, { backgroundColor: theme.glassBgSecondary }]}>
+                  <AppIcon name="settings" size={17} color={theme.textPrimary} strokeWidth={2} />
+                </View>
+                <Text style={[styles.tooltipLabel, { color: theme.textPrimary }]}>
+                  Settings
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </Pressable>
+      </Modal>
 
       {/* Left Action: Chat History Drawer */}
       <TouchableOpacity
@@ -132,5 +218,45 @@ const styles = StyleSheet.create({
     ...Typography.navLabel,
     fontSize: 16,
     fontWeight: '600',
+  },
+  tooltipBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  tooltipCard: {
+    position: 'absolute',
+    minWidth: 176,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  tooltipItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm + 2,
+    minHeight: 48,
+    paddingHorizontal: DesignTokens.spacing.sm + 2,
+    borderRadius: 12,
+  },
+  tooltipIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tooltipLabel: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
+  },
+  tooltipDivider: {
+    height: 1,
+    marginHorizontal: DesignTokens.spacing.sm,
+    marginVertical: 2,
   },
 });

@@ -66,6 +66,59 @@ export class ConversationIntelligenceEngine {
   }
 
   /**
+   * Pairs completed user and assistant messages into chronological turns,
+   * excluding empty/streaming placeholders and the current in-flight user message.
+   */
+  static buildTurnHistory(
+    messages: Array<{
+      id?: string;
+      sender: 'user' | 'assistant';
+      text: string;
+      isStreaming?: boolean;
+    }>,
+    options?: {
+      excludeMessageId?: string;
+      currentUserText?: string;
+    }
+  ): { userText: string; assistantText?: string }[] {
+    const turns: { userText: string; assistantText?: string }[] = [];
+    let pendingUserText: string | null = null;
+
+    for (const msg of messages) {
+      if (msg.sender === 'user') {
+        if (options?.excludeMessageId && msg.id === options.excludeMessageId) {
+          continue;
+        }
+        const trimmed = msg.text.trim();
+        if (!trimmed) continue;
+        if (pendingUserText !== null) {
+          turns.push({ userText: pendingUserText, assistantText: '' });
+        }
+        pendingUserText = trimmed;
+      } else if (msg.sender === 'assistant') {
+        if (msg.isStreaming) continue;
+        const trimmed = msg.text.trim();
+        if (!trimmed) continue;
+        if (pendingUserText !== null) {
+          turns.push({ userText: pendingUserText, assistantText: trimmed });
+          pendingUserText = null;
+        } else {
+          turns.push({ userText: '', assistantText: trimmed });
+        }
+      }
+    }
+
+    if (pendingUserText !== null) {
+      const currentTrimmed = options?.currentUserText?.trim();
+      if (!currentTrimmed || pendingUserText !== currentTrimmed) {
+        turns.push({ userText: pendingUserText, assistantText: '' });
+      }
+    }
+
+    return turns;
+  }
+
+  /**
    * Deterministic local resolver used as universal fallback and in test environments.
    */
   resolveLocally(
@@ -74,7 +127,11 @@ export class ConversationIntelligenceEngine {
   ): ContextResolution {
     const trimmed = rawUtterance.trim();
     const lower = trimmed.toLowerCase();
-    const lastTurn = history && history.length > 0 ? history[history.length - 1] : null;
+    const lastTurn =
+      history && history.length > 0
+        ? [...history].reverse().find((t) => (t.assistantText || '').trim().length > 0) ||
+          history[history.length - 1]
+        : null;
 
     // 1. Clear context / Forget that
     if (

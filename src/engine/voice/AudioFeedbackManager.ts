@@ -123,8 +123,10 @@ export class AppSoundController {
 }
 
 /**
- * Serializes and version-guards native Android earcon suppression policy updates
- * so stale async updates cannot overwrite newer user settings or race with mic start/stop.
+ * Tracks native earcon policy updates without mutating global OS audio streams.
+ * When using the silent AudioRecord + Sherpa-ONNX pipeline, no platform earcons
+ * are generated. When falling back to Android SpeechRecognizer, platform
+ * RecognitionService earcons are controlled by the OS speech provider.
  */
 export class NativeEarconController {
   private policyVersion = 0;

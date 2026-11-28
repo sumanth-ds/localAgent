@@ -324,6 +324,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         topInset={8}
         onOpenHistory={() => setHistoryDrawerVisible(true)}
         onNewChat={() => createConversation()}
+        onOpenVoice={onTabChange ? () => onTabChange('voice') : undefined}
+        onOpenSettings={onTabChange ? () => onTabChange('settings') : undefined}
       />
 
       {/* 2. Message List with Keyboard Avoidance */}

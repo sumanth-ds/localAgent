@@ -404,8 +404,8 @@ describe('ISSUE-016 & A11y: Configurable silence endpoint and event-driven readi
   });
 });
 
-// ─── ISSUE-017: Microphone earcons & recognizer reuse ─────────────────────────
-describe('ISSUE-017: recognition earcons are muted and the recognizer is reused', () => {
+// ─── ISSUE-017: Silent AudioRecord capture, no global stream muting, & recognizer reuse ───
+describe('ISSUE-017: silent AudioRecord capture replaces global stream muting and reuses recognizer', () => {
   const readModule = () =>
     require('fs').readFileSync(
       require('path').join(
@@ -415,38 +415,23 @@ describe('ISSUE-017: recognition earcons are muted and the recognizer is reused'
       'utf8'
     ) as string;
 
-  it('mutes every earcon stream around recognition start/stop and restores them', () => {
+  it('does not mute global AudioManager streams and exposes silent AudioRecord PCM capture', () => {
     const src = readModule();
-    assert.ok(src.includes('suppressRecognitionEarcons'), 'must suppress platform recognition earcons');
-    assert.ok(src.includes('AudioManager.STREAM_SYSTEM'), 'system stream earcon must be muted');
-    assert.ok(src.includes('AudioManager.STREAM_NOTIFICATION'), 'notification stream earcon must be muted');
-    assert.ok(
-      src.includes('AudioManager.STREAM_MUSIC'),
-      'media stream must be muted: the Google recognition beep routes through it on most devices'
-    );
-    assert.ok(src.includes('AudioManager.ADJUST_MUTE'), 'must mute while recognition starts/stops');
-    assert.ok(src.includes('restoreRecognitionEarconStreams'), 'must restore the user volume state afterwards');
+    assert.ok(!src.includes('suppressRecognitionEarcons'), 'global stream muting must be removed');
+    assert.ok(!src.includes('AudioManager.ADJUST_MUTE'), 'must never globally mute OS audio streams');
+    assert.ok(!src.includes('adjustStreamVolume'), 'must never call adjustStreamVolume');
+    assert.ok(src.includes('AsyncFunction("startPcmCapture")'), 'silent AudioRecord PCM capture must exist');
+    assert.ok(src.includes('AsyncFunction("stopPcmCapture")'), 'silent AudioRecord PCM stop must exist');
+    assert.ok(src.includes('"onAudioPcmChunk"'), 'PCM chunk event must be emitted for Sherpa-ONNX');
   });
 
-  it('never silences assistant speech with the earcon mute window', () => {
+  it('never blocks or mutes assistant speech during recognition transitions', () => {
     const src = readModule();
-    // Media muting must be skipped while TTS is talking...
-    assert.ok(
-      src.includes('isTtsSpeaking()'),
-      'earcon muting must check whether the assistant is currently speaking'
-    );
-    // ...and unmuted before every native utterance.
     const speakIdx = src.indexOf('AsyncFunction("speak")');
     assert.ok(speakIdx !== -1, 'native speak must exist');
     const speakBlock = src.slice(speakIdx, speakIdx + 1200);
-    assert.ok(
-      speakBlock.includes('restoreRecognitionEarconStreams()'),
-      'native speak must restore the media stream before starting TTS'
-    );
-    assert.ok(
-      speakBlock.indexOf('restoreRecognitionEarconStreams()') < speakBlock.indexOf('tts?.speak'),
-      'the media stream must be restored before tts.speak is called'
-    );
+    assert.ok(speakBlock.includes('tts?.speak'), 'native speak must call tts.speak directly');
+    assert.ok(!speakBlock.includes('ADJUST_MUTE'), 'speak must not involve stream muting');
   });
 
   it('startSpeechRecognition reuses the live recognizer instead of recreating it each turn', () => {

@@ -121,10 +121,13 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       const convId = useConversationStore.getState().activeConversationId || 'conv_default';
 
       try {
-        const historySnapshot = useConversationStore.getState().activeMessages.map((m) => ({
-          userText: m.sender === 'user' ? m.text : '',
-          assistantText: m.sender === 'assistant' ? m.text : '',
-        }));
+        const historySnapshot = ConversationIntelligenceEngine.buildTurnHistory(
+          useConversationStore.getState().activeMessages,
+          {
+            excludeMessageId: userMessageId,
+            currentUserText: typedPrompt,
+          }
+        );
         const resolution = await ConversationIntelligenceEngine.getInstance().resolveContext(
           convId,
           prompt,
@@ -156,7 +159,11 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           false,
           options?.fromVoice ?? false,
           (token) => updateStreamingMessage(token),
-          { turnSource: options?.fromVoice ? 'voice' : 'chat' }
+          {
+            turnSource: options?.fromVoice ? 'voice' : 'chat',
+            currentUserMessageId: userMessageId,
+            rawUserMessage: typedPrompt,
+          }
         );
 
         if (activeTurnId) {
