@@ -304,7 +304,7 @@ describe('ISSUE-010: IntentRouter contextual multi-turn resolution', () => {
     assert.ok(src.includes("case 'stop':"), 'SystemAppHandler must implement stop action');
   });
 
-  it('YouTubeHandler handles ordinal selection and natural voice feedback', () => {
+  it('YouTubeHandler refuses to fabricate ordinal playback without UI observation', () => {
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(
@@ -312,8 +312,8 @@ describe('ISSUE-010: IntentRouter contextual multi-turn resolution', () => {
       'utf8'
     );
     assert.ok(
-      src.includes('Playing the ${ordinal} video.'),
-      'YouTubeHandler must format natural voice feedback for ordinal video playback'
+      src.includes('Cannot play the ${ordinal} video via intent alone'),
+      'YouTubeHandler must refuse to fabricate ordinal playback without UI observation'
     );
   });
 });

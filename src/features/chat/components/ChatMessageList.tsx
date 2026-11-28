@@ -12,7 +12,7 @@ import {
 import { ChatMessage } from '../../../presentation/components/ChatMessage';
 import { PromptSuggestions } from './PromptSuggestions';
 import type { ChatMessageItem } from '../../../state/useConversationStore';
-import type { AgentActionPayload } from '../../../types/agentControl';
+import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
 import type { ToolDisplayAction } from '../../../types/tools';
 import { DesignTokens, Typography, useTheme } from '../../../shared/theme';
 
@@ -25,6 +25,7 @@ export interface ChatMessageListProps {
   onRetry: (prompt: string) => void;
   onConfirmAction: (messageId: string, action: AgentActionPayload) => Promise<void> | void;
   onCancelAction: (messageId: string, action: AgentActionPayload) => void;
+  onSelectCandidate?: (messageId: string, action: AgentActionPayload, candidate: ContactCandidate) => Promise<void> | void;
   onToolAction?: (action: ToolDisplayAction) => void;
   onSelectSuggestion?: (prompt: string) => void;
   onNearBottomChange?: (isNearBottom: boolean) => void;
@@ -43,6 +44,7 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
       onRetry,
       onConfirmAction,
       onCancelAction,
+      onSelectCandidate,
       onToolAction,
       onSelectSuggestion,
       onNearBottomChange,
@@ -93,11 +95,14 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
               await onConfirmAction(id, action);
             }}
             onCancelAction={onCancelAction}
+            onSelectCandidate={onSelectCandidate ? async (id, action, candidate) => {
+              await onSelectCandidate(id, action, candidate);
+            } : undefined}
             onToolAction={onToolAction}
           />
         );
       },
-      [activeAction, actionHistory, isGenerating, onRetry, onConfirmAction, onCancelAction, onToolAction]
+      [activeAction, actionHistory, isGenerating, onRetry, onConfirmAction, onCancelAction, onSelectCandidate, onToolAction]
     );
 
     const keyExtractor = useCallback((item: ChatMessageItem) => item.id, []);

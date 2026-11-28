@@ -106,12 +106,38 @@ export class TaskExecutionManager {
       this.registry.save(task);
 
       try {
-        const rawResult = await executor(step, {
-          ...contextBase,
-          taskId: task.taskId,
-          stepId: step.stepId,
-          idempotencyKey: step.idempotencyKey,
-        });
+        const timeoutMs = 8000;
+        const maxAttempts = step.action.isReversible ? 2 : 1;
+        let rawResult: Awaited<ReturnType<StepAdapterExecutor>> | null = null;
+        let lastErr: unknown = null;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            rawResult = await Promise.race([
+              executor(step, {
+                ...contextBase,
+                taskId: task.taskId,
+                stepId: step.stepId,
+                idempotencyKey: step.idempotencyKey,
+              }),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error(`Step ${step.action.operation} timed out after ${timeoutMs}ms`)), timeoutMs)
+              ),
+            ]);
+            if (rawResult.success || !step.action.isReversible) {
+              break;
+            }
+          } catch (err) {
+            lastErr = err;
+            if (attempt >= maxAttempts || contextBase.signal.aborted) {
+              throw err;
+            }
+          }
+        }
+
+        if (!rawResult) {
+          throw lastErr instanceof Error ? lastErr : new Error('Step execution produced no result.');
+        }
 
         step.status = 'VERIFYING';
         const verifiedResult = ExecutionVerifier.verify({

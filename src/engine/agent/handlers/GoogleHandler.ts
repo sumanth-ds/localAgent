@@ -11,7 +11,14 @@ export class GoogleHandler extends BaseAppHandler {
     if (!query || action === 'open') {
       const url = 'https://www.google.com';
       await Linking.openURL(url);
-      return { success: true, message: 'Opening Google.', openedUrl: url };
+      return {
+        success: true,
+        handedOff: true,
+        handedOffApp: 'Google',
+        evidenceLevel: 'HANDED_OFF',
+        message: 'Opening Google.',
+        openedUrl: url,
+      };
     }
 
     const encoded = encodeURIComponent(query);
@@ -20,7 +27,10 @@ export class GoogleHandler extends BaseAppHandler {
 
     return {
       success: true,
-      message: `Searching Google for "${query}".`,
+      handedOff: true,
+      handedOffApp: 'Google Search',
+      evidenceLevel: 'HANDED_OFF',
+      message: `Opened Google search for "${query}".`,
       openedUrl: searchUrl,
     };
   }

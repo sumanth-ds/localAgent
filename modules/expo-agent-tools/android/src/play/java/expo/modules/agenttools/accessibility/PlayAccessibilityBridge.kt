@@ -48,6 +48,30 @@ object PlayAccessibilityBridge : AccessibilityBridge {
             put("reason", POLICY_REASON)
         }.toString()
 
+    override fun extractListItemsJson(maxItems: Int): String =
+        JSONObject().apply {
+            put("items", JSONArray())
+            put("count", 0)
+            put("blockedByPolicy", true)
+            put("reason", POLICY_REASON)
+        }.toString()
+
+    override fun clickNodeById(nodeId: String): BridgeActionResult =
+        BridgeActionResult(
+            success = false,
+            message = POLICY_REASON,
+            evidenceLevel = "NOT_ATTEMPTED",
+            blockedByPolicy = true
+        )
+
+    override fun verifyMediaPlayback(expectedPackage: String?, timeoutMs: Long): BridgeActionResult =
+        BridgeActionResult(
+            success = false,
+            message = POLICY_REASON,
+            evidenceLevel = "NOT_ATTEMPTED",
+            blockedByPolicy = true
+        )
+
     override fun awaitWindowReadiness(
         expectedPackage: String,
         expectedElementText: String?,

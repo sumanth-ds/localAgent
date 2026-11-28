@@ -15,17 +15,18 @@ describe('Database & Storage Architecture (AUDIT-DB-001 - AUDIT-DB-006)', () => 
   });
 
   describe('AUDIT-DB-001 & AUDIT-DB-003: Relational Schema & Migration Engine', () => {
-    it('initializes schema and records migration version 1', async () => {
+    it('initializes schema and records migration version 2', async () => {
       const db = DatabaseClient.getInstance();
       assert.equal(db.isReady(), true);
-      assert.equal(db.getSchemaVersion(), 1);
+      assert.equal(db.getSchemaVersion(), DatabaseSchema.SCHEMA_VERSION);
+      assert.equal(db.getSchemaVersion(), 2);
 
       const check = await db.runIntegrityCheck();
       assert.equal(check.ok, true);
       assert.equal(check.issues.length, 0);
     });
 
-    it('validates schema definitions and all 8 required tables and indexes', () => {
+    it('validates schema definitions and all 10 required tables and indexes', () => {
       const validation = DatabaseSchema.validateSchema();
       assert.equal(validation.valid, true);
       assert.equal(validation.errors.length, 0);
@@ -39,8 +40,10 @@ describe('Database & Storage Architecture (AUDIT-DB-001 - AUDIT-DB-006)', () => 
       assert.ok(tableNames.includes('tool_results'));
       assert.ok(tableNames.includes('memory_items'));
       assert.ok(tableNames.includes('session_events'));
+      assert.ok(tableNames.includes('agent_tasks'));
+      assert.ok(tableNames.includes('task_contexts'));
 
-      assert.equal(DatabaseSchema.INDEXES.length >= 6, true);
+      assert.equal(DatabaseSchema.INDEXES.length >= 9, true);
     });
   });
 

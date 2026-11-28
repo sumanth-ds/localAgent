@@ -15,7 +15,14 @@ export class MapsHandler extends BaseAppHandler {
       try {
         if (await Linking.canOpenURL(defaultGeo)) {
           await Linking.openURL(defaultGeo);
-          return { success: true, message: 'Opening Google Maps.', openedUrl: defaultGeo };
+          return {
+            success: true,
+            handedOff: true,
+            handedOffApp: 'Google Maps',
+            evidenceLevel: 'HANDED_OFF',
+            message: 'Opening Google Maps.',
+            openedUrl: defaultGeo,
+          };
         }
       } catch (e) {
         Logger.warn('MapsHandler', 'Default geo URL failed, falling back to web', {
@@ -23,7 +30,15 @@ export class MapsHandler extends BaseAppHandler {
         });
       }
       await Linking.openURL(webUrl);
-      return { success: true, message: 'Opening Google Maps.', openedUrl: webUrl, fallbackOccurred: true };
+      return {
+        success: true,
+        handedOff: true,
+        handedOffApp: 'Google Maps',
+        evidenceLevel: 'HANDED_OFF',
+        message: 'Opening Google Maps.',
+        openedUrl: webUrl,
+        fallbackOccurred: true,
+      };
     }
 
     const encoded = encodeURIComponent(query);
@@ -35,7 +50,10 @@ export class MapsHandler extends BaseAppHandler {
         await Linking.openURL(geoUrl);
         return {
           success: true,
-          message: `Searching Maps for "${query}".`,
+          handedOff: true,
+          handedOffApp: 'Google Maps',
+          evidenceLevel: 'HANDED_OFF',
+          message: `Opened Maps for "${query}".`,
           openedUrl: geoUrl,
         };
       }
@@ -48,7 +66,10 @@ export class MapsHandler extends BaseAppHandler {
     await Linking.openURL(webUrl);
     return {
       success: true,
-      message: `Opening Google Maps for "${query}".`,
+      handedOff: true,
+      handedOffApp: 'Google Maps',
+      evidenceLevel: 'HANDED_OFF',
+      message: `Opened Google Maps for "${query}".`,
       openedUrl: webUrl,
       fallbackOccurred: true,
     };

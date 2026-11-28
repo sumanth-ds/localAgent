@@ -28,7 +28,7 @@ export interface RetentionPolicy {
 }
 
 export class DatabaseSchema {
-  static readonly SCHEMA_VERSION = 1;
+  static readonly SCHEMA_VERSION = 2;
 
   static readonly TABLES: SchemaTable[] = [
     {
@@ -124,6 +124,34 @@ export class DatabaseSchema {
         );
       `,
     },
+    {
+      name: 'agent_tasks',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS agent_tasks (
+          task_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          transcript TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
+    {
+      name: 'task_contexts',
+      createSql: `
+        CREATE TABLE IF NOT EXISTS task_contexts (
+          task_id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          current_app TEXT,
+          payload_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `,
+    },
   ];
 
   static readonly INDEXES: SchemaIndex[] = [
@@ -162,6 +190,24 @@ export class DatabaseSchema {
       tableName: 'memory_items',
       columns: ['created_at'],
       createSql: 'CREATE INDEX IF NOT EXISTS idx_memory_created_at ON memory_items(created_at);',
+    },
+    {
+      name: 'idx_agent_tasks_status',
+      tableName: 'agent_tasks',
+      columns: ['status'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_agent_tasks_status ON agent_tasks(status);',
+    },
+    {
+      name: 'idx_task_contexts_status',
+      tableName: 'task_contexts',
+      columns: ['status'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_task_contexts_status ON task_contexts(status);',
+    },
+    {
+      name: 'idx_task_contexts_updated_at',
+      tableName: 'task_contexts',
+      columns: ['updated_at'],
+      createSql: 'CREATE INDEX IF NOT EXISTS idx_task_contexts_updated_at ON task_contexts(updated_at);',
     },
   ];
 

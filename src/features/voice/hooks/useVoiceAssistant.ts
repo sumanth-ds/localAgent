@@ -6,6 +6,7 @@ import { useConversationStore } from '../../../state/useConversationStore';
 import { usePrivacyAuditStore } from '../../../state/usePrivacyAuditStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
+import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
 import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
 import { Logger } from '../../../engine/diagnostics/Logger';
@@ -96,6 +97,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
             return resolution.clarificationQuestion;
           }
 
+          const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
           const promptToProcess = resolution.resolvedUtterance || userUtterance;
           // Forward tokens so the controller can speak the first complete
           // phrase while the rest of the answer is still generating.
@@ -108,9 +110,21 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
           );
           if (signal.aborted) return '';
 
+          const allTools = useVoiceSessionStore.getState().recentToolInvocations;
+          const newTools = allTools.slice(toolsCountBefore);
+          const currentAction =
+            useAgentActionStore.getState().pendingAction ||
+            useAgentActionStore.getState().activeAction;
+
           const isUsableReply = Boolean(reply && reply.trim() && !reply.startsWith('Error:'));
           if (isUsableReply) {
-            useConversationStore.getState().addMessage({ sender: 'assistant', text: reply });
+            useConversationStore.getState().addMessage({
+              sender: 'assistant',
+              text: reply,
+              toolInvocations: newTools.length > 0 ? newTools : undefined,
+              actionPayload: currentAction || undefined,
+              inferenceSource: 'on-device',
+            });
             void turnPromise
               .then((turn) =>
                 turn?.id

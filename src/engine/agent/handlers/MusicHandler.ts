@@ -13,14 +13,28 @@ export class MusicHandler extends BaseAppHandler {
       case 'open': {
         const url = 'https://music.youtube.com';
         await Linking.openURL(url);
-        return { success: true, message: 'Opening music player.', openedUrl: url };
+        return {
+          success: true,
+          handedOff: true,
+          handedOffApp: 'YouTube Music',
+          evidenceLevel: 'HANDED_OFF',
+          message: 'Opening music player.',
+          openedUrl: url,
+        };
       }
 
       case 'play': {
         if (!query) {
           const url = 'https://music.youtube.com';
           await Linking.openURL(url);
-          return { success: true, message: 'Opening music player.', openedUrl: url };
+          return {
+            success: true,
+            handedOff: true,
+            handedOffApp: 'YouTube Music',
+            evidenceLevel: 'HANDED_OFF',
+            message: 'Opening music player.',
+            openedUrl: url,
+          };
         }
 
         const encoded = encodeURIComponent(query);
@@ -32,7 +46,10 @@ export class MusicHandler extends BaseAppHandler {
             await Linking.openURL(ytFallback);
             return {
               success: true,
-              message: `Playing "${query}" on YouTube.`,
+              handedOff: true,
+              handedOffApp: 'YouTube',
+              evidenceLevel: 'HANDED_OFF',
+              message: `Opened "${query}" in YouTube.`,
               openedUrl: ytFallback,
             };
           }
@@ -45,7 +62,10 @@ export class MusicHandler extends BaseAppHandler {
         await Linking.openURL(ytmUrl);
         return {
           success: true,
-          message: `Playing "${query}" on music player.`,
+          handedOff: true,
+          handedOffApp: 'YouTube Music',
+          evidenceLevel: 'HANDED_OFF',
+          message: `Opened "${query}" in music player.`,
           openedUrl: ytmUrl,
         };
       }
@@ -53,8 +73,9 @@ export class MusicHandler extends BaseAppHandler {
       case 'pause':
       case 'next': {
         return {
-          success: true,
-          message: `Media playback controls sent to active audio session.`,
+          success: false,
+          evidenceLevel: 'FAILED',
+          message: `Direct media playback control (${action}) is not supported on this device.`,
         };
       }
 

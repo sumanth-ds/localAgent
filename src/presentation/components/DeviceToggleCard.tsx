@@ -8,6 +8,7 @@ import {
   Animated,
   ActivityIndicator,
   Platform,
+  AccessibilityInfo,
 } from 'react-native';
 import { useTheme, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
@@ -26,17 +27,56 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
   const theme = useTheme();
   const storeToggle = useDeviceToggleStore((s) => s.activeToggle);
   const updateToggleState = useDeviceToggleStore((s) => s.updateToggleState);
+  const syncFromHardware = useDeviceToggleStore((s) => s.syncFromHardware);
+  const setToggleError = useDeviceToggleStore((s) => s.setToggleError);
   const clearToggle = useDeviceToggleStore((s) => s.clearToggle);
 
   const activeToggle = propToggle || storeToggle;
   const [isBusy, setIsBusy] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
 
   // Fade and scale-in animation
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
 
   useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (active) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const service = DeviceToggleService.getInstance();
+    const unsubscribe = service.subscribeToHardwareChanges((id, enabled) => {
+      syncFromHardware(id, enabled);
+    });
+    if (activeToggle?.id === 'torch') {
+      void service.queryTorchState().then((hwEnabled) => {
+        if (hwEnabled !== null) {
+          syncFromHardware('torch', hwEnabled);
+        }
+      });
+    }
+    return unsubscribe;
+  }, [activeToggle?.id, syncFromHardware]);
+
+  useEffect(() => {
     if (activeToggle) {
+      if (reduceMotion) {
+        fadeAnim.setValue(1);
+        scaleAnim.setValue(1);
+        return;
+      }
       Animated.parallel([
         Animated.timing(fadeAnim, {
           toValue: 1,
@@ -52,6 +92,11 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
         }),
       ]).start();
     } else {
+      if (reduceMotion) {
+        fadeAnim.setValue(0);
+        scaleAnim.setValue(0.92);
+        return;
+      }
       Animated.parallel([
         Animated.timing(fadeAnim, {
           toValue: 0,
@@ -65,21 +110,28 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
         }),
       ]).start();
     }
-  }, [activeToggle, fadeAnim, scaleAnim]);
+  }, [activeToggle, fadeAnim, scaleAnim, reduceMotion]);
 
   if (!activeToggle) return null;
 
   const handleToggle = async (newValue: boolean) => {
+    if (isBusy) return;
     setIsBusy(true);
-    // Optimistic store update
-    updateToggleState(newValue);
+    setToggleError(activeToggle.id, null);
 
     try {
-      await DeviceToggleService.getInstance().executeToggle(activeToggle.id, newValue);
+      const ok = await DeviceToggleService.getInstance().executeToggle(activeToggle.id, newValue);
+      if (ok) {
+        updateToggleState(newValue);
+      } else {
+        setToggleError(activeToggle.id, 'Hardware control is unavailable.');
+      }
     } catch (err) {
       console.warn('[DeviceToggleCard] Toggle execution error:', err);
-      // Revert state on error
-      updateToggleState(!newValue);
+      setToggleError(
+        activeToggle.id,
+        err instanceof Error ? err.message : 'Could not update device state.'
+      );
     } finally {
       setIsBusy(false);
     }
@@ -145,10 +197,11 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
           <Text
             style={[
               styles.statusText,
-              { color: isEnabled ? theme.accentSecondary : theme.textMuted },
+              { color: activeToggle.error ? theme.accentDanger : isEnabled ? theme.accentSecondary : theme.textMuted },
             ]}
+            numberOfLines={1}
           >
-            {isEnabled ? 'ON' : 'OFF'}
+            {activeToggle.error ? activeToggle.error : isEnabled ? 'ON' : 'OFF'}
           </Text>
         </View>
       </View>

@@ -34,6 +34,8 @@ function getCardStatusMeta(
   switch (effectiveState) {
     case 'completed':
       return { label: 'Completed', color: theme.accentSecondary };
+    case 'handed_off':
+      return { label: 'Handed Off', color: theme.accentPrimary };
     case 'confirmed':
       return { label: 'Confirmed', color: theme.accentPrimary };
     case 'cancelled':

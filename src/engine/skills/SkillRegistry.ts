@@ -302,7 +302,7 @@ export class SkillRegistry {
     }
 
     // 11. Contacts
-    if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('find rahul') || lower.startsWith('call ')) {
+    if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('call ')) {
       const q = utterance
         .replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(?:the\s*)?/i, '')
         .replace(/('s\s*(?:phone|number|email|contact).*)/i, '')

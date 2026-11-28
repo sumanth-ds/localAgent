@@ -14,6 +14,7 @@ const isNodeTestEnv =
 
 export interface IDeviceToolsContract {
   executeTool: (toolName: string, jsonParams: string) => Promise<unknown>;
+  addListener?: (eventName: string, listener: (event: Record<string, unknown>) => void) => { remove: () => void };
 }
 
 function resolveAgentTools(): IDeviceToolsContract | null {
@@ -60,7 +61,13 @@ export class DeviceToggleService {
 
     if (id === 'torch' || id === 'flashlight') {
       if (tools?.executeTool) {
-        await tools.executeTool('toggle_torch', JSON.stringify({ enabled }));
+        const raw = await tools.executeTool('toggle_torch', JSON.stringify({ enabled }));
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (parsed && typeof parsed === 'object' && (parsed as { status?: string }).status !== 'success') {
+          throw new Error(
+            (parsed as { message?: string }).message || 'The device did not confirm the flashlight change.'
+          );
+        }
         return true;
       }
       return false;
@@ -105,5 +112,37 @@ export class DeviceToggleService {
     }
 
     return false;
+  }
+
+  public async queryTorchState(): Promise<boolean | null> {
+    const tools = this.getTools();
+    if (!tools?.executeTool) return null;
+    try {
+      const raw = await tools.executeTool('get_torch_state', '{}');
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === 'object' && (parsed as { known?: boolean }).known) {
+        return Boolean((parsed as { torchEnabled?: boolean }).torchEnabled);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  public subscribeToHardwareChanges(
+    onChange: (id: string, isEnabled: boolean) => void
+  ): () => void {
+    const tools = this.getTools();
+    if (!tools?.addListener) return () => {};
+    try {
+      const sub = tools.addListener('onTorchStateChanged', (event) => {
+        if (event && typeof event.torchEnabled === 'boolean') {
+          onChange('torch', event.torchEnabled);
+        }
+      });
+      return () => sub?.remove?.();
+    } catch {
+      return () => {};
+    }
   }
 }

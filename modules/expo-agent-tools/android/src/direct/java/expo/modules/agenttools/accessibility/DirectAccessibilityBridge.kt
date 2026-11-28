@@ -143,6 +143,82 @@ object DirectAccessibilityBridge : AccessibilityBridge {
         }.toString()
     }
 
+    override fun extractListItemsJson(maxItems: Int): String {
+        val items = UIHierarchyInspector.extractListCandidates(maxItems = maxItems)
+        val array = JSONArray()
+        for (item in items) {
+            array.put(
+                JSONObject().apply {
+                    put("index", item.index)
+                    put("title", item.title)
+                    put("nodeId", item.nodeId)
+                    put("resourceId", item.resourceId)
+                    put("isClickable", item.isClickable)
+                    put(
+                        "bounds",
+                        JSONObject().apply {
+                            put("left", item.bounds.left)
+                            put("top", item.bounds.top)
+                            put("right", item.bounds.right)
+                            put("bottom", item.bounds.bottom)
+                        }
+                    )
+                }
+            )
+        }
+        return JSONObject().apply {
+            put("foregroundPackage", AgentAccessibilityService.currentForegroundPackage)
+            put("items", array)
+            put("count", items.size)
+        }.toString()
+    }
+
+    override fun clickNodeById(nodeId: String): BridgeActionResult {
+        if (!isAvailable()) {
+            return BridgeActionResult(
+                success = false,
+                message = "AccessibilityService is not running.",
+                evidenceLevel = "NOT_ATTEMPTED",
+                method = "ACCESSIBILITY"
+            )
+        }
+        val before = UIVerifier.captureSnapshot()
+        val execRes = UIActionExecutor.executeAction(nodeId, "CLICK")
+        if (!execRes.success) {
+            return BridgeActionResult(
+                success = false,
+                message = execRes.message,
+                evidenceLevel = "ATTEMPTED",
+                method = execRes.method
+            )
+        }
+        val changed = UIVerifier.verifyStateChanged(before, timeoutMs = 1000L)
+        return BridgeActionResult(
+            success = changed,
+            message = if (changed) "Clicked element and observed screen update." else "Click dispatched, but screen state change was not observed.",
+            evidenceLevel = if (changed) "VERIFIED_COMPLETED" else "OUTCOME_UNKNOWN",
+            method = execRes.method
+        )
+    }
+
+    override fun verifyMediaPlayback(expectedPackage: String?, timeoutMs: Long): BridgeActionResult {
+        if (!isAvailable()) {
+            return BridgeActionResult(
+                success = false,
+                message = "AccessibilityService is not running.",
+                evidenceLevel = "NOT_ATTEMPTED",
+                method = "ACCESSIBILITY"
+            )
+        }
+        val evidence = MediaPlaybackVerifier.verifyWithTimeout(expectedPackage, timeoutMs)
+        return BridgeActionResult(
+            success = evidence.isPlayingVerified,
+            message = evidence.reason,
+            evidenceLevel = evidence.evidenceLevel,
+            method = "ACCESSIBILITY"
+        )
+    }
+
     override fun awaitWindowReadiness(
         expectedPackage: String,
         expectedElementText: String?,

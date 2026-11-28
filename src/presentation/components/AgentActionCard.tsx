@@ -8,12 +8,15 @@ import {
 } from 'react-native';
 import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings, brandColors } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
-import type { AgentActionPayload } from '../../types/agentControl';
+import { ContactDisambiguationCard } from './ContactDisambiguationCard';
+import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
 
 interface AgentActionCardProps {
   action: AgentActionPayload;
   onConfirm?: () => void;
   onCancel?: () => void;
+  onSelectCandidate?: (candidate: ContactCandidate) => void;
+  onRetry?: () => void;
   compact?: boolean;
 }
 
@@ -21,6 +24,8 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   action,
   onConfirm,
   onCancel,
+  onSelectCandidate,
+  onRetry,
   compact: _compact = false,
 }) => {
   const theme = useTheme();
@@ -75,6 +80,18 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
 
   const renderStateBadge = () => {
     switch (action.state) {
+      case 'AWAITING_SELECTION':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>SELECT CONTACT</Text>
+          </View>
+        );
+      case 'AWAITING_PERMISSION':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>PERMISSION NEEDED</Text>
+          </View>
+        );
       case 'CONFIRMATION_REQUIRED':
         return (
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
@@ -82,12 +99,23 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         );
       case 'EXECUTING':
+      case 'ATTEMPTED':
         return (
           <View style={styles.executingRow}>
             <ActivityIndicator size="small" color={appMeta.color} />
-            <Text style={[styles.stateBadgeText, { color: theme.textSecondary, marginLeft: 6 }]}>Opening...</Text>
+            <Text style={[styles.stateBadgeText, { color: theme.textSecondary, marginLeft: 6 }]}>Working...</Text>
           </View>
         );
+      case 'HANDED_OFF':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: theme.activeTabBg, borderColor: theme.accentPrimary }]}>
+            <AppIcon name="external-link" size={12} color={theme.accentPrimary} />
+            <Text style={[styles.stateBadgeText, { color: theme.accentPrimary, marginLeft: 4 }]}>
+              {action.handedOffApp ? `Opened ${action.handedOffApp}` : 'Handed Off'}
+            </Text>
+          </View>
+        );
+      case 'COMPLETED':
       case 'SUCCESS':
         return (
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: theme.accentSecondary }]}>
@@ -113,6 +141,18 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
         );
     }
   };
+
+  if (action.state === 'AWAITING_SELECTION' && action.disambiguation?.candidates?.length) {
+    return (
+      <ContactDisambiguationCard
+        query={action.disambiguation.query || action.details.contact || ''}
+        candidates={action.disambiguation.candidates}
+        actionLabel={action.title}
+        onSelect={(candidate) => onSelectCandidate?.(candidate)}
+        onCancel={onCancel}
+      />
+    );
+  }
 
   return (
     <View
@@ -208,6 +248,52 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </Text>
         ) : null}
       </View>
+
+      {/* Permission Required Actions */}
+      {action.state === 'AWAITING_PERMISSION' && (
+        <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
+          {onCancel ? (
+            <TouchableOpacity
+              style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
+              onPress={onCancel}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss permission prompt"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Dismiss</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: theme.accentPrimary }]}
+            onPress={() => {
+              void import('react-native').then(({ Linking }) => Linking.openSettings());
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open App Settings to grant permission"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Open Settings</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Retry on Failure */}
+      {action.state === 'FAILED' && onRetry && (
+        <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
+          <TouchableOpacity
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color }]}
+            onPress={onRetry}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Retry action"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Confirmation Actions */}
       {action.state === 'CONFIRMATION_REQUIRED' && (

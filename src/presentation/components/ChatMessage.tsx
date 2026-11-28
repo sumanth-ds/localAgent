@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
 import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import { useConversationStore, type ChatMessageItem } from '../../state/useConversationStore';
-import type { AgentActionPayload } from '../../types/agentControl';
+import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
 import type { ToolDisplayAction } from '../../types/tools';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
@@ -19,6 +19,7 @@ interface ChatMessageProps {
   onRetry?: (retryPrompt: string) => void;
   onConfirmAction?: (messageId: string, action: AgentActionPayload) => Promise<void>;
   onCancelAction?: (messageId: string, action: AgentActionPayload) => void;
+  onSelectCandidate?: (messageId: string, action: AgentActionPayload, candidate: ContactCandidate) => Promise<void>;
   onToolAction?: (action: ToolDisplayAction) => void;
 }
 
@@ -28,6 +29,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   onRetry,
   onConfirmAction,
   onCancelAction,
+  onSelectCandidate,
   onToolAction,
 }) => {
   const theme = useTheme();
@@ -139,6 +141,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 action={message.actionPayload}
                 onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
                 onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
+                onSelectCandidate={onSelectCandidate ? (candidate) => onSelectCandidate(message.id, message.actionPayload!, candidate) : undefined}
               />
             </View>
           )}

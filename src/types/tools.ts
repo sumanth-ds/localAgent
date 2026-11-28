@@ -73,7 +73,13 @@ export interface ToolDisplayMetadata {
   actions: ToolDisplayAction[];
 }
 
-export type ToolCardActionState = 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'failed';
+export type ToolCardActionState =
+  | 'pending'
+  | 'confirmed'
+  | 'handed_off'
+  | 'completed'
+  | 'cancelled'
+  | 'failed';
 
 export interface ToolInvocationRecord {
   id: string;
