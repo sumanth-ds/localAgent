@@ -20,8 +20,17 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
     <View style={[styles.topHeaderBar, { top: topInset }]}>
       {/* Independently centered brand identity */}
       <View style={styles.centerTitleOverlay} pointerEvents="none">
-        <View style={styles.brandRow}>
-          <AppIcon name="sparkles" size={18} color={theme.accentPrimary} strokeWidth={2.1} />
+        <View
+          style={[
+            styles.brandRow,
+            {
+              backgroundColor: theme.glassBg,
+              borderColor: theme.glassBorder,
+              shadowColor: theme.shadowColor,
+            },
+          ]}
+        >
+          <AppIcon name="sparkles" size={16} color={theme.accentPrimary} strokeWidth={2.1} />
           <Text
             style={[styles.topBarTitle, { color: theme.textPrimary }]}
             numberOfLines={1}
@@ -35,25 +44,39 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
       {/* Left Action: Chat History Drawer */}
       <TouchableOpacity
         onPress={onOpenHistory}
-        style={styles.topBarIconButton}
+        style={[
+          styles.topBarIconButton,
+          {
+            backgroundColor: theme.glassBg,
+            borderColor: theme.glassBorder,
+            shadowColor: theme.shadowColor,
+          },
+        ]}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Open chat history"
         accessibilityHint="View previous conversations, voice mode, and settings"
       >
-        <AppIcon name="history" size={22} color={theme.textPrimary} strokeWidth={1.9} />
+        <AppIcon name="history" size={20} color={theme.textPrimary} strokeWidth={1.9} />
       </TouchableOpacity>
 
       {/* Right Action: Start New Chat */}
       <TouchableOpacity
         onPress={onNewChat}
-        style={styles.topBarIconButton}
+        style={[
+          styles.topBarIconButton,
+          {
+            backgroundColor: theme.glassBg,
+            borderColor: theme.glassBorder,
+            shadowColor: theme.shadowColor,
+          },
+        ]}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Start a new chat"
         accessibilityHint="Create a new private conversation"
       >
-        <AppIcon name="edit-3" size={21} color={theme.textPrimary} strokeWidth={1.9} />
+        <AppIcon name="edit-3" size={19} color={theme.textPrimary} strokeWidth={1.9} />
       </TouchableOpacity>
     </View>
   );
@@ -84,6 +107,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: DesignTokens.spacing.xs + 2,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: DesignTokens.spacing.xs + 3,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
   topBarIconButton: {
     width: 48,
@@ -91,10 +122,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 24,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
   topBarTitle: {
     ...Typography.navLabel,
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
   },
 });

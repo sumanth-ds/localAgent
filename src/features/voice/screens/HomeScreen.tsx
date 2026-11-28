@@ -125,9 +125,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ? "I'm listening..."
           : "Say 'Hey Agent' or tap the orb to talk.";
 
-  const screenBg = theme.isDark ? voicePalette.navyMidnight : theme.background;
-  const titleColor = theme.isDark ? voicePalette.slateLight : voicePalette.navyMidnight;
-  const subtitleColor = theme.isDark ? voicePalette.blueIce : theme.textSecondary;
+  const screenBg = theme.background;
+  const titleColor = theme.textPrimary;
+  const subtitleColor = theme.textSecondary;
 
   return (
     <View style={[styles.root, { backgroundColor: screenBg }]}>
@@ -136,30 +136,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onPress={onBackToChat}
           style={[
             styles.backToChatButton,
-            { borderColor: theme.isDark ? 'rgba(255,255,255,0.16)' : theme.border },
+            {
+              backgroundColor: theme.glassBg,
+              borderColor: theme.glassBorder,
+              shadowColor: theme.shadowColor,
+            },
           ]}
           activeOpacity={0.75}
           accessibilityRole="button"
           accessibilityLabel="Back to chat"
           accessibilityHint="Return to the chat workspace"
         >
-          <AppIcon name="back" size={22} color={titleColor} strokeWidth={2.2} />
+          <AppIcon name="back" size={21} color={titleColor} strokeWidth={2.1} />
         </TouchableOpacity>
       )}
 
       <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFill}>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
           <Defs>
-            <RadialGradient id="voiceAmbient" cx="50%" cy="40%" r="68%">
+            <RadialGradient id="voiceAmbient" cx="50%" cy="40%" r="62%">
               <Stop
                 offset="0%"
-                stopColor={theme.isDark ? glowColor : voicePalette.bluePale}
-                stopOpacity={theme.isDark ? 0.24 : 0.65}
+                stopColor={theme.isDark ? glowColor : theme.accentPrimary}
+                stopOpacity={theme.isDark ? 0.14 : 0.08}
               />
               <Stop
                 offset="55%"
-                stopColor={theme.isDark ? voicePalette.blueDeep : voicePalette.cyan}
-                stopOpacity={theme.isDark ? 0.09 : 0.14}
+                stopColor={theme.isDark ? voicePalette.indigoGlow : theme.accentPrimary}
+                stopOpacity={theme.isDark ? 0.05 : 0.03}
               />
               <Stop offset="100%" stopColor={screenBg} stopOpacity={0} />
             </RadialGradient>
@@ -226,23 +230,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={[
               styles.followUpCard,
               {
-                backgroundColor: voicePalette.navyDeep,
-                borderColor: voicePalette.blueMid,
-                shadowColor: voicePalette.navyMidnight,
+                backgroundColor: theme.glassBgElevated,
+                borderColor: theme.glassBorder,
+                shadowColor: theme.shadowColor,
               },
             ]}
           >
             {Boolean(lastAssistantReply) && (
               <Text
-                style={[styles.followUpReply, { color: voicePalette.slateLight }]}
+                style={[styles.followUpReply, { color: theme.textPrimary }]}
                 numberOfLines={3}
               >
                 {lastAssistantReply}
               </Text>
             )}
             <View style={styles.followUpHintRow}>
-              <View style={[styles.followUpDot, { backgroundColor: voicePalette.cyan }]} />
-              <Text style={[styles.followUpHint, { color: voicePalette.blueIce }]}>
+              <View style={[styles.followUpDot, { backgroundColor: theme.accentPrimary }]} />
+              <Text style={[styles.followUpHint, { color: theme.textSecondary }]}>
                 Listening for your reply…
               </Text>
             </View>
@@ -293,9 +297,12 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 1,
-    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 2,
     zIndex: 30,
   },
 

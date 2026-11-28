@@ -47,8 +47,17 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade">
-      <View style={styles.overlay}>
-        <View style={[styles.dialog, { backgroundColor: theme.surface, borderColor: theme.accentWarning }]}>
+      <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
+        <View
+          style={[
+            styles.dialog,
+            {
+              backgroundColor: theme.glassBgElevated,
+              borderColor: theme.glassBorder,
+              shadowColor: theme.shadowColor,
+            },
+          ]}
+        >
           <View style={styles.header}>
             <Text style={styles.warningIcon}>⚠️</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Confirm action</Text>
@@ -58,7 +67,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             Review what the assistant is about to do:
           </Text>
 
-          <View style={[styles.payloadBox, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+          <View style={[styles.payloadBox, { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder }]}>
             <Text style={[styles.toolName, { color: theme.textPrimary }]}>Action: {toolCall.tool}</Text>
             <Text style={[styles.params, { color: theme.textSecondary }]}>{JSON.stringify(toolCall.params, null, 2)}</Text>
           </View>
@@ -90,16 +99,20 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
   dialog: {
     width: '100%',
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1.5,
+    maxWidth: 400,
+    borderRadius: 24,
+    padding: 22,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    elevation: 6,
   },
   header: {
     flexDirection: 'row',

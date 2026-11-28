@@ -20,8 +20,17 @@ export const PromptSuggestions: React.FC<PromptSuggestionsProps> = ({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.iconCircle, { backgroundColor: theme.activeTabBg }]}>
-        <AppIcon name="sparkles" size={28} color={theme.accentPrimary} strokeWidth={1.8} />
+      <View
+        style={[
+          styles.iconCircle,
+          {
+            backgroundColor: theme.accentSoft,
+            borderColor: theme.glassBorder,
+            borderWidth: 1,
+          },
+        ]}
+      >
+        <AppIcon name="sparkles" size={26} color={theme.accentPrimary} strokeWidth={1.8} />
       </View>
 
       <Text style={[styles.title, { color: theme.textPrimary }]} accessibilityRole="header">
@@ -38,8 +47,8 @@ export const PromptSuggestions: React.FC<PromptSuggestionsProps> = ({
             style={[
               styles.chip,
               {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
+                backgroundColor: theme.glassBg,
+                borderColor: theme.glassBorder,
               },
             ]}
             onPress={() => onSelectSuggestion?.(prompt)}

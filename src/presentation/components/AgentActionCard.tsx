@@ -159,8 +159,8 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       style={[
         styles.card,
         {
-          backgroundColor: theme.surfaceElevated,
-          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.cardBorder,
+          backgroundColor: theme.glassBgElevated,
+          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorder,
         },
       ]}
     >

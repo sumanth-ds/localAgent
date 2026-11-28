@@ -98,7 +98,11 @@ export const ToolExecutionCard: React.FC<Props> = ({ record, onToolAction }) => 
     <View
       style={[
         styles.card,
-        { backgroundColor: theme.surfaceElevated, borderLeftColor: statusMeta.color },
+        {
+          backgroundColor: theme.glassBgSecondary,
+          borderColor: theme.glassBorder,
+          borderLeftColor: statusMeta.color,
+        },
       ]}
       accessibilityLabel={display ? `${display.title} tool execution` : 'Tool execution'}
     >

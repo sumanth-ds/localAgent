@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
-import { useTheme, DesignTokens } from '../../theme';
+import { useTheme } from '../../theme';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
 
 export interface PopupAction {
@@ -36,13 +36,14 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
         <View
           style={[
             styles.box,
             {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
+              backgroundColor: theme.glassBgElevated,
+              borderColor: theme.glassBorder,
+              shadowColor: theme.shadowColor,
             },
           ]}
         >
@@ -53,7 +54,9 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
                 style={[
                   styles.iconBox,
                   {
-                    backgroundColor: theme.surfaceElevated,
+                    backgroundColor: theme.glassBgSecondary,
+                    borderColor: theme.glassBorder,
+                    borderWidth: 1,
                   },
                 ]}
               >
@@ -133,7 +136,6 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -141,14 +143,13 @@ const styles = StyleSheet.create({
   box: {
     width: '100%',
     maxWidth: 380,
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 22,
     elevation: 8,
-    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
   },
   header: {
     flexDirection: 'row',

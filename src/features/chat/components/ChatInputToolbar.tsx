@@ -62,8 +62,8 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
           style={[
             styles.slashSkillsContainer,
             {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
+              backgroundColor: theme.glassBgElevated,
+              borderColor: theme.glassBorder,
             },
           ]}
         >
@@ -112,7 +112,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
       {/* 2. Draft Document Chip */}
       {selectedDocument && (
         <View style={styles.documentChipWrapper}>
-          <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+          <View style={[styles.documentChip, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
             {selectedDocument.attachment.type === 'image' ? (
               <Image
                 source={{ uri: selectedDocument.attachment.localUri }}

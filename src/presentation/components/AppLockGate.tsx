@@ -64,8 +64,8 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
           style={[
             styles.iconWrapper,
             {
-              backgroundColor: theme.isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(79, 70, 229, 0.08)',
-              borderColor: theme.isDark ? 'rgba(99, 102, 241, 0.3)' : 'rgba(79, 70, 229, 0.2)',
+              backgroundColor: theme.accentSoft,
+              borderColor: theme.glassBorder,
             },
           ]}
         >
@@ -82,7 +82,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             style={[
               styles.warningCard,
               {
-                backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.08)',
+                backgroundColor: theme.dangerSoft,
                 borderColor: theme.accentDanger,
               },
             ]}
@@ -113,7 +113,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             style={[
               styles.errorCard,
               {
-                backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.10)' : 'rgba(220, 38, 38, 0.06)',
+                backgroundColor: theme.dangerSoft,
                 borderColor: theme.accentDanger,
               },
             ]}

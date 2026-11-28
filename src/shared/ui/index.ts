@@ -10,3 +10,4 @@ export * from './Feedback/UndoSnackbar';
 export * from './Feedback/StatusBadge';
 export * from './Layout/ScreenHeader';
 export * from './Layout/ScreenContainer';
+export * from './Glass/GlassSurface';

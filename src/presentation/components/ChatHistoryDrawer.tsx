@@ -353,7 +353,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             {
               width: drawerWidth,
               backgroundColor: theme.background,
-              borderColor: theme.cardBorder,
+              borderColor: theme.glassBorder,
               paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
               paddingBottom: insets.bottom + 12,
               transform: [{ translateX: slideAnim }],
@@ -361,9 +361,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           ]}
         >
           {/* Header Row */}
-          <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
+          <View style={[styles.headerRow, { borderBottomColor: theme.glassBorder }]}>
             <View style={styles.headerLeft}>
-              <View style={[styles.headerIconCircle, { backgroundColor: theme.accentPrimary + '18' }]}>
+              <View style={[styles.headerIconCircle, { backgroundColor: theme.accentSoft }]}>
                 <AppIcon name="chat" size={18} color={theme.accentPrimary} />
               </View>
               <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
@@ -372,7 +372,14 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             </View>
 
             <TouchableOpacity
-              style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
+              style={[
+                styles.closeBtn,
+                {
+                  backgroundColor: theme.glassBgSecondary,
+                  borderColor: theme.glassBorder,
+                  borderWidth: 1,
+                },
+              ]}
               onPress={() => handleClose()}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -412,8 +419,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[
                   styles.searchBar,
                   {
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.inputBorder,
+                    backgroundColor: theme.glassBg,
+                    borderColor: theme.glassBorder,
                   },
                 ]}
               >
@@ -445,7 +452,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           <TouchableOpacity
             style={[
               styles.skillsDiscoveryCard,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              { backgroundColor: theme.glassBg, borderColor: theme.glassBorder },
             ]}
             onPress={() => {
               onBrowseSkills();
@@ -456,7 +463,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.75}
           >
-            <View style={[styles.skillIconCircle, { backgroundColor: theme.accentPrimary + '15' }]}>
+            <View style={[styles.skillIconCircle, { backgroundColor: theme.accentSoft }]}>
               <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
             </View>
             <View style={styles.skillsDiscoveryText}>
@@ -495,8 +502,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   style={[
                     styles.itemCard,
                     {
-                      backgroundColor: isActive ? theme.surfaceElevated : theme.card,
-                      borderColor: isActive ? theme.accentPrimary : theme.cardBorder,
+                      backgroundColor: isActive ? theme.activeTabBg : 'transparent',
+                      borderColor: isActive ? theme.accentPrimary : theme.borderMuted,
                     },
                     isActive && styles.activeItemCard,
                   ]}
@@ -634,12 +641,12 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   style={({ pressed }) => [
                     styles.floatingNavButton,
                     {
-                      borderColor: activeTab === 'voice' ? theme.accentPrimary : theme.border,
+                      borderColor: activeTab === 'voice' ? theme.accentPrimary : theme.glassBorder,
                       backgroundColor: pressed
-                        ? theme.surfaceElevated
+                        ? theme.glassBgSecondary
                         : activeTab === 'voice'
                           ? theme.activeTabBg
-                          : 'transparent',
+                          : theme.glassBgElevated,
                     },
                   ]}
                 >
@@ -662,12 +669,12 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   style={({ pressed }) => [
                     styles.floatingNavButton,
                     {
-                      borderColor: activeTab === 'settings' ? theme.accentPrimary : theme.border,
+                      borderColor: activeTab === 'settings' ? theme.accentPrimary : theme.glassBorder,
                       backgroundColor: pressed
-                        ? theme.surfaceElevated
+                        ? theme.glassBgSecondary
                         : activeTab === 'settings'
                           ? theme.activeTabBg
-                          : 'transparent',
+                          : theme.glassBgElevated,
                     },
                   ]}
                 >

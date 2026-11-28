@@ -150,8 +150,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <TouchableOpacity
               key={attachment.id}
               style={[styles.attachmentCard, {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
+                backgroundColor: theme.glassBgSecondary,
+                borderColor: theme.glassBorder,
               }]}
               accessibilityRole="button"
               accessibilityLabel={`View attachment: ${attachment.originalName || 'file'}`}
@@ -194,19 +194,19 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                   ? [
                     styles.userBubble,
                     {
-                      backgroundColor: theme.isDark ? theme.surfaceElevated : theme.activeTabBg,
-                      borderColor: theme.isDark ? theme.cardBorder : theme.border,
+                      backgroundColor: theme.isDark ? theme.glassBgElevated : theme.accentSoft,
+                      borderColor: theme.glassBorder,
                     },
                   ]
                   : [
                     styles.assistantBubble,
                     {
                       backgroundColor: message.isError
-                        ? (theme.isDark ? 'rgba(239,68,68,0.10)' : 'rgba(239,68,68,0.06)')
-                        : theme.surface,
+                        ? theme.dangerSoft
+                        : theme.glassBgSecondary,
                       borderColor: message.isError
                         ? theme.accentDanger
-                        : theme.cardBorder,
+                        : theme.glassBorder,
                     },
                   ],
               ]}
@@ -240,8 +240,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 style={[
                   styles.messageActionBtn,
                   {
-                    backgroundColor: theme.surface,
-                    borderColor: copyState === 'error' ? theme.accentDanger : theme.border,
+                    backgroundColor: theme.glassBgSecondary,
+                    borderColor: copyState === 'error' ? theme.accentDanger : theme.glassBorder,
                   },
                 ]}
                 activeOpacity={0.7}
@@ -273,8 +273,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 style={[
                   styles.messageActionBtn,
                   {
-                    backgroundColor: isSpeakingThisMessage ? theme.activeTabBg : theme.surface,
-                    borderColor: isSpeakingThisMessage ? theme.accentPrimary : theme.border,
+                    backgroundColor: isSpeakingThisMessage ? theme.activeTabBg : theme.glassBgSecondary,
+                    borderColor: isSpeakingThisMessage ? theme.accentPrimary : theme.glassBorder,
                   },
                 ]}
                 activeOpacity={0.7}
@@ -297,8 +297,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                   style={[
                     styles.messageActionBtn,
                     {
-                      backgroundColor: theme.surface,
-                      borderColor: theme.border,
+                      backgroundColor: theme.glassBgSecondary,
+                      borderColor: theme.glassBorder,
                       opacity: isGenerating ? 0.45 : 1,
                     },
                   ]}
@@ -317,8 +317,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 style={[
                   styles.messageActionBtn,
                   {
-                    backgroundColor: message.liked ? theme.activeTabBg : theme.surface,
-                    borderColor: message.liked ? theme.accentPrimary : theme.border,
+                    backgroundColor: message.liked ? theme.activeTabBg : theme.glassBgSecondary,
+                    borderColor: message.liked ? theme.accentPrimary : theme.glassBorder,
                   },
                 ]}
                 activeOpacity={0.7}

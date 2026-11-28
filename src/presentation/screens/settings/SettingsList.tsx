@@ -14,7 +14,7 @@ export const SettingsSection: React.FC<{
       {title ? (
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{title}</Text>
       ) : null}
-      <View style={[styles.sectionBody, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={[styles.sectionBody, { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder }]}>
         {children}
       </View>
     </View>
@@ -129,8 +129,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   sectionBody: {
-    borderRadius: 18,
-    borderWidth: 0,
+    borderRadius: 20,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   rowWrapper: {
