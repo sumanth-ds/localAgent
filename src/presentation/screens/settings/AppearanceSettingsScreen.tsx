@@ -60,7 +60,7 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
         <View
           style={[
             styles.previewContainer,
-            { backgroundColor: theme.surface, borderColor: theme.border },
+            { backgroundColor: theme.glassBg, borderColor: theme.glassBorder },
           ]}
         >
           <View style={styles.previewHeader}>
@@ -71,7 +71,7 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
             <View
               style={[
                 styles.chip,
-                { backgroundColor: theme.chipBg, borderColor: theme.border },
+                { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder },
               ]}
             >
               <Text style={[styles.chipText, { color: theme.accentPrimary }]}>On-Device AI</Text>
@@ -81,7 +81,7 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
           <View
             style={[
               styles.previewBubbleAssistant,
-              { backgroundColor: theme.card, borderColor: theme.border },
+              { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder },
             ]}
           >
             <Text style={[styles.previewRole, { color: theme.textMuted }]}>ASSISTANT</Text>
@@ -90,8 +90,8 @@ export const AppearanceSettingsScreen: React.FC<AppearanceSettingsScreenProps> =
             </Text>
           </View>
 
-          <View style={[styles.previewBubbleUser, { backgroundColor: theme.accentPrimary }]}>
-            <Text style={[styles.previewUserText, { color: theme.primaryActionText }]}>
+          <View style={[styles.previewBubbleUser, { backgroundColor: theme.accentSoft, borderColor: theme.glassBorder, borderWidth: 1 }]}>
+            <Text style={[styles.previewUserText, { color: theme.textPrimary }]}>
               Check memory status.
             </Text>
           </View>

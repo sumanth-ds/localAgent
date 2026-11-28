@@ -24,14 +24,20 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
         <View style={styles.leftGroup}>
           {onBack ? (
             <TouchableOpacity
-              style={styles.backButton}
+              style={[
+                styles.backButton,
+                {
+                  backgroundColor: theme.glassBg,
+                  borderColor: theme.glassBorder,
+                },
+              ]}
               onPress={onBack}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Go back"
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
+              <AppIcon name="back" size={20} color={theme.textPrimary} strokeWidth={2.1} />
             </TouchableOpacity>
           ) : null}
 
@@ -43,7 +49,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
           </Text>
 
           {actionBadge && (
-            <View style={[styles.badge, { backgroundColor: theme.activeTabBg }]}>
+            <View style={[styles.badge, { backgroundColor: theme.accentSoft, borderColor: theme.glassBorder, borderWidth: 1 }]}>
               <Text style={[styles.badgeText, { color: theme.accentPrimary }]}>
                 {actionBadge}
               </Text>
@@ -81,11 +87,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   backButton: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: -DesignTokens.spacing.sm,
+    marginLeft: -DesignTokens.spacing.xs,
   },
   title: {
     ...SettingsTypography.screenTitle,

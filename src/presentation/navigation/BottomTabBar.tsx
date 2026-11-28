@@ -34,8 +34,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ activeTab, onTabChan
       style={[
         styles.wrapper,
         {
-          backgroundColor: theme.navBg,
-          borderTopColor: theme.navBorder,
+          backgroundColor: 'transparent',
           paddingBottom: bottomPadding,
         },
       ]}
@@ -44,8 +43,9 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ activeTab, onTabChan
         style={[
           styles.pillTrack,
           {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
+            backgroundColor: theme.glassBgElevated,
+            borderColor: theme.glassBorder,
+            shadowColor: theme.shadowColor,
           },
         ]}
       >
@@ -92,7 +92,6 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ activeTab, onTabChan
 
 const styles = StyleSheet.create({
   wrapper: {
-    borderTopWidth: 1,
     paddingHorizontal: DesignTokens.spacing.md,
     paddingTop: DesignTokens.spacing.sm,
     alignItems: 'center',
@@ -106,6 +105,10 @@ const styles = StyleSheet.create({
     padding: DesignTokens.spacing.xs,
     width: '100%',
     maxWidth: 420,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 4,
   },
   tabButton: {
     flex: 1,

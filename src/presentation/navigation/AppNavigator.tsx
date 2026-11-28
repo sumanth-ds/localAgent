@@ -18,7 +18,7 @@ import { ChatScreen } from '../../features/chat';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { useSettingsStore } from '../../state/useSettingsStore';
-import { useTheme, DesignTokens } from '../../shared/theme';
+import { useTheme } from '../../shared/theme';
 import { OverlayCoordinatorService } from '../../features/voice/services/OverlayCoordinatorService';
 import { AppLockGate } from '../components/AppLockGate';
 import { Logger } from '../../engine/diagnostics/Logger';
@@ -192,10 +192,7 @@ export const AppNavigator: React.FC = () => {
     return <OnboardingScreen />;
   }
 
-  const rootBackgroundColor =
-    activeTab === 'voice' && theme.isDark
-      ? DesignTokens.orb.palette.navyMidnight
-      : theme.background;
+  const rootBackgroundColor = theme.background;
 
   const chatStyle = {
     opacity: transitionAnim.interpolate({

@@ -40,14 +40,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const theme = useTheme();
 
   const getBackgroundColor = () => {
-    if (disabled) return theme.isDark ? theme.surfaceElevated : theme.border;
+    if (disabled) return theme.isDark ? theme.glassBgSecondary : theme.border;
     switch (variant) {
       case 'primary':
         return theme.accentPrimary;
       case 'secondary':
-        return theme.surface;
+        return theme.glassBg;
       case 'danger':
-        return theme.isDark ? 'rgba(239, 68, 68, 0.12)' : DesignTokens.colors.badge.dangerBgLight;
+        return theme.isDark ? theme.dangerSoft : DesignTokens.colors.badge.dangerBgLight;
       case 'outline':
       case 'ghost':
         return 'transparent';
@@ -59,7 +59,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
     switch (variant) {
       case 'secondary':
       case 'outline':
-        return theme.border;
+        return theme.glassBorder;
       case 'danger':
         return theme.accentDanger;
       default:

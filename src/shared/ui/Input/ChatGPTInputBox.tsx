@@ -52,12 +52,12 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
   const hasContent = value.trim().length > 0;
   const isSendActive = canSend !== undefined ? canSend : hasContent && !isGenerating;
 
-  // ChatGPT-style dynamic theme colors
+  // Adaptive Glassmorphism composer tokens
   const inputBgColor = theme.inputBg;
   const inputBorderColor = isListening
     ? theme.accentSecondary
     : theme.inputBorder;
-  const attachBtnBg = theme.surfaceElevated;
+  const attachBtnBg = theme.glassBgSecondary;
   const sendBtnBg = theme.accentPrimary;
   const sendIconColor = theme.primaryActionText;
 
@@ -76,6 +76,8 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {
             backgroundColor: inputBgColor,
             borderColor: inputBorderColor,
+            shadowColor: theme.shadowColor,
+            shadowOpacity: theme.isDark ? 0.28 : 0.06,
           },
         ]}
       >
@@ -178,11 +180,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 6,
     paddingHorizontal: 8,
-    shadowColor: DesignTokens.colors.backgroundDark,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 16,
+    elevation: 4,
   },
   textInput: {
     width: '100%',

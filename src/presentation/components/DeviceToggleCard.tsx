@@ -153,8 +153,8 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: theme.isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-          borderColor: theme.border,
+          backgroundColor: theme.glassBgElevated,
+          borderColor: theme.glassBorder,
           shadowColor: theme.shadowColor,
           opacity: fadeAnim,
           transform: [{ scale: scaleAnim }],
@@ -232,7 +232,7 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
           onPress={handleClose}
           style={[
             styles.closeButton,
-            { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)' },
+            { backgroundColor: theme.glassBgSecondary },
           ]}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityRole="button"

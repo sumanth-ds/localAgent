@@ -4,7 +4,7 @@ import { useTheme, borderRadius, spacing } from '../../theme';
 
 export interface CardProps {
   children: React.ReactNode;
-  variant?: 'surface' | 'elevated' | 'outlined';
+  variant?: 'surface' | 'elevated' | 'outlined' | 'glass';
   padding?: 'none' | 'sm' | 'md' | 'lg';
   style?: ViewStyle;
   onPress?: () => void;
@@ -27,8 +27,10 @@ export const Card: React.FC<CardProps> = ({
 
   const getBackgroundColor = () => {
     switch (variant) {
+      case 'glass':
+        return theme.glassBg;
       case 'elevated':
-        return theme.surfaceElevated;
+        return theme.glassBgElevated;
       case 'outlined':
         return 'transparent';
       case 'surface':
@@ -39,9 +41,11 @@ export const Card: React.FC<CardProps> = ({
 
   const getBorderColor = () => {
     switch (variant) {
+      case 'glass':
+      case 'elevated':
       case 'outlined':
       case 'surface':
-        return theme.cardBorder;
+        return theme.glassBorder;
       default:
         return 'transparent';
     }
@@ -64,9 +68,18 @@ export const Card: React.FC<CardProps> = ({
   const cardStyle: ViewStyle = {
     backgroundColor: getBackgroundColor(),
     borderColor: getBorderColor(),
-    borderWidth: variant === 'outlined' || variant === 'surface' ? 1 : 0,
-    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderRadius: variant === 'glass' || variant === 'elevated' ? 20 : borderRadius.lg,
     padding: getPadding(),
+    ...(variant === 'glass' || variant === 'elevated'
+      ? {
+          shadowColor: theme.shadowColor,
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: theme.isDark ? 0.22 : 0.04,
+          shadowRadius: 14,
+          elevation: 2,
+        }
+      : {}),
   };
 
   if (onPress) {

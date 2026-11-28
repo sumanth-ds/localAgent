@@ -42,7 +42,7 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Your chats and memories are stored on this device. You control what the assistant can access.
             </Text>
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+            <View style={[styles.card, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
               <Text style={[styles.cardItem, { color: theme.textPrimary }]}>🔒 Local chat and memory storage</Text>
               <Text style={[styles.cardItem, { color: theme.textPrimary }]}>🛡️ Encrypted memory vault</Text>
               <Text style={[styles.cardItem, { color: theme.textPrimary }]}>⚙️ Permissions you can change</Text>
@@ -57,7 +57,7 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Hey Agent wake is enabled after microphone permission so you can call the assistant without touching your phone. Android shows its microphone indicator and wake notification; you can turn wake off in Settings. Background availability depends on selecting this app as your Android assistant and the phone’s battery rules.
             </Text>
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+            <View style={[styles.card, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
               <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Microphone permission</Text>
               <Text style={[styles.cardSub, { color: theme.textMuted }]}>Only needed for voice input and wake phrase. Text chat stays available if you skip or deny it.</Text>
               <TouchableOpacity
@@ -102,7 +102,7 @@ export const OnboardingScreen: React.FC = () => {
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Download a model from AI models in Settings. Model size, language support, and recommended phone memory are shown before you choose.
             </Text>
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+            <View style={[styles.card, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
               <Text style={[styles.cardHighlight, { color: theme.accentSecondary }]}>Runs on this phone after download</Text>
               <Text style={[styles.cardSub, { color: theme.textMuted }]}>You can change or remove optional models in Settings.</Text>
             </View>
