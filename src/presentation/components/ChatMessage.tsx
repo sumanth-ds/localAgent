@@ -11,6 +11,7 @@ import { AppIcon } from './AppIcon';
 import { ClipboardService } from '../../shared/services/ClipboardService';
 import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import type { ChatAttachment } from '../../types/attachments';
 
 interface ChatMessageProps {
@@ -34,7 +35,6 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
-  const [expanded, setExpanded] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [isSpeakingThisMessage, setIsSpeakingThisMessage] = useState(false);
@@ -62,6 +62,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   }, [isUser, message.id]);
 
   const handleCopy = async () => {
+    triggerHaptic('light');
     const result = await ClipboardService.copyText(message.text);
     setCopyState(result.copied ? 'copied' : 'error');
     if (copyTimerRef.current) {
@@ -73,11 +74,13 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   };
 
   const handleSpeakToggle = () => {
+    triggerHaptic('light');
     void AudioPlaybackCoordinator.getInstance().speakMessage(message.id, message.text);
   };
 
   const handleRegenerate = () => {
     if (isGenerating || !onRetry) return;
+    triggerHaptic('light');
     const messages = useConversationStore.getState().activeMessages;
     const linkedPrompt = message.replyToMessageId
       ? messages.find((m) => m.id === message.replyToMessageId)?.text
@@ -103,8 +106,6 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     : isUser
       ? (theme.isDark ? theme.textPrimary : theme.textPrimary)
       : theme.textPrimary;
-  const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
-  const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
 
   return (
     <>
@@ -221,7 +222,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 </View>
               ) : (
                 <>
-                  <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
+                  <FormattedMessage text={message.text} color={messageColor} theme={theme} />
                   {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
                 </>
               )}
@@ -312,7 +313,10 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               )}
 
               <TouchableOpacity
-                onPress={() => toggleMessageLike(message.id)}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  toggleMessageLike(message.id);
+                }}
                 style={[
                   styles.messageActionBtn,
                   {
@@ -334,19 +338,16 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               </TouchableOpacity>
             </View>
           )}
-          {canCollapse ? (
-            <TouchableOpacity
-              onPress={() => setExpanded((value) => !value)}
-              style={styles.expandButton}
-              accessibilityRole="button"
-              accessibilityLabel={expanded ? 'Show less text' : 'Show more text'}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text>
-            </TouchableOpacity>
-          ) : null}
           {message.isError && message.retryPrompt && onRetry && (
-            <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
+            <TouchableOpacity
+              onPress={() => {
+                triggerHaptic('light');
+                onRetry(message.retryPrompt!);
+              }}
+              style={styles.retryButton}
+              accessibilityRole="button"
+              accessibilityLabel="Retry response"
+            >
               <AppIcon name="refresh" size={15} color={theme.textSecondary} />
               <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
             </TouchableOpacity>
@@ -431,17 +432,6 @@ const ImageAttachmentPreview: React.FC<{ uri: string; name: string }> = ({ uri, 
     />
   );
 };
-
-function makePreview(text: string): string {
-  const limit = 560;
-  const sample = text.slice(0, limit);
-  const paragraphBreak = sample.lastIndexOf('\n\n');
-  const sentenceBreak = Math.max(sample.lastIndexOf('. '), sample.lastIndexOf('! '), sample.lastIndexOf('? '));
-  const boundary = paragraphBreak > 360 ? paragraphBreak : sentenceBreak > 360 ? sentenceBreak + 1 : sample.lastIndexOf(' ');
-  let preview = sample.slice(0, boundary > 0 ? boundary : limit).trim();
-  if ((preview.match(/```/g) || []).length % 2 !== 0) preview = preview.replace(/```[\s\S]*$/, '').trim();
-  return `${preview}…`;
-}
 
 type MessageTheme = ReturnType<typeof useTheme>;
 
@@ -625,8 +615,6 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.tiny,
     fontFamily: FontFamily.sans,
   },
-  expandButton: { minHeight: 48, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
-  expandText: { ...ChatTypography.actionButton },
   retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 8 },
   retryText: { ...Typography.secondary, fontWeight: FontWeights.medium },
   // Preview Modal

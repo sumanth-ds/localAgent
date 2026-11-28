@@ -37,13 +37,6 @@
     },
     "plugins": [
       "expo-dev-client",
-      [
-        "llama.rn",
-        {
-          "enableOpenCLAndHexagon": true
-        }
-      ],
-      "./plugins/withLlamaCpp.js",
       "expo-secure-store",
       "expo-notifications",
       "expo-status-bar"

@@ -58,30 +58,23 @@ export class ChipsetHardwareDetector {
     if (isQualcomm) {
       vendor = 'Qualcomm';
       hasHexagonNpu =
-        socRaw.includes('gen') ||
-        socRaw.includes('elite') ||
-        socRaw.includes('8') ||
-        socRaw.includes('7') ||
         socRaw.includes('hexagon') ||
-        socRaw.includes('htp') ||
-        true;
-      hasOpenClGpu = true;
-      hasVulkanGpu = true;
+        socRaw.includes('htp');
+      hasOpenClGpu = false; // Must be verified at runtime via CapabilityRegistry
+      hasVulkanGpu = false; // Must be verified at runtime via CapabilityRegistry
       hasQualcommQmxCpu = socRaw.includes('elite') || socRaw.includes('gen 3') || cpuFeatures.includes('qmx');
     } else if (isMediaTek) {
       vendor = 'MediaTek';
       hasMediaTekNeuroPilot =
-        socRaw.includes('dimensity') ||
         socRaw.includes('apu') ||
         socRaw.includes('mdla') ||
-        socRaw.includes('neuron') ||
-        true;
-      hasOpenClGpu = true;
-      hasVulkanGpu = true;
+        socRaw.includes('neuron');
+      hasOpenClGpu = false; // Must be verified at runtime via CapabilityRegistry
+      hasVulkanGpu = false; // Must be verified at runtime via CapabilityRegistry
     } else {
       vendor = os === 'android' ? 'Generic' : 'ARM';
-      hasOpenClGpu = os === 'android';
-      hasVulkanGpu = os === 'android';
+      hasOpenClGpu = false;
+      hasVulkanGpu = false;
     }
 
     let recommendedRuntime: ChipsetDetectionResult['recommendedRuntime'] = 'llama.cpp CPU';

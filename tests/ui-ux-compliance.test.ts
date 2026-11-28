@@ -770,5 +770,23 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
         `Light theme contrast must be >= 4.5:1 (got ${lightContrast.toFixed(2)})`
       );
     });
+
+    it('uses opaque elevated input/nav surfaces, removes Show more/less collapse, and provides haptic feedback on chat actions', () => {
+      assert.match(LightTheme.inputBg, /^#[0-9A-Fa-f]{6}$/);
+      assert.match(DarkTheme.inputBg, /^#[0-9A-Fa-f]{6}$/);
+
+      const topBar = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
+      const inputBox = fs.readFileSync('src/shared/ui/Input/ChatGPTInputBox.tsx', 'utf8');
+      const chatMessage = fs.readFileSync('src/presentation/components/ChatMessage.tsx', 'utf8');
+      const suggestions = fs.readFileSync('src/features/chat/components/PromptSuggestions.tsx', 'utf8');
+
+      assert.ok(topBar.includes('backgroundColor: theme.inputBg'));
+      assert.ok(topBar.includes('triggerHaptic'));
+      assert.ok(inputBox.includes('triggerHaptic'));
+      assert.ok(suggestions.includes('triggerHaptic'));
+      assert.ok(chatMessage.includes('triggerHaptic'));
+      assert.equal(chatMessage.includes('Show less'), false);
+      assert.equal(chatMessage.includes('Show more'), false);
+    });
   });
 });

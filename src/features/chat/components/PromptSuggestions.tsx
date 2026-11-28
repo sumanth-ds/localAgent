@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
 import { useTheme, DesignTokens, Typography, FontWeights } from '../../../shared/theme';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 
 const DEFAULT_SUGGESTIONS = [
   'What can you do?',
@@ -51,7 +52,10 @@ export const PromptSuggestions: React.FC<PromptSuggestionsProps> = ({
                 borderColor: theme.glassBorder,
               },
             ]}
-            onPress={() => onSelectSuggestion?.(prompt)}
+            onPress={() => {
+              triggerHaptic('light');
+              onSelectSuggestion?.(prompt);
+            }}
             activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel={`Suggested prompt: ${prompt}`}

@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { initLlama, type LlamaContext } from 'llama.rn';
+import { initLlama, type LlamaContext } from './LlamaTypes';
 import { AvailableModels } from '../../constants/ModelCatalog';
 import { ModelDownloader } from './ModelDownloader';
 import {

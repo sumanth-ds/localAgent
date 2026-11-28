@@ -40,8 +40,8 @@ export interface DownloadProgress {
   verificationTotalBytes?: number;
 }
 
-export const PRIMARY_MODEL_ID = 'qwen2.5-0.5b-instruct-q4_k_m';
-export const PRIMARY_MODEL_FILENAME = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+export const PRIMARY_MODEL_ID = 'qwen3-0.6b-litertlm';
+export const PRIMARY_MODEL_FILENAME = 'Qwen3-0.6B.litertlm';
 export const MODEL_STORAGE_LIMIT = 2;
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory || ''}models/`;
 // Hashing runs on the JS thread. Smaller chunks bound how long the UI can be
@@ -157,12 +157,14 @@ export class ModelDownloader {
   ): Promise<{ fileSizeBytes: number; sha256: string } | null> {
     const info = await FileSystem.getInfoAsync(path);
     if (!info.exists || info.size < model.minimumValidBytes) return null;
-    const header = await FileSystem.readAsStringAsync(path, {
-      encoding: 'utf8',
-      position: 0,
-      length: 4,
-    });
-    if (!hasValidGgufMagic(header)) return null;
+    if (model.fileName.toLowerCase().endsWith('.gguf')) {
+      const header = await FileSystem.readAsStringAsync(path, {
+        encoding: 'utf8',
+        position: 0,
+        length: 4,
+      });
+      if (!hasValidGgufMagic(header)) return null;
+    }
 
     const modificationTime =
       typeof info.modificationTime === 'number' && info.modificationTime > 0
