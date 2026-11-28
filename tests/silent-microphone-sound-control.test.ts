@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   AppSoundController,
   AudioFeedbackManager,
@@ -10,7 +12,9 @@ import {
   MicrophoneController,
   type SpeechEngineAdapter,
 } from '../src/engine/voice/modular/MicrophoneController';
+import { SherpaSpeechEngine } from '../src/engine/voice/SherpaSpeechEngine';
 import { useSettingsStore } from '../src/state/useSettingsStore';
+import { useSpeechPreferencesStore } from '../src/state/useSpeechPreferencesStore';
 import {
   DOWNLOAD_CHANNEL_AUDIBLE_ID,
   DOWNLOAD_CHANNEL_SILENT_ID,
@@ -223,4 +227,92 @@ test('Download notification uses separate audible and silent Android channels', 
   assert.equal(silent.channelId, DOWNLOAD_CHANNEL_SILENT_ID);
   assert.equal(silent.sound, null);
   assert.notEqual(audible.channelId, silent.channelId);
+});
+
+test('ExpoVoiceServiceModule does not use global AudioManager stream muting and exposes silent PCM capture', () => {
+  const modulePath = path.resolve(
+    __dirname,
+    '../modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/ExpoVoiceServiceModule.kt'
+  );
+  const source = fs.readFileSync(modulePath, 'utf8');
+
+  assert.equal(source.includes('ADJUST_MUTE'), false);
+  assert.equal(source.includes('ADJUST_UNMUTE'), false);
+  assert.equal(source.includes('adjustStreamVolume'), false);
+  assert.equal(source.includes('suppressRecognitionEarcons'), false);
+  assert.equal(source.includes('AsyncFunction("startPcmCapture")'), true);
+  assert.equal(source.includes('AsyncFunction("stopPcmCapture")'), true);
+  assert.equal(source.includes('"onAudioPcmChunk"'), true);
+});
+
+test('Speech preferences default to automatic so silent Sherpa-ONNX + AudioRecord is preferred when installed', () => {
+  const prefs = useSpeechPreferencesStore.getState().preferences;
+  assert.equal(prefs.enginePreference, 'automatic');
+});
+
+test('SherpaSpeechEngine streams PCM chunks, emits partial/final callbacks, drops stale sessions, and cancels cleanly', async () => {
+  const engine = SherpaSpeechEngine.getInstance();
+  let released = false;
+  let endpointNext = false;
+
+  // Inject mock Sherpa native engine for deterministic unit testing
+  (engine as unknown as { isInitialized: boolean }).isInitialized = true;
+  (engine as unknown as { sherpaEngine: unknown }).sherpaEngine = {
+    createStream: async () => ({
+      isReady: async () => false,
+      decode: async () => undefined,
+      getResult: async () => ({ text: '' }),
+      reset: async () => undefined,
+      inputFinished: async () => undefined,
+      release: async () => {
+        released = true;
+      },
+      processAudioChunk: async () => ({
+        result: { text: endpointNext ? 'hello kyvanta' : 'hello' },
+        isEndpoint: endpointNext,
+      }),
+    }),
+  };
+
+  const events: string[] = [];
+  engine.setCallbacks({
+    onSpeechStarted: (sid) => events.push(`start:${sid}`),
+    onPartialResult: (text, sid) => events.push(`partial:${sid}:${text}`),
+    onSpeechEnded: (sid) => events.push(`end:${sid}`),
+    onFinalResult: (text, sid) => events.push(`final:${sid}:${text}`),
+  });
+
+  assert.equal(await engine.startListening('sess-1'), true);
+  // Stale session chunk must be ignored
+  await engine.processAudioChunk([0.1, 0.2], 'sess-stale');
+  assert.equal(events.length, 0);
+
+  // Partial chunk
+  await engine.processAudioChunk([0.1, 0.2], 'sess-1');
+  assert.deepEqual(events, ['start:sess-1', 'partial:sess-1:hello']);
+
+  // Endpoint chunk
+  endpointNext = true;
+  await engine.processAudioChunk([0.1, 0.2], 'sess-1');
+  assert.deepEqual(events, [
+    'start:sess-1',
+    'partial:sess-1:hello',
+    'partial:sess-1:hello kyvanta',
+    'end:sess-1',
+    'final:sess-1:hello kyvanta',
+  ]);
+  assert.equal(released, true);
+  assert.equal(engine.getState(), 'IDLE');
+
+  // Explicit cancel (emitFinal=false) must not emit final result
+  released = false;
+  endpointNext = false;
+  assert.equal(await engine.startListening('sess-2'), true);
+  await engine.stopListening(false);
+  assert.equal(released, true);
+  assert.equal(engine.getState(), 'IDLE');
+
+  // Clean up mock
+  (engine as unknown as { isInitialized: boolean }).isInitialized = false;
+  (engine as unknown as { sherpaEngine: unknown }).sherpaEngine = null;
 });

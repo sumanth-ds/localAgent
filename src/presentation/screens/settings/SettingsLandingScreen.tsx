@@ -82,6 +82,12 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           description: 'Sherpa-ONNX offline ASR, language & voice replies',
         },
         {
+          key: 'general',
+          icon: 'apps',
+          title: 'Voice & Floating Agent',
+          description: 'Global floating icon, overlay, mic & accessibility permissions',
+        },
+        {
           key: 'skills-hub',
           icon: 'apps',
           title: 'Skills Hub',

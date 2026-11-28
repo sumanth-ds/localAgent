@@ -1,6 +1,9 @@
 import type { STTCallbacks, STTState } from '../../types/voice';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { Logger } from '../diagnostics/Logger';
+import { SpeechModelCatalog } from '../../speech/models/SpeechModelCatalog';
+import { SpeechModelRepository } from '../../speech/models/SpeechModelRepository';
+import { getModelDir } from '../../speech/models/SpeechModelStorage';
 
 export interface SherpaConfig {
   sampleRate?: number;
@@ -39,6 +42,8 @@ export class SherpaSpeechEngine {
   private callbacks: STTCallbacks = {};
   private sherpaEngine: SherpaEngineContract | null = null;
   private activeStream: SherpaStream | null = null;
+  private activeSessionId: string | null = null;
+  private hasEmittedSpeechStart = false;
   private isInitialized = false;
   private config: SherpaConfig;
 
@@ -79,6 +84,50 @@ export class SherpaSpeechEngine {
   async isAvailable(): Promise<boolean> {
     if (this.isInitialized && this.sherpaEngine) return true;
     return false;
+  }
+
+  /**
+   * Resolves an installed Sherpa-ONNX model from SpeechModelRepository + SpeechModelStorage
+   * and initializes the streaming engine if not already initialized.
+   */
+  async ensureInitialized(language?: string): Promise<boolean> {
+    if (this.isInitialized && this.sherpaEngine) return true;
+
+    try {
+      const repo = new SpeechModelRepository();
+      await repo.hydrate();
+      const installedIds = repo.getInstalledModels();
+      if (installedIds.length === 0) {
+        return false;
+      }
+
+      const catalog = new SpeechModelCatalog();
+      const manifests = installedIds
+        .map((id) => catalog.getById(id))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m));
+
+      const normalizedLang = language?.toLowerCase();
+      const preferred =
+        (normalizedLang
+          ? manifests.find((m) =>
+              m.languages.some((l) => l.toLowerCase() === normalizedLang)
+            )
+          : undefined) ??
+        manifests[0];
+
+      const modelId = preferred?.id ?? installedIds[0];
+      const version = preferred?.version ?? '1.0.0';
+      const modelDir = getModelDir(modelId, version);
+      return await this.init({
+        modelPath: { type: 'file', path: modelDir },
+        modelType: 'auto',
+      });
+    } catch (err: unknown) {
+      Logger.debug('SherpaSpeechEngine', 'ensureInitialized failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
   }
 
   /**
@@ -132,16 +181,21 @@ export class SherpaSpeechEngine {
   /**
    * Start a streaming recognition session.
    */
-  async startListening(): Promise<boolean> {
-    if (this.state !== 'IDLE') return true;
+  async startListening(listeningSessionId?: string): Promise<boolean> {
+    if (this.state !== 'IDLE') {
+      await this.stopListening(false);
+    }
 
+    this.activeSessionId = listeningSessionId ?? null;
+    this.hasEmittedSpeechStart = false;
     this.setState('STARTING');
 
     if (!this.sherpaEngine) {
       const ok = await this.init();
       if (!ok) {
+        this.activeSessionId = null;
         this.setState('ERROR');
-        this.callbacks.onError?.('Sherpa-ONNX model not initialized');
+        this.callbacks.onError?.('Sherpa-ONNX model not initialized', listeningSessionId);
         return false;
       }
     }
@@ -152,8 +206,12 @@ export class SherpaSpeechEngine {
       this.setState('LISTENING');
       return true;
     } catch (err: unknown) {
+      this.activeSessionId = null;
       this.setState('ERROR');
-      this.callbacks.onError?.(err instanceof Error ? err.message : 'Could not create Sherpa STT stream');
+      this.callbacks.onError?.(
+        err instanceof Error ? err.message : 'Could not create Sherpa STT stream',
+        listeningSessionId
+      );
       return false;
     }
   }
@@ -162,15 +220,18 @@ export class SherpaSpeechEngine {
    * Process a chunk of PCM audio samples (Float32 in [-1, 1]).
    * Emits onPartialResult in real-time, and onFinalResult when endpoint silence is detected.
    */
-  async processAudioChunk(samples: number[] | Float32Array): Promise<void> {
+  async processAudioChunk(
+    samples: number[] | Float32Array,
+    listeningSessionId?: string
+  ): Promise<void> {
     if (!this.activeStream || this.state === 'IDLE') return;
+    if (listeningSessionId && this.activeSessionId && listeningSessionId !== this.activeSessionId) {
+      return;
+    }
+
+    const sessionId = this.activeSessionId ?? listeningSessionId;
 
     try {
-      if (this.state === 'STARTING' || this.state === 'LISTENING') {
-        this.setState('RECORDING');
-        this.callbacks.onSpeechStarted?.();
-      }
-
       const res = await this.activeStream.processAudioChunk?.(
         samples,
         this.config.sampleRate ?? 16000
@@ -179,20 +240,30 @@ export class SherpaSpeechEngine {
       const isEndpoint = res?.isEndpoint;
 
       if (result?.text) {
-        this.callbacks.onPartialResult?.(result.text);
+        if (!this.hasEmittedSpeechStart) {
+          this.hasEmittedSpeechStart = true;
+          this.setState('RECORDING');
+          this.callbacks.onSpeechStarted?.(sessionId);
+        }
+        this.callbacks.onPartialResult?.(result.text, sessionId);
       }
 
       if (isEndpoint) {
         this.setState('PROCESSING');
-        this.callbacks.onSpeechEnded?.();
+        this.callbacks.onSpeechEnded?.(sessionId);
 
         const finalText = result?.text || '';
-        this.callbacks.onFinalResult?.(finalText);
-
-        // Reset stream for next turn
-        await this.activeStream.reset();
+        const streamToRelease = this.activeStream;
+        this.activeStream = null;
+        this.activeSessionId = null;
+        this.hasEmittedSpeechStart = false;
         this.setState('IDLE');
         useAudioVisualizerStore.getState().setAudioMetrics(0.05);
+        this.callbacks.onFinalResult?.(finalText, sessionId);
+
+        if (streamToRelease) {
+          await streamToRelease.release().catch(() => undefined);
+        }
       }
     } catch (err: unknown) {
       console.warn('[SherpaSpeechEngine] Process audio chunk error:', err);
@@ -200,19 +271,24 @@ export class SherpaSpeechEngine {
   }
 
   /**
-   * Stop listening and finalize any remaining speech.
+   * Stop listening and optionally finalize any remaining speech.
    */
-  async stopListening(): Promise<boolean> {
-    if (this.state === 'IDLE') return true;
+  async stopListening(emitFinal = true): Promise<boolean> {
+    const sessionId = this.activeSessionId ?? undefined;
+    this.activeSessionId = null;
+    this.hasEmittedSpeechStart = false;
+    if (this.state === 'IDLE' && !this.activeStream) return true;
 
     try {
       if (this.activeStream) {
-        await this.activeStream.inputFinished();
-        if (await this.activeStream.isReady()) {
-          await this.activeStream.decode();
-          const result = await this.activeStream.getResult();
-          if (result?.text) {
-            this.callbacks.onFinalResult?.(result.text);
+        if (emitFinal) {
+          await this.activeStream.inputFinished();
+          if (await this.activeStream.isReady()) {
+            await this.activeStream.decode();
+            const result = await this.activeStream.getResult();
+            if (result?.text) {
+              this.callbacks.onFinalResult?.(result.text, sessionId);
+            }
           }
         }
         await this.activeStream.release();

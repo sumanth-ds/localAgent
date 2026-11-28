@@ -8,6 +8,8 @@ interface NativeEventEmitterLike {
 
 interface ExpoVoiceServiceContract extends Partial<NativeEventEmitterLike> {
   startSpeechRecognition?: (lang?: string, listeningSessionId?: string) => Promise<boolean | void>;
+  startPcmCapture?: (listeningSessionId?: string) => Promise<boolean | void>;
+  stopPcmCapture?: () => Promise<string | boolean | void>;
   startVoiceCapture?: () => Promise<boolean | void>;
   stopVoiceCapture?: () => Promise<void>;
   cancelSpeechRecognition?: () => Promise<string | boolean | void>;
@@ -61,6 +63,7 @@ if (!isNodeTestEnv) {
 }
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { useSettingsStore } from '../../state/useSettingsStore';
+import { useSpeechPreferencesStore } from '../../state/useSpeechPreferencesStore';
 import { SherpaSpeechEngine } from './SherpaSpeechEngine';
 import type { STTState, STTCallbacks } from '../../types/voice';
 import type { MicShutdownOutcome } from './modular/AudioSessionCoordinator';
@@ -81,6 +84,7 @@ export class NativeSpeechEngine {
   private isQueuedSpeechActive = false;
   /** Validation copy of coordinator-owned listening session token. */
   private activeListeningSessionId: string | null = null;
+  private activeBackend: 'none' | 'sherpa' | 'android' = 'none';
 
   private isValidListeningEvent(listeningSessionId?: string): boolean {
     if (!listeningSessionId || !this.activeListeningSessionId) {
@@ -131,6 +135,27 @@ export class NativeSpeechEngine {
             this.notifySpeechEnded(data?.listeningSessionId);
           }
         })
+      );
+
+      this.activeSubscriptions.push(
+        emitter.addListener(
+          'onAudioPcmChunk',
+          (data: { samples?: number[]; rms?: number; listeningSessionId?: string }) => {
+            if (this.activeBackend !== 'sherpa' || !this.isValidListeningEvent(data?.listeningSessionId)) {
+              return;
+            }
+            if (this.state !== 'IDLE' && typeof data?.rms === 'number') {
+              const normalized = Math.max(0.1, Math.min(1.0, (data.rms + 2) / 10));
+              useAudioVisualizerStore.getState().setAudioMetrics(normalized);
+            }
+            if (Array.isArray(data?.samples) && data.samples.length > 0) {
+              void SherpaSpeechEngine.getInstance().processAudioChunk(
+                data.samples,
+                data.listeningSessionId
+              );
+            }
+          }
+        )
       );
 
       this.activeSubscriptions.push(
@@ -304,17 +329,62 @@ export class NativeSpeechEngine {
     return this.state;
   }
 
-  registerCallbacks(callbacks: STTCallbacks): () => void {
-    this.callbackListeners.add(callbacks);
-    // Keep the offline Sherpa engine wired to the same consumer so both
-    // recognition backends drive one voice session.
+  private wireSherpaCallbacks(): void {
     try {
-      SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
+      SherpaSpeechEngine.getInstance().setCallbacks({
+        onStateChange: (newState) => {
+          if (this.activeBackend === 'sherpa') {
+            this.setState(newState);
+          }
+        },
+        onSpeechStarted: (listeningSessionId) => {
+          if (this.activeBackend === 'sherpa') {
+            this.notifySpeechStarted(listeningSessionId);
+          }
+        },
+        onSpeechEnded: (listeningSessionId) => {
+          if (this.activeBackend === 'sherpa') {
+            this.notifySpeechEnded(listeningSessionId);
+          }
+        },
+        onPartialResult: (text, listeningSessionId) => {
+          if (this.activeBackend === 'sherpa') {
+            this.notifyPartialResult(text, listeningSessionId);
+          }
+        },
+        onFinalResult: (text, listeningSessionId) => {
+          if (this.activeBackend !== 'sherpa') return;
+          this.activeBackend = 'none';
+          this.activeListeningSessionId = null;
+          this.setState('IDLE');
+          useAudioVisualizerStore.getState().setAudioMetrics(0.05);
+          void ExpoVoiceService?.stopPcmCapture?.().catch(() => undefined);
+          void ExpoVoiceService?.stopVoiceCapture?.().catch(() => undefined);
+          if (text) {
+            this.notifyFinalResult(text, listeningSessionId);
+          }
+        },
+        onError: (errMsg, listeningSessionId) => {
+          if (this.activeBackend !== 'sherpa') return;
+          this.activeBackend = 'none';
+          this.activeListeningSessionId = null;
+          this.setState('ERROR');
+          useAudioVisualizerStore.getState().setAudioMetrics(0.05);
+          void ExpoVoiceService?.stopPcmCapture?.().catch(() => undefined);
+          void ExpoVoiceService?.stopVoiceCapture?.().catch(() => undefined);
+          this.notifyError(errMsg, listeningSessionId);
+        },
+      });
     } catch (e) {
       Logger.debug('NativeSpeechEngine', 'Sherpa engine setCallbacks threw', {
         error: e instanceof Error ? e.message : String(e),
       });
     }
+  }
+
+  registerCallbacks(callbacks: STTCallbacks): () => void {
+    this.callbackListeners.add(callbacks);
+    this.wireSherpaCallbacks();
     return () => {
       this.callbackListeners.delete(callbacks);
     };
@@ -323,7 +393,7 @@ export class NativeSpeechEngine {
   setCallbacks(callbacks: STTCallbacks) {
     this.callbacks = { ...this.callbacks, ...callbacks };
     this.callbackListeners.add(callbacks);
-    SherpaSpeechEngine.getInstance().setCallbacks(callbacks);
+    this.wireSherpaCallbacks();
   }
 
   onTtsComplete(listener: () => void): () => void {
@@ -421,18 +491,62 @@ export class NativeSpeechEngine {
     }
 
     this.activeListeningSessionId = listeningSessionId ?? null;
+    const recognitionLanguage =
+      language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
+    const enginePreference = useSpeechPreferencesStore.getState().preferences.enginePreference;
 
-    const sherpa = SherpaSpeechEngine.getInstance();
-    if (await sherpa.isAvailable()) {
-      const sherpaOk = await sherpa.startListening();
-      if (sherpaOk) {
-        this.setState('LISTENING');
-        return true;
+    // Primary Silent Microphone Architecture: AudioRecord PCM capture + Sherpa-ONNX STT
+    // Zero Android RecognitionService earcons and zero global audio muting.
+    if (
+      enginePreference !== 'android' &&
+      ExpoVoiceService &&
+      typeof ExpoVoiceService.startPcmCapture === 'function'
+    ) {
+      const sherpa = SherpaSpeechEngine.getInstance();
+      const sherpaReady = (await sherpa.isAvailable()) || (await sherpa.ensureInitialized(recognitionLanguage));
+      if (sherpaReady) {
+        this.wireSherpaCallbacks();
+        this.activeBackend = 'sherpa';
+        this.setState('STARTING');
+        try {
+          const captureStarted = await ExpoVoiceService.startVoiceCapture?.();
+          if (captureStarted === false) {
+            throw new Error('Android could not start the microphone foreground service.');
+          }
+          const sherpaOk = await sherpa.startListening(listeningSessionId);
+          if (!sherpaOk) {
+            throw new Error('Sherpa-ONNX failed to start recognition stream.');
+          }
+          const pcmStarted = await ExpoVoiceService.startPcmCapture(listeningSessionId);
+          if (pcmStarted === false) {
+            await sherpa.stopListening(false).catch(() => undefined);
+            throw new Error('AudioRecord failed to start PCM capture.');
+          }
+          return true;
+        } catch (err: unknown) {
+          this.activeBackend = 'none';
+          await sherpa.stopListening(false).catch(() => undefined);
+          await ExpoVoiceService.stopPcmCapture?.().catch(() => undefined);
+          await ExpoVoiceService.stopVoiceCapture?.().catch(() => undefined);
+          Logger.warn('NativeSpeechEngine', 'Silent Sherpa+AudioRecord pipeline failed, falling back if allowed', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (enginePreference === 'sherpa-onnx') {
+            this.activeListeningSessionId = null;
+            this.setState('ERROR');
+            this.callbacks.onError?.(
+              err instanceof Error ? err.message : 'Failed to start silent speech recognition.',
+              listeningSessionId
+            );
+            return false;
+          }
+        }
       }
     }
 
     if (!ExpoVoiceService || typeof ExpoVoiceService.startSpeechRecognition !== 'function') {
       this.activeListeningSessionId = null;
+      this.activeBackend = 'none';
       this.setState('ERROR');
       if (this.callbacks.onError) {
         this.callbacks.onError('Native voice service is not available on this client.', listeningSessionId);
@@ -440,6 +554,8 @@ export class NativeSpeechEngine {
       return false;
     }
 
+    // Fallback: Android SpeechRecognizer (platform RecognitionService may emit OS earcons)
+    this.activeBackend = 'android';
     this.setState('STARTING');
     try {
       const feedback = AudioFeedbackManager.getInstance();
@@ -448,13 +564,12 @@ export class NativeSpeechEngine {
       if (captureStarted === false) {
         throw new Error('Android could not start the microphone foreground service.');
       }
-      const recognitionLanguage =
-        language || useSettingsStore.getState().config.speechRecognitionLanguage || undefined;
       await feedback.nativeEarcons.enqueue(async () => {
-        await ExpoVoiceService.startSpeechRecognition!(recognitionLanguage, listeningSessionId);
+        await ExpoVoiceService!.startSpeechRecognition!(recognitionLanguage, listeningSessionId);
       });
       return true;
     } catch (e: unknown) {
+      this.activeBackend = 'none';
       this.activeListeningSessionId = null;
       this.setState('ERROR');
       ExpoVoiceService.stopVoiceCapture?.().catch((err: unknown) => {
@@ -473,8 +588,32 @@ export class NativeSpeechEngine {
   }
 
   async stopListening(): Promise<MicShutdownOutcome> {
+    const backend = this.activeBackend;
+    this.activeBackend = 'none';
     this.activeListeningSessionId = null;
-    await SherpaSpeechEngine.getInstance().stopListening().catch((err: unknown) => {
+
+    if (backend === 'sherpa') {
+      await SherpaSpeechEngine.getInstance().stopListening(false).catch((err: unknown) => {
+        Logger.debug('NativeSpeechEngine', 'Sherpa stopListening threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+      this.state = 'IDLE';
+      useAudioVisualizerStore.getState().setAudioMetrics(0.05);
+      if (!ExpoVoiceService) return 'LIFECYCLE_TERMINATED';
+      try {
+        await ExpoVoiceService.stopPcmCapture?.();
+        await ExpoVoiceService.stopVoiceCapture?.();
+        return 'LIFECYCLE_TERMINATED';
+      } catch (e: unknown) {
+        Logger.debug('NativeSpeechEngine', 'stopPcmCapture threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+        return 'FAILED';
+      }
+    }
+
+    await SherpaSpeechEngine.getInstance().stopListening(false).catch((err: unknown) => {
       Logger.debug('NativeSpeechEngine', 'Sherpa stopListening threw', {
         error: err instanceof Error ? err.message : String(err),
       });

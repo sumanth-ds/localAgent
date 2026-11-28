@@ -98,7 +98,9 @@ export interface ExpoVoiceServiceModuleContract {
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
   setMicSoundPolicy?(suppressStart: boolean, suppressStop: boolean): Promise<boolean>;
-  startSpeechRecognition(language?: string): Promise<boolean>;
+  startPcmCapture?(listeningSessionId?: string): Promise<boolean>;
+  stopPcmCapture?(): Promise<string>;
+  startSpeechRecognition(language?: string, listeningSessionId?: string): Promise<boolean>;
   getSpeechRecognitionLanguages(): Promise<SpeechRecognitionLanguageSupport>;
   downloadSpeechRecognitionLanguage(language: string): Promise<boolean>;
   setSpeechRecognitionLanguage(language: string): Promise<boolean>;

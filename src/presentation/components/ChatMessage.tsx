@@ -189,26 +189,25 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <View
               accessibilityLiveRegion={!isUser && message.isStreaming ? 'polite' : undefined}
               style={[
-                styles.bubble,
                 isUser
                   ? [
+                    styles.bubble,
                     styles.userBubble,
                     {
                       backgroundColor: theme.isDark ? theme.glassBgElevated : theme.accentSoft,
                       borderColor: theme.glassBorder,
                     },
                   ]
-                  : [
-                    styles.assistantBubble,
-                    {
-                      backgroundColor: message.isError
-                        ? theme.dangerSoft
-                        : theme.glassBgSecondary,
-                      borderColor: message.isError
-                        ? theme.accentDanger
-                        : theme.glassBorder,
-                    },
-                  ],
+                  : message.isError
+                    ? [
+                      styles.bubble,
+                      styles.assistantErrorBubble,
+                      {
+                        backgroundColor: theme.dangerSoft,
+                        borderColor: theme.accentDanger,
+                      },
+                    ]
+                    : styles.assistantPlainContent,
               ]}
             >
               {isUser ? (
@@ -519,13 +518,14 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   container: {
-    maxWidth: '85%',
   },
   userContainer: {
+    maxWidth: '85%',
     alignItems: 'flex-end',
   },
   assistantContainer: {
     width: '100%',
+    maxWidth: '100%',
     alignItems: 'flex-start',
   },
   assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
@@ -569,8 +569,12 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderBottomRightRadius: 6,
   },
-  assistantBubble: {
-    maxWidth: '100%',
+  assistantPlainContent: {
+    width: '100%',
+    paddingVertical: DesignTokens.spacing.xs,
+  },
+  assistantErrorBubble: {
+    width: '100%',
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm + 3,
     borderRadius: 18,

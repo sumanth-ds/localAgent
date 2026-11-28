@@ -2,6 +2,11 @@ import type { ConversationContextMessage, MemoryRecord, MemoryRetrievalDiagnosti
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { PromptSanitizer } from '../ai/PromptSanitizer';
 
+export interface ContextBuildOptions {
+  currentUserMessageId?: string;
+  rawUserMessage?: string;
+}
+
 export interface BuiltMemoryContext {
   recentMessages: ConversationContextMessage[];
   memories: MemoryRecord[];
@@ -12,10 +17,33 @@ const CURRENT_PROJECT_ID = 'local-private-ai';
 
 /** Builds a compact current-chat window plus only memories relevant to this turn. */
 export class ContextManager {
-  static build(userMessage: string, messages: ConversationContextMessage[], conversationId: string | null): BuiltMemoryContext {
-    const recentMessages = messages.filter((message) => message.text.trim()).slice(-9)
-      .filter((message, index, filtered) => !(index === filtered.length - 1 && message.sender === 'user' && message.text.trim() === userMessage.trim()))
-      .map((message) => ({
+  static build(
+    userMessage: string,
+    messages: Array<ConversationContextMessage & { id?: string; isStreaming?: boolean }>,
+    conversationId: string | null,
+    options?: ContextBuildOptions
+  ): BuiltMemoryContext {
+    const nonEmpty = messages.filter((message) => !message.isStreaming && message.text.trim());
+    const currentId = options?.currentUserMessageId;
+    const normalizedUser = userMessage.trim();
+    const normalizedRaw = options?.rawUserMessage?.trim();
+
+    let deduplicated = nonEmpty;
+    if (currentId && nonEmpty.some((message) => message.id === currentId)) {
+      deduplicated = nonEmpty.filter((message) => message.id !== currentId);
+    } else if (nonEmpty.length > 0) {
+      const lastIndex = nonEmpty.length - 1;
+      const last = nonEmpty[lastIndex];
+      const lastText = last.text.trim();
+      const matchesCurrent =
+        last.sender === 'user' &&
+        (lastText === normalizedUser || (normalizedRaw !== undefined && lastText === normalizedRaw));
+      if (matchesCurrent) {
+        deduplicated = nonEmpty.slice(0, lastIndex);
+      }
+    }
+
+    const recentMessages = deduplicated.slice(-9).map((message) => ({
       sender: message.sender,
       text: PromptSanitizer.sanitizeObservation(message.text.slice(0, 800)),
     }));

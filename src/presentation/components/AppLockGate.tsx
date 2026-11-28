@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, AppState } from 'react-native';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { hydrateConversationStore, useConversationStore } from '../../state/useConversationStore';
+import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
 import { useTheme, Typography, DesignTokens } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 
@@ -12,6 +13,8 @@ interface AppLockGateProps {
 export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   const theme = useTheme();
   const conversationsHydrated = useConversationStore((state) => state.hydrated);
+  const memoriesHydrated = useMemoryStore((state) => state.hydrated);
+  const memoryStorageError = useMemoryStore((state) => state.storageError);
   const {
     isHydrated,
     isLocked,
@@ -30,9 +33,21 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   }, [initialize]);
 
   useEffect(() => {
-    if (!isHydrated || (appLockEnabled && isLocked) || conversationsHydrated) return;
-    void hydrateConversationStore();
-  }, [isHydrated, appLockEnabled, isLocked, conversationsHydrated]);
+    if (!isHydrated || (appLockEnabled && isLocked)) return;
+    if (!conversationsHydrated) {
+      void hydrateConversationStore();
+    }
+    if (!memoriesHydrated || memoryStorageError) {
+      void hydrateMemoryStore();
+    }
+  }, [
+    isHydrated,
+    appLockEnabled,
+    isLocked,
+    conversationsHydrated,
+    memoriesHydrated,
+    memoryStorageError,
+  ]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { MemoryCategory, MemoryRecord, MemoryScope, MemoryLifetime, MemoryKind, MemoryRetrievalDiagnostic } from '../types/memory';
 import { LocalMemoryRepository } from '../engine/memory/LocalMemoryRepository';
 import { MemoryEngine } from '../engine/memory/MemoryEngine';
+import { useBiometricAuthStore } from './useBiometricAuthStore';
 
 export interface AddMemoryOptions {
   scope?: MemoryScope;
@@ -243,16 +244,33 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
 let hydrationPromise: Promise<void> | null = null;
 export function hydrateMemoryStore(): Promise<void> {
   if (hydrationPromise) return hydrationPromise;
+  const current = useMemoryStore.getState();
+  if (current.hydrated && !current.storageError) return Promise.resolve();
+  if (useBiometricAuthStore.getState().isLocked) {
+    useMemoryStore.setState({
+      hydrated: false,
+      storageError: 'App is locked with biometrics. Authenticate to access memory vault.',
+    });
+    return Promise.resolve();
+  }
   hydrationPromise = (async () => {
     const stored = await LocalMemoryRepository.load();
+    if (stored.error) {
+      // Do not interpret locked/failed storage as empty or permanently disable memoryEnabled.
+      useMemoryStore.setState({
+        hydrated: false,
+        storageError: stored.error,
+      });
+      return;
+    }
     const now = Date.now();
     const activeRecords = stored.records.filter((record) => record.lifetime !== 'session_only' && (!record.expiresAt || record.expiresAt > now));
-    let storageError = stored.error || null;
-    if (!storageError && activeRecords.length !== stored.records.length) {
+    let storageError: string | null = null;
+    if (activeRecords.length !== stored.records.length) {
       try { await LocalMemoryRepository.save(activeRecords, stored.enabled); }
       catch { storageError = 'Expired memory could not be removed from encrypted storage.'; }
     }
-    useMemoryStore.setState({ memories: activeRecords, memoryEnabled: storageError ? false : stored.enabled, hydrated: true, storageError });
+    useMemoryStore.setState({ memories: activeRecords, memoryEnabled: stored.enabled, hydrated: true, storageError });
   })().finally(() => { hydrationPromise = null; });
   return hydrationPromise;
 }
