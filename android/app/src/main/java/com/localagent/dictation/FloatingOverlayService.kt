@@ -221,7 +221,7 @@ class FloatingOverlayService private constructor(
         ))
 
         val padPx = (18 * density).toInt()
-        // Crisp white outlined mic vector in the center
+        // Crisp white outlined mic vector (kept distinct from the Global Assistant orb)
         val mic = ImageView(context).apply {
             setImageResource(R.drawable.ic_kyvanta_mic)
             setColorFilter(Color.WHITE)
@@ -250,10 +250,17 @@ class FloatingOverlayService private constructor(
         val screenHeight = context.resources.displayMetrics.heightPixels
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-        // Drag handling with bounds clamping and edge-snap
+        // Drag + tap (dictation) + long-press (Global Assistant) handling
         var initialX = 0; var initialY = 0
         var touchX = 0f; var touchY = 0f
         var isDragging = false
+        var longPressTriggered = false
+        val longPressRunnable = Runnable {
+            if (!isDragging) {
+                longPressTriggered = true
+                onBubbleLongPressed()
+            }
+        }
 
         root.setOnTouchListener { _, event ->
             when (event.action) {
@@ -261,6 +268,8 @@ class FloatingOverlayService private constructor(
                     initialX = params.x; initialY = params.y
                     touchX = event.rawX; touchY = event.rawY
                     isDragging = false
+                    longPressTriggered = false
+                    mainHandler.postDelayed(longPressRunnable, 550L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -268,6 +277,7 @@ class FloatingOverlayService private constructor(
                     val dy = (event.rawY - touchY).toInt()
                     if (!isDragging && Math.hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
                         isDragging = true
+                        mainHandler.removeCallbacks(longPressRunnable)
                     }
                     if (isDragging) {
                         params.x = (initialX - dx).coerceIn(0, screenWidth - sizePx)
@@ -277,14 +287,19 @@ class FloatingOverlayService private constructor(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!isDragging) {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    if (!isDragging && !longPressTriggered) {
                         onBubbleTapped()
-                    } else {
+                    } else if (isDragging) {
                         // Snap to nearest horizontal edge
                         val mid = (screenWidth - sizePx) / 2
                         params.x = if (params.x < mid) marginPx else (screenWidth - sizePx - marginPx)
                         runCatching { windowManager.updateViewLayout(root, params) }
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
                     true
                 }
                 else -> false
@@ -328,6 +343,26 @@ class FloatingOverlayService private constructor(
         }
     }
 
+    private fun onBubbleLongPressed() {
+        Log.i(TAG, "Bubble long-pressed — starting headless Global Assistant (no app redirect)")
+        val launchIntent = android.content.Intent(
+            context,
+            DictationMicLauncherActivity::class.java
+        ).apply {
+            putExtra(DictationMicLauncherActivity.EXTRA_MODE, DictationMicLauncherActivity.MODE_ASSISTANT)
+            addFlags(
+                android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                    android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+            )
+        }
+        runCatching {
+            context.startActivity(launchIntent)
+        }.onFailure { e ->
+            Log.e(TAG, "Failed to launch headless Global Assistant: ${e.message}")
+            updateState(DictationState.ERROR)
+        }
+    }
+
     // ─── State visuals ────────────────────────────────────────────────────────
 
     private fun showIdle() {
@@ -341,9 +376,19 @@ class FloatingOverlayService private constructor(
             alpha = 1f
             scaleX = 1f; scaleY = 1f
             translationX = 0f
-            setColorFilter(Color.WHITE)
+            clearColorFilter()
         }
         progressBar?.visibility = android.view.View.GONE
+        // Subtle ambient breathing animation so the orb feels alive even in IDLE
+        pulseScope.launch {
+            var expanding = true
+            while (isActive) {
+                val targetScale = if (expanding) 1.04f else 0.96f
+                orbView?.animate()?.scaleX(targetScale)?.scaleY(targetScale)?.setDuration(1300)?.start()
+                expanding = !expanding
+                delay(1300)
+            }
+        }
     }
 
     private fun showStarting() {
@@ -358,7 +403,7 @@ class FloatingOverlayService private constructor(
         micButton?.apply {
             clearAnimation()
             alpha = 1f
-            setColorFilter(0xFFFFE4E6.toInt())
+            clearColorFilter()
         }
         // Pulse child views (not overlayRoot) so scaling never clips or stalls on WindowManager
         pulseScope.launch {
@@ -460,7 +505,7 @@ class FloatingOverlayService private constructor(
 /**
  * Custom View rendering Kyvanta's glowing cyan-purple-blue orb ring around the mic icon.
  */
-private class KyvantaOrbRingView(
+internal class KyvantaOrbRingView(
     context: Context,
     private val density: Float
 ) : View(context) {
@@ -507,8 +552,13 @@ private class KyvantaOrbRingView(
         val outerRadius = (minOf(width, height) / 2f) - (8f * density)
         if (outerRadius <= 0f) return
 
-        if (mode == Mode.RECORDING || mode == Mode.PROCESSING) {
-            rotationAngle = (rotationAngle + 6f) % 360f
+        val step = when (mode) {
+            Mode.IDLE -> 1.8f
+            Mode.RECORDING, Mode.PROCESSING -> 6f
+            else -> 0f
+        }
+        if (step > 0f) {
+            rotationAngle = (rotationAngle + step) % 360f
             postInvalidateOnAnimation()
         }
 

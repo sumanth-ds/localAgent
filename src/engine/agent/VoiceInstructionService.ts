@@ -400,7 +400,7 @@ export class VoiceInstructionService {
     reason?: string;
   }> {
     const cmd = resolution.command;
-    const targetApp = cmd.app || workingContext.currentApp || 'youtube';
+    const targetApp = cmd.app || workingContext.currentApp || 'google';
 
     if (resolution.disposition === 'RESUME' && workingContext.currentApp) {
       return {
@@ -419,12 +419,13 @@ export class VoiceInstructionService {
     }
 
     if (cmd.intent === 'SEARCH' && cmd.query) {
+      const searchOperation = targetApp === 'youtube' ? 'SEARCH_VIDEO' : 'SEARCH_WEB';
       return {
         success: true,
         actions: [
           {
             app: targetApp,
-            operation: 'SEARCH_VIDEO',
+            operation: searchOperation,
             target: cmd.query,
             parameters: { query: cmd.query },
             confidence: cmd.confidence,

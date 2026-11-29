@@ -37,6 +37,11 @@ interface SettingsStore {
   hardwareTier: 'LOW' | 'MID' | 'HIGH';
   isDarkMode: boolean;
   isOnboarded: boolean;
+  globalOrbEnabled: boolean;
+  setupVersion: number;
+  setupStep: number;
+  selectedInsertionMethod: 'accessibility' | 'ime';
+  permissionCheckedAt: Record<string, number>;
   silentMicrophoneMode: boolean;
   micStartSoundEnabled: boolean;
   micStopSoundEnabled: boolean;
@@ -52,6 +57,10 @@ interface SettingsStore {
 
   updateConfig: (patch: Partial<typeof DefaultConfig>) => void;
   setOnboarded: (isOnboarded: boolean) => void;
+  setGlobalOrbEnabled: (enabled: boolean) => void;
+  setSetupStep: (step: number) => void;
+  setSelectedInsertionMethod: (method: 'accessibility' | 'ime') => void;
+  recordPermissionCheck: (capabilityId: string, timestamp?: number) => void;
   setThemeId: (themeId: ThemeId) => void;
   setDarkMode: (isDark: boolean) => void;
   setHardwareTier: (tier: 'LOW' | 'MID' | 'HIGH') => void;
@@ -85,7 +94,12 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   hardwareTier: 'MID',
   themeId: 'dark',
   isDarkMode: true,
-  isOnboarded: true,
+  isOnboarded: false,
+  globalOrbEnabled: true,
+  setupVersion: 1,
+  setupStep: 1,
+  selectedInsertionMethod: 'accessibility',
+  permissionCheckedAt: {},
   silentMicrophoneMode: false,
   micStartSoundEnabled: false,
   micStopSoundEnabled: false,
@@ -118,6 +132,16 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   updateConfig: (patch) =>
     set((state) => ({ config: { ...state.config, ...patch } })),
   setOnboarded: (isOnboarded) => set({ isOnboarded }),
+  setGlobalOrbEnabled: (globalOrbEnabled) => set({ globalOrbEnabled }),
+  setSetupStep: (setupStep) => set({ setupStep }),
+  setSelectedInsertionMethod: (selectedInsertionMethod) => set({ selectedInsertionMethod }),
+  recordPermissionCheck: (capabilityId, timestamp = Date.now()) =>
+    set((state) => ({
+      permissionCheckedAt: {
+        ...state.permissionCheckedAt,
+        [capabilityId]: timestamp,
+      },
+    })),
   setThemeId: (themeId) => set({ themeId, isDarkMode: themeId !== 'white_blue' && themeId !== 'light' }),
   setDarkMode: (isDarkMode) => set({ isDarkMode, themeId: isDarkMode ? 'dark' : 'white_blue' }),
   setHardwareTier: (hardwareTier) => set({ hardwareTier }),
@@ -165,6 +189,11 @@ useSettingsStore.subscribe((state) => {
       themeId: state.themeId,
       isDarkMode: state.isDarkMode,
       isOnboarded: state.isOnboarded,
+      globalOrbEnabled: state.globalOrbEnabled,
+      setupVersion: state.setupVersion,
+      setupStep: state.setupStep,
+      selectedInsertionMethod: state.selectedInsertionMethod,
+      permissionCheckedAt: state.permissionCheckedAt,
       silentMicrophoneMode: state.silentMicrophoneMode,
       micStartSoundEnabled: state.micStartSoundEnabled,
       micStopSoundEnabled: state.micStopSoundEnabled,

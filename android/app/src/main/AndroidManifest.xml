@@ -3,6 +3,9 @@
   <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="28"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
@@ -96,6 +99,41 @@
     <meta-data android:name="expo.modules.updates.ENABLE_BSDIFF_PATCH_SUPPORT" android:value="true"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
+    <!-- ═══ Kyvanta Global Assistant & VoiceInteraction Services ═════════════ -->
+    <activity
+        android:name=".AssistantActivity"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:launchMode="singleTask"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <intent-filter>
+            <action android:name="android.intent.action.ASSIST" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+        <intent-filter>
+            <action android:name="android.intent.action.VOICE_COMMAND" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+    </activity>
+
+    <service
+        android:name=".voice.assistant.LocalVoiceInteractionService"
+        android:label="@string/app_name"
+        android:permission="android.permission.BIND_VOICE_INTERACTION"
+        android:exported="true">
+        <meta-data
+            android:name="android.voice_interaction"
+            android:resource="@xml/voice_interaction_service" />
+        <intent-filter>
+            <action android:name="android.service.voice.VoiceInteractionService" />
+        </intent-filter>
+    </service>
+
+    <service
+        android:name=".voice.assistant.LocalVoiceInteractionSessionService"
+        android:permission="android.permission.BIND_VOICE_INTERACTION"
+        android:exported="true" />
+
     <!-- ═══ Kyvanta Dictation Services ═══════════════════════════════════════ -->
 
     <!-- Microphone foreground service (required on Android 14+) -->
@@ -103,6 +141,26 @@
         android:name=".dictation.DictationForegroundService"
         android:foregroundServiceType="microphone"
         android:exported="false" />
+
+    <!-- Persistent Global Assistant overlay & headless bridge service -->
+    <service
+        android:name=".dictation.GlobalAssistantForegroundService"
+        android:foregroundServiceType="specialUse"
+        android:exported="false">
+        <property
+            android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+            android:value="persistent_assistant_overlay" />
+    </service>
+
+    <receiver
+        android:name=".dictation.GlobalAssistantBootReceiver"
+        android:enabled="true"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED" />
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        </intent-filter>
+    </receiver>
 
     <!-- Translucent foreground trampoline for Android 14+ overlay mic start -->
     <activity

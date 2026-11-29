@@ -13,7 +13,14 @@ import { downloadManager } from './src/engine/downloads/DownloadManager';
 import { modelDownloader } from './src/engine/ai/ModelDownloader';
 import { Logger } from './src/engine/diagnostics/Logger';
 import { LocalCrashReporter } from './src/engine/diagnostics/LocalCrashReporter';
+import { initializeGlobalAssistantBridge } from './src/services/GlobalAssistantBridge';
 import { restartApp } from './src/utils/AppRestartService';
+
+// Register headless Global Assistant bridge immediately on JS bundle evaluation
+// so background ReactHost warmup works even when MainActivity is not mounted.
+setTimeout(() => {
+  initializeGlobalAssistantBridge();
+}, 0);
 
 export default function App() {
   const theme = useTheme();
@@ -21,6 +28,7 @@ export default function App() {
   useEffect(() => {
     // Initialize global offline crash hooks (AUDIT-OBS-004)
     LocalCrashReporter.getInstance().initializeGlobalHandlers();
+    return initializeGlobalAssistantBridge();
   }, []);
 
   useEffect(() => {

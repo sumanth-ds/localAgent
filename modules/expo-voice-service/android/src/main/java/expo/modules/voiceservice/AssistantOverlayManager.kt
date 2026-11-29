@@ -44,6 +44,15 @@ object AssistantOverlayManager {
                 return@post
             }
 
+            // GlobalAssistantOverlayService owns the single circular orb overlay.
+            // Avoid attaching a duplicate purple 'K' FloatingAgentView window.
+            OverlayPermissionManager.isOverlayVisible = true
+            isShowing = true
+        }
+    }
+
+    private fun attachLegacyOrb(context: Context) {
+        mainHandler.post {
             if (isShowing && floatingView != null) {
                 floatingView?.updateVisualState(currentState)
                 return@post

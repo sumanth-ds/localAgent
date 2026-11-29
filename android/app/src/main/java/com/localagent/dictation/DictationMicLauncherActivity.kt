@@ -31,6 +31,9 @@ class DictationMicLauncherActivity : Activity() {
     companion object {
         private const val TAG = "DictationMicLauncher"
         private const val REQ_RECORD_AUDIO = 9401
+        const val EXTRA_MODE = "mode"
+        const val MODE_DICTATION = "dictation"
+        const val MODE_ASSISTANT = "assistant"
     }
 
     private var handled = false
@@ -98,12 +101,17 @@ class DictationMicLauncherActivity : Activity() {
                 applicationContext.startService(fgsIntent)
             }
 
-            val overlay = FloatingOverlayService.getInstance(applicationContext)
-            DictationSessionManager.getInstance(applicationContext) { event ->
-                overlay.updateState(event.state)
-            }.startDictation()
-
-            Log.i(TAG, "Started foreground mic + dictation session cleanly")
+            val mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_DICTATION
+            if (mode == MODE_ASSISTANT) {
+                GlobalAssistantController.getInstance(applicationContext).startAssistantSession()
+                Log.i(TAG, "Started headless Global Assistant session cleanly")
+            } else {
+                val overlay = FloatingOverlayService.getInstance(applicationContext)
+                DictationSessionManager.getInstance(applicationContext) { event ->
+                    overlay.updateState(event.state)
+                }.startDictation()
+                Log.i(TAG, "Started foreground mic + dictation session cleanly")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start dictation from launcher", e)
             FloatingOverlayService.getInstance(applicationContext).updateState(DictationState.ERROR)
