@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -35,8 +36,26 @@ class DictationForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
-        Log.i(TAG, "Dictation foreground service started")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+            Log.i(TAG, "Dictation foreground service started")
+        } catch (e: SecurityException) {
+            // Android 14+ (targetSdk 34+) restricts starting FGS_TYPE_MICROPHONE from background
+            // unless an eligible exemption is active. Do not crash — stop the FGS cleanly.
+            Log.w(TAG, "Cannot promote to microphone FGS from background: ${e.message}")
+            stopSelf()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start foreground notification: ${e.message}")
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

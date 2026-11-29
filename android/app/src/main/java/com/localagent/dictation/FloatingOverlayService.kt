@@ -2,7 +2,13 @@ package com.localagent.dictation
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.SweepGradient
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +20,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.localagent.R
 import kotlinx.coroutines.*
 
 /**
@@ -72,6 +79,7 @@ class FloatingOverlayService private constructor(
 
     private var overlayRoot: FrameLayout? = null
     private var micButton: ImageView? = null
+    private var orbView: KyvantaOrbRingView? = null
     private var progressBar: ProgressBar? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
@@ -145,6 +153,7 @@ class FloatingOverlayService private constructor(
         }
         overlayRoot = null
         micButton = null
+        orbView = null
         progressBar = null
         isShowing = false
         Log.i(TAG, "Floating overlay hidden")
@@ -197,13 +206,27 @@ class FloatingOverlayService private constructor(
         }
         layoutParams = params
 
-        val root = FrameLayout(context)
+        val root = FrameLayout(context).apply {
+            elevation = 10f * density
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        }
         overlayRoot = root
 
-        // Mic button
+        // Glowing cyan-purple-blue orb ring matching Kyvanta's icon
+        val orb = KyvantaOrbRingView(context, density)
+        orbView = orb
+        root.addView(orb, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        val padPx = (18 * density).toInt()
+        // Crisp white outlined mic vector in the center
         val mic = ImageView(context).apply {
-            setImageResource(android.R.drawable.ic_btn_speak_now)
-            setBackgroundResource(android.R.drawable.btn_default)
+            setImageResource(R.drawable.ic_kyvanta_mic)
+            setColorFilter(Color.WHITE)
+            setPadding(padPx, padPx, padPx, padPx)
+            scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Kyvanta dictation"
         }
         micButton = mic
@@ -223,7 +246,11 @@ class FloatingOverlayService private constructor(
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        // Drag handling
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val screenHeight = context.resources.displayMetrics.heightPixels
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+        // Drag handling with bounds clamping and edge-snap
         var initialX = 0; var initialY = 0
         var touchX = 0f; var touchY = 0f
         var isDragging = false
@@ -239,10 +266,12 @@ class FloatingOverlayService private constructor(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) isDragging = true
+                    if (!isDragging && Math.hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                        isDragging = true
+                    }
                     if (isDragging) {
-                        params.x = initialX - dx  // END gravity: subtract for rightward drag
-                        params.y = initialY + dy
+                        params.x = (initialX - dx).coerceIn(0, screenWidth - sizePx)
+                        params.y = (initialY + dy).coerceIn(marginPx, screenHeight - sizePx - marginPx)
                         runCatching { windowManager.updateViewLayout(root, params) }
                     }
                     true
@@ -250,6 +279,11 @@ class FloatingOverlayService private constructor(
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
                         onBubbleTapped()
+                    } else {
+                        // Snap to nearest horizontal edge
+                        val mid = (screenWidth - sizePx) / 2
+                        params.x = if (params.x < mid) marginPx else (screenWidth - sizePx - marginPx)
+                        runCatching { windowManager.updateViewLayout(root, params) }
                     }
                     true
                 }
@@ -268,16 +302,24 @@ class FloatingOverlayService private constructor(
         }
         when (mgr.getCurrentState()) {
             DictationState.IDLE, DictationState.ERROR -> {
-                // Start service then session
-                val intent = android.content.Intent(context, DictationForegroundService::class.java).apply {
-                    action = DictationForegroundService.ACTION_START
+                // Launch invisible foreground trampoline Activity so Android 14+ grants
+                // FOREGROUND_SERVICE_MICROPHONE & AudioRecord eligibility when triggered
+                // from an overlay over another app.
+                val launchIntent = android.content.Intent(
+                    context,
+                    DictationMicLauncherActivity::class.java
+                ).apply {
+                    addFlags(
+                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                            android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    )
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
+                runCatching {
+                    context.startActivity(launchIntent)
+                }.onFailure { e ->
+                    Log.e(TAG, "Failed to launch DictationMicLauncherActivity: ${e.message}")
+                    updateState(DictationState.ERROR)
                 }
-                mgr.startDictation()
             }
             DictationState.RECORDING, DictationState.PROCESSING -> {
                 mgr.stopDictation()
@@ -289,42 +331,50 @@ class FloatingOverlayService private constructor(
     // ─── State visuals ────────────────────────────────────────────────────────
 
     private fun showIdle() {
+        orbView?.apply {
+            clearAnimation()
+            scaleX = 1f; scaleY = 1f
+            setMode(KyvantaOrbRingView.Mode.IDLE)
+        }
         micButton?.apply {
             clearAnimation()
             alpha = 1f
             scaleX = 1f; scaleY = 1f
-            setColorFilter(null)
+            translationX = 0f
+            setColorFilter(Color.WHITE)
         }
         progressBar?.visibility = android.view.View.GONE
     }
 
     private fun showStarting() {
-        micButton?.alpha = 0.5f
+        orbView?.setMode(KyvantaOrbRingView.Mode.PROCESSING)
+        micButton?.alpha = 0.6f
         progressBar?.visibility = android.view.View.VISIBLE
     }
 
     private fun showRecording() {
+        orbView?.setMode(KyvantaOrbRingView.Mode.RECORDING)
         progressBar?.visibility = android.view.View.GONE
         micButton?.apply {
             clearAnimation()
             alpha = 1f
+            setColorFilter(0xFFFFE4E6.toInt())
         }
-        // Red pulse animation
+        // Pulse child views (not overlayRoot) so scaling never clips or stalls on WindowManager
         pulseScope.launch {
             var expanding = true
             while (isActive) {
-                micButton?.animate()
-                    ?.scaleX(if (expanding) 1.15f else 1.0f)
-                    ?.scaleY(if (expanding) 1.15f else 1.0f)
-                    ?.setDuration(500)
-                    ?.start()
+                val targetScale = if (expanding) 1.12f else 0.94f
+                orbView?.animate()?.scaleX(targetScale)?.scaleY(targetScale)?.setDuration(420)?.start()
+                micButton?.animate()?.scaleX(targetScale)?.scaleY(targetScale)?.setDuration(420)?.start()
                 expanding = !expanding
-                delay(500)
+                delay(420)
             }
         }
     }
 
     private fun showProcessing() {
+        orbView?.setMode(KyvantaOrbRingView.Mode.PROCESSING)
         progressBar?.visibility = android.view.View.VISIBLE
         pulseScope.launch {
             while (isActive) {
@@ -337,12 +387,19 @@ class FloatingOverlayService private constructor(
     }
 
     private fun showFinalizing() {
+        orbView?.setMode(KyvantaOrbRingView.Mode.PROCESSING)
         pulseScope.launch {
             micButton?.animate()?.scaleX(0.9f)?.scaleY(0.9f)?.setDuration(300)?.start()
         }
     }
 
     private fun showCompleted() {
+        orbView?.apply {
+            clearAnimation()
+            scaleX = 1f; scaleY = 1f
+            setMode(KyvantaOrbRingView.Mode.COMPLETED)
+        }
+        progressBar?.visibility = android.view.View.GONE
         micButton?.apply {
             clearAnimation()
             scaleX = 1f; scaleY = 1f
@@ -350,11 +407,21 @@ class FloatingOverlayService private constructor(
         }
         pulseScope.launch {
             delay(1500)
-            showIdle()
+            if (isAutoShowEnabled() && !isInputFieldActive) {
+                hide()
+            } else {
+                showIdle()
+            }
         }
     }
 
     private fun showError() {
+        orbView?.apply {
+            clearAnimation()
+            scaleX = 1f; scaleY = 1f
+            setMode(KyvantaOrbRingView.Mode.ERROR)
+        }
+        progressBar?.visibility = android.view.View.GONE
         micButton?.apply {
             clearAnimation()
             alpha = 1f
@@ -387,5 +454,91 @@ class FloatingOverlayService private constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Failed to emit event to RN", e)
         }
+    }
+}
+
+/**
+ * Custom View rendering Kyvanta's glowing cyan-purple-blue orb ring around the mic icon.
+ */
+private class KyvantaOrbRingView(
+    context: Context,
+    private val density: Float
+) : View(context) {
+
+    enum class Mode { IDLE, RECORDING, PROCESSING, COMPLETED, ERROR }
+
+    private var mode: Mode = Mode.IDLE
+
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xE61B1642.toInt()
+    }
+
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 5f * density
+        maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f * density
+    }
+
+    private val innerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = 0x33FFFFFF
+    }
+
+    fun setMode(newMode: Mode) {
+        if (mode != newMode) {
+            mode = newMode
+            invalidate()
+        }
+    }
+
+    private var rotationAngle = 0f
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val outerRadius = (minOf(width, height) / 2f) - (8f * density)
+        if (outerRadius <= 0f) return
+
+        if (mode == Mode.RECORDING || mode == Mode.PROCESSING) {
+            rotationAngle = (rotationAngle + 6f) % 360f
+            postInvalidateOnAnimation()
+        }
+
+        val colors = when (mode) {
+            Mode.IDLE -> intArrayOf(0xFF9333EA.toInt(), 0xFF38BDF8.toInt(), 0xFF3B82F6.toInt(), 0xFF9333EA.toInt())
+            Mode.RECORDING -> intArrayOf(0xFFEF4444.toInt(), 0xFFF97316.toInt(), 0xFFFB7185.toInt(), 0xFFEF4444.toInt())
+            Mode.PROCESSING -> intArrayOf(0xFF38BDF8.toInt(), 0xFF818CF8.toInt(), 0xFFC084FC.toInt(), 0xFF38BDF8.toInt())
+            Mode.COMPLETED -> intArrayOf(0xFF10B981.toInt(), 0xFF34D399.toInt(), 0xFF10B981.toInt(), 0xFF10B981.toInt())
+            Mode.ERROR -> intArrayOf(0xFFDC2626.toInt(), 0xFFF87171.toInt(), 0xFFDC2626.toInt(), 0xFFDC2626.toInt())
+        }
+
+        val sweep = SweepGradient(cx, cy, colors, null).apply {
+            val matrix = Matrix()
+            matrix.setRotate(-135f + rotationAngle, cx, cy)
+            setLocalMatrix(matrix)
+        }
+
+        corePaint.color = when (mode) {
+            Mode.RECORDING -> 0xEB3B0D14.toInt()
+            else -> 0xEB1B1642.toInt()
+        }
+
+        // Draw dark indigo core
+        canvas.drawCircle(cx, cy, outerRadius - (1.5f * density), corePaint)
+        canvas.drawCircle(cx, cy, outerRadius - (5f * density), innerBorderPaint)
+
+        // Draw glowing outer gradient ring
+        glowPaint.shader = sweep
+        ringPaint.shader = sweep
+        canvas.drawCircle(cx, cy, outerRadius, glowPaint)
+        canvas.drawCircle(cx, cy, outerRadius, ringPaint)
     }
 }

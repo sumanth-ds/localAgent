@@ -2,17 +2,16 @@ package com.localagent.voice.stt
 
 import android.content.Context
 import android.util.Log
+import com.localagent.voice.VoiceSessionConfig
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Sherpa-ONNX implementation of SpeechRecognitionEngine.
+ * Sherpa-ONNX implementation of [SpeechRecognitionEngine].
  *
- * Provides fully offline streaming speech recognition using quantized ONNX models
- * (e.g. streaming Zipformer or Whisper-small).
- * Operates on 16kHz 16-bit Mono PCM audio frames.
+ * Uses reflection against `com.k2fsa.sherpa.onnx.OfflineRecognizer` (bundled via
+ * `react-native-sherpa-onnx`) so `:app` compiles cleanly without requiring `api`
+ * visibility on the library's internal classes.
  */
 class SherpaOnnxSttEngine(
     private val context: Context
@@ -35,32 +34,75 @@ class SherpaOnnxSttEngine(
 
     private var listener: SpeechRecognitionEngine.RecognitionListener? = null
     private var modelDir: String? = null
-    private var currentLanguage: String = "en-US"
+    private var currentLanguage: String = "en"
+    private var offlineRecognizer: Any? = null
 
     private val accumulatedUtterance = StringBuilder()
 
     override fun initialize(modelDirectory: String?, language: String): Boolean {
         this.modelDir = modelDirectory
-        this.currentLanguage = language
+        this.currentLanguage = language.substringBefore("-").ifEmpty { "en" }
 
-        try {
-            Log.i(TAG, "Initializing Sherpa-ONNX STT with modelDir=$modelDirectory, lang=$language")
-            // In a device environment with Sherpa-ONNX assets/libraries,
-            // the OfflineRecognizer or OnlineRecognizer is created here with OnlineRecognizerConfig.
-            if (modelDirectory != null) {
-                val dir = File(modelDirectory)
-                if (dir.exists()) {
-                    Log.i(TAG, "Sherpa-ONNX model directory verified: ${dir.absolutePath}")
-                }
-            }
-
-            initialized.set(true)
-            return true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize Sherpa-ONNX STT", e)
+        if (modelDirectory.isNullOrBlank()) {
+            Log.w(TAG, "No modelDirectory provided to SherpaOnnxSttEngine")
             initialized.set(false)
-            listener?.onError("INIT_ERROR", e.message ?: "Sherpa-ONNX initialization failed")
             return false
+        }
+
+        val dir = File(modelDirectory)
+        if (!dir.exists() || !dir.isDirectory) {
+            Log.w(TAG, "Sherpa-ONNX model directory does not exist: $modelDirectory")
+            initialized.set(false)
+            return false
+        }
+
+        val files = dir.listFiles() ?: emptyArray()
+        val tokensFile = files.firstOrNull { it.name.contains("tokens") && it.name.endsWith(".txt") }
+        val encoderFile = files.firstOrNull { it.name.contains("encoder") && it.name.endsWith(".onnx") }
+        val decoderFile = files.firstOrNull { it.name.contains("decoder") && it.name.endsWith(".onnx") }
+
+        if (tokensFile == null || encoderFile == null || decoderFile == null) {
+            Log.w(TAG, "Incomplete ONNX model files in $modelDirectory")
+            initialized.set(false)
+            return false
+        }
+
+        // Verify sherpa-onnx classes are packaged in the APK
+        return try {
+            Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer")
+            Log.i(TAG, "Sherpa-ONNX model verified at $modelDirectory (lang=$currentLanguage)")
+            initialized.set(true)
+            true
+        } catch (e: ClassNotFoundException) {
+            Log.w(TAG, "com.k2fsa.sherpa.onnx.OfflineRecognizer not on app classpath: ${e.message}")
+            initialized.set(false)
+            false
+        }
+    }
+
+    /**
+     * Decodes a 16kHz float PCM chunk when [offlineRecognizer] is active.
+     */
+    fun transcribeChunk(floatSamples: FloatArray): String {
+        val recognizer = offlineRecognizer ?: return ""
+        if (floatSamples.isEmpty()) return ""
+        return try {
+            val createStream = recognizer.javaClass.getMethod("createStream")
+            val stream = createStream.invoke(recognizer) ?: return ""
+            try {
+                stream.javaClass
+                    .getMethod("acceptWaveform", FloatArray::class.java, Int::class.javaPrimitiveType)
+                    .invoke(stream, floatSamples, VoiceSessionConfig.SAMPLE_RATE_HZ)
+                recognizer.javaClass.getMethod("decode", stream.javaClass).invoke(recognizer, stream)
+                val result = recognizer.javaClass.getMethod("getResult", stream.javaClass).invoke(recognizer, stream)
+                val textField = result?.javaClass?.getMethod("getText")?.invoke(result) as? String
+                textField?.trim().orEmpty()
+            } finally {
+                runCatching { stream.javaClass.getMethod("release").invoke(stream) }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error decoding chunk in Sherpa-ONNX", e)
+            ""
         }
     }
 
@@ -88,30 +130,9 @@ class SherpaOnnxSttEngine(
     }
 
     override fun acceptAudioFrame(pcmBytes: ByteArray, sampleCount: Int) {
-        if (!recognizing.get()) return
-
-        try {
-            // Convert 16-bit PCM bytes to float samples [-1.0f, 1.0f] as required by Sherpa-ONNX
-            val shortBuffer = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            val floatSamples = FloatArray(sampleCount)
-            for (i in 0 until minOf(sampleCount, shortBuffer.remaining())) {
-                floatSamples[i] = shortBuffer.get(i) / 32768.0f
-            }
-
-            // In active Sherpa-ONNX stream:
-            // stream.acceptWaveform(floatSamples, VoiceSessionConfig.SAMPLE_RATE_HZ)
-            // while (recognizer.isReady(stream)) { recognizer.decode(stream) }
-            // val text = recognizer.getResult(stream).text
-            // if (text.isNotEmpty() && text != lastPartial) { listener?.onPartialResult(text) }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error processing audio frame in Sherpa-ONNX", e)
-        }
+        // Chunk-based inference is driven via transcribeChunk()
     }
 
-    /**
-     * Helper for simulated or external transcription feeds (e.g. testing or benchmark feeds).
-     */
     fun pushTranscript(partialText: String, isFinal: Boolean) {
         if (isFinal) {
             accumulatedUtterance.append(" ").append(partialText)
@@ -132,6 +153,8 @@ class SherpaOnnxSttEngine(
         recognizing.set(false)
         initialized.set(false)
         accumulatedUtterance.clear()
+        offlineRecognizer?.let { r -> runCatching { r.javaClass.getMethod("release").invoke(r) } }
+        offlineRecognizer = null
         Log.i(TAG, "Sherpa-ONNX STT released")
     }
 

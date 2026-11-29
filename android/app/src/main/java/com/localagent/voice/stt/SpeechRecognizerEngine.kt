@@ -2,6 +2,7 @@ package com.localagent.voice.stt
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -35,6 +36,11 @@ class SpeechRecognizerEngine(
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentLanguage: String = "en-US"
+    private val audioManager by lazy {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    private var mutedForBeep = false
+    private val unmuteRunnable = Runnable { unmuteSystemBeep() }
 
     override fun initialize(modelDirectory: String?, language: String): Boolean {
         currentLanguage = language
@@ -62,6 +68,7 @@ class SpeechRecognizerEngine(
     override fun startRecognition(): Boolean {
         mainHandler.post {
             try {
+                muteSystemBeepBriefly()
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLanguage)
@@ -69,8 +76,9 @@ class SpeechRecognizerEngine(
                 }
                 speechRecognizer?.startListening(intent)
                 recognizing.set(true)
-                Log.i(TAG, "Android SpeechRecognizer started listening")
+                Log.i(TAG, "Android SpeechRecognizer started listening (silent beep)")
             } catch (e: Exception) {
+                unmuteSystemBeep()
                 Log.e(TAG, "Error starting SpeechRecognizer", e)
                 recognizing.set(false)
                 externalListener?.onError("START_ERROR", e.message ?: "Failed to start listening")
@@ -82,6 +90,7 @@ class SpeechRecognizerEngine(
     override fun stopRecognition(): Boolean {
         mainHandler.post {
             try {
+                muteSystemBeepBriefly()
                 speechRecognizer?.stopListening()
             } catch (e: Exception) {
                 Log.w(TAG, "Error stopping SpeechRecognizer", e)
@@ -101,6 +110,7 @@ class SpeechRecognizerEngine(
 
     override fun release() {
         mainHandler.post {
+            unmuteSystemBeep()
             try {
                 speechRecognizer?.destroy()
             } catch (e: Exception) {
@@ -109,6 +119,29 @@ class SpeechRecognizerEngine(
             speechRecognizer = null
             recognizing.set(false)
             initialized.set(false)
+        }
+    }
+
+    private fun muteSystemBeepBriefly() {
+        mainHandler.removeCallbacks(unmuteRunnable)
+        if (!mutedForBeep) {
+            runCatching {
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+                mutedForBeep = true
+            }
+        }
+        mainHandler.postDelayed(unmuteRunnable, 650L)
+    }
+
+    private fun unmuteSystemBeep() {
+        mainHandler.removeCallbacks(unmuteRunnable)
+        if (mutedForBeep) {
+            runCatching {
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+                audioManager?.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            mutedForBeep = false
         }
     }
 
@@ -122,9 +155,13 @@ class SpeechRecognizerEngine(
     override fun onBeginningOfSpeech() {}
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() { recognizing.set(false) }
+    override fun onEndOfSpeech() {
+        muteSystemBeepBriefly()
+        recognizing.set(false)
+    }
 
     override fun onError(error: Int) {
+        muteSystemBeepBriefly()
         recognizing.set(false)
         Log.w(TAG, "SpeechRecognizer error: $error")
         externalListener?.onError("SR_ERROR_$error", "SpeechRecognizer error code $error")
@@ -134,6 +171,7 @@ class SpeechRecognizerEngine(
         recognizing.set(false)
         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
         val text = matches?.firstOrNull() ?: ""
+        Log.i(TAG, "onResults: '$text'")
         if (text.isNotEmpty()) {
             externalListener?.onFinalResult(text, 1.0f)
         }
@@ -143,6 +181,7 @@ class SpeechRecognizerEngine(
         val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
         val text = matches?.firstOrNull() ?: ""
         if (text.isNotEmpty()) {
+            Log.d(TAG, "onPartialResults: '$text'")
             externalListener?.onPartialResult(text, 0.5f)
         }
     }

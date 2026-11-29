@@ -23,10 +23,15 @@ class DictationAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "DictationA11yService"
+
+        @Volatile
+        var activeInstance: DictationAccessibilityService? = null
+            private set
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         Log.i(TAG, "DictationAccessibilityService connected")
         updateFocusedNode()
     }
@@ -51,8 +56,17 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        activeInstance = null
         TextInsertionController.getInstance(this).updateFocusedNode(null)
         return super.onUnbind(intent)
+    }
+
+    /**
+     * Re-queries the currently focused editable input node on demand.
+     */
+    fun queryFocusedEditableNode(): AccessibilityNodeInfo? {
+        val node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        return if (node.isEditable && !isPasswordField(node)) node else null
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
@@ -63,6 +77,13 @@ class DictationAccessibilityService : AccessibilityService() {
      */
     private fun updateFocusedNode() {
         try {
+            // Do not clear the target app's focused node when our own translucent
+            // DictationMicLauncherActivity briefly comes to the foreground.
+            val activePkg = rootInActiveWindow?.packageName?.toString()
+            if (activePkg == packageName && DictationSessionManager.getInstance(this) {}.getCurrentState().isActive()) {
+                return
+            }
+
             // ONLY use FOCUS_INPUT — this returns exactly the focused editable field.
             // We never use FOCUS_ACCESSIBILITY or traverse window roots.
             val node: AccessibilityNodeInfo? = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -73,14 +94,12 @@ class DictationAccessibilityService : AccessibilityService() {
             }
 
             if (!node.isEditable) {
-                node.recycle()
                 TextInsertionController.getInstance(this).updateFocusedNode(null)
                 return
             }
 
             if (isPasswordField(node)) {
                 Log.d(TAG, "Focused node is a password field — not registering for insertion")
-                node.recycle()
                 TextInsertionController.getInstance(this).updateFocusedNode(null)
                 return
             }

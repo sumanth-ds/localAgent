@@ -104,6 +104,15 @@
         android:foregroundServiceType="microphone"
         android:exported="false" />
 
+    <!-- Translucent foreground trampoline for Android 14+ overlay mic start -->
+    <activity
+        android:name=".dictation.DictationMicLauncherActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:launchMode="singleInstance"
+        android:exported="false" />
+
     <!-- Floating overlay service (SYSTEM_ALERT_WINDOW) -->
     <!-- Note: FloatingOverlayService is not a Service subclass; it is managed by DictationNativeModule -->
 
