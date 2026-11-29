@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.Log
@@ -57,6 +58,20 @@ class TextInsertionController private constructor(
      */
     private val focusedEditableNode = AtomicReference<AccessibilityNodeInfo?>(null)
 
+    /**
+     * Tracks the cursor offset after our own ACTION_SET_TEXT so that apps which reset
+     * textSelectionStart to 0 after ACTION_SET_TEXT still continue appending at the end.
+     */
+    @Volatile
+    private var lastInsertedEndOffset: Int = -1
+    @Volatile
+    private var lastTargetPackage: String? = null
+
+    fun resetInsertionCursor() {
+        lastInsertedEndOffset = -1
+        lastTargetPackage = null
+    }
+
     // ─── Registration API ──────────────────────────────────────────────────────
 
     fun registerIme(ime: DictationInputMethodService?) {
@@ -65,7 +80,11 @@ class TextInsertionController private constructor(
     }
 
     fun updateFocusedNode(node: AccessibilityNodeInfo?) {
-        focusedEditableNode.set(node)
+        val prev = focusedEditableNode.getAndSet(node)
+        if (node == null || prev?.packageName != node.packageName) {
+            lastInsertedEndOffset = -1
+            lastTargetPackage = node?.packageName?.toString()
+        }
         val hasFocus = node != null || (activeIme.get()?.hasActiveInputConnection() == true)
         FloatingOverlayService.getInstance(context).onInputFieldFocusChanged(hasFocus)
     }
@@ -118,6 +137,9 @@ class TextInsertionController private constructor(
             return InsertionStrategy.IME
         }
         val node = focusedEditableNode.get()
+            ?: DictationAccessibilityService.activeInstance?.queryFocusedEditableNode()?.also {
+                focusedEditableNode.set(it)
+            }
         if (node != null && node.isEditable && !isPasswordField(node)) {
             return InsertionStrategy.ACCESSIBILITY
         }
@@ -156,16 +178,32 @@ class TextInsertionController private constructor(
         }
 
         try {
-            // 1. Read existing content and cursor position
-            val existingText = node.text?.toString() ?: ""
-            val selectionStart = node.textSelectionStart.coerceAtLeast(0)
+            // 1. Refresh node snapshot so existingText & cursor reflect previous insertions
+            node.refresh()
 
-            // 2. Build new text: preserve content before and after cursor
-            val before = existingText.substring(0, minOf(selectionStart, existingText.length))
+            // 2. Read existing content (ignore placeholder hint text) and cursor position
+            val existingText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) {
+                ""
+            } else {
+                node.text?.toString() ?: ""
+            }
+            val rawSel = node.textSelectionStart
+            val pkg = node.packageName?.toString()
+            val selectionStart = when {
+                // If this app reset selectionStart to 0 right after our own ACTION_SET_TEXT,
+                // continue from lastInsertedEndOffset instead of jumping back to the start.
+                rawSel == 0 && lastInsertedEndOffset > 0 && pkg == lastTargetPackage && existingText.isNotEmpty() ->
+                    minOf(lastInsertedEndOffset, existingText.length)
+                rawSel in 0..existingText.length -> rawSel
+                else -> existingText.length
+            }
+
+            // 3. Build new text: preserve content before and after cursor
+            val before = existingText.substring(0, selectionStart)
             val after = if (selectionStart < existingText.length) existingText.substring(selectionStart) else ""
             val newText = "$before$text$after"
 
-            // 3. Apply via ACTION_SET_TEXT
+            // 4. Apply via ACTION_SET_TEXT
             val args = Bundle().apply {
                 putString(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -180,8 +218,10 @@ class TextInsertionController private constructor(
                 return
             }
 
-            // 4. Restore cursor to position after inserted text
+            // 5. Restore cursor to position after inserted text and remember offset
             val newCursor = before.length + text.length
+            lastInsertedEndOffset = newCursor
+            lastTargetPackage = pkg
             val cursorArgs = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, newCursor)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, newCursor)

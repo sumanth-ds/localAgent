@@ -5,6 +5,7 @@ import android.util.Log
 import com.localagent.voice.AudioCaptureManager
 import com.localagent.voice.stt.SherpaOnnxSttEngine
 import com.localagent.voice.stt.SpeechRecognitionEngine
+import com.localagent.voice.stt.SpeechRecognizerEngine
 import com.localagent.voice.stt.VadEngine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -72,6 +73,7 @@ class DictationSessionManager private constructor(
     )
 
     private var sttEngine: SpeechRecognitionEngine? = null
+    private var usingSystemRecognizer = false
 
     // ─── Session state ─────────────────────────────────────────────────────────
 
@@ -137,16 +139,31 @@ class DictationSessionManager private constructor(
         sessionId = UUID.randomUUID().toString()
 
         transcriptionController.reset()
+        TextInsertionController.getInstance(context).resetInsertionCursor()
         audioChunkBuffer.clear()
         vadEngine.reset()
 
-        // Initialize STT engine (reuse existing SherpaOnnxSttEngine infrastructure)
-        val engine = SherpaOnnxSttEngine(context).also { sttEngine = it }
+        // Choose offline Sherpa-ONNX when a local model is installed; otherwise fall back
+        // to Android's SpeechRecognizer (which manages its own mic stream).
         val modelDir = findWhisperModelDir()
-        val initialized = engine.initialize(modelDir, language = "auto")
-        if (!initialized) {
-            throw IllegalStateException("Failed to initialize STT engine")
+        val sherpa = SherpaOnnxSttEngine(context)
+        val lang = context.getSharedPreferences("kyvanta_dictation", 0)
+            .getString("language", "en-US") ?: "en-US"
+
+        val engine: SpeechRecognitionEngine = if (modelDir != null && sherpa.initialize(modelDir, lang)) {
+            usingSystemRecognizer = false
+            sherpa
+        } else {
+            sherpa.release()
+            Log.i(TAG, "Using SpeechRecognizerEngine fallback (no local ONNX model in filesDir)")
+            usingSystemRecognizer = true
+            SpeechRecognizerEngine(context).also { sr ->
+                if (!sr.initialize(null, lang)) {
+                    throw IllegalStateException("No offline ONNX model and SpeechRecognizer unavailable")
+                }
+            }
         }
+        sttEngine = engine
 
         engine.setListener(object : SpeechRecognitionEngine.RecognitionListener {
             override fun onPartialResult(text: String, confidence: Float) {
@@ -154,55 +171,62 @@ class DictationSessionManager private constructor(
             }
             override fun onFinalResult(text: String, confidence: Float) {
                 handleFinalResult(text)
+                if (usingSystemRecognizer && isSessionActive()) {
+                    sessionScope?.launch { doStopSession(reason = "sr_final") }
+                }
             }
             override fun onError(errorCode: String, message: String) {
                 Log.e(TAG, "STT error: $errorCode — $message")
                 transitionTo(DictationState.ERROR, errorCode = errorCode, errorMessage = message)
-                sessionScope?.launch { cleanupSession() }
+                sessionScope?.launch {
+                    delay(1_500)
+                    cleanupSession()
+                    transitionTo(DictationState.IDLE)
+                }
             }
         })
 
         engine.startRecognition()
 
-        // Register audio frame listener — this connects AudioCaptureManager to our buffer + VAD
-        val listener = AudioCaptureManager.AudioFrameListener { pcmBytes, sampleCount ->
-            // This runs on the high-priority audio thread — keep it fast
-            audioChunkBuffer.addFrame(pcmBytes)
-            vadEngine.processFrame(pcmBytes, sampleCount)
-            engine.acceptAudioFrame(pcmBytes, sampleCount)
-        }
-        audioFrameListener = listener
-        audioCaptureManager.addFrameListener(listener)
+        if (!usingSystemRecognizer) {
+            // Register audio frame listener — connects AudioCaptureManager to buffer + VAD
+            val listener = AudioCaptureManager.AudioFrameListener { pcmBytes, sampleCount ->
+                audioChunkBuffer.addFrame(pcmBytes)
+                vadEngine.processFrame(pcmBytes, sampleCount)
+            }
+            audioFrameListener = listener
+            audioCaptureManager.addFrameListener(listener)
 
-        val captureStarted = audioCaptureManager.startCapture()
-        if (!captureStarted) {
-            throw IllegalStateException("AudioRecord failed to start — check RECORD_AUDIO permission")
+            val captureStarted = audioCaptureManager.startCapture()
+            if (!captureStarted) {
+                throw IllegalStateException("AudioRecord failed to start — check RECORD_AUDIO permission")
+            }
+
+            // Start the inference pump coroutine for chunk-based Sherpa-ONNX decoding
+            inferenceJob = sessionScope?.launch {
+                runInferencePump()
+            }
         }
 
         transitionTo(DictationState.RECORDING)
-
-        // Start the inference pump coroutine
-        inferenceJob = sessionScope?.launch {
-            runInferencePump()
-        }
-
-        Log.i(TAG, "Dictation session started: $sessionId")
+        Log.i(TAG, "Dictation session started: $sessionId (systemSR=$usingSystemRecognizer)")
     }
 
     /**
-     * Continuously drains the audio buffer and submits chunks for Whisper inference.
-     * This loop runs until the session is stopped.
+     * Continuously drains the audio buffer and submits chunks for Sherpa-ONNX inference.
      */
     private suspend fun runInferencePump() {
+        val sherpa = sttEngine as? SherpaOnnxSttEngine ?: return
         while (isSessionActive()) {
             if (audioChunkBuffer.hasChunkAvailable()) {
                 val chunk = audioChunkBuffer.drainChunk()
                 if (chunk != null) {
                     transitionTo(DictationState.PROCESSING)
                     runCatching {
-                        // SherpaOnnxSttEngine already received frames via acceptAudioFrame.
-                        // For chunk-based Whisper, push aggregated float chunk to engine.
-                        // Partial results flow through the RecognitionListener above.
+                        val text = sherpa.transcribeChunk(chunk)
+                        if (text.isNotEmpty()) {
+                            handlePartialResult(text)
+                        }
                     }.onFailure { e ->
                         Log.e(TAG, "Inference error on chunk", e)
                     }
@@ -211,7 +235,7 @@ class DictationSessionManager private constructor(
                     }
                 }
             } else {
-                delay(50) // poll every 50ms
+                delay(50)
             }
         }
         Log.d(TAG, "Inference pump exited")
@@ -236,9 +260,13 @@ class DictationSessionManager private constructor(
 
         // Process any remaining audio
         val finalChunk = audioChunkBuffer.drainFinal()
-        if (finalChunk != null) {
+        if (finalChunk != null && !usingSystemRecognizer) {
             Log.d(TAG, "Processing final audio chunk (${finalChunk.size} samples)")
-            // Final inference happens via the STT engine's stopRecognition()
+            val sherpa = sttEngine as? SherpaOnnxSttEngine
+            val finalTranscript = sherpa?.transcribeChunk(finalChunk).orEmpty()
+            if (finalTranscript.isNotEmpty()) {
+                handlePartialResult(finalTranscript)
+            }
         }
 
         // Stop STT engine — triggers onFinalResult via listener
@@ -297,15 +325,16 @@ class DictationSessionManager private constructor(
     ) {
         val previous = currentState.getAndSet(state)
         Log.i(TAG, "State: $previous → $state")
-        broadcastEvent(
-            DictationEvent(
-                state = state,
-                provisional = transcriptionController.getProvisionalText(),
-                committed = transcriptionController.getCommittedText(),
-                errorCode = errorCode,
-                errorMessage = errorMessage
-            )
+        val event = DictationEvent(
+            state = state,
+            provisional = transcriptionController.getProvisionalText(),
+            committed = transcriptionController.getCommittedText(),
+            errorCode = errorCode,
+            errorMessage = errorMessage
         )
+        // Always update the floating overlay directly regardless of which caller initialized getInstance()
+        FloatingOverlayService.getInstance(context).updateState(state)
+        broadcastEvent(event)
     }
 
     private fun broadcastEvent(event: DictationEvent) {
@@ -329,6 +358,10 @@ class DictationSessionManager private constructor(
     }
 
     private fun cleanupSession() {
+        runCatching {
+            context.stopService(android.content.Intent(context, DictationForegroundService::class.java))
+        }
+        usingSystemRecognizer = false
         sttEngine?.release()
         sttEngine = null
         audioChunkBuffer.clear()
@@ -345,13 +378,26 @@ class DictationSessionManager private constructor(
     }
 
     private fun findWhisperModelDir(): String? {
-        // Check app-private storage for Whisper model (downloaded via ModelManager)
-        val whisperDir = context.filesDir.resolve("whisper")
-        return if (whisperDir.exists() && whisperDir.listFiles()?.isNotEmpty() == true) {
-            whisperDir.absolutePath
-        } else {
-            Log.w(TAG, "No Whisper model found in ${whisperDir.absolutePath}")
-            null
+        // Check app-private storage:
+        // 1. Dedicated whisper dir: filesDir/whisper
+        // 2. SpeechModelStorage dir: filesDir/speech-models/<modelId>/<version>
+        // 3. Legacy models dir: filesDir/models
+        val candidates = listOf(
+            context.filesDir.resolve("whisper"),
+            context.filesDir.resolve("speech-models"),
+            context.filesDir.resolve("models")
+        )
+        for (root in candidates) {
+            if (!root.exists()) continue
+            val modelFile = root.walkTopDown().firstOrNull { file ->
+                file.isFile && file.name.endsWith(".onnx")
+            }
+            if (modelFile?.parentFile != null) {
+                Log.i(TAG, "Found STT model directory: ${modelFile.parentFile!!.absolutePath}")
+                return modelFile.parentFile!!.absolutePath
+            }
         }
+        Log.w(TAG, "No Whisper/STT model found under ${context.filesDir.absolutePath}")
+        return null
     }
 }
