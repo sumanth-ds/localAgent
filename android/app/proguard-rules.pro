@@ -46,6 +46,10 @@
 -keep class expo.modules.agenttools.BiometricSecurityManager { *; }
 -keep class expo.modules.agenttools.security.** { *; }
 
-# Preserve llama.rn JNI and native interfaces
--keep class com.rnllama.** { *; }
+# Preserve LiteRT-LM JNI and native callback interfaces
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keepclassmembers class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+-keep class kotlinx.coroutines.channels.** { *; }
+-keepclassmembers class kotlinx.coroutines.channels.** { *; }
 

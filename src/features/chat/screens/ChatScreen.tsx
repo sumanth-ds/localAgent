@@ -230,7 +230,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const {
     selectedDocument,
     isReadingDocument,
-    chooseDocument,
+    chooseImage,
+    chooseFile,
     removeDraftAttachment,
     clearSelectedDocument,
   } = useChatAttachments((errorMsg) => {
@@ -384,7 +385,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           isGenerating={isGenerating}
           selectedDocument={selectedDocument}
           onRemoveDocument={removeDraftAttachment}
-          onChooseDocument={chooseDocument}
+          onChooseImage={chooseImage}
+          onChooseFile={chooseFile}
+          onExploreSkills={() => setSkillsHubVisible(true)}
           isReadingDocument={isReadingDocument}
           sttState={sttState}
           onToggleMic={toggleMic}
@@ -402,8 +405,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       <ChatHistoryDrawer
         visible={historyDrawerVisible}
         onClose={() => setHistoryDrawerVisible(false)}
-        onNewChat={() => createConversation()}
-        onBrowseSkills={() => setSkillsHubVisible(true)}
         onOpenVoice={() => onTabChange?.('voice')}
         onOpenSettings={() => onTabChange?.('settings')}
         activeTab={activeTab}

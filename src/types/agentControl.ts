@@ -48,6 +48,9 @@ export interface ContactCandidate {
   phoneType?: string;
   phoneLabel?: string;
   matchType?: 'exact' | 'partial' | 'call_history' | 'fuzzy';
+  matchScore?: number;
+  priorScore?: number;
+  score?: number;
 }
 
 export interface ActionDisambiguation {
@@ -59,6 +62,7 @@ export interface ActionDisambiguation {
 export interface ActionDetails {
   contact?: string;
   phone?: string;
+  phoneTypeHint?: string;
   lastCalledAt?: number;
   callStatus?: string;
   callDurationSeconds?: number;

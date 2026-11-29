@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    DictationInputMethodService metadata.
+    Referenced in AndroidManifest.xml service declaration.
+-->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.localagent.MainActivity"
+    android:isDefault="false"
+    android:supportsSwitchingToNextInputMethod="true">
+
+    <subtype
+        android:name="Kyvanta Dictation"
+        android:imeSubtypeMode="voice"
+        android:imeSubtypeLocale="en_US"
+        android:isAsciiCapable="false" />
+
+    <subtype
+        android:name="Kyvanta Dictation (Auto)"
+        android:imeSubtypeMode="voice"
+        android:imeSubtypeLocale=""
+        android:isAsciiCapable="false" />
+</input-method>

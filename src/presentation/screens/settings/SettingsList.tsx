@@ -1,6 +1,7 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 
 export const SettingsSection: React.FC<{
@@ -14,7 +15,7 @@ export const SettingsSection: React.FC<{
       {title ? (
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{title}</Text>
       ) : null}
-      <View style={[styles.sectionBody, { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder }]}>
+      <View style={[styles.sectionBody, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         {children}
       </View>
     </View>
@@ -108,7 +109,10 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   return (
     <TouchableOpacity
       style={styles.rowWrapper}
-      onPress={onPress}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || `${title}${description ? `. ${description}` : ''}`}

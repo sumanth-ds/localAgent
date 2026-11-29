@@ -5,7 +5,9 @@ import { PromptSanitizer } from '../src/engine/ai/PromptSanitizer';
 import { MemoryEngine } from '../src/engine/memory/MemoryEngine';
 import { SentenceChunker } from '../src/engine/voice/SentenceChunker';
 import { useMemoryStore } from '../src/state/useMemoryStore';
+import { useModelStore } from '../src/state/useModelStore';
 import { useVoiceSessionStore } from '../src/state/useVoiceSessionStore';
+import { ModelDownloader } from '../src/engine/ai/ModelDownloader';
 import { useAgentActionStore } from '../src/state/useAgentActionStore';
 import type { AgentActionPayload } from '../src/types/agentControl';
 
@@ -286,6 +288,55 @@ describe('AIOrchestrator Offline Intelligence Loop', () => {
       assert.ok(response.includes('Confirmed'), `Phrase "${phrase}" must confirm action`);
       assert.equal(executed, true, `Action must execute for "${phrase}"`);
       assert.equal(useAgentActionStore.getState().pendingAction, null);
+    }
+  });
+
+  it('auto-initializes an installed model when runtime is not yet ready before generating', async () => {
+    const orchestrator = AIOrchestrator.getInstance() as any;
+    const originalRuntime = orchestrator.runtime;
+    const originalResolve = ModelDownloader.prototype.resolveInstalledModelPath;
+
+    let ready = false;
+    let initializedPath: string | undefined;
+    let generatedCalls = 0;
+
+    ModelDownloader.prototype.resolveInstalledModelPath = async (modelId?: string) =>
+      modelId === 'qwen3-0.6b-litertlm'
+        ? '/data/user/0/com.localagent/files/models/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm'
+        : null;
+
+    orchestrator.runtime = {
+      initialize: async (modelPath?: string) => {
+        initializedPath = modelPath;
+        ready = true;
+        return true;
+      },
+      generate: async () => {
+        generatedCalls += 1;
+        return 'Paris is the capital of France.';
+      },
+      cancel: async () => {},
+      unload: async () => {
+        ready = false;
+      },
+      isReady: () => ready,
+      getRuntimeName: () => 'MockLiteRT',
+      getLastError: () => null,
+    };
+
+    useModelStore.setState({ activeModelId: 'qwen3-0.6b-litertlm', activeModelHydrated: true });
+
+    try {
+      const reply = await orchestrator.processUtterance('What is the capital of France?');
+      assert.equal(
+        initializedPath,
+        '/data/user/0/com.localagent/files/models/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm'
+      );
+      assert.equal(generatedCalls, 1);
+      assert.equal(reply, 'Paris is the capital of France.');
+    } finally {
+      orchestrator.runtime = originalRuntime;
+      ModelDownloader.prototype.resolveInstalledModelPath = originalResolve;
     }
   });
 });

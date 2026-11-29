@@ -124,23 +124,23 @@ export class OptimizationPolicy {
     switch (tier) {
       case 'FULL':
         return {
-          maxContextLength: 2048,
-          maxGenerationTokens: 1024,
+          maxContextLength: 1024,
+          maxGenerationTokens: 512,
           allowGpu: true,
           allowNewInference: true,
           shouldAbortActive: false,
         };
       case 'BALANCED':
         return {
-          maxContextLength: 1536,
-          maxGenerationTokens: 512,
+          maxContextLength: 1024,
+          maxGenerationTokens: 384,
           allowGpu: true,
           allowNewInference: true,
           shouldAbortActive: false,
         };
       case 'CONSERVATIVE':
         return {
-          maxContextLength: 1024,
+          maxContextLength: 768,
           maxGenerationTokens: 256,
           allowGpu: false,
           allowNewInference: true,

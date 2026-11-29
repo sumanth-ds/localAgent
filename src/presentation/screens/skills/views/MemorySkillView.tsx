@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme, DesignTokens } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import { useMemoryStore } from '../../../../state/useMemoryStore';
 import type { MemoryCategory } from '../../../../types/memory';
@@ -52,7 +53,10 @@ export const MemorySkillView: React.FC<MemorySkillViewProps> = ({ onBack, onOpen
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={onBack}
+          onPress={() => {
+            triggerHaptic('light');
+            onBack();
+          }}
           style={styles.headerBtn}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityRole="button"
@@ -70,7 +74,10 @@ export const MemorySkillView: React.FC<MemorySkillViewProps> = ({ onBack, onOpen
         </View>
         {onOpenDetails && (
           <TouchableOpacity
-            onPress={onOpenDetails}
+            onPress={() => {
+              triggerHaptic('selection');
+              onOpenDetails();
+            }}
             style={styles.headerBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityRole="button"

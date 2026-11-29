@@ -10,6 +10,7 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.ReactHost
 import com.facebook.react.common.ReleaseLevel
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
+import com.localagent.dictation.DictationPackage
 import com.localagent.speech.SpeechCapabilityPackage
 import com.localagent.voice.bridge.VoicePackage
 
@@ -27,6 +28,7 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
           add(SpeechCapabilityPackage())
           add(VoicePackage())
+          add(DictationPackage())
         }
     )
   }

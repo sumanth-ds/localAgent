@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, type ViewStyle } from 'react-native';
 import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { getSemanticToneColors, type SemanticTone } from '../themeHelpers';
 
 export interface SegmentedOption<T extends string> {
@@ -55,7 +56,10 @@ export function SettingsSegmentedControl<T extends string>({
                 },
               ],
             ]}
-            onPress={() => onChange(option.value)}
+            onPress={() => {
+              triggerHaptic('selection');
+              onChange(option.value);
+            }}
             activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel={option.label}

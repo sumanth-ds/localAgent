@@ -96,6 +96,47 @@
     <meta-data android:name="expo.modules.updates.ENABLE_BSDIFF_PATCH_SUPPORT" android:value="true"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
+    <!-- ═══ Kyvanta Dictation Services ═══════════════════════════════════════ -->
+
+    <!-- Microphone foreground service (required on Android 14+) -->
+    <service
+        android:name=".dictation.DictationForegroundService"
+        android:foregroundServiceType="microphone"
+        android:exported="false" />
+
+    <!-- Floating overlay service (SYSTEM_ALERT_WINDOW) -->
+    <!-- Note: FloatingOverlayService is not a Service subclass; it is managed by DictationNativeModule -->
+
+    <!-- Custom IME for highest-fidelity text insertion (optional for users) -->
+    <service
+        android:name=".dictation.DictationInputMethodService"
+        android:label="Kyvanta Dictation"
+        android:permission="android.permission.BIND_INPUT_METHOD"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.view.InputMethod" />
+        </intent-filter>
+        <meta-data
+            android:name="android.view.im"
+            android:resource="@xml/dictation_ime_config" />
+    </service>
+
+    <!-- Accessibility service for cursor-aware text insertion fallback -->
+    <service
+        android:name=".dictation.DictationAccessibilityService"
+        android:label="Kyvanta Dictation Insertion"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent-filter>
+        <meta-data
+            android:name="android.accessibilityservice"
+            android:resource="@xml/dictation_accessibility_config" />
+    </service>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+
     <service
         android:name="expo.modules.agenttools.AgentNotificationListener"
         android:label="Agent Notification Listener"

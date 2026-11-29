@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Dictation-specific AccessibilityService configuration.
+    Focus: only watches focus changes and window state to track the editable input field.
+    Privacy: canRetrieveWindowContent=false — we do NOT scan arbitrary screen content.
+    We access only findFocus(FOCUS_INPUT) which returns the currently focused editable node.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeViewFocused|typeWindowStateChanged|typeWindowsChanged|typeViewClicked"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canRetrieveWindowContent="false"
+    android:canPerformGestures="false"
+    android:notificationTimeout="100"
+    android:description="@string/dictation_accessibility_desc"
+    android:packageNames="@null" />
