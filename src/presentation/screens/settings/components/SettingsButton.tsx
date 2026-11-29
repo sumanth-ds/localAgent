@@ -7,6 +7,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme, DesignTokens, SettingsTypography } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon, type IconName } from '../../../components/AppIcon';
 import { getSemanticToneColors } from '../themeHelpers';
 
@@ -87,7 +88,10 @@ export const SettingsButton: React.FC<SettingsButtonProps> = ({
         },
         style,
       ]}
-      onPress={onPress}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
       disabled={isDisabled}
       activeOpacity={0.75}
       accessibilityRole="button"

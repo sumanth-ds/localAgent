@@ -36,20 +36,20 @@ test('CPU vector extensions reflect reported features instead of assumed ARM fea
 
 test('model recommendation uses available memory and only prefers a detected GPU backend', () => {
   const cpuRecommendation = getRecommendedModelForDevice(7000, false, 2200);
-  assert.equal(cpuRecommendation.model.id, 'smollm2-360m-instruct-q8_0');
+  assert.equal(cpuRecommendation.model.id, 'qwen3-0.6b-litertlm');
 
   const gpuRecommendation = getRecommendedModelForDevice(7000, true, 2200);
-  assert.equal(gpuRecommendation.model.id, 'qwen2.5-0.5b-instruct-q4_k_m');
+  assert.equal(gpuRecommendation.model.id, 'gemma3-1b-it-int4-litertlm');
 });
 
 test('model recommendation selects a small model when memory is constrained or unknown', () => {
   assert.equal(
     getRecommendedModelForDevice(2500, false, 1400).model.id,
-    'smollm2-135m-instruct-q8_0'
+    'qwen3-0.6b-litertlm'
   );
 
   const unknownMemory = getRecommendedModelForDevice(null, false, null);
-  assert.equal(unknownMemory.model.id, 'smollm2-135m-instruct-q8_0');
+  assert.equal(unknownMemory.model.id, 'qwen3-0.6b-litertlm');
   assert.match(unknownMemory.reason, /Memory is unavailable/);
 });
 

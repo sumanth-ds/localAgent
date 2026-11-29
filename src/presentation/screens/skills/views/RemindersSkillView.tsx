@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme, DesignTokens } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import { useRemindersStore } from '../../../../state/useRemindersStore';
 import { scheduleReminderNotification, parseReminderTimestamp } from '../../../../engine/skills/ReminderScheduler';
@@ -70,7 +71,10 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={onBack}
+          onPress={() => {
+            triggerHaptic('light');
+            onBack();
+          }}
           style={styles.headerBtn}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityRole="button"
@@ -86,7 +90,10 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
         </View>
         {onOpenDetails && (
           <TouchableOpacity
-            onPress={onOpenDetails}
+            onPress={() => {
+              triggerHaptic('selection');
+              onOpenDetails();
+            }}
             style={styles.headerBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityRole="button"

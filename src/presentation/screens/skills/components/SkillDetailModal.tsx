@@ -11,6 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import type { AgentSkill, SkillActionResult } from '../../../../types/skills';
 import { getSkillIcon } from '../types';
@@ -58,6 +59,7 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
   ].includes(skill.id);
 
   const handleActionSelect = (act: string) => {
+    triggerHaptic('selection');
     setSelectedAction(act);
     setParamInput(getDefaultParamForSkill(skill.id, act));
     setExecutionResult(null);
@@ -65,6 +67,7 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
 
   const handleRunAction = async () => {
     if (!selectedAction) return;
+    triggerHaptic('light');
 
     setIsRunning(true);
     setExecutionResult(null);

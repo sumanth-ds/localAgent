@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { LitertModelManager } from '../src/engine/ai/models/LitertModelManager';
 import { LITERT_MODEL_CATALOG } from '../src/engine/ai/models/LitertModelCatalog';
 import { InferenceService } from '../src/engine/ai/runtime/InferenceService';
+import { extractChatMlParts } from '../src/engine/ai/runtime/AdaptiveModelRuntimeAdapter';
 import type {
   BenchmarkResult,
   InferenceEvent,
@@ -89,7 +90,7 @@ describe('LitertModelManager & InferenceService Lifecycle', () => {
   test('enforces single-model ownership and refuses unload while RUNNING', async () => {
     const manager = new LitertModelManager('/data/files', '/data/cache');
     const paths = manager.getStoragePaths(LITERT_MODEL_CATALOG[0]);
-    assert.equal(paths.modelFilePath, '/data/files/models/qwen3-0.6b-litertlm/Qwen3-0.6B.litertlm');
+    assert.equal(paths.modelFilePath, '/data/files/models/qwen3-0.6b-litertlm/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm');
 
     assert.equal(manager.beginLoad('qwen3-0.6b-litertlm'), true);
     manager.markReady('qwen3-0.6b-litertlm');
@@ -126,5 +127,12 @@ describe('LitertModelManager & InferenceService Lifecycle', () => {
     assert.equal(events.length, 2);
     assert.equal(events[1].type, 'completed');
     assert.equal(await service.unloadIfIdle(), true);
+  });
+
+  test('extractChatMlParts strips ChatML tags so LiteRT-LM does not double-wrap prompts', () => {
+    const raw = `<|im_start|>system\nYou are helpful.\n<|im_end|>\n<|im_start|>user\nExplain machine learning<|im_end|>\n<|im_start|>assistant\n`;
+    const parsed = extractChatMlParts(raw);
+    assert.equal(parsed.systemPrompt, 'You are helpful.');
+    assert.equal(parsed.userPrompt, 'Explain machine learning');
   });
 });

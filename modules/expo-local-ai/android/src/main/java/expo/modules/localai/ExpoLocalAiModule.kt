@@ -124,8 +124,9 @@ class ExpoLocalAiModule : Module() {
             val requestId = params["requestId"] as? String
                 ?: throw IllegalArgumentException("requestId is required")
             val prompt = params["prompt"] as? String ?: ""
+            val systemPrompt = params["systemPrompt"] as? String
 
-            bridge.generateAsync(requestId, prompt) { event ->
+            bridge.generateAsync(requestId, prompt, systemPrompt) { event ->
                 sendEvent("onRuntimeEvent", event.toMap())
             }
         }

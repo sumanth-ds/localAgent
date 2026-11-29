@@ -93,7 +93,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
   audioFeedbackEnabled: true,
   generalNotificationSoundEnabled: true,
   cpuThreads: 4,
-  contextLength: 2048,
+  contextLength: 1024,
   batterySaverThrottling: true,
   appPermissions: {
     whatsapp: 'CONFIRM',

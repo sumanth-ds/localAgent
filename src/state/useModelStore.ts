@@ -16,7 +16,7 @@ let activeModelHydration: Promise<string> | null = null;
 
 export const useModelStore = create<ModelStore>((set, get) => ({
   models: AvailableModels,
-  activeModelId: 'qwen2.5-0.5b-instruct-q4_k_m',
+  activeModelId: AvailableModels.find((m) => m.isDefault)?.id ?? AvailableModels[0]?.id ?? 'qwen3-0.6b-litertlm',
   activeModelHydrated: false,
   isModelLoaded: false,
 

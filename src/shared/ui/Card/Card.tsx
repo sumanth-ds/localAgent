@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
 import { useTheme, borderRadius, spacing } from '../../theme';
+import { triggerHaptic } from '../../utils/haptics';
 
 export interface CardProps {
   children: React.ReactNode;
@@ -86,7 +87,10 @@ export const Card: React.FC<CardProps> = ({
     return (
       <TouchableOpacity
         style={[styles.base, cardStyle, style]}
-        onPress={onPress}
+        onPress={() => {
+          triggerHaptic('light');
+          onPress();
+        }}
         activeOpacity={activeOpacity}
         accessibilityRole={accessibilityRole}
         accessibilityLabel={accessibilityLabel}

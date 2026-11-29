@@ -16,15 +16,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
-import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings } from '../../shared/theme';
+import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights } from '../../shared/theme';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import { AppIcon } from './AppIcon';
 import { EmptyState } from './EmptyState';
 
 interface ChatHistoryDrawerProps {
   visible: boolean;
   onClose: () => void;
-  onNewChat: () => void;
-  onBrowseSkills: () => void;
   onOpenVoice?: () => void;
   onOpenSettings?: () => void;
   activeTab?: 'chat' | 'voice' | 'settings';
@@ -38,8 +37,6 @@ interface ConversationGroup {
 export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   visible,
   onClose,
-  onNewChat,
-  onBrowseSkills,
   onOpenVoice,
   onOpenSettings,
   activeTab = 'chat',
@@ -257,12 +254,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   }, [conversations, searchQuery]);
 
   const handleSelect = (id: string) => {
+    triggerHaptic('light');
     setActiveConversation(id);
-    handleClose();
-  };
-
-  const handleNewChatPress = () => {
-    onNewChat();
     handleClose();
   };
 
@@ -380,35 +373,16 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   borderWidth: 1,
                 },
               ]}
-              onPress={() => handleClose()}
+              onPress={() => {
+                triggerHaptic('light');
+                handleClose();
+              }}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel="Close drawer"
             >
               <AppIcon name="close" size={16} color={theme.textSecondary} />
-            </TouchableOpacity>
-          </View>
-
-          {/* New Chat Primary Action Button */}
-          <View style={styles.newChatWrapper}>
-            <TouchableOpacity
-              style={[
-                styles.newChatButton,
-                {
-                  backgroundColor: theme.accentPrimary,
-                  shadowColor: theme.accentPrimary,
-                },
-              ]}
-              onPress={handleNewChatPress}
-              activeOpacity={0.82}
-              accessibilityRole="button"
-              accessibilityLabel="Start new conversation"
-            >
-              <AppIcon name="plus" size={18} color={theme.primaryActionText} />
-              <Text style={[styles.newChatButtonText, { color: theme.primaryActionText }]}>
-                New Conversation
-              </Text>
             </TouchableOpacity>
           </View>
 
@@ -447,35 +421,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               </View>
             </View>
           )}
-
-          {/* Explore Skills Quick Shortcut */}
-          <TouchableOpacity
-            style={[
-              styles.skillsDiscoveryCard,
-              { backgroundColor: theme.glassBg, borderColor: theme.glassBorder },
-            ]}
-            onPress={() => {
-              onBrowseSkills();
-              handleClose();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Explore AI skills"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            activeOpacity={0.75}
-          >
-            <View style={[styles.skillIconCircle, { backgroundColor: theme.accentSoft }]}>
-              <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
-            </View>
-            <View style={styles.skillsDiscoveryText}>
-              <Text style={[styles.skillsDiscoveryTitle, { color: theme.textPrimary }]}>
-                Explore Assistant Skills
-              </Text>
-              <Text style={[styles.skillsDiscoveryDescription, { color: theme.textSecondary }]}>
-                Tools, system commands & automations
-              </Text>
-            </View>
-            <AppIcon name="chevron-right" size={16} color={theme.textMuted} />
-          </TouchableOpacity>
 
           {/* Grouped SectionList of Conversations */}
           <SectionList
@@ -589,8 +534,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   icon={<AppIcon name="chat" size={28} color={theme.accentPrimary} />}
                   title="No chat history"
                   description="Your conversations are stored encrypted and locally on this device."
-                  actionLabel="Start New Chat"
-                  onAction={handleNewChatPress}
                 />
               ) : (
                 <View style={styles.noSearchResults}>
@@ -633,7 +576,10 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             >
               {onOpenVoice && (
                 <Pressable
-                  onPress={() => handleClose(onOpenVoice)}
+                  onPress={() => {
+                    triggerHaptic('light');
+                    handleClose(onOpenVoice);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Open Voice Assistant"
                   accessibilityHint="Switch to hands-free voice mode"
@@ -661,7 +607,10 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
               {onOpenSettings && (
                 <Pressable
-                  onPress={() => handleClose(onOpenSettings)}
+                  onPress={() => {
+                    triggerHaptic('light');
+                    handleClose(onOpenSettings);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Open Settings"
                   accessibilityHint="Configure models, voice, privacy, and appearance"
@@ -887,31 +836,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  newChatWrapper: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.md,
-  },
-  newChatButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 44,
-    borderRadius: DesignTokens.borderRadius.md,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  newChatButtonText: {
-    fontSize: FontSizes.base,
-    fontWeight: FontWeights.bold,
-    letterSpacing: LetterSpacings.wide,
-    fontFamily: FontFamily.sans,
-  },
   searchWrapper: {
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.sm + 4,
+    paddingTop: DesignTokens.spacing.md,
     paddingBottom: DesignTokens.spacing.xs,
   },
   searchBar: {
@@ -928,37 +855,6 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.sans,
     marginLeft: DesignTokens.spacing.sm,
     paddingVertical: 0,
-  },
-  skillsDiscoveryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.md,
-    marginHorizontal: DesignTokens.spacing.lg,
-    marginTop: DesignTokens.spacing.sm,
-    marginBottom: DesignTokens.spacing.sm,
-    padding: DesignTokens.spacing.md - 2,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderWidth: 1,
-  },
-  skillIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skillsDiscoveryText: {
-    flex: 1,
-  },
-  skillsDiscoveryTitle: {
-    ...Typography.bodyMedium,
-    fontSize: FontSizes.sub,
-    fontWeight: FontWeights.semibold,
-  },
-  skillsDiscoveryDescription: {
-    ...Typography.smallMeta,
-    fontSize: FontSizes.xs,
-    marginTop: 1,
   },
   listContent: {
     paddingHorizontal: DesignTokens.spacing.lg,

@@ -33,6 +33,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
 import expo.modules.agenttools.accessibility.ForegroundContext
 import expo.modules.agenttools.appresolver.AppResolver
+import expo.modules.agenttools.contacts.ContactIndexCache
 import expo.modules.agenttools.executor.AndroidActionExecutor
 import expo.modules.agenttools.executor.PermissionController
 import expo.modules.kotlin.modules.Module
@@ -261,9 +262,6 @@ class ExpoAgentToolsModule : Module() {
                 }
                 "search_smart_contact" -> {
                     val rawQuery = params.optString("query", "").trim()
-                    val contactsList = JSONArray()
-                    val candidateList = mutableListOf<JSONObject>()
-                    val seenNumbers = HashSet<String>()
 
                     val hasContactsPerm = ContextCompat.checkSelfPermission(
                         context,
@@ -275,145 +273,17 @@ class ExpoAgentToolsModule : Module() {
                     }
 
                     try {
-                        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-                        val projection = arrayOf(
-                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER,
-                            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
-                            ContactsContract.CommonDataKinds.Phone.TYPE,
-                            ContactsContract.CommonDataKinds.Phone.LABEL
-                        )
-
-                        val cursor = context.contentResolver.query(uri, projection, null, null, null)
-
-                        data class ScoredContact(
-                            val name: String,
-                            val phone: String,
-                            val contactId: Long,
-                            val lookupKey: String,
-                            val phoneType: String,
-                            val phoneLabel: String,
-                            val matchType: String,
-                            var score: Int,
-                            val lastCalledAt: Long? = null
-                        )
-                        val scoredList = mutableListOf<ScoredContact>()
-
-                        cursor?.use {
-                            val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                            val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                            val idIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                            val keyIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
-                            val typeIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
-                            val labelIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
-
-                            while (it.moveToNext()) {
-                                val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
-                                val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                                val contactId = if (idIdx >= 0) it.getLong(idIdx) else -1L
-                                val lookupKey = if (keyIdx >= 0) it.getString(keyIdx) ?: "" else ""
-                                val rawPhoneType = if (typeIdx >= 0) it.getInt(typeIdx) else ContactsContract.CommonDataKinds.Phone.TYPE_OTHER
-                                val customLabel = if (labelIdx >= 0) it.getString(labelIdx) ?: "" else ""
-                                val phoneType = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
-                                    context.resources,
-                                    rawPhoneType,
-                                    customLabel
-                                ).toString()
-
-                                val cleanNum = phone.replace(Regex("[^0-9]"), "")
-                                val dedupeKey = if (cleanNum.length >= 10) cleanNum.takeLast(10) else cleanNum
-                                if (dedupeKey.isEmpty() || seenNumbers.contains(dedupeKey)) {
-                                    continue
-                                }
-                                seenNumbers.add(dedupeKey)
-
-                                if (rawQuery.isEmpty()) {
-                                    val lastCalled = extractLastCalledAt(context, phone)
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, phoneType, customLabel, "all", 100, lastCalled))
-                                    continue
-                                }
-
-                                val (score, matchType) = scoreContactMatch(name, rawQuery)
-
-                                if (score >= 350) {
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, phoneType, customLabel, matchType, score))
-                                }
-                            }
-                        }
-
-                        // Disambiguate / Rank Multiple Matches via Call History
-                        if (scoredList.size > 1) {
-                            try {
-                                val hasCallLogPerm = ContextCompat.checkSelfPermission(
-                                    context,
-                                    android.Manifest.permission.READ_CALL_LOG
-                                ) == PackageManager.PERMISSION_GRANTED
-
-                                if (hasCallLogPerm) {
-                                    val callProj = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE)
-                                    val callCursor = context.contentResolver.query(
-                                        CallLog.Calls.CONTENT_URI,
-                                        callProj,
-                                        null,
-                                        null,
-                                        "${CallLog.Calls.DATE} DESC LIMIT 50"
-                                    )
-                                    val callRank = mutableMapOf<String, Int>()
-                                    var rank = 1
-                                    callCursor?.use {
-                                        val numberIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
-                                        while (it.moveToNext()) {
-                                            val num = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""
-                                            val digits = num.replace(Regex("[^0-9]"), "")
-                                            if (digits.length >= 7 && !callRank.containsKey(digits)) {
-                                                callRank[digits] = rank++
-                                            }
-                                        }
-                                    }
-
-                                    for (item in scoredList) {
-                                        val digits = item.phone.replace(Regex("[^0-9]"), "")
-                                        val foundRank = callRank.entries.find { digits.endsWith(it.key) || it.key.endsWith(digits) }?.value
-                                        if (foundRank != null) {
-                                            val bonus = maxOf(0, 60 - foundRank)
-                                            item.score += bonus
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }
-
-                        scoredList.sortWith(
-                            compareByDescending<ScoredContact> { it.score }
-                                .thenByDescending { it.lastCalledAt ?: 0L }
-                        )
-
-                        for (item in scoredList.take(20)) {
-                            val c = JSONObject().apply {
-                                put("name", item.name)
-                                put("phone", item.phone)
-                                put("contactId", item.contactId)
-                                put("lookupKey", item.lookupKey)
-                                put("phoneType", item.phoneType)
-                                put("phoneLabel", item.phoneLabel)
-                                put("matchType", item.matchType)
-                                put("score", item.score)
-                            }
-                            candidateList.add(c)
-                            contactsList.put(c)
-                        }
+                        val matches = ContactIndexCache.search(context, rawQuery, limit = 20)
+                        val contactsList = ContactIndexCache.toJsonArray(matches)
+                        val bestMatch = if (contactsList.length() > 0) contactsList.getJSONObject(0) else null
+                        JSONObject().apply {
+                            put("status", "success")
+                            put("bestMatch", bestMatch)
+                            put("contacts", contactsList)
+                        }.toString()
                     } catch (e: Exception) {
                         return@AsyncFunction "{\"status\": \"error\", \"message\": \"${e.message}\", \"contacts\": []}"
                     }
-
-                    val bestMatch = if (candidateList.isNotEmpty()) candidateList[0] else null
-                    val resObj = JSONObject().apply {
-                        put("status", "success")
-                        put("bestMatch", bestMatch)
-                        put("contacts", contactsList)
-                    }
-                    resObj.toString()
                 }
                 "open_contact" -> {
                     val contactId = params.optLong("contactId", -1L)

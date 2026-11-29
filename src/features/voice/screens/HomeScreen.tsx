@@ -15,6 +15,7 @@ import {
 } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import { InteractiveVoiceOrb } from '../components/InteractiveVoiceOrb';
 import { VoiceWaveBackdrop } from '../components/VoiceWaveBackdrop';
 import { VoiceBarWaveform } from '../components/VoiceBarWaveform';
@@ -133,7 +134,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <View style={[styles.root, { backgroundColor: screenBg }]}>
       {onBackToChat && (
         <TouchableOpacity
-          onPress={onBackToChat}
+          onPress={() => {
+            triggerHaptic('light');
+            onBackToChat();
+          }}
           style={[
             styles.backToChatButton,
             {

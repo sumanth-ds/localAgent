@@ -9,9 +9,10 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.runBlocking
+import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.ThinkingConfig
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -33,9 +34,10 @@ class LiteRtLmBridge(
     fun isGenerating(): Boolean = session.isGenerating()
 
     fun initialize(config: RuntimeConfig): Pair<Boolean, String?> {
-        val file = File(config.modelPath)
+        val normalizedPath = config.modelPath.removePrefix("file://")
+        val file = File(normalizedPath)
         if (!file.exists() || !file.isFile) {
-            return false to "Model file does not exist at ${config.modelPath}"
+            return false to "Model file does not exist at $normalizedPath"
         }
 
         return session.submit<Pair<Boolean, String?>> {
@@ -46,36 +48,46 @@ class LiteRtLmBridge(
             closeInternal()
 
             try {
+                val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
                 val litertBackend: Backend = when (config.backend) {
                     RuntimeBackend.GPU -> Backend.GPU()
                     RuntimeBackend.NPU -> throw UnsupportedOperationException(
                         "Experimental NPU backend requires vendor library path"
                     )
-                    RuntimeBackend.CPU -> Backend.CPU()
+                    RuntimeBackend.CPU -> Backend.CPU(threadCount = cpuThreads)
                 }
 
                 val engineConfig = EngineConfig(
                     modelPath = file.absolutePath,
                     backend = litertBackend,
                     maxNumTokens = config.maxNumTokens,
-                    cacheDir = config.cacheDir
+                    cacheDir = config.cacheDir?.removePrefix("file://")
                 )
 
                 val newEngine = Engine(engineConfig)
                 newEngine.initialize()
 
+                val noThinking = ThinkingConfig(enableThinking = false)
                 val convConfig = if (!config.systemPrompt.isNullOrBlank()) {
-                    ConversationConfig(systemInstruction = Contents.of(config.systemPrompt))
+                    ConversationConfig(
+                        systemInstruction = Contents.of(config.systemPrompt),
+                        thinkingConfig = noThinking
+                    )
                 } else {
-                    ConversationConfig()
+                    ConversationConfig(thinkingConfig = noThinking)
                 }
                 val newConversation = newEngine.createConversation(convConfig)
 
                 engine = newEngine
                 conversation = newConversation
                 activeConfig = config
+                Log.i(
+                    "LiteRtLmBridge",
+                    "initialize OK: model=${file.name}, backend=${config.backend}, maxNumTokens=${config.maxNumTokens}"
+                )
                 true to null
             } catch (t: Throwable) {
+                Log.e("LiteRtLmBridge", "initialize FAILED: ${t.message}", t)
                 closeInternal()
                 false to (t.message ?: t.javaClass.simpleName)
             }
@@ -85,6 +97,7 @@ class LiteRtLmBridge(
     fun generateAsync(
         requestId: String,
         prompt: String,
+        systemPrompt: String? = null,
         emit: (RuntimeEvent) -> Unit
     ) {
         if (!session.beginGeneration(requestId)) {
@@ -94,10 +107,31 @@ class LiteRtLmBridge(
         cancelled.set(false)
 
         session.submit<Unit> {
-            val conv = conversation
-            if (conv == null) {
+            val activeEngine = engine
+            if (activeEngine == null) {
                 session.endGeneration(requestId)
-                emit(RuntimeEvent.Error(requestId, "LiteRT-LM conversation is not initialized"))
+                emit(RuntimeEvent.Error(requestId, "LiteRT-LM engine is not initialized"))
+                return@submit
+            }
+
+            // Create a fresh Conversation per request so systemInstruction is applied cleanly
+            // and prior turns or KV-cache state never poison or overflow maxNumTokens.
+            val effectiveSystem = systemPrompt?.takeIf { it.isNotBlank() } ?: activeConfig?.systemPrompt
+            val noThinking = ThinkingConfig(enableThinking = false)
+            val convConfig = if (!effectiveSystem.isNullOrBlank()) {
+                ConversationConfig(
+                    systemInstruction = Contents.of(effectiveSystem),
+                    thinkingConfig = noThinking
+                )
+            } else {
+                ConversationConfig(thinkingConfig = noThinking)
+            }
+
+            val conv: Conversation = try {
+                activeEngine.createConversation(convConfig).also { conversation = it }
+            } catch (t: Throwable) {
+                session.endGeneration(requestId)
+                emit(RuntimeEvent.Error(requestId, t.message ?: t.javaClass.simpleName))
                 return@submit
             }
 
@@ -105,18 +139,21 @@ class LiteRtLmBridge(
             var ttftMs = 0L
             var tokenCount = 0
             val fullText = StringBuilder()
+            val latch = CountDownLatch(1)
+            var callbackError: Throwable? = null
+
+            Log.i(
+                "LiteRtLmBridge",
+                "generateAsync START req=$requestId sysLen=${effectiveSystem?.length ?: 0} promptLen=${prompt.length} promptPreview=${prompt.take(80).replace("\n", " ")}"
+            )
 
             try {
-                runBlocking {
-                    conv.sendMessageAsync(Message.of(prompt))
-                        .catch { err ->
-                            throw err
-                        }
-                        .collect { chunk ->
-                            if (cancelled.get()) {
-                                throw InterruptedException("Generation cancelled")
-                            }
-                            val text = chunk.toString()
+                conv.sendMessageAsync(
+                    Message.user(prompt),
+                    object : MessageCallback {
+                        override fun onMessage(message: Message) {
+                            if (cancelled.get()) return
+                            val text = message.toString()
                             if (text.isNotEmpty()) {
                                 if (ttftMs == 0L) {
                                     ttftMs = System.currentTimeMillis() - startMs
@@ -126,13 +163,34 @@ class LiteRtLmBridge(
                                 emit(RuntimeEvent.Token(requestId, text))
                             }
                         }
-                }
 
+                        override fun onDone() {
+                            latch.countDown()
+                        }
+
+                        override fun onError(throwable: Throwable) {
+                            callbackError = throwable
+                            latch.countDown()
+                        }
+                    }
+                )
+
+                latch.await()
+
+                val err = callbackError
                 if (cancelled.get()) {
+                    Log.i("LiteRtLmBridge", "generateAsync CANCELLED req=$requestId")
                     emit(RuntimeEvent.Cancelled(requestId))
+                } else if (err != null) {
+                    Log.e("LiteRtLmBridge", "generateAsync ERROR req=$requestId: ${err.message}", err)
+                    emit(RuntimeEvent.Error(requestId, err.message ?: err.javaClass.simpleName))
                 } else {
                     val totalMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     val tps = (tokenCount * 1000.0) / totalMs
+                    Log.i(
+                        "LiteRtLmBridge",
+                        "generateAsync DONE req=$requestId tokens=$tokenCount fullLen=${fullText.length} ttftMs=$ttftMs totalMs=$totalMs preview=${fullText.toString().take(80).replace("\n", " ")}"
+                    )
                     emit(
                         RuntimeEvent.Completed(
                             requestId = requestId,
@@ -152,6 +210,13 @@ class LiteRtLmBridge(
                     emit(RuntimeEvent.Error(requestId, t.message ?: t.javaClass.simpleName))
                 }
             } finally {
+                try {
+                    if (conversation === conv) {
+                        conversation = null
+                    }
+                    conv.close()
+                } catch (_: Throwable) {
+                }
                 session.endGeneration(requestId)
             }
         }

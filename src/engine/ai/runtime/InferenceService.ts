@@ -55,7 +55,8 @@ export class InferenceService {
 
   async prepareModel(
     model: LitertModelInfo,
-    modelPath: string
+    modelPath: string,
+    userContextLength?: number
   ): Promise<RuntimeInitializationResult> {
     if (this.modelManager.isModelLoaded(model.id) && this.runtime.isReady()) {
       return {
@@ -80,7 +81,11 @@ export class InferenceService {
       };
     }
 
-    const contextLength = Math.min(model.contextLength, decision.maxContextLength);
+    const contextLength = Math.min(
+      model.contextLength,
+      decision.maxContextLength,
+      userContextLength && userContextLength > 0 ? userContextLength : decision.maxContextLength
+    );
     const memEstimate = MemoryEstimator.estimate({
       weightBytes: model.sizeBytes,
       contextLength,
@@ -114,7 +119,12 @@ export class InferenceService {
     const candidateOrder: AcceleratorBackend[] = selection.rankedCandidates.map(
       (c) => c.capability.accelerator
     );
-    if (!candidateOrder.includes('CPU')) {
+    if (candidateOrder.length === 0) {
+      if (decision.allowGpu) {
+        candidateOrder.push('GPU');
+      }
+      candidateOrder.push('CPU');
+    } else if (!candidateOrder.includes('CPU')) {
       candidateOrder.push('CPU');
     }
 

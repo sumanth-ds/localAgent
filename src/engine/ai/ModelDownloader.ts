@@ -41,7 +41,7 @@ export interface DownloadProgress {
 }
 
 export const PRIMARY_MODEL_ID = 'qwen3-0.6b-litertlm';
-export const PRIMARY_MODEL_FILENAME = 'Qwen3-0.6B.litertlm';
+export const PRIMARY_MODEL_FILENAME = 'Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm';
 export const MODEL_STORAGE_LIMIT = 2;
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory || ''}models/`;
 // Hashing runs on the JS thread. Smaller chunks bound how long the UI can be

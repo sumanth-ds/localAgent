@@ -10,6 +10,7 @@ import {
 import { useTheme } from '../../theme';
 import { Typography } from '../../theme/typography';
 import { DesignTokens } from '../../theme/tokens';
+import { triggerHaptic } from '../../utils/haptics';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
 
 export interface AppButtonProps {
@@ -100,7 +101,10 @@ export const AppButton: React.FC<AppButtonProps> = ({
         },
         style,
       ]}
-      onPress={onPress}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
       disabled={disabled || loading}
       activeOpacity={0.7}
       accessibilityRole="button"

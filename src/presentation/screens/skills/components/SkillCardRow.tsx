@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme, SettingsTypography } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import type { AgentSkill } from '../../../../types/skills';
 import { getSkillIcon } from '../types';
@@ -26,7 +27,10 @@ export const SkillCardRow: React.FC<SkillCardRowProps> = ({
     <>
       <TouchableOpacity
         style={styles.rowWrapper}
-        onPress={onPress}
+        onPress={() => {
+          triggerHaptic('light');
+          onPress();
+        }}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={skill.name}
@@ -66,7 +70,10 @@ export const SkillCardRow: React.FC<SkillCardRowProps> = ({
 
             {onInfoPress ? (
               <TouchableOpacity
-                onPress={onInfoPress}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  onInfoPress();
+                }}
                 style={styles.infoBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 accessibilityRole="button"

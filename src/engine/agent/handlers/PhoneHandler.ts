@@ -110,7 +110,9 @@ export class PhoneHandler extends BaseAppHandler {
     let phoneNumber = directNumber ? normalizeNumber(rawPhone || rawTarget) : '';
 
     if (!directNumber) {
-      const resolution = await ContactResolutionEngine.getInstance().resolveForAction(rawTarget);
+      const resolution = await ContactResolutionEngine.getInstance().resolveForAction(rawTarget, {
+        phoneTypeHint: details.phoneTypeHint,
+      });
       if (resolution.status === 'permission_denied') {
         return {
           success: false,

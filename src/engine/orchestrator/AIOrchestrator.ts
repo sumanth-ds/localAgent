@@ -1,4 +1,6 @@
 import { RuntimeFactory } from '../ai/RuntimeFactory';
+import { AvailableModels } from '../../constants/ModelCatalog';
+import { ModelDownloader } from '../ai/ModelDownloader';
 import { PromptBuilder } from '../ai/PromptBuilder';
 import { PromptSanitizer } from '../ai/PromptSanitizer';
 import { ToolRegistry } from '../tools/ToolRegistry';
@@ -40,6 +42,7 @@ import { useSettingsStore } from '../../state/useSettingsStore';
 import { useConversationStore } from '../../state/useConversationStore';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { useInferenceTelemetryStore } from '../../state/useInferenceTelemetryStore';
+import { useModelStore } from '../../state/useModelStore';
 import { useDeviceToggleStore } from '../../state/useDeviceToggleStore';
 import type { ToolCallPayload, ToolInvocationRecord, ToolDisplayMetadata } from '../../types/tools';
 import type { ConversationStatus } from '../../types/voice';
@@ -126,6 +129,7 @@ export class AIOrchestrator {
   private microphoneController = MicrophoneController.getInstance();
   private turnVersion = 0;
   private activeTurnController: AbortController | null = null;
+  private runtimeInitPromise: Promise<{ ready: boolean; error?: string }> | null = null;
 
   static getInstance(): AIOrchestrator {
     if (!this.instance) {
@@ -156,6 +160,73 @@ export class AIOrchestrator {
 
   getRegistry(): ToolRegistry {
     return this.toolRegistry;
+  }
+
+  /**
+   * Ensures an installed on-device model is loaded into the active runtime
+   * before inference runs, including on cold app start or after model switches.
+   */
+  private async ensureRuntimeReady(): Promise<{ ready: boolean; error?: string }> {
+    if (this.runtime.isReady()) {
+      return { ready: true };
+    }
+    if (this.runtimeInitPromise) {
+      return this.runtimeInitPromise;
+    }
+
+    this.runtimeInitPromise = (async () => {
+      try {
+        const modelStore = useModelStore.getState();
+        const activeId = await modelStore.hydrateActiveModel();
+        const downloader = new ModelDownloader();
+        let resolvedPath = await downloader.resolveInstalledModelPath(activeId);
+
+        if (!resolvedPath) {
+          for (const candidate of AvailableModels) {
+            if (candidate.id === activeId) continue;
+            const candidatePath = await downloader.resolveInstalledModelPath(candidate.id);
+            if (candidatePath) {
+              modelStore.setActiveModel(candidate.id);
+              resolvedPath = candidatePath;
+              break;
+            }
+          }
+        }
+
+        if (!resolvedPath) {
+          return {
+            ready: false,
+            error:
+              this.runtime.getLastError() ||
+              'No AI model is installed on your device yet. Please open Settings → AI Models to download a model.',
+          };
+        }
+
+        const ok = await this.runtime.initialize(resolvedPath);
+        modelStore.setModelLoaded(ok);
+        if (!ok) {
+          return {
+            ready: false,
+            error:
+              this.runtime.getLastError() ||
+              'Local AI model could not be initialized from storage.',
+          };
+        }
+        return { ready: true };
+      } catch (err: unknown) {
+        return {
+          ready: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Local AI model could not be initialized.',
+        };
+      } finally {
+        this.runtimeInitPromise = null;
+      }
+    })();
+
+    return this.runtimeInitPromise;
   }
 
   async interruptForBargeIn(): Promise<void> {
@@ -715,7 +786,10 @@ export class AIOrchestrator {
         ) {
           const resolution = await ContactResolutionEngine.getInstance().resolveForAction(
             contactTarget,
-            { requirePhone: payload.action !== 'view_contact' }
+            {
+              requirePhone: payload.action !== 'view_contact',
+              phoneTypeHint: payload.details.phoneTypeHint,
+            }
           );
           if (resolution.status === 'permission_denied') {
             const permPayload: AgentActionPayload = {
@@ -1178,7 +1252,18 @@ export class AIOrchestrator {
       useSettingsStore.getState().config.reasoningMode
     );
 
-    // 4. Start local speech as soon as a complete response sentence is ready.
+    // 4. Ensure an installed model is loaded into the runtime before inference
+    const runtimeReady = await this.ensureRuntimeReady();
+    if (turnVersion !== this.turnVersion || signal.aborted) return '';
+    if (!runtimeReady.ready) {
+      const errMsg =
+        runtimeReady.error ||
+        'Local AI model is not ready. Please check Settings → AI Models.';
+      session.setError(errMsg);
+      return `Error: ${errMsg}`;
+    }
+
+    // 5. Start local speech as soon as a complete response sentence is ready.
     const streamSpeech = isVoiceInput && useSettingsStore.getState().audioFeedbackEnabled;
     if (streamSpeech) {
       await this.tts.beginStreamingSpeech(() => {

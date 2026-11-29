@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Platform, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme, DesignTokens, SettingsTypography } from '../../../shared/theme';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import { AppIcon } from '../../components/AppIcon';
 
 interface SettingsHeaderProps {
@@ -28,10 +29,13 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
                 styles.backButton,
                 {
                   backgroundColor: theme.glassBg,
-                  borderColor: theme.glassBorder,
+                  borderColor: theme.border,
                 },
               ]}
-              onPress={onBack}
+              onPress={() => {
+                triggerHaptic('light');
+                onBack();
+              }}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Go back"

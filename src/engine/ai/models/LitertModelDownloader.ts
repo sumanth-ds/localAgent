@@ -1,5 +1,10 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Crypto from 'expo-crypto';
+import { hashFileSha256 } from '../../../../modules/expo-voice-service/src';
+import {
+  createSha256Hasher,
+  finishSha256,
+  updateSha256FromBase64,
+} from '../ModelFileValidator';
 import type { LitertModelInfo } from './LitertModelCatalog';
 import { LitertModelManager } from './LitertModelManager';
 
@@ -128,11 +133,30 @@ export class LitertModelDownloader {
   }
 
   private async computeFileSha256(fileUri: string): Promise<string> {
-    const contentBase64 = await FileSystem.readAsStringAsync(fileUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, contentBase64, {
-      encoding: Crypto.CryptoEncoding.HEX,
-    });
+    try {
+      const nativeHash = await hashFileSha256(fileUri);
+      if (nativeHash) {
+        return nativeHash;
+      }
+    } catch {
+      // Fall back to chunked JS hashing when the native module is unavailable.
+    }
+
+    const info = await FileSystem.getInfoAsync(fileUri);
+    const totalBytes = info.exists && typeof info.size === 'number' ? info.size : 0;
+    const chunkBytes = 1024 * 1024;
+    const hasher = createSha256Hasher();
+    for (let position = 0; position < totalBytes; position += chunkBytes) {
+      const length = Math.min(chunkBytes, totalBytes - position);
+      const chunk = await FileSystem.readAsStringAsync(fileUri, {
+        encoding: FileSystem.EncodingType.Base64,
+        position,
+        length,
+      });
+      if (updateSha256FromBase64(hasher, chunk) !== length) {
+        throw new Error(`Could not read all bytes while verifying ${fileUri}.`);
+      }
+    }
+    return finishSha256(hasher);
   }
 }

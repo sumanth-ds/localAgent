@@ -771,22 +771,87 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       );
     });
 
-    it('uses opaque elevated input/nav surfaces, removes Show more/less collapse, and provides haptic feedback on chat actions', () => {
-      assert.match(LightTheme.inputBg, /^#[0-9A-Fa-f]{6}$/);
-      assert.match(DarkTheme.inputBg, /^#[0-9A-Fa-f]{6}$/);
+    it('uses opaque elevated input/nav/card surfaces, removes Show more/less collapse, and provides haptic feedback across UI sections', () => {
+      const hexColor = /^#[0-9A-Fa-f]{6}$/;
+      for (const theme of [LightTheme, DarkTheme]) {
+        assert.match(theme.surface, hexColor);
+        assert.match(theme.surfaceElevated, hexColor);
+        assert.match(theme.card, hexColor);
+        assert.match(theme.glassBg, hexColor);
+        assert.match(theme.glassBgSecondary, hexColor);
+        assert.match(theme.glassBgElevated, hexColor);
+        assert.match(theme.inputBg, hexColor);
+        assert.match(theme.chipBg, hexColor);
+        assert.match(theme.navBg, hexColor);
+      }
+
+      const filesWithHaptics = [
+        'src/features/chat/components/ChatTopNavBar.tsx',
+        'src/shared/ui/Input/ChatGPTInputBox.tsx',
+        'src/presentation/components/ChatMessage.tsx',
+        'src/features/chat/components/PromptSuggestions.tsx',
+        'src/presentation/screens/settings/SettingsHeader.tsx',
+        'src/shared/ui/Layout/ScreenHeader.tsx',
+        'src/features/voice/screens/HomeScreen.tsx',
+        'src/shared/ui/Button/AppButton.tsx',
+        'src/shared/ui/Card/Card.tsx',
+        'src/presentation/screens/settings/SettingsList.tsx',
+        'src/presentation/screens/settings/components/SettingsButton.tsx',
+        'src/presentation/screens/settings/components/SettingsSegmentedControl.tsx',
+        'src/presentation/screens/settings/components/SettingsSwitch.tsx',
+        'src/presentation/components/ChatHistoryDrawer.tsx',
+        'src/presentation/screens/skills/components/SkillCardRow.tsx',
+        'src/presentation/screens/skills/components/SkillDetailModal.tsx',
+        'src/presentation/screens/skills/views/NotesSkillView.tsx',
+        'src/presentation/screens/skills/views/TasksSkillView.tsx',
+        'src/presentation/screens/skills/views/RemindersSkillView.tsx',
+        'src/presentation/screens/skills/views/MemorySkillView.tsx',
+        'src/presentation/screens/skills/views/CalculatorSkillView.tsx',
+      ];
+
+      for (const filePath of filesWithHaptics) {
+        const content = fs.readFileSync(filePath, 'utf8');
+        assert.ok(content.includes('triggerHaptic'), `${filePath} must use triggerHaptic`);
+      }
 
       const topBar = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
-      const inputBox = fs.readFileSync('src/shared/ui/Input/ChatGPTInputBox.tsx', 'utf8');
       const chatMessage = fs.readFileSync('src/presentation/components/ChatMessage.tsx', 'utf8');
-      const suggestions = fs.readFileSync('src/features/chat/components/PromptSuggestions.tsx', 'utf8');
-
       assert.ok(topBar.includes('backgroundColor: theme.inputBg'));
-      assert.ok(topBar.includes('triggerHaptic'));
-      assert.ok(inputBox.includes('triggerHaptic'));
-      assert.ok(suggestions.includes('triggerHaptic'));
-      assert.ok(chatMessage.includes('triggerHaptic'));
       assert.equal(chatMessage.includes('Show less'), false);
       assert.equal(chatMessage.includes('Show more'), false);
+    });
+
+    it('ChatHistoryDrawer removes New Conversation and Explore Assistant Skills, and ChatInputToolbar provides + menu options', () => {
+      const drawer = fs.readFileSync('src/presentation/components/ChatHistoryDrawer.tsx', 'utf8');
+      assert.equal(
+        drawer.includes('New Conversation'),
+        false,
+        'ChatHistoryDrawer must not render New Conversation button'
+      );
+      assert.equal(
+        drawer.includes('Explore Assistant Skills'),
+        false,
+        'ChatHistoryDrawer must not render Explore Assistant Skills shortcut'
+      );
+
+      const toolbar = fs.readFileSync('src/features/chat/components/ChatInputToolbar.tsx', 'utf8');
+      assert.ok(toolbar.includes('onChooseImage'), 'ChatInputToolbar must accept onChooseImage');
+      assert.ok(toolbar.includes('onChooseFile'), 'ChatInputToolbar must accept onChooseFile');
+      assert.ok(toolbar.includes('onExploreSkills'), 'ChatInputToolbar must accept onExploreSkills');
+      assert.ok(toolbar.includes("label: 'Images'"), 'ChatInputToolbar + menu must include Images option');
+      assert.ok(toolbar.includes("label: 'Files'"), 'ChatInputToolbar + menu must include Files option');
+      assert.ok(toolbar.includes("label: 'Explore Skills'"), 'ChatInputToolbar + menu must include Explore Skills option');
+
+      const attachmentsHook = fs.readFileSync('src/features/chat/hooks/useChatAttachments.ts', 'utf8');
+      assert.ok(
+        attachmentsHook.includes('ImagePicker.launchImageLibraryAsync') &&
+          attachmentsHook.includes("mediaTypes: ['images']"),
+        'useChatAttachments.chooseImage must open the native gallery via expo-image-picker'
+      );
+      assert.ok(
+        attachmentsHook.includes("pickDocumentWithTypes(['*/*'])"),
+        'useChatAttachments.chooseFile must open file picker with */*'
+      );
     });
   });
 });

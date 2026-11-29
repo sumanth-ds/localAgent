@@ -1,11 +1,46 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import type { ModelRuntimeOptions } from '../../../types/model';
+import { useSettingsStore } from '../../../state/useSettingsStore';
 import { ChatResponseStream, cleanChatResponse } from '../ChatResponse';
 import type { IModelRuntime } from '../IModelRuntime';
-import { LITERT_MODEL_CATALOG } from '../models/LitertModelCatalog';
+import {
+  findLitertModelByPath,
+  LITERT_MODEL_CATALOG,
+} from '../models/LitertModelCatalog';
 import { LitertModelManager } from '../models/LitertModelManager';
 import { InferenceService } from './InferenceService';
 import { LiteRtLmRuntime } from './LiteRtLmRuntime';
+
+export interface ParsedChatMlPrompt {
+  systemPrompt?: string;
+  userPrompt: string;
+}
+
+/**
+ * Strips ChatML wrapper tokens (<|im_start|>...<|im_end|>) produced by PromptBuilder
+ * because LiteRT-LM's Conversation API applies the model's native chat template itself.
+ */
+export function extractChatMlParts(rawPrompt: string): ParsedChatMlPrompt {
+  if (!rawPrompt.includes('<|im_start|>')) {
+    return { userPrompt: rawPrompt.trim() };
+  }
+
+  const systemMatch = rawPrompt.match(/<\|im_start\|>system\s*([\s\S]*?)<\|im_end\|>/i);
+  const userMatches = Array.from(
+    rawPrompt.matchAll(/<\|im_start\|>user\s*([\s\S]*?)(?:<\|im_end\|>|$)/gi)
+  );
+  const lastUser = userMatches.length > 0 ? userMatches[userMatches.length - 1][1].trim() : '';
+
+  const fallbackCleaned = rawPrompt
+    .replace(/<\|im_start\|>(?:system|user|assistant)\s*/gi, '')
+    .replace(/<\|im_end\|>/gi, '')
+    .trim();
+
+  return {
+    systemPrompt: systemMatch?.[1]?.trim() || undefined,
+    userPrompt: lastUser || fallbackCleaned,
+  };
+}
 
 /**
  * Adapts the unified [InferenceService] + [LiteRtLmRuntime] to the existing [IModelRuntime]
@@ -28,7 +63,8 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
   }
 
   async initialize(modelPath?: string): Promise<boolean> {
-    const model = LITERT_MODEL_CATALOG[0];
+    const matched = modelPath ? findLitertModelByPath(modelPath) : undefined;
+    const model = matched ?? LITERT_MODEL_CATALOG[0];
     const resolvedPath =
       modelPath ?? this.modelManager.getStoragePaths(model).modelFilePath;
 
@@ -38,8 +74,12 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
       return false;
     }
 
-    const result = await this.service.prepareModel(model, resolvedPath);
+    const userContextLength = useSettingsStore.getState().contextLength;
+    const result = await this.service.prepareModel(model, resolvedPath, userContextLength);
     this.lastError = result.success ? null : result.error ?? 'Initialization failed';
+    if (!result.success) {
+      console.warn('[AdaptiveModelRuntimeAdapter] prepareModel failed:', this.lastError);
+    }
     return result.success;
   }
 
@@ -47,12 +87,17 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
     const requestId = `litert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     this.activeRequestId = requestId;
     const streamFilter = new ChatResponseStream();
+    const { systemPrompt, userPrompt } = extractChatMlParts(prompt);
+    console.info(
+      `[AdaptiveModelRuntimeAdapter] generate req=${requestId} rawLen=${prompt.length} sysLen=${systemPrompt?.length ?? 0} userLen=${userPrompt.length}`
+    );
     let finalText = '';
 
     try {
       for await (const event of this.service.generate({
         requestId,
-        prompt,
+        prompt: userPrompt,
+        systemPrompt,
         maxTokens: options.maxTokens,
         temperature: options.temperature,
         topP: options.topP,

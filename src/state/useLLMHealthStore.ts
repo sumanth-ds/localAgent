@@ -155,7 +155,10 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       }
     },
 
-    loadModel: async (modelName = 'Qwen 2.5 · 0.5B', modelId = 'qwen2.5-0.5b-instruct-q4_k_m') => {
+    loadModel: async (
+      modelName = AvailableModels.find((m) => m.isDefault)?.name ?? 'Qwen 3 · 0.6B (INT4 Fast)',
+      modelId = AvailableModels.find((m) => m.isDefault)?.id ?? 'qwen3-0.6b-litertlm'
+    ) => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
       try {
         const downloader = new ModelDownloader();

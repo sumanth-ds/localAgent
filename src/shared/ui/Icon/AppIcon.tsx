@@ -63,6 +63,7 @@ import {
   Download,
   Copy,
   ThumbsUp,
+  Image as ImageIcon,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -135,7 +136,8 @@ export type IconName =
   | 'maximize-2'
   | 'download'
   | 'copy'
-  | 'thumbs-up';
+  | 'thumbs-up'
+  | 'image';
 
 interface AppIconProps {
   name: IconName;
@@ -208,6 +210,8 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'clock':
     case 'history':
       return <Clock size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'image':
+      return <ImageIcon size={size} color={color} strokeWidth={strokeWidth} />;
     case 'battery':
       return <Battery size={size} color={color} strokeWidth={strokeWidth} />;
     case 'zap':

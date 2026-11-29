@@ -23,9 +23,11 @@ export interface MemoryBudgetEstimate {
   totalRequiredBytes: number;
 }
 
-const DEFAULT_RUNTIME_OVERHEAD_BYTES = 180 * 1024 * 1024; // 180 MB
-const DEFAULT_WORKSPACE_BYTES = 128 * 1024 * 1024; // 128 MB
-const DEFAULT_APP_BASELINE_BYTES = 220 * 1024 * 1024; // 220 MB (RN + Expo + Speech)
+const DEFAULT_RUNTIME_OVERHEAD_BYTES = 160 * 1024 * 1024; // 160 MB
+const DEFAULT_WORKSPACE_BYTES = 96 * 1024 * 1024; // 96 MB
+// availMem from ActivityManager.MemoryInfo already excludes the running app's current RSS,
+// so we keep a modest 64 MB UI/speech headroom instead of double-counting the full app baseline.
+const DEFAULT_APP_BASELINE_BYTES = 64 * 1024 * 1024; // 64 MB headroom
 
 export class MemoryEstimator {
   /**

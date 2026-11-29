@@ -8,6 +8,7 @@ import {
   Platform,
 } from 'react-native';
 import { useTheme, DesignTokens } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import { CalculatorSkill } from '../../../../engine/skills/CalculatorSkill';
 import { Logger } from '../../../../engine/diagnostics/Logger';
@@ -198,7 +199,10 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={onBack}
+          onPress={() => {
+            triggerHaptic('light');
+            onBack();
+          }}
           style={styles.headerBtn}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           accessibilityRole="button"
@@ -210,7 +214,10 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
           <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Calculator</Text>
         </View>
         <TouchableOpacity
-          onPress={() => setShowHistory(!showHistory)}
+          onPress={() => {
+            triggerHaptic('selection');
+            setShowHistory(!showHistory);
+          }}
           style={[
             styles.historyToggleBtn,
             { backgroundColor: showHistory ? theme.activeTabBg : theme.chipBg },
@@ -227,7 +234,10 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
         </TouchableOpacity>
         {onOpenDetails && (
           <TouchableOpacity
-            onPress={onOpenDetails}
+            onPress={() => {
+              triggerHaptic('selection');
+              onOpenDetails();
+            }}
             style={styles.headerBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityRole="button"
