@@ -362,120 +362,41 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         </Animated.View>
       )}
 
-      {/* ── 4. Central 3D Blue Glass Sphere with Embedded White 'K' Logo ── */}
+      {/* ── 4. Central Blended Orb Icon (replaces static 'K' vector) ── */}
       <Animated.View
         style={[
           styles.sphereWrapper,
           {
             width: size,
             height: size,
+            borderRadius: size / 2,
             transform: isStatic
               ? []
               : [{ scale: breathAnim }, { scale: audioScale }],
           },
         ]}
       >
-        <Svg width={size} height={size} viewBox="0 0 120 120">
+        {/* Outer State-Sensitive Halo Ring */}
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
           <Defs>
-            {/* Outer State-Sensitive Halo / Glow */}
             <RadialGradient id="haloGrad" cx="50%" cy="50%" r="50%">
-              <Stop offset="72%" stopColor={halo.glow} stopOpacity="0" />
-              <Stop offset="88%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.65} />
+              <Stop offset="70%" stopColor={halo.glow} stopOpacity="0" />
+              <Stop offset="88%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.7} />
               <Stop offset="100%" stopColor={halo.stop2} stopOpacity={halo.opacity} />
             </RadialGradient>
-
-            {/* 3D Glass Sphere Body — cyan top-right highlight, rich cobalt core, deep rim */}
-            <RadialGradient id="sphereGrad" cx="56%" cy="22%" r="74%">
-              <Stop offset="0%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="1" />
-              <Stop offset="24%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="1" />
-              <Stop offset="48%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="1" />
-              <Stop offset="74%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="1" />
-              <Stop offset="92%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="1" />
-              <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyMidnight} stopOpacity="1" />
-            </RadialGradient>
-
-            {/* Top Specular Curved Highlight */}
-            <LinearGradient id="specularGrad" x1="35%" y1="0%" x2="55%" y2="85%">
-              <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.82" />
-              <Stop offset="45%" stopColor={DesignTokens.colors.white} stopOpacity="0.24" />
-              <Stop offset="85%" stopColor={DesignTokens.orb.palette.blueLight} stopOpacity="0.04" />
-              <Stop offset="100%" stopColor={DesignTokens.orb.palette.bluePrimary} stopOpacity="0" />
-            </LinearGradient>
-
-            {/* Bottom-Left Violet Caustic Rim Accent (matches reference sphere) */}
-            <RadialGradient id="bottomRim" cx="24%" cy="78%" r="48%">
-              <Stop
-                offset="0%"
-                stopColor={
-                  state === 'success'
-                    ? DesignTokens.orb.success.stop1
-                    : state === 'error'
-                      ? DesignTokens.orb.error.stop1
-                      : DesignTokens.orb.palette.purpleSoft
-                }
-                stopOpacity="0.72"
-              />
-              <Stop offset="55%" stopColor={DesignTokens.orb.palette.indigoGlow} stopOpacity="0.28" />
-              <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
-            </RadialGradient>
           </Defs>
-
-          {/* Outer Halo Glow */}
           <Circle cx="60" cy="60" r="59" fill="url(#haloGrad)" />
-
-          {/* 3D Sphere Body */}
-          <Circle cx="60" cy="60" r="54" fill="url(#sphereGrad)" />
-
-          {/* Bottom-Left Violet/Purple Caustic Glow */}
-          <Circle cx="60" cy="60" r="54" fill="url(#bottomRim)" />
-
-          {/* Top Glass Lens Reflection */}
-          <Ellipse cx="58" cy="24" rx="30" ry="13" fill="url(#specularGrad)" />
-
-          {/* Thin Glass Edge Rim */}
-          <Circle
-            cx="60"
-            cy="60"
-            r="53.4"
-            stroke={DesignTokens.colors.white}
-            strokeWidth="1.2"
-            strokeOpacity="0.65"
-            fill="none"
-          />
-
-          {/* Embedded White 'K' Vector Logo + 4-Point Sparkle */}
-          {/* Subtle shadow for depth inside the glass sphere */}
-          <Path
-            d="M 45 40 L 52.5 34.5 L 52.5 55.5 L 45 63 Z"
-            fill={DesignTokens.orb.palette.navyMidnight}
-            opacity="0.22"
-            transform="translate(0, 1.5)"
-          />
-          <Path
-            d="M 45 40 L 52.5 34.5 L 52.5 55.5 L 45 63 Z"
-            fill={DesignTokens.colors.white}
-          />
-          {/* Swooshing curved stroke of the K */}
-          <Path
-            d="M 39 79 C 45 62, 57 49, 75 41.5 C 61 51, 51 63, 47 79 Z"
-            fill={DesignTokens.colors.white}
-          />
-          {/* Lower-right leg of the K */}
-          <Path
-            d="M 55.5 60 L 74 43 L 62.5 60 L 75 79 L 65.5 79 L 53.5 62.5 Z"
-            fill={DesignTokens.colors.white}
-          />
-          {/* 4-point sparkle star at top-right tip of K */}
-          <Path
-            d="M 77.5 34 L 78.7 37.3 L 82 38.5 L 78.7 39.7 L 77.5 43 L 76.3 39.7 L 73 38.5 L 76.3 37.3 Z"
-            fill={DesignTokens.colors.white}
-          />
         </Svg>
 
-        {/* Hidden reference anchor for static asset integrity */}
-        {baseBarHeight < 0 && (
-          <Image source={ASSISTANT_ICON_IMG} style={styles.kLogoImage} resizeMode="contain" />
-        )}
+        {/* Circular Transparent Orb Image centered cleanly inside the halo */}
+        <Image
+          source={ASSISTANT_ICON_IMG}
+          style={{
+            width: size * 0.92,
+            height: size * 0.92,
+          }}
+          resizeMode="contain"
+        />
 
         {/* ── 5. Success State: Green Check Badge ── */}
         {!isStatic && state === 'success' && (

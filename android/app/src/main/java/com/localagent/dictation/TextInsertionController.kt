@@ -181,14 +181,23 @@ class TextInsertionController private constructor(
             // 1. Refresh node snapshot so existingText & cursor reflect previous insertions
             node.refresh()
 
-            // 2. Read existing content (ignore placeholder hint text) and cursor position
-            val existingText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) {
-                ""
+            // 2. Read existing content (ignore placeholder / hint text) and cursor position
+            val rawText = node.text?.toString().orEmpty()
+            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                node.hintText?.toString().orEmpty()
             } else {
-                node.text?.toString() ?: ""
+                ""
             }
-            val rawSel = node.textSelectionStart
             val pkg = node.packageName?.toString()
+            val isPlaceholderText =
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) ||
+                    (hint.isNotEmpty() && rawText.equals(hint, ignoreCase = false)) ||
+                    (rawText.isNotEmpty() &&
+                        node.textSelectionStart < 0 &&
+                        node.textSelectionEnd < 0 &&
+                        lastTargetPackage != pkg)
+            val existingText = if (isPlaceholderText) "" else rawText
+            val rawSel = node.textSelectionStart
             val selectionStart = when {
                 // If this app reset selectionStart to 0 right after our own ACTION_SET_TEXT,
                 // continue from lastInsertedEndOffset instead of jumping back to the start.

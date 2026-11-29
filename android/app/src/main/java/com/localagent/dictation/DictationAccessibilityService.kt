@@ -2,6 +2,8 @@ package com.localagent.dictation
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -29,23 +31,42 @@ class DictationAccessibilityService : AccessibilityService() {
             private set
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val delayedFocusCheck = Runnable { updateFocusedNode(allowDelayedRetry = false) }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = this
         Log.i(TAG, "DictationAccessibilityService connected")
+        GlobalAssistantOverlayService.getInstance(this).show()
+        GlobalAssistantForegroundService.startIfPermitted(this)
         updateFocusedNode()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_FOCUSED,
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                updateFocusedNode()
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                val src = event.source
+                if (src != null && src.isEditable && !isPasswordField(src)) {
+                    mainHandler.removeCallbacks(delayedFocusCheck)
+                    TextInsertionController.getInstance(this).updateFocusedNode(src)
+                    return
+                }
+                updateFocusedNode(allowDelayedRetry = true)
             }
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                val src = event.source
+                if (src != null && src.isEditable && !isPasswordField(src)) {
+                    mainHandler.removeCallbacks(delayedFocusCheck)
+                    TextInsertionController.getInstance(this).updateFocusedNode(src)
+                    return
+                }
+                updateFocusedNode(allowDelayedRetry = false)
+            }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                // User tapped something — re-check focus
-                updateFocusedNode()
+                updateFocusedNode(allowDelayedRetry = true)
             }
         }
     }
@@ -56,8 +77,10 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        mainHandler.removeCallbacks(delayedFocusCheck)
         activeInstance = null
         TextInsertionController.getInstance(this).updateFocusedNode(null)
+        GlobalAssistantOverlayService.getInstance(this).hide()
         return super.onUnbind(intent)
     }
 
@@ -65,7 +88,9 @@ class DictationAccessibilityService : AccessibilityService() {
      * Re-queries the currently focused editable input node on demand.
      */
     fun queryFocusedEditableNode(): AccessibilityNodeInfo? {
-        val node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        val node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return null
         return if (node.isEditable && !isPasswordField(node)) node else null
     }
 
@@ -75,7 +100,7 @@ class DictationAccessibilityService : AccessibilityService() {
      * Find the currently focused INPUT node (the text field the user is typing into).
      * Returns null and clears the controller if no suitable node is found.
      */
-    private fun updateFocusedNode() {
+    private fun updateFocusedNode(allowDelayedRetry: Boolean = false) {
         try {
             // Do not clear the target app's focused node when our own translucent
             // DictationMicLauncherActivity briefly comes to the foreground.
@@ -86,10 +111,18 @@ class DictationAccessibilityService : AccessibilityService() {
 
             // ONLY use FOCUS_INPUT — this returns exactly the focused editable field.
             // We never use FOCUS_ACCESSIBILITY or traverse window roots.
-            val node: AccessibilityNodeInfo? = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val node: AccessibilityNodeInfo? =
+                findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
 
             if (node == null) {
                 TextInsertionController.getInstance(this).updateFocusedNode(null)
+                if (allowDelayedRetry) {
+                    // Apps like YouTube focus their search EditText ~200-400ms after
+                    // TYPE_VIEW_CLICKED / TYPE_WINDOW_STATE_CHANGED.
+                    mainHandler.removeCallbacks(delayedFocusCheck)
+                    mainHandler.postDelayed(delayedFocusCheck, 300L)
+                }
                 return
             }
 

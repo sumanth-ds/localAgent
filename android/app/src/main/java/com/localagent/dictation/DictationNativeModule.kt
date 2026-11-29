@@ -1,9 +1,15 @@
 package com.localagent.dictation
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
@@ -171,12 +177,219 @@ class DictationNativeModule(
     }
 
     @ReactMethod
+    fun notifyAssistantBridgeReady(promise: Promise) {
+        try {
+            GlobalAssistantController.getInstance(reactContext).setCommandDispatcher { requestId, text ->
+                if (reactContext.hasActiveReactInstance()) {
+                    val params = Arguments.createMap().apply {
+                        putString("requestId", requestId)
+                        putString("text", text)
+                    }
+                    reactContext
+                        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                        ?.emit("kyvanta:assistant:command", params)
+                }
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("ASSISTANT_BRIDGE_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun submitAssistantResponse(requestId: String, responseText: String, promise: Promise) {
+        try {
+            GlobalAssistantController.getInstance(reactContext).onBridgeResponse(requestId, responseText)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SUBMIT_RESPONSE_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun setAutoShowOnInputFocus(enabled: Boolean, promise: Promise) {
         try {
             floatingOverlay.setAutoShowEnabled(enabled)
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("SET_AUTO_SHOW_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getSetupStatus(promise: Promise) {
+        try {
+            val micGranted = ContextCompat.checkSelfPermission(
+                reactContext,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+
+            val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    reactContext,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+
+            val overlayGranted = Settings.canDrawOverlays(reactContext)
+
+            val enabledA11y = Settings.Secure.getString(
+                reactContext.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val accessibilityEnabled = DictationAccessibilityService.activeInstance != null ||
+                enabledA11y.contains(reactContext.packageName)
+
+            val imm = reactContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            val imeEnabled = imm?.enabledInputMethodList?.any {
+                it.packageName == reactContext.packageName
+            } == true
+            val defaultIme = Settings.Secure.getString(
+                reactContext.contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD
+            ).orEmpty()
+            val imeSelected = defaultIme.contains(reactContext.packageName)
+
+            val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val batteryUnrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pm?.isIgnoringBatteryOptimizations(reactContext.packageName) == true
+            } else {
+                true
+            }
+
+            val map = Arguments.createMap().apply {
+                putBoolean("microphone", micGranted)
+                putBoolean("notifications", notifGranted)
+                putBoolean("overlay", overlayGranted)
+                putBoolean("accessibility", accessibilityEnabled)
+                putBoolean("imeEnabled", imeEnabled)
+                putBoolean("imeSelected", imeSelected)
+                putBoolean("batteryUnrestricted", batteryUnrestricted)
+                putInt("sdkInt", Build.VERSION.SDK_INT)
+            }
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("GET_SETUP_STATUS_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun requestBatteryOptimizationExemption(promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                promise.resolve(true)
+                return
+            }
+            val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm?.isIgnoringBatteryOptimizations(reactContext.packageName) == true) {
+                promise.resolve(true)
+                return
+            }
+            val intent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${reactContext.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                reactContext.startActivity(intent)
+            } catch (_: Exception) {
+                val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                reactContext.startActivity(fallback)
+            }
+            promise.resolve(false)
+        } catch (e: Exception) {
+            promise.reject("BATTERY_OPT_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun openAppSettings(promise: Promise) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${reactContext.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            reactContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("OPEN_SETTINGS_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun startGlobalAssistantService(promise: Promise) {
+        try {
+            val orbEnabled = reactContext.getSharedPreferences("kyvanta_dictation", 0)
+                .getBoolean("global_orb_enabled", true)
+            if (!orbEnabled || !Settings.canDrawOverlays(reactContext)) {
+                promise.resolve(false)
+                return
+            }
+            GlobalAssistantForegroundService.startIfPermitted(reactContext)
+            GlobalAssistantOverlayService.getInstance(reactContext).show()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("START_GLOBAL_ASSISTANT_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun setGlobalOrbEnabled(enabled: Boolean, promise: Promise) {
+        try {
+            reactContext.getSharedPreferences("kyvanta_dictation", 0)
+                .edit()
+                .putBoolean("global_orb_enabled", enabled)
+                .apply()
+
+            if (!enabled) {
+                GlobalAssistantOverlayService.getInstance(reactContext).hide()
+                val stopIntent = Intent(reactContext, GlobalAssistantForegroundService::class.java).apply {
+                    action = GlobalAssistantForegroundService.ACTION_STOP
+                }
+                runCatching { reactContext.startService(stopIntent) }
+                promise.resolve(true)
+                return
+            }
+
+            if (!Settings.canDrawOverlays(reactContext)) {
+                promise.resolve(false)
+                return
+            }
+
+            GlobalAssistantForegroundService.startIfPermitted(reactContext)
+            GlobalAssistantOverlayService.getInstance(reactContext).show()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SET_GLOBAL_ORB_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun isGlobalOrbEnabled(promise: Promise) {
+        try {
+            val enabled = reactContext.getSharedPreferences("kyvanta_dictation", 0)
+                .getBoolean("global_orb_enabled", true)
+            promise.resolve(enabled)
+        } catch (e: Exception) {
+            promise.reject("IS_GLOBAL_ORB_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun testGlobalAssistant(promise: Promise) {
+        try {
+            if (!Settings.canDrawOverlays(reactContext)) {
+                promise.reject("OVERLAY_PERMISSION_MISSING", "Grant overlay access first")
+                return
+            }
+            GlobalAssistantForegroundService.startIfPermitted(reactContext)
+            GlobalAssistantOverlayService.getInstance(reactContext).show()
+            GlobalAssistantController.getInstance(reactContext).startAssistantSession()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("TEST_GLOBAL_ASSISTANT_ERROR", e.message, e)
         }
     }
 

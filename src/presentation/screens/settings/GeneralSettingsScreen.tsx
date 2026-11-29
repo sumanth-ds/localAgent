@@ -1,11 +1,10 @@
 import React from 'react';
-import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform, PermissionsAndroid, Linking } from 'react-native';
+import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform, PermissionsAndroid, Linking, NativeModules } from 'react-native';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
 import { AudioFeedbackManager } from '../../../engine/voice/AudioFeedbackManager';
 import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
-import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 
@@ -20,6 +19,8 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
 }) => {
   const theme = useTheme();
   const {
+    globalOrbEnabled,
+    setGlobalOrbEnabled,
     silentMicrophoneMode,
     micStartSoundEnabled,
     micStopSoundEnabled,
@@ -35,7 +36,6 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   } = useSettingsStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
   const [overlayPermissionGranted, setOverlayPermissionGranted] = React.useState(false);
-  const [overlayVisible, setOverlayVisible] = React.useState(false);
   const [recordAudioGranted, setRecordAudioGranted] = React.useState(false);
   const [distributionProfile, setDistributionProfile] = React.useState<'play' | 'direct'>('play');
   const [accessibilityRunning, setAccessibilityRunning] = React.useState(false);
@@ -62,7 +62,6 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
         const diag = await VoiceCapabilityService.getInstance().getDiagnostics();
         if (!isMountedCheck || isMountedCheck()) {
           setOverlayPermissionGranted(diag.overlayPermissionGranted);
-          setOverlayVisible(diag.overlayVisible);
           setRecordAudioGranted(diag.recordAudioGranted);
         }
       } catch {
@@ -103,17 +102,21 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
     };
   }, [refreshCapabilities]);
 
-  const handleToggleFloatingIcon = async (enabled: boolean) => {
+  const handleToggleGlobalOrb = async (enabled: boolean) => {
+    const dictationMod = NativeModules.DictationNativeModule as
+      | { setGlobalOrbEnabled?: (value: boolean) => Promise<boolean> }
+      | undefined;
+
     if (!enabled) {
-      await GlobalAgentOverlay.getInstance().hide();
-      setOverlayVisible(false);
+      setGlobalOrbEnabled(false);
+      await dictationMod?.setGlobalOrbEnabled?.(false);
       return;
     }
 
     if (!overlayPermissionGranted) {
       Alert.alert(
         'Display Over Other Apps Required',
-        'Kyvanta needs permission to show the floating voice icon over other apps. Voice audio is processed locally and only starts when you tap the icon.',
+        'Kyvanta needs overlay permission to show the Global Assistant Orb across all apps.',
         [
           { text: 'Cancel', style: 'cancel' },
           {
@@ -127,8 +130,8 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
       return;
     }
 
-    const shown = await GlobalAgentOverlay.getInstance().show();
-    setOverlayVisible(shown);
+    setGlobalOrbEnabled(true);
+    await dictationMod?.setGlobalOrbEnabled?.(true);
   };
 
   const handleRequestMicPermission = async () => {
@@ -180,14 +183,14 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
       {Platform.OS === 'android' ? (
         <SettingsSection title="Global Floating Agent">
           <SettingsRow
-            icon="apps"
-            title="Floating voice icon"
-            description="Tap-activated floating icon over other apps (no wake word)"
+            icon="mic"
+            title="Global Assistant Orb"
+            description="Show or hide the floating AI assistant orb across all apps"
             right={
               <SettingsSwitch
-                value={overlayVisible}
+                value={globalOrbEnabled}
                 onValueChange={(val) => {
-                  void handleToggleFloatingIcon(val);
+                  void handleToggleGlobalOrb(val);
                 }}
               />
             }
@@ -195,7 +198,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
           <SettingsRow
             icon="shield"
             title="Display over other apps"
-            description="Required to show the floating voice icon"
+            description="Required to show the Global Assistant Orb"
             right={
               <TouchableOpacity
                 onPress={() => {
@@ -219,6 +222,15 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             }
+          />
+          <SettingsRow
+            icon="settings"
+            title="Open setup wizard"
+            description="Review permissions, accessibility, battery, and offline speech model"
+            onPress={() => {
+              useSettingsStore.getState().setSetupStep(3);
+              useSettingsStore.getState().setOnboarded(false);
+            }}
           />
           <SettingsRow
             icon="mic"
