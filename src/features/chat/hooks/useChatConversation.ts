@@ -8,6 +8,7 @@ import { AvailableModels, type ModelInfo } from '../../../constants/ModelCatalog
 import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
 import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
+import { StreamingTokenBuffer } from '../../../engine/conversation/StreamingTokenBuffer';
 import type { SelectedDocumentState } from './useChatAttachments';
 import type { AgentActionPayload } from '../../../types/agentControl';
 import type { HardwareAccelerationType } from '../../../engine/ai/HardwareAccelerationDetector';
@@ -94,13 +95,15 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
       onScrollToBottom(false);
 
       // 2. Add assistant placeholder for streaming
-      addMessage({
+      const assistantMessageId = addMessage({
         sender: 'assistant',
         text: '',
         isStreaming: true,
         replyToMessageId: userMessageId,
         retryPrompt: typedPrompt || prompt,
       });
+      const tokenBuffer = StreamingTokenBuffer.getInstance();
+      tokenBuffer.start(assistantMessageId);
       onScrollToBottom(false);
 
       const toolsCountBefore = useVoiceSessionStore.getState().recentToolInvocations.length;
@@ -158,13 +161,18 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
           promptToProcess,
           false,
           options?.fromVoice ?? false,
-          (token) => updateStreamingMessage(token),
+          (token) => tokenBuffer.pushToken(assistantMessageId, token),
           {
             turnSource: options?.fromVoice ? 'voice' : 'chat',
             currentUserMessageId: userMessageId,
             rawUserMessage: typedPrompt,
           }
         );
+
+        const bufferedPartial = tokenBuffer.complete(assistantMessageId);
+        if (bufferedPartial) {
+          updateStreamingMessage(bufferedPartial);
+        }
 
         if (activeTurnId) {
           void ConversationIntelligenceEngine.getInstance().completeTurn(
@@ -220,6 +228,10 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         );
         return true;
       } catch (err: unknown) {
+        const partialOnError = tokenBuffer.cancel(assistantMessageId);
+        if (partialOnError) {
+          updateStreamingMessage(partialOnError);
+        }
         console.warn('[useChatConversation] Message generation failed:', err);
         const errorMessage = err instanceof Error ? err.message : 'Unknown inference error.';
         finalizeStreamingMessage(

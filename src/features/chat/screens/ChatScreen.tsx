@@ -2,15 +2,14 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   View,
   StyleSheet,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
   Modal,
   BackHandler,
   PanResponder,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useConversationStore } from '../../../state/useConversationStore';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { type FlashListRef } from '@shopify/flash-list';
+import { KeyboardStickyView } from 'react-native-keyboard-controller';
+import { useConversationStore, type ChatMessageItem } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
@@ -23,6 +22,8 @@ import { AgentActionCard } from '../../../presentation/components/AgentActionCar
 import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
+import { AIHubScreen } from '../../hub/screens/AIHubScreen';
+import { PromptLabScreen } from '../../lab/screens/PromptLabScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
 import type { ToolDisplayAction } from '../../../types/tools';
 import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
@@ -50,11 +51,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onTabChange,
 }) => {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
 
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
+  const [aiHubVisible, setAiHubVisible] = useState(false);
+  const [promptLabVisible, setPromptLabVisible] = useState(false);
   const keyboardVisibleRef = useRef(keyboardVisible);
   keyboardVisibleRef.current = keyboardVisible;
   const historyDrawerVisibleRef = useRef(historyDrawerVisible);
@@ -173,7 +175,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     }
   }, []);
 
-  const flatListRef = useRef<FlatList>(null);
+  const flatListRef = useRef<FlashListRef<ChatMessageItem>>(null);
 
   const activeMessages = useConversationStore((s) => s.activeMessages);
   const hydrated = useConversationStore((s) => s.hydrated);
@@ -191,16 +193,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const scrollToBottom = useCallback((animated = false, force = false) => {
     if (!flatListRef.current || (!force && !isNearBottomRef.current)) return;
     try {
-      flatListRef.current.scrollToOffset({ offset: 999999, animated });
-      flatListRef.current.getScrollResponder()?.scrollToEnd({ animated });
-    } catch {
-      try {
-        flatListRef.current?.scrollToEnd({ animated });
-      } catch (e) {
-        Logger.debug('ChatScreen', 'FlatList scrollToEnd failed', {
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
+      flatListRef.current.scrollToEnd({ animated });
+    } catch (e) {
+      Logger.debug('ChatScreen', 'FlashList scrollToEnd failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }, []);
 
@@ -325,16 +322,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         topInset={8}
         onOpenHistory={() => setHistoryDrawerVisible(true)}
         onNewChat={() => createConversation()}
+        onOpenHub={() => setAiHubVisible(true)}
         onOpenVoice={onTabChange ? () => onTabChange('voice') : undefined}
         onOpenSettings={onTabChange ? () => onTabChange('settings') : undefined}
       />
 
-      {/* 2. Message List with Keyboard Avoidance */}
-      <KeyboardAvoidingView
-        style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
-      >
+      {/* 2. Message List with Frame-Synced Keyboard Docking */}
+      <View style={styles.flexOne}>
         <ChatMessageList
           ref={flatListRef}
           messages={activeMessages}
@@ -355,51 +349,53 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           headerPaddingTop={headerPaddingTop}
         />
 
-        {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
-        <View style={styles.actionCardContainer}>
-          <DeviceToggleCard />
-        </View>
-
-        {/* Active Agent Action Confirmation / Disambiguation Card */}
-        {activeAction &&
-          (activeAction.state === 'CONFIRMATION_REQUIRED' ||
-            activeAction.state === 'AWAITING_SELECTION' ||
-            activeAction.state === 'AWAITING_PERMISSION') && (
+        <KeyboardStickyView offset={{ closed: 0, opened: 0 }}>
+          {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
           <View style={styles.actionCardContainer}>
-            <AgentActionCard
-              action={activeAction}
-              onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
-              onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
-              onSelectCandidate={(candidate: ContactCandidate) =>
-                void selectMessageCandidate(activeAction.id, activeAction, candidate)
-              }
-            />
+            <DeviceToggleCard />
           </View>
-        )}
 
-        {/* Chat Input Bar */}
-        <ChatInputToolbar
-          inputText={inputText}
-          onInputTextChange={setInputText}
-          onSend={() => void handleSend()}
-          isGenerating={isGenerating}
-          selectedDocument={selectedDocument}
-          onRemoveDocument={removeDraftAttachment}
-          onChooseImage={chooseImage}
-          onChooseFile={chooseFile}
-          onExploreSkills={() => setSkillsHubVisible(true)}
-          isReadingDocument={isReadingDocument}
-          sttState={sttState}
-          onToggleMic={toggleMic}
-          slashSkills={slashSkills}
-          showSlashSuggestions={slashSkillQuery !== null}
-          onSelectSlashSkill={(skillName) =>
-            setInputText(`What can I do with the ${skillName} skill?`)
-          }
-          onCloseSlashSuggestions={() => setInputText('')}
-          keyboardVisible={keyboardVisible}
-        />
-      </KeyboardAvoidingView>
+          {/* Active Agent Action Confirmation / Disambiguation Card */}
+          {activeAction &&
+            (activeAction.state === 'CONFIRMATION_REQUIRED' ||
+              activeAction.state === 'AWAITING_SELECTION' ||
+              activeAction.state === 'AWAITING_PERMISSION') && (
+            <View style={styles.actionCardContainer}>
+              <AgentActionCard
+                action={activeAction}
+                onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
+                onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
+                onSelectCandidate={(candidate: ContactCandidate) =>
+                  void selectMessageCandidate(activeAction.id, activeAction, candidate)
+                }
+              />
+            </View>
+          )}
+
+          {/* Chat Input Bar */}
+          <ChatInputToolbar
+            inputText={inputText}
+            onInputTextChange={setInputText}
+            onSend={() => void handleSend()}
+            isGenerating={isGenerating}
+            selectedDocument={selectedDocument}
+            onRemoveDocument={removeDraftAttachment}
+            onChooseImage={chooseImage}
+            onChooseFile={chooseFile}
+            onExploreSkills={() => setSkillsHubVisible(true)}
+            isReadingDocument={isReadingDocument}
+            sttState={sttState}
+            onToggleMic={toggleMic}
+            slashSkills={slashSkills}
+            showSlashSuggestions={slashSkillQuery !== null}
+            onSelectSlashSkill={(skillName) =>
+              setInputText(`What can I do with the ${skillName} skill?`)
+            }
+            onCloseSlashSuggestions={() => setInputText('')}
+            keyboardVisible={keyboardVisible}
+          />
+        </KeyboardStickyView>
+      </View>
 
       {/* 3. History Drawer */}
       <ChatHistoryDrawer
@@ -430,6 +426,58 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               void handleSend(prompt);
             }}
           />
+        </SafeAreaView>
+      </Modal>
+
+      {/* 5. AI Hub Modal */}
+      <Modal
+        visible={aiHubVisible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        statusBarTranslucent={true}
+        navigationBarTranslucent={true}
+        onRequestClose={() => setAiHubVisible(false)}
+      >
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['top', 'bottom', 'left', 'right']}
+        >
+          <AIHubScreen
+            onBack={() => setAiHubVisible(false)}
+            onOpenVoice={() => {
+              setAiHubVisible(false);
+              onTabChange?.('voice');
+            }}
+            onOpenPromptLab={() => {
+              setAiHubVisible(false);
+              setPromptLabVisible(true);
+            }}
+            onOpenSkills={() => {
+              setAiHubVisible(false);
+              setSkillsHubVisible(true);
+            }}
+            onOpenSettings={() => {
+              setAiHubVisible(false);
+              onTabChange?.('settings');
+            }}
+          />
+        </SafeAreaView>
+      </Modal>
+
+      {/* 6. Prompt Lab Modal */}
+      <Modal
+        visible={promptLabVisible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        statusBarTranslucent={true}
+        navigationBarTranslucent={true}
+        onRequestClose={() => setPromptLabVisible(false)}
+      >
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['top', 'bottom', 'left', 'right']}
+        >
+          <PromptLabScreen onBack={() => setPromptLabVisible(false)} />
         </SafeAreaView>
       </Modal>
     </View>

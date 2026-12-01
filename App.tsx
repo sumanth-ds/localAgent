@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { AppNavigator } from './src/presentation/navigation/AppNavigator';
 import { LocalErrorBoundary } from './src/presentation/components/LocalErrorBoundary';
 import { AvailableModels } from './src/constants/ModelCatalog';
@@ -66,11 +68,15 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      <LocalErrorBoundary onReset={() => void restartApp()}>
-        <AppNavigator />
-      </LocalErrorBoundary>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <KeyboardProvider>
+        <SafeAreaProvider>
+          <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+          <LocalErrorBoundary onReset={() => void restartApp()}>
+            <AppNavigator />
+          </LocalErrorBoundary>
+        </SafeAreaProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

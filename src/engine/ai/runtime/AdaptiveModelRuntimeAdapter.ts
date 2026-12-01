@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import type { ModelRuntimeOptions } from '../../../types/model';
 import { useSettingsStore } from '../../../state/useSettingsStore';
+import { useModelStore } from '../../../state/useModelStore';
+import { ModelDownloader } from '../ModelDownloader';
 import { ChatResponseStream, cleanChatResponse } from '../ChatResponse';
 import type { IModelRuntime } from '../IModelRuntime';
 import {
@@ -84,6 +86,15 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
   }
 
   async generate(prompt: string, options: ModelRuntimeOptions): Promise<string> {
+    if (!this.runtime.isReady()) {
+      const activeModelId = await useModelStore.getState().hydrateActiveModel();
+      const resolvedPath = await new ModelDownloader().resolveInstalledModelPath(activeModelId);
+      const initialized = await this.initialize(resolvedPath ?? undefined);
+      if (!initialized) {
+        throw new Error(this.lastError || 'LiteRT-LM runtime could not be initialized.');
+      }
+    }
+
     const requestId = `litert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     this.activeRequestId = requestId;
     const streamFilter = new ChatResponseStream();

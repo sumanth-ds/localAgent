@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
+import { useRecyclingState } from '@shopify/flash-list';
 import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
 import { useConversationStore, type ChatMessageItem } from '../../state/useConversationStore';
 import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
@@ -10,6 +11,8 @@ import { PrivacyBadge } from './PrivacyBadge';
 import { AppIcon } from './AppIcon';
 import { ClipboardService } from '../../shared/services/ClipboardService';
 import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
+import { StreamingTokenBuffer } from '../../engine/conversation/StreamingTokenBuffer';
+import { parseThinkingResponse, stripThinkingForSpeech } from '../../engine/ai/ThinkingTraceParser';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import type { ChatAttachment } from '../../types/attachments';
@@ -38,8 +41,29 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [isSpeakingThisMessage, setIsSpeakingThisMessage] = useState(false);
+  const [streamedText, setStreamedText] = useState<string>(message.text);
+  const [thinkingExpanded, setThinkingExpanded] = useRecyclingState<boolean>(false, [message.id]);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toggleMessageLike = useConversationStore((s) => s.toggleMessageLike);
+
+  useEffect(() => {
+    if (!message.isStreaming) {
+      setStreamedText(message.text);
+      return;
+    }
+    return StreamingTokenBuffer.getInstance().subscribe(message.id, (nextText) => {
+      setStreamedText(nextText || message.text);
+    });
+  }, [message.id, message.isStreaming, message.text]);
+
+  const effectiveText = message.isStreaming ? streamedText : message.text;
+  const parsedResponse = useMemo(
+    () =>
+      isUser
+        ? { thought: '', answer: effectiveText, isThinkingInProgress: false, format: 'none' as const }
+        : parseThinkingResponse(effectiveText, { isStreaming: message.isStreaming }),
+    [effectiveText, isUser, message.isStreaming]
+  );
 
   useEffect(() => {
     return () => {
@@ -75,7 +99,9 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
 
   const handleSpeakToggle = () => {
     triggerHaptic('light');
-    void AudioPlaybackCoordinator.getInstance().speakMessage(message.id, message.text);
+    const speakableText = stripThinkingForSpeech(message.text);
+    if (!speakableText) return;
+    void AudioPlaybackCoordinator.getInstance().speakMessage(message.id, speakableText);
   };
 
   const handleRegenerate = () => {
@@ -111,7 +137,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     <>
       <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
         <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
-          {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
+          {!isUser && (effectiveText.trim().length > 0 || message.isStreaming) ? (
             <View style={styles.assistantMetaRow}>
               <AppIcon name="sparkles" size={14} color={theme.accentPrimary} />
               <Text style={[styles.assistantLabel, { color: theme.textPrimary }]}>Kyvanta</Text>
@@ -186,7 +212,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
           ))}
 
           {/* 3. Message Text Bubble */}
-          {(message.text.trim().length > 0 || message.isStreaming) && (
+          {(effectiveText.trim().length > 0 || message.isStreaming) && (
             <View
               accessibilityLiveRegion={!isUser && message.isStreaming ? 'polite' : undefined}
               style={[
@@ -213,16 +239,56 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             >
               {isUser ? (
                 <Text style={[styles.userMessageText, { color: messageColor }]}>
-                  {message.text}
+                  {effectiveText}
                 </Text>
-              ) : message.isStreaming && !message.text.trim() ? (
+              ) : message.isStreaming && !effectiveText.trim() ? (
                 <View style={styles.thinkingContainer}>
                   <ActivityIndicator size="small" color={theme.accentPrimary} style={{ marginRight: 8 }} />
                   <Text style={[styles.thinkingText, { color: theme.textSecondary }]}>Thinking…</Text>
                 </View>
               ) : (
                 <>
-                  <FormattedMessage text={message.text} color={messageColor} theme={theme} />
+                  {parsedResponse.thought.length > 0 && (
+                    <View
+                      style={[
+                        styles.thinkingAccordion,
+                        {
+                          backgroundColor: theme.glassBgSecondary,
+                          borderColor: theme.glassBorder,
+                        },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={styles.thinkingAccordionHeader}
+                        onPress={() => setThinkingExpanded((prev) => !prev)}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          thinkingExpanded ? 'Collapse reasoning trace' : 'Expand reasoning trace'
+                        }
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <View style={styles.thinkingHeaderLeft}>
+                          <AppIcon name="sparkles" size={13} color={theme.accentPrimary} />
+                          <Text style={[styles.thinkingHeaderTitle, { color: theme.textSecondary }]}>
+                            {parsedResponse.isThinkingInProgress ? 'Thinking…' : 'Thought process'}
+                          </Text>
+                        </View>
+                        <AppIcon
+                          name={thinkingExpanded ? 'arrow-up' : 'chevron-right'}
+                          size={14}
+                          color={theme.textMuted}
+                        />
+                      </TouchableOpacity>
+                      {thinkingExpanded && (
+                        <Text style={[styles.thinkingBodyText, { color: theme.textSecondary }]}>
+                          {parsedResponse.thought}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                  {parsedResponse.answer.length > 0 && (
+                    <FormattedMessage text={parsedResponse.answer} color={messageColor} theme={theme} />
+                  )}
                   {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
                 </>
               )}
@@ -668,5 +734,32 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     textAlign: 'center',
     marginTop: DesignTokens.spacing.sm,
+  },
+  thinkingAccordion: {
+    borderWidth: 1,
+    borderRadius: DesignTokens.borderRadius.md,
+    paddingHorizontal: DesignTokens.spacing.sm + 2,
+    paddingVertical: DesignTokens.spacing.xs + 2,
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  thinkingAccordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 32,
+  },
+  thinkingHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.xs + 2,
+  },
+  thinkingHeaderTitle: {
+    ...Typography.caption,
+    fontWeight: '600',
+  },
+  thinkingBodyText: {
+    ...Typography.secondary,
+    marginTop: DesignTokens.spacing.xs,
+    lineHeight: 18,
   },
 });

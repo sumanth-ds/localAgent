@@ -35,6 +35,23 @@
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ]
     },
+    "ios": {
+      "bundleIdentifier": "com.localagent.kvoice",
+      "supportsTablet": true,
+      "entitlements": {
+        "com.apple.developer.kernel.increased-memory-limit": true
+      },
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "K Voice needs microphone access for offline speech recognition and voice commands.",
+        "NSSpeechRecognitionUsageDescription": "K Voice uses speech recognition for hands-free voice interactions.",
+        "NSCameraUsageDescription": "K Voice needs camera access for visual queries and multimodal assistance.",
+        "NSPhotoLibraryUsageDescription": "K Voice needs photo library access to analyze images you select.",
+        "NSContactsUsageDescription": "K Voice uses contacts locally to resolve names for calls and messages.",
+        "NSCalendarsFullAccessUsageDescription": "K Voice needs full calendar access to read and create events on your behalf.",
+        "NSCalendarsUsageDescription": "K Voice needs calendar access to read and create events on your behalf.",
+        "UIBackgroundModes": ["audio"]
+      }
+    },
     "plugins": [
       "expo-dev-client",
       "expo-secure-store",

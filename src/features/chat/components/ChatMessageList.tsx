@@ -1,6 +1,5 @@
 import React, { forwardRef, useCallback, useRef } from 'react';
 import {
-  FlatList,
   ScrollView,
   View,
   Text,
@@ -9,6 +8,8 @@ import {
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { KeyboardChatScrollView } from 'react-native-keyboard-controller';
 import { ChatMessage } from '../../../presentation/components/ChatMessage';
 import { PromptSuggestions } from './PromptSuggestions';
 import type { ChatMessageItem } from '../../../state/useConversationStore';
@@ -35,7 +36,7 @@ export interface ChatMessageListProps {
   headerPaddingTop: number;
 }
 
-export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
+export const ChatMessageList = forwardRef<FlashListRef<ChatMessageItem>, ChatMessageListProps>(
   (
     {
       messages,
@@ -95,17 +96,36 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
               await onConfirmAction(id, action);
             }}
             onCancelAction={onCancelAction}
-            onSelectCandidate={onSelectCandidate ? async (id, action, candidate) => {
-              await onSelectCandidate(id, action, candidate);
-            } : undefined}
+            onSelectCandidate={
+              onSelectCandidate
+                ? async (id, action, candidate) => {
+                    await onSelectCandidate(id, action, candidate);
+                  }
+                : undefined
+            }
             onToolAction={onToolAction}
           />
         );
       },
-      [activeAction, actionHistory, isGenerating, onRetry, onConfirmAction, onCancelAction, onSelectCandidate, onToolAction]
+      [
+        activeAction,
+        actionHistory,
+        isGenerating,
+        onRetry,
+        onConfirmAction,
+        onCancelAction,
+        onSelectCandidate,
+        onToolAction,
+      ]
     );
 
     const keyExtractor = useCallback((item: ChatMessageItem) => item.id, []);
+
+    const getItemType = useCallback((item: ChatMessageItem) => {
+      if (item.sender === 'user') return 'user';
+      if (item.actionPayload) return 'assistant_action';
+      return 'assistant';
+    }, []);
 
     if (!hydrated) {
       return (
@@ -144,24 +164,22 @@ export const ChatMessageList = forwardRef<FlatList, ChatMessageListProps>(
     }
 
     return (
-      <FlatList
+      <FlashList
         ref={ref}
         data={messages}
         keyExtractor={keyExtractor}
+        getItemType={getItemType}
         renderItem={renderItem}
+        renderScrollComponent={KeyboardChatScrollView}
         style={styles.list}
         contentContainerStyle={[styles.contentContainer, { paddingTop: headerPaddingTop }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode="interactive"
         onScroll={handleScroll}
         scrollEventThrottle={16}
         maintainVisibleContentPosition={{
-          minIndexForVisible: 0,
+          startRenderingFromBottom: true,
         }}
-        initialNumToRender={15}
-        maxToRenderPerBatch={10}
-        windowSize={11}
-        removeClippedSubviews={false}
       />
     );
   }
@@ -176,7 +194,6 @@ const styles = StyleSheet.create({
   contentContainer: {
     paddingHorizontal: DesignTokens.spacing.md,
     paddingBottom: DesignTokens.spacing.md,
-    flexGrow: 1,
   },
   emptyScrollContent: {
     flexGrow: 1,
