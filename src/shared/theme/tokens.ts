@@ -150,4 +150,20 @@ export const DesignTokens = {
     rose: '#F43F5E',
     fuchsia: '#D946EF',
   },
+  motion: {
+    springSnappy: { damping: 22, stiffness: 280, mass: 0.85 },
+    springGentle: { damping: 24, stiffness: 200, mass: 1 },
+    pressScale: 0.96,
+  },
+  elevation: {
+    subtle: 2,
+    card: 3,
+    floating: 6,
+    modal: 10,
+  },
+  blur: {
+    subtle: 18,
+    surface: 28,
+    elevated: 42,
+  },
 } as const;

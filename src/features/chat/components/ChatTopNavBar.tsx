@@ -7,6 +7,7 @@ import { triggerHaptic } from '../../../shared/utils/haptics';
 export interface ChatTopNavBarProps {
   onOpenHistory: () => void;
   onNewChat: () => void;
+  onOpenHub?: () => void;
   onOpenVoice?: () => void;
   onOpenSettings?: () => void;
   topInset?: number;
@@ -15,6 +16,7 @@ export interface ChatTopNavBarProps {
 export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   onOpenHistory,
   onNewChat,
+  onOpenHub,
   onOpenVoice,
   onOpenSettings,
   topInset = 8,
@@ -22,7 +24,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   const theme = useTheme();
   const [menuVisible, setMenuVisible] = useState(false);
 
-  const hasQuickNav = Boolean(onOpenVoice || onOpenSettings);
+  const hasQuickNav = Boolean(onOpenHub || onOpenVoice || onOpenSettings);
 
   const handleNavigate = (callback?: () => void) => {
     triggerHaptic('selection');
@@ -91,6 +93,28 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
               },
             ]}
           >
+            {onOpenHub && (
+              <>
+                <TouchableOpacity
+                  style={styles.tooltipItem}
+                  onPress={() => handleNavigate(onOpenHub)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go to AI Hub"
+                >
+                  <View style={[styles.tooltipIconWrap, { backgroundColor: theme.accentSoft }]}>
+                    <AppIcon name="apps" size={17} color={theme.accentPrimary} strokeWidth={2} />
+                  </View>
+                  <Text style={[styles.tooltipLabel, { color: theme.textPrimary }]}>
+                    AI Hub
+                  </Text>
+                </TouchableOpacity>
+                {(onOpenVoice || onOpenSettings) && (
+                  <View style={[styles.tooltipDivider, { backgroundColor: theme.glassBorder }]} />
+                )}
+              </>
+            )}
+
             {onOpenVoice && (
               <TouchableOpacity
                 style={styles.tooltipItem}

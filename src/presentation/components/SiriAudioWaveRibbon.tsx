@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { DesignTokens } from '../../shared/theme';
@@ -40,6 +49,43 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
     // Subtle breathing glow (Google Voice follow-up window)
     targetAmp = 14;
   }
+
+  const rmsScale = useSharedValue(1);
+  const pulseOpacity = useSharedValue(0.85);
+
+  useEffect(() => {
+    if (!isActive) {
+      cancelAnimation(pulseOpacity);
+      rmsScale.value = withTiming(1, { duration: 180 });
+      pulseOpacity.value = withTiming(0.75, { duration: 180 });
+      return;
+    }
+
+    const clampedRms = Math.max(0, Math.min(1, storeRms / 30));
+    rmsScale.value = withSpring(1 + clampedRms * 0.14, {
+      damping: 14,
+      stiffness: 240,
+      mass: 0.6,
+    });
+  }, [isActive, pulseOpacity, rmsScale, storeRms]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    pulseOpacity.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 900 }),
+        withTiming(0.82, { duration: 900 })
+      ),
+      -1,
+      false
+    );
+    return () => cancelAnimation(pulseOpacity);
+  }, [isActive, pulseOpacity]);
+
+  const ribbonAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: rmsScale.value }],
+    opacity: pulseOpacity.value,
+  }));
 
   useEffect(() => {
     // Do not burn the JS thread redrawing an invisible ribbon. When the voice
@@ -112,7 +158,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   const path3 = generateWavePath(3.2, 12, targetAmp * 0.95, 0);
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, ribbonAnimatedStyle]}>
       <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -149,7 +195,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
         {/* Layer 3: Violet/Teal wave */}
         <Path d={path3} fill="url(#violetTeal)" opacity={0.85} />
       </Svg>
-    </View>
+    </Animated.View>
   );
 };
 

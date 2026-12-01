@@ -1,12 +1,24 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   StyleSheet,
-  Animated,
-  Easing,
   Image,
   Platform,
 } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
@@ -14,7 +26,6 @@ import Svg, {
   LinearGradient,
   Stop,
   Path,
-  Ellipse,
 } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AppIcon } from './AppIcon';
@@ -47,162 +58,142 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
   const audioLevel = propAudioLevel !== undefined ? propAudioLevel : storeRms;
 
-  // ─── Animation Controllers ───────────────────────────────────────────────
-  const breathAnim = useRef(new Animated.Value(1)).current;
-  const audioScale = useRef(new Animated.Value(1)).current;
-  const rotateAnim = useRef(new Animated.Value(0)).current;
+  // ─── UI-Thread Reanimated Shared Values ──────────────────────────────────
+  const breathAnim = useSharedValue(1);
+  const audioScale = useSharedValue(1);
+  const orbitalAnim = useSharedValue(0);
+  const ring1 = useSharedValue(0);
+  const ring2 = useSharedValue(0);
+  const ring3 = useSharedValue(0);
 
-  // Always-spinning orbital (blended style from reference image)
-  const orbitalAnim = useRef(new Animated.Value(0)).current;
-
-  // Listening Expanding Rings (Concentric circles)
-  const ring1 = useRef(new Animated.Value(0)).current;
-  const ring2 = useRef(new Animated.Value(0)).current;
-  const ring3 = useRef(new Animated.Value(0)).current;
-
-  // ─── 1. Idle Subtle Breathing (Minimalist - slower, smaller scale)
+  // ─── 1. Idle Subtle Breathing (UI Thread) ────────────────────────────────
   useEffect(() => {
-    if (isStatic) return;
+    if (isStatic) {
+      cancelAnimation(breathAnim);
+      breathAnim.value = 1;
+      return;
+    }
 
-    const breathLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathAnim, {
-          toValue: 1.025,
-          duration: 3000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(breathAnim, {
-          toValue: 1,
-          duration: 3000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
+    breathAnim.value = withRepeat(
+      withSequence(
+        withTiming(1.025, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
     );
-    breathLoop.start();
 
     return () => {
-      breathLoop.stop();
-      breathAnim.setValue(1);
+      cancelAnimation(breathAnim);
+      breathAnim.value = 1;
     };
   }, [breathAnim, isStatic]);
 
-  // ─── 1b. Always-On Orbital Spin (matches reference image style) ───────────
+  // ─── 1b. Always-On Orbital Spin (UI Thread) ──────────────────────────────
   useEffect(() => {
-    if (isStatic) return;
+    if (isStatic) {
+      cancelAnimation(orbitalAnim);
+      orbitalAnim.value = 0;
+      return;
+    }
 
-    const orbLoop = Animated.loop(
-      Animated.timing(orbitalAnim, {
-        toValue: 1,
+    orbitalAnim.value = 0;
+    orbitalAnim.value = withRepeat(
+      withTiming(1, {
         duration: state === 'processing' ? 1200 : 4000,
         easing: Easing.linear,
-        useNativeDriver: true,
-      })
+      }),
+      -1,
+      false
     );
-    orbLoop.start();
 
     return () => {
-      orbLoop.stop();
+      cancelAnimation(orbitalAnim);
     };
   }, [orbitalAnim, isStatic, state]);
 
-  // ─── 2. Listening Expanding Rings ─────────────────────────────────────────
+  // ─── 2. Listening Expanding Rings (UI Thread) ────────────────────────────
   useEffect(() => {
     if (isStatic || state !== 'listening') {
-      ring1.setValue(0);
-      ring2.setValue(0);
-      ring3.setValue(0);
+      cancelAnimation(ring1);
+      cancelAnimation(ring2);
+      cancelAnimation(ring3);
+      ring1.value = 0;
+      ring2.value = 0;
+      ring3.value = 0;
       return;
     }
 
-    const createRingLoop = (anim: Animated.Value, delay: number) => {
-      return Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.timing(anim, {
-            toValue: 1,
-            duration: 1800,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(anim, {
-            toValue: 0,
-            duration: 0,
-            useNativeDriver: true,
-          }),
-        ])
+    const startRing = (sv: SharedValue<number>, delayMs: number) => {
+      sv.value = 0;
+      sv.value = withDelay(
+        delayMs,
+        withRepeat(
+          withSequence(
+            withTiming(1, { duration: 1800, easing: Easing.out(Easing.ease) }),
+            withTiming(0, { duration: 0 })
+          ),
+          -1,
+          false
+        )
       );
     };
 
-    const l1 = createRingLoop(ring1, 0);
-    const l2 = createRingLoop(ring2, 600);
-    const l3 = createRingLoop(ring3, 1200);
-
-    l1.start();
-    l2.start();
-    l3.start();
+    startRing(ring1, 0);
+    startRing(ring2, 600);
+    startRing(ring3, 1200);
 
     return () => {
-      l1.stop();
-      l2.stop();
-      l3.stop();
+      cancelAnimation(ring1);
+      cancelAnimation(ring2);
+      cancelAnimation(ring3);
     };
   }, [state, isStatic, ring1, ring2, ring3]);
 
-  // ─── 3. Processing Rotating Orbital Sweep ──────────────────────────────────
-  useEffect(() => {
-    if (isStatic || state !== 'processing') {
-      rotateAnim.setValue(0);
-      return;
-    }
-
-    const rotLoop = Animated.loop(
-      Animated.timing(rotateAnim, {
-        toValue: 1,
-        duration: 1600,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    rotLoop.start();
-
-    return () => {
-      rotLoop.stop();
-      rotateAnim.setValue(0);
-    };
-  }, [state, isStatic, rotateAnim]);
-
-  // ─── 4. Audio-Reactive Scale Boost ────────────────────────────────────────
+  // ─── 3. Audio-Reactive Scale Boost (UI-Thread Spring) ────────────────────
   useEffect(() => {
     if (isStatic) {
-      audioScale.setValue(1);
+      audioScale.value = 1;
       return;
     }
 
     if (state === 'listening' || state === 'speaking') {
       const clamped = Math.max(0, Math.min(1, audioLevel));
       const targetScale = 1 + clamped * 0.12;
-      Animated.spring(audioScale, {
-        toValue: targetScale,
-        tension: 160,
-        friction: 6,
-        useNativeDriver: true,
-      }).start();
+      audioScale.value = withSpring(targetScale, {
+        damping: 12,
+        stiffness: 240,
+        mass: 0.6,
+      });
     } else {
-      Animated.timing(audioScale, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+      audioScale.value = withTiming(1, { duration: 200 });
     }
   }, [audioLevel, state, audioScale, isStatic]);
 
-  // Orbital rotation interpolation (always-on orbital from reference image)
-  const orbitalSpin = orbitalAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const orbitalAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${orbitalAnim.value * 360}deg` }],
+  }));
+
+  const orbBodyAnimatedStyle = useAnimatedStyle(() => ({
+    transform: isStatic
+      ? []
+      : [{ scale: breathAnim.value * audioScale.value }],
+  }));
+
+  const ring1Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring1.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring1.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
+
+  const ring2Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring2.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring2.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
+
+  const ring3Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring3.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring3.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
 
   // Halo Aura Color by State (Matching Blender Guide & DesignTokens.orb)
   const getHaloColors = () => {
@@ -248,36 +239,21 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   const halo = getHaloColors();
 
   // Helper for Listening Concentric Expanding Rings
-  const renderListeningRing = (anim: Animated.Value, key: number) => {
-    const scale = anim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [1.02, 1.85],
-    });
-    const opacity = anim.interpolate({
-      inputRange: [0, 0.25, 0.75, 1],
-      outputRange: [0.75, 0.55, 0.2, 0],
-    });
-
-    return (
-      <Animated.View
-        key={key}
-        style={[
-          styles.listeningRing,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            borderColor: DesignTokens.orb.palette.blueMid,
-            transform: [{ scale }],
-            opacity,
-          },
-        ]}
-      />
-    );
-  };
-
-  // Waveform Bar heights (kept for subtle state reactivity)
-  const baseBarHeight = size * 0.45;
+  const renderListeningRing = (animatedStyle: ReturnType<typeof useAnimatedStyle>, key: number) => (
+    <Animated.View
+      key={key}
+      style={[
+        styles.listeningRing,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderColor: DesignTokens.orb.palette.blueMid,
+        },
+        animatedStyle,
+      ]}
+    />
+  );
 
   return (
     <View style={[styles.root, { width: size * 1.45, height: size * 1.45 }]}>
@@ -325,9 +301,9 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
       {/* ── 2. Listening State: Concentric Radiating Rings ── */}
       {!isStatic && state === 'listening' && (
         <View style={styles.centerAbsolute} pointerEvents="none">
-          {renderListeningRing(ring1, 1)}
-          {renderListeningRing(ring2, 2)}
-          {renderListeningRing(ring3, 3)}
+          {renderListeningRing(ring1Style, 1)}
+          {renderListeningRing(ring2Style, 2)}
+          {renderListeningRing(ring3Style, 3)}
         </View>
       )}
 
@@ -336,9 +312,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         <Animated.View
           style={[
             styles.centerAbsolute,
-            {
-              transform: [{ rotate: orbitalSpin }],
-            },
+            orbitalAnimatedStyle,
           ]}
           pointerEvents="none"
         >
@@ -370,10 +344,8 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             width: size,
             height: size,
             borderRadius: size / 2,
-            transform: isStatic
-              ? []
-              : [{ scale: breathAnim }, { scale: audioScale }],
           },
+          orbBodyAnimatedStyle,
         ]}
       >
         {/* Outer State-Sensitive Halo Ring */}

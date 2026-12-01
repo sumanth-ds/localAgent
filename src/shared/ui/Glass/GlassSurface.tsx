@@ -1,6 +1,7 @@
-import React from 'react';
-import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme, borderRadius } from '../../theme';
+import React, { type ComponentProps } from 'react';
+import { Platform, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { useTheme, borderRadius, DesignTokens } from '../../theme';
 
 export type GlassVariant = 'primary' | 'secondary' | 'elevated' | 'composer' | 'dialog';
 
@@ -9,19 +10,31 @@ export interface GlassSurfaceProps {
   variant?: GlassVariant;
   style?: StyleProp<ViewStyle>;
   noBorder?: boolean;
+  /**
+   * Enables native BlurView on small surfaces (tab bar, floating headers, composer).
+   * On Android, pass `blurTarget` pointing to a `BlurTargetView` ref; otherwise
+   * falls back cleanly to the translucent glass surface.
+   */
+  useNativeBlur?: boolean;
+  blurIntensity?: number;
+  blurTarget?: ComponentProps<typeof BlurView>['blurTarget'];
 }
 
 /**
  * Reusable Adaptive Glassmorphism container.
  *
- * Uses layered translucent RGBA surfaces, hairline glass borders, and soft
- * shadows/elevation from `useTheme()` without introducing native blur dependencies.
+ * Uses semantic RGBA surfaces, hairline glass borders, and soft elevation from
+ * `useTheme()`, with optional `BlurView` (`dimezisBlurViewSdk31Plus` on Android)
+ * for small floating surfaces.
  */
 export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   children,
   variant = 'primary',
   style,
   noBorder = false,
+  useNativeBlur = false,
+  blurIntensity = DesignTokens.blur.surface,
+  blurTarget,
 }) => {
   const theme = useTheme();
 
@@ -42,7 +55,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
           shadowOffset: { width: 0, height: 4 },
           shadowOpacity: theme.isDark ? 0.24 : 0.06,
           shadowRadius: 16,
-          elevation: 3,
+          elevation: DesignTokens.elevation.card,
         };
       case 'composer':
         return {
@@ -62,9 +75,9 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
           borderRadius: borderRadius.xl,
           shadowColor: theme.shadowColor,
           shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: theme.isDark ? 0.36 : 0.10,
+          shadowOpacity: theme.isDark ? 0.36 : 0.1,
           shadowRadius: 24,
-          elevation: 6,
+          elevation: DesignTokens.elevation.floating,
         };
       case 'primary':
       default:
@@ -74,12 +87,15 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
           borderRadius: 20,
           shadowColor: theme.shadowColor,
           shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: theme.isDark ? 0.20 : 0.04,
+          shadowOpacity: theme.isDark ? 0.2 : 0.04,
           shadowRadius: 14,
-          elevation: 2,
+          elevation: DesignTokens.elevation.subtle,
         };
     }
   };
+
+  const canRenderNativeBlur =
+    useNativeBlur && (Platform.OS === 'ios' || Boolean(blurTarget));
 
   return (
     <View
@@ -90,6 +106,15 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
         style,
       ]}
     >
+      {canRenderNativeBlur ? (
+        <BlurView
+          intensity={blurIntensity}
+          tint={theme.isDark ? 'dark' : 'light'}
+          blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
+          blurTarget={Platform.OS === 'android' ? blurTarget : undefined}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       {children}
     </View>
   );

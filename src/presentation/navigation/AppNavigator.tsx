@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,11 +7,18 @@ import {
   Platform,
   AppState,
   Keyboard,
-  Animated,
-  Easing,
   AccessibilityInfo,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../../features/voice';
 import { ChatScreen } from '../../features/chat';
@@ -40,13 +47,23 @@ export const AppNavigator: React.FC = () => {
   });
   const [reduceMotion, setReduceMotion] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
-  const transitionAnim = useRef(new Animated.Value(0)).current;
+  const transitionAnim = useSharedValue(0);
+  const gestureStartIndex = useSharedValue(0);
   const activeTabRef = useRef<MainTab>('chat');
-  const isTransitioningRef = useRef(false);
 
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
+
+  const TAB_SPRING_CONFIG = useMemo(
+    () => ({
+      damping: 24,
+      stiffness: 260,
+      mass: 0.9,
+      overshootClamping: true,
+    }),
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -67,7 +84,7 @@ export const AppNavigator: React.FC = () => {
   const handleTabChange = useCallback(
     (tab: MainTab) => {
       const index = MAIN_TABS.indexOf(tab);
-      if (index < 0 || tab === activeTabRef.current || isTransitioningRef.current) return;
+      if (index < 0 || tab === activeTabRef.current) return;
 
       if (activeTabRef.current === 'chat') {
         Keyboard.dismiss();
@@ -79,21 +96,53 @@ export const AppNavigator: React.FC = () => {
       setActiveTab(tab);
 
       if (reduceMotion) {
-        transitionAnim.setValue(index);
+        transitionAnim.value = index;
         return;
       }
 
-      isTransitioningRef.current = true;
-      Animated.timing(transitionAnim, {
-        toValue: index,
-        duration: 220,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
-      }).start(() => {
-        isTransitioningRef.current = false;
-      });
+      // Interruptible UI-thread spring: never locks taps during an active transition
+      transitionAnim.value = withSpring(index, TAB_SPRING_CONFIG);
     },
-    [reduceMotion, transitionAnim]
+    [TAB_SPRING_CONFIG, reduceMotion, transitionAnim]
+  );
+
+  const tabSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!reduceMotion)
+        .activeOffsetX([-24, 24])
+        .failOffsetY([-14, 14])
+        .onStart(() => {
+          gestureStartIndex.value = MAIN_TABS.indexOf(activeTabRef.current);
+        })
+        .onUpdate((event) => {
+          // Do not intercept left-edge swipe reserved for the Chat history drawer
+          if (gestureStartIndex.value === 0 && event.translationX > 0) {
+            return;
+          }
+          const delta = -event.translationX / Math.max(1, screenWidth);
+          const next = Math.max(0, Math.min(MAIN_TABS.length - 1, gestureStartIndex.value + delta));
+          transitionAnim.value = next;
+        })
+        .onEnd((event) => {
+          const baseIndex = gestureStartIndex.value;
+          if (baseIndex === 0 && event.translationX > 0) {
+            return;
+          }
+          const projected =
+            baseIndex + (-event.translationX - event.velocityX * 0.12) / Math.max(1, screenWidth);
+          const targetIndex = Math.max(
+            0,
+            Math.min(MAIN_TABS.length - 1, Math.round(projected))
+          );
+          const targetTab = MAIN_TABS[targetIndex];
+          if (targetTab && targetTab !== activeTabRef.current) {
+            runOnJS(handleTabChange)(targetTab);
+          } else {
+            transitionAnim.value = withSpring(baseIndex, TAB_SPRING_CONFIG);
+          }
+        }),
+    [TAB_SPRING_CONFIG, gestureStartIndex, handleTabChange, reduceMotion, screenWidth, transitionAnim]
   );
 
   useEffect(() => {
@@ -188,56 +237,53 @@ export const AppNavigator: React.FC = () => {
     return () => backSubscription.remove();
   }, [activeTab, handleTabChange]);
 
+  const chatStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(transitionAnim.value, [0, 1, 2], [1, 0, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [0, -screenWidth * 0.25, -screenWidth * 0.25],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const voiceStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(transitionAnim.value, [0, 1, 2], [0, 1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [screenWidth * 0.25, 0, -screenWidth * 0.25],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const settingsStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(transitionAnim.value, [0, 1, 2], [0, 0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [screenWidth * 0.25, screenWidth * 0.25, 0],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
   if (!isOnboarded) {
     return <OnboardingScreen />;
   }
 
   const rootBackgroundColor = theme.background;
-
-  const chatStyle = {
-    opacity: transitionAnim.interpolate({
-      inputRange: [0, 1, 2],
-      outputRange: [1, 0, 0],
-    }),
-    transform: [
-      {
-        translateX: transitionAnim.interpolate({
-          inputRange: [0, 1, 2],
-          outputRange: [0, -screenWidth * 0.25, -screenWidth * 0.25],
-        }),
-      },
-    ],
-  };
-
-  const voiceStyle = {
-    opacity: transitionAnim.interpolate({
-      inputRange: [0, 1, 2],
-      outputRange: [0, 1, 0],
-    }),
-    transform: [
-      {
-        translateX: transitionAnim.interpolate({
-          inputRange: [0, 1, 2],
-          outputRange: [screenWidth * 0.25, 0, -screenWidth * 0.25],
-        }),
-      },
-    ],
-  };
-
-  const settingsStyle = {
-    opacity: transitionAnim.interpolate({
-      inputRange: [0, 1, 2],
-      outputRange: [0, 0, 1],
-    }),
-    transform: [
-      {
-        translateX: transitionAnim.interpolate({
-          inputRange: [0, 1, 2],
-          outputRange: [screenWidth * 0.25, screenWidth * 0.25, 0],
-        }),
-      },
-    ],
-  };
 
   return (
     <AppLockGate>
@@ -245,7 +291,8 @@ export const AppNavigator: React.FC = () => {
         style={[styles.container, { backgroundColor: rootBackgroundColor }]}
         edges={['top', 'left', 'right']}
       >
-        <View style={styles.screenContainer}>
+        <GestureDetector gesture={tabSwipeGesture}>
+          <View style={styles.screenContainer}>
           <Animated.View
             style={[styles.screen, chatStyle]}
             pointerEvents={activeTab === 'chat' ? 'auto' : 'none'}
@@ -288,7 +335,8 @@ export const AppNavigator: React.FC = () => {
               <SettingsScreen onBackToChat={() => handleTabChange('chat')} />
             </Animated.View>
           )}
-        </View>
+          </View>
+        </GestureDetector>
       </SafeAreaView>
     </AppLockGate>
   );
