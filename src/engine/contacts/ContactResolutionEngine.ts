@@ -784,7 +784,7 @@ export class ContactResolutionEngine {
         };
       };
 
-      if (decision === 'DIRECT_CALL') {
+      if (decision === 'DIRECT_CALL' || converted.length === 1) {
         const topContact = converted[0];
         if (!requirePhone) {
           const candidate = toCandidate(topContact, 0);

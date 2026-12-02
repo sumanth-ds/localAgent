@@ -2,13 +2,14 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   View,
   StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
   Modal,
   BackHandler,
   PanResponder,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type FlashListRef } from '@shopify/flash-list';
-import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useConversationStore, type ChatMessageItem } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
@@ -51,6 +52,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onTabChange,
 }) => {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
@@ -310,7 +312,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     [inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
   );
 
-  const headerPaddingTop = 68;
+  const headerPaddingTop = 8;
 
   return (
     <View
@@ -327,8 +329,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         onOpenSettings={onTabChange ? () => onTabChange('settings') : undefined}
       />
 
-      {/* 2. Message List with Frame-Synced Keyboard Docking */}
-      <View style={styles.flexOne}>
+      {/* 2. Message List with Keyboard Avoidance */}
+      <KeyboardAvoidingView
+        style={styles.flexOne}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
+      >
         <ChatMessageList
           ref={flatListRef}
           messages={activeMessages}
@@ -349,53 +355,52 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           headerPaddingTop={headerPaddingTop}
         />
 
-        <KeyboardStickyView offset={{ closed: 0, opened: 0 }}>
-          {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
+        {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
+        <View style={styles.actionCardContainer}>
+          <DeviceToggleCard />
+        </View>
+
+        {/* Active Agent Action Confirmation / Disambiguation Card (only when not already inline on a message) */}
+        {activeAction &&
+          !activeMessages.some((m) => m.actionPayload?.id === activeAction.id) &&
+          (activeAction.state === 'CONFIRMATION_REQUIRED' ||
+            activeAction.state === 'AWAITING_SELECTION' ||
+            activeAction.state === 'AWAITING_PERMISSION') && (
           <View style={styles.actionCardContainer}>
-            <DeviceToggleCard />
+            <AgentActionCard
+              action={activeAction}
+              onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
+              onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
+              onSelectCandidate={(candidate: ContactCandidate) =>
+                void selectMessageCandidate(activeAction.id, activeAction, candidate)
+              }
+            />
           </View>
+        )}
 
-          {/* Active Agent Action Confirmation / Disambiguation Card */}
-          {activeAction &&
-            (activeAction.state === 'CONFIRMATION_REQUIRED' ||
-              activeAction.state === 'AWAITING_SELECTION' ||
-              activeAction.state === 'AWAITING_PERMISSION') && (
-            <View style={styles.actionCardContainer}>
-              <AgentActionCard
-                action={activeAction}
-                onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
-                onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
-                onSelectCandidate={(candidate: ContactCandidate) =>
-                  void selectMessageCandidate(activeAction.id, activeAction, candidate)
-                }
-              />
-            </View>
-          )}
-
-          {/* Chat Input Bar */}
-          <ChatInputToolbar
-            inputText={inputText}
-            onInputTextChange={setInputText}
-            onSend={() => void handleSend()}
-            isGenerating={isGenerating}
-            selectedDocument={selectedDocument}
-            onRemoveDocument={removeDraftAttachment}
-            onChooseImage={chooseImage}
-            onChooseFile={chooseFile}
-            onExploreSkills={() => setSkillsHubVisible(true)}
-            isReadingDocument={isReadingDocument}
-            sttState={sttState}
-            onToggleMic={toggleMic}
-            slashSkills={slashSkills}
-            showSlashSuggestions={slashSkillQuery !== null}
-            onSelectSlashSkill={(skillName) =>
-              setInputText(`What can I do with the ${skillName} skill?`)
-            }
-            onCloseSlashSuggestions={() => setInputText('')}
-            keyboardVisible={keyboardVisible}
-          />
-        </KeyboardStickyView>
-      </View>
+        {/* Chat Input Bar */}
+        <ChatInputToolbar
+          inputText={inputText}
+          onInputTextChange={setInputText}
+          onSend={() => void handleSend()}
+          isGenerating={isGenerating}
+          selectedDocument={selectedDocument}
+          onRemoveDocument={removeDraftAttachment}
+          onChooseImage={chooseImage}
+          onChooseFile={chooseFile}
+          onExploreSkills={() => setSkillsHubVisible(true)}
+          isReadingDocument={isReadingDocument}
+          sttState={sttState}
+          onToggleMic={toggleMic}
+          slashSkills={slashSkills}
+          showSlashSuggestions={slashSkillQuery !== null}
+          onSelectSlashSkill={(skillName) =>
+            setInputText(`What can I do with the ${skillName} skill?`)
+          }
+          onCloseSlashSuggestions={() => setInputText('')}
+          keyboardVisible={keyboardVisible}
+        />
+      </KeyboardAvoidingView>
 
       {/* 3. History Drawer */}
       <ChatHistoryDrawer

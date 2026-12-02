@@ -5,6 +5,7 @@ import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
 import { ModelDownloader } from '../engine/ai/ModelDownloader';
 import { AvailableModels } from '../constants/ModelCatalog';
 import { useInferenceTelemetryStore } from './useInferenceTelemetryStore';
+import { useModelStore } from './useModelStore';
 
 export type ModelAvailability = 'Installed' | 'Not Installed';
 export type ModelStatus = 'Ready' | 'Loading' | 'Unavailable' | 'Error';
@@ -56,7 +57,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     inferenceStatus: 'Idle',
     runtimeInitialized: false,
     runtimeName: runtime.getRuntimeName(),
-    activeModelName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
+    activeModelName: AvailableModels.find((m) => m.isDefault)?.name ?? 'Qwen 3 · 0.6B (INT4 Fast)',
     modelStorageBytes: 0,
     lastInferenceTimestamp: null,
     lastInferenceLatencyMs: null,
@@ -106,10 +107,16 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
         const isValid = !isError && response.trim().length > 10;
 
         if (isValid) {
+          const activeModelId = useModelStore.getState().activeModelId;
+          const activeCatalogModel = AvailableModels.find((m) => m.id === activeModelId);
           set({
             isHealthChecking: false,
             inferenceStatus: 'Completed',
             modelStatus: 'Ready',
+            modelAvailability: 'Installed',
+            runtimeInitialized: runtime.isReady(),
+            runtimeName: runtime.getRuntimeName(),
+            activeModelName: activeCatalogModel?.name ?? get().activeModelName,
             healthCheckPassed: true,
             healthCheckResponse: response,
             lastInferenceTimestamp: Date.now(),
@@ -125,10 +132,12 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             isHealthChecking: false,
             inferenceStatus: 'Failed',
             modelStatus: 'Error',
+            runtimeInitialized: runtime.isReady(),
+            runtimeName: runtime.getRuntimeName(),
             healthCheckPassed: false,
             healthCheckResponse: response,
             lastError: isError ? response : 'Local inference test failed verification criteria.',
-            recoverySuggestion: 'Check GGUF weights integrity in Model Manager or re-download model.',
+            recoverySuggestion: 'Check model weights integrity in AI model settings or re-download the model.',
             healthCheckBackend: measuredInference ? telemetry.backendName : null,
             healthCheckLatencyMs: latency,
             healthCheckTimeToFirstTokenMs: measuredInference ? telemetry.lastTtftMs : null,
@@ -183,6 +192,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             activeModelName: modelName,
             modelStorageBytes: AvailableModels.find((model) => model.id === modelId)?.fileSizeBytes || 0,
             runtimeInitialized: true,
+            runtimeName: runtime.getRuntimeName(),
             lastError: null,
           });
           return true;

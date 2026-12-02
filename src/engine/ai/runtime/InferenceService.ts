@@ -138,6 +138,7 @@ export class InferenceService {
       };
     }
 
+    let lastBackendError: string | undefined;
     for (const backend of candidateOrder) {
       if (backend === 'GPU' && !decision.allowGpu) continue;
       const initResult = await this.runtime.initialize({
@@ -153,10 +154,11 @@ export class InferenceService {
         return initResult;
       }
 
+      lastBackendError = initResult.error ?? 'Initialization failed';
       this.registry.markUnhealthy(
         this.runtime.capabilities().runtimeId,
         backend,
-        initResult.error ?? 'Initialization failed'
+        lastBackendError
       );
     }
 
@@ -166,7 +168,9 @@ export class InferenceService {
       runtimeId: this.runtime.capabilities().runtimeId,
       backend: 'CPU',
       loadTimeMs: 0,
-      error: 'All compatible backends (including CPU fallback) failed to initialize',
+      error: lastBackendError
+        ? `All compatible backends failed to initialize: ${lastBackendError}`
+        : 'All compatible backends (including CPU fallback) failed to initialize',
     };
   }
 

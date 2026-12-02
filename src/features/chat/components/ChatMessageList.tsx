@@ -178,7 +178,7 @@ export const ChatMessageList = forwardRef<FlashListRef<ChatMessageItem>, ChatMes
         onScroll={handleScroll}
         scrollEventThrottle={16}
         maintainVisibleContentPosition={{
-          startRenderingFromBottom: true,
+          autoscrollToBottomThreshold: 0.2,
         }}
       />
     );

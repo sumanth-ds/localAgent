@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { LitertModelManager } from '../src/engine/ai/models/LitertModelManager';
 import { LITERT_MODEL_CATALOG } from '../src/engine/ai/models/LitertModelCatalog';
 import { InferenceService } from '../src/engine/ai/runtime/InferenceService';
-import { extractChatMlParts } from '../src/engine/ai/runtime/AdaptiveModelRuntimeAdapter';
+import { AdaptiveModelRuntimeAdapter, extractChatMlParts } from '../src/engine/ai/runtime/AdaptiveModelRuntimeAdapter';
+import { useInferenceTelemetryStore } from '../src/state/useInferenceTelemetryStore';
+import { useLLMHealthStore } from '../src/state/useLLMHealthStore';
+import { AIOrchestrator } from '../src/engine/orchestrator/AIOrchestrator';
 import type {
   BenchmarkResult,
   InferenceEvent,
@@ -134,5 +137,83 @@ describe('LitertModelManager & InferenceService Lifecycle', () => {
     const parsed = extractChatMlParts(raw);
     assert.equal(parsed.systemPrompt, 'You are helpful.');
     assert.equal(parsed.userPrompt, 'Explain machine learning');
+  });
+
+  test('InferenceService preserves underlying backend error when all backends fail', async () => {
+    const runtime = new MockInferenceRuntime();
+    runtime.failBackends.add('GPU');
+    runtime.failBackends.add('CPU');
+    const manager = new LitertModelManager('/data/files', '/data/cache');
+    const service = new InferenceService(runtime, manager);
+
+    const init = await service.prepareModel(
+      LITERT_MODEL_CATALOG[0],
+      '/data/files/models/qwen3-0.6b-litertlm/Qwen3-0.6B.litertlm'
+    );
+    assert.equal(init.success, false);
+    assert.match(init.error ?? '', /CPU init failed/);
+  });
+
+  test('AdaptiveModelRuntimeAdapter records inference telemetry on completed generation', async () => {
+    const adapter = new AdaptiveModelRuntimeAdapter('/data/files', '/data/cache');
+    const runtime = Reflect.get(adapter, 'runtime') as InferenceRuntime;
+    const service = Reflect.get(adapter, 'service') as InferenceService;
+
+    const beforeCount = useInferenceTelemetryStore.getState().totalInferenceCount;
+    const origIsReady = runtime.isReady.bind(runtime);
+    const origGenerate = service.generate.bind(service);
+
+    runtime.isReady = () => true;
+    service.generate = async function* (req: InferenceRequest): AsyncIterable<InferenceEvent> {
+      yield { type: 'token', requestId: req.requestId, text: 'Artificial intelligence ' };
+      yield {
+        type: 'completed',
+        requestId: req.requestId,
+        fullText: 'Artificial intelligence is software that learns patterns from data.',
+        timeToFirstTokenMs: 42,
+        decodeTokensPerSec: 28.5,
+        totalTokens: 10,
+      };
+    };
+
+    try {
+      const output = await adapter.generate('What is AI?', {});
+      assert.equal(output, 'Artificial intelligence is software that learns patterns from data.');
+      const telemetry = useInferenceTelemetryStore.getState();
+      assert.equal(telemetry.totalInferenceCount, beforeCount + 1);
+      assert.equal(telemetry.lastTtftMs, 42);
+      assert.equal(telemetry.lastTokensPerSecond, 28.5);
+    } finally {
+      runtime.isReady = origIsReady;
+      service.generate = origGenerate;
+    }
+  });
+
+  test('useLLMHealthStore defaults to LiteRT-LM model and records health check metrics', async () => {
+    const initialState = useLLMHealthStore.getState();
+    assert.equal(initialState.activeModelName, 'Qwen 3 · 0.6B (INT4 Fast)');
+
+    const orchestrator = AIOrchestrator.getInstance();
+    const origProcess = orchestrator.processUtterance.bind(orchestrator);
+
+    orchestrator.processUtterance = async () => {
+      useInferenceTelemetryStore
+        .getState()
+        .recordInferenceMetrics('CPU', 'LiteRT-LM (CPU)', 55, 24.2, 410, 12);
+      return 'Artificial intelligence is the simulation of human intelligence by machines.';
+    };
+
+    try {
+      const passed = await useLLMHealthStore.getState().runHealthCheck();
+      assert.equal(passed, true);
+      const state = useLLMHealthStore.getState();
+      assert.equal(state.healthCheckPassed, true);
+      assert.equal(state.modelStatus, 'Ready');
+      assert.equal(state.healthCheckBackend, 'LiteRT-LM (CPU)');
+      assert.equal(state.healthCheckTimeToFirstTokenMs, 55);
+      assert.equal(state.healthCheckTokensPerSecond, 24.2);
+    } finally {
+      orchestrator.processUtterance = origProcess;
+    }
   });
 });

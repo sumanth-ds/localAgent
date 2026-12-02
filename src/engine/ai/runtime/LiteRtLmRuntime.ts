@@ -92,9 +92,19 @@ export class LiteRtLmRuntime implements InferenceRuntime {
     }
 
     const native = ExpoLocalAi as unknown as {
-      startGenerationAsync: (req: Record<string, unknown>) => Promise<void>;
-      cancelGenerationAsync: (requestId?: string) => Promise<void>;
+      startGenerationAsync?: (req: Record<string, unknown>) => Promise<void>;
+      cancelGenerationAsync?: (requestId?: string) => Promise<void>;
+      addListener?: (name: string, cb: (payload: InferenceEvent) => void) => { remove: () => void };
     };
+
+    if (typeof native.startGenerationAsync !== 'function') {
+      yield {
+        type: 'error',
+        requestId: request.requestId,
+        error: 'ExpoLocalAi native generation method is not linked in this build',
+      };
+      return;
+    }
 
     const queue: InferenceEvent[] = [];
     let notify: (() => void) | null = null;
@@ -116,10 +126,15 @@ export class LiteRtLmRuntime implements InferenceRuntime {
       }
     };
 
-    const emitter = new EventEmitter(ExpoLocalAi as never);
-    const sub = (emitter as unknown as {
-      addListener: (name: string, cb: (payload: InferenceEvent) => void) => { remove: () => void };
-    }).addListener('onRuntimeEvent', (payload: InferenceEvent) => {
+    // In Expo SDK 52+, NativeModule extends EventEmitter directly; wrapping it in
+    // `new EventEmitter(ExpoLocalAi)` detaches from native `sendEvent` callbacks.
+    const emitter =
+      typeof native.addListener === 'function'
+        ? native
+        : (new EventEmitter(ExpoLocalAi as never) as unknown as {
+            addListener: (name: string, cb: (payload: InferenceEvent) => void) => { remove: () => void };
+          });
+    const sub = emitter.addListener!('onRuntimeEvent', (payload: InferenceEvent) => {
       if (payload?.requestId === request.requestId) {
         pushEvent(payload);
       }

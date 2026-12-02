@@ -114,6 +114,9 @@ export const AppNavigator: React.FC = () => {
         .failOffsetY([-14, 14])
         .onStart(() => {
           gestureStartIndex.value = MAIN_TABS.indexOf(activeTabRef.current);
+          runOnJS(setMountedTabs)((prev) =>
+            prev.voice && prev.settings ? prev : { chat: true, voice: true, settings: true }
+          );
         })
         .onUpdate((event) => {
           // Do not intercept left-edge swipe reserved for the Chat history drawer
@@ -238,13 +241,12 @@ export const AppNavigator: React.FC = () => {
   }, [activeTab, handleTabChange]);
 
   const chatStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(transitionAnim.value, [0, 1, 2], [1, 0, 0], Extrapolation.CLAMP),
     transform: [
       {
         translateX: interpolate(
           transitionAnim.value,
           [0, 1, 2],
-          [0, -screenWidth * 0.25, -screenWidth * 0.25],
+          [0, -screenWidth, -screenWidth * 2],
           Extrapolation.CLAMP
         ),
       },
@@ -252,13 +254,12 @@ export const AppNavigator: React.FC = () => {
   }));
 
   const voiceStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(transitionAnim.value, [0, 1, 2], [0, 1, 0], Extrapolation.CLAMP),
     transform: [
       {
         translateX: interpolate(
           transitionAnim.value,
           [0, 1, 2],
-          [screenWidth * 0.25, 0, -screenWidth * 0.25],
+          [screenWidth, 0, -screenWidth],
           Extrapolation.CLAMP
         ),
       },
@@ -266,13 +267,12 @@ export const AppNavigator: React.FC = () => {
   }));
 
   const settingsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(transitionAnim.value, [0, 1, 2], [0, 0, 1], Extrapolation.CLAMP),
     transform: [
       {
         translateX: interpolate(
           transitionAnim.value,
           [0, 1, 2],
-          [screenWidth * 0.25, screenWidth * 0.25, 0],
+          [screenWidth * 2, screenWidth, 0],
           Extrapolation.CLAMP
         ),
       },
@@ -294,7 +294,7 @@ export const AppNavigator: React.FC = () => {
         <GestureDetector gesture={tabSwipeGesture}>
           <View style={styles.screenContainer}>
           <Animated.View
-            style={[styles.screen, chatStyle]}
+            style={[styles.screen, { backgroundColor: rootBackgroundColor }, chatStyle]}
             pointerEvents={activeTab === 'chat' ? 'auto' : 'none'}
             accessibilityElementsHidden={activeTab !== 'chat'}
             importantForAccessibility={activeTab === 'chat' ? 'auto' : 'no-hide-descendants'}
@@ -310,7 +310,7 @@ export const AppNavigator: React.FC = () => {
 
           {mountedTabs.voice && (
             <Animated.View
-              style={[styles.screen, voiceStyle]}
+              style={[styles.screen, { backgroundColor: rootBackgroundColor }, voiceStyle]}
               pointerEvents={activeTab === 'voice' ? 'auto' : 'none'}
               accessibilityElementsHidden={activeTab !== 'voice'}
               importantForAccessibility={activeTab === 'voice' ? 'auto' : 'no-hide-descendants'}
@@ -327,7 +327,7 @@ export const AppNavigator: React.FC = () => {
 
           {mountedTabs.settings && (
             <Animated.View
-              style={[styles.screen, settingsStyle]}
+              style={[styles.screen, { backgroundColor: rootBackgroundColor }, settingsStyle]}
               pointerEvents={activeTab === 'settings' ? 'auto' : 'none'}
               accessibilityElementsHidden={activeTab !== 'settings'}
               importantForAccessibility={activeTab === 'settings' ? 'auto' : 'no-hide-descendants'}
