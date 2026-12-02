@@ -1,7 +1,13 @@
 import React from 'react';
-import { View, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, ViewStyle, Pressable } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useTheme, borderRadius, spacing } from '../../theme';
 import { triggerHaptic } from '../../utils/haptics';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 
 export interface CardProps {
   children: React.ReactNode;
@@ -14,17 +20,28 @@ export interface CardProps {
   accessibilityRole?: 'button' | 'none';
 }
 
+const CARD_SPRING_IN = { damping: 18, stiffness: 360 };
+const CARD_SPRING_OUT = { damping: 18, stiffness: 320 };
+
 export const Card: React.FC<CardProps> = ({
   children,
   variant = 'surface',
   padding = 'md',
   style,
   onPress,
-  activeOpacity = 0.7,
+  activeOpacity = 0.88,
   accessibilityLabel,
   accessibilityRole = 'button',
 }) => {
   const theme = useTheme();
+  const reduceMotion = useReduceMotion();
+  const pressScale = useSharedValue(1);
+  const pressOpacity = useSharedValue(1);
+
+  const animatedPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+    opacity: pressOpacity.value,
+  }));
 
   const getBackgroundColor = () => {
     switch (variant) {
@@ -85,18 +102,30 @@ export const Card: React.FC<CardProps> = ({
 
   if (onPress) {
     return (
-      <TouchableOpacity
-        style={[styles.base, cardStyle, style]}
+      <Pressable
+        onPressIn={() => {
+          if (!reduceMotion) {
+            pressScale.value = withSpring(0.98, CARD_SPRING_IN);
+            pressOpacity.value = withSpring(activeOpacity, CARD_SPRING_IN);
+          }
+        }}
+        onPressOut={() => {
+          if (!reduceMotion) {
+            pressScale.value = withSpring(1, CARD_SPRING_OUT);
+            pressOpacity.value = withSpring(1, CARD_SPRING_OUT);
+          }
+        }}
         onPress={() => {
           triggerHaptic('light');
           onPress();
         }}
-        activeOpacity={activeOpacity}
         accessibilityRole={accessibilityRole}
         accessibilityLabel={accessibilityLabel}
       >
-        {children}
-      </TouchableOpacity>
+        <Animated.View style={[styles.base, cardStyle, animatedPressStyle, style]}>
+          {children}
+        </Animated.View>
+      </Pressable>
     );
   }
 

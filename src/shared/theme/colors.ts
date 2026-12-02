@@ -91,10 +91,77 @@ export const LightTheme = {
   isDark: false,
 };
 
-// Backward compatibility aliases
-export const WhiteBlueTheme = LightTheme;
-export const NavySilverTheme = DarkTheme;
-export const TealSilverTheme = DarkTheme;
+// Distinct Theme Variants
+export const WhiteBlueTheme: AppTheme = {
+  ...LightTheme,
+  background: '#EFF4FB',
+  surface: '#FFFFFF',
+  surfaceElevated: '#F8FBFF',
+  card: '#FFFFFF',
+  cardBorder: 'rgba(37, 99, 235, 0.12)',
+  glassBg: '#FFFFFF',
+  glassBgSecondary: '#E5EEF9',
+  glassBgElevated: '#FFFFFF',
+  glassBorder: 'rgba(37, 99, 235, 0.14)',
+  accentPrimary: '#2563EB',
+  accentSoft: 'rgba(37, 99, 235, 0.10)',
+  inputBg: '#FFFFFF',
+  inputBorder: 'rgba(37, 99, 235, 0.16)',
+  chipBg: '#E5EEF9',
+  chipBorder: 'rgba(37, 99, 235, 0.14)',
+  navBg: '#EFF4FB',
+  navBorder: 'rgba(37, 99, 235, 0.12)',
+  activeTabBg: 'rgba(37, 99, 235, 0.12)',
+  activeTabText: '#1D4ED8',
+};
+
+export const NavySilverTheme: AppTheme = {
+  ...DarkTheme,
+  background: '#0B1220',
+  surface: '#131D31',
+  surfaceElevated: '#1B2740',
+  card: '#131D31',
+  cardBorder: 'rgba(148, 163, 184, 0.16)',
+  glassBg: '#131D31',
+  glassBgSecondary: '#1B2740',
+  glassBgElevated: '#1E2C47',
+  glassBorder: 'rgba(148, 163, 184, 0.18)',
+  accentPrimary: '#60A5FA',
+  accentSoft: 'rgba(96, 165, 250, 0.14)',
+  primaryActionText: '#0B1220',
+  inputBg: '#162238',
+  inputBorder: 'rgba(148, 163, 184, 0.20)',
+  chipBg: '#1B2740',
+  chipBorder: 'rgba(148, 163, 184, 0.18)',
+  navBg: '#0E1729',
+  navBorder: 'rgba(148, 163, 184, 0.14)',
+  activeTabBg: 'rgba(96, 165, 250, 0.16)',
+  activeTabText: '#93C5FD',
+};
+
+export const TealSilverTheme: AppTheme = {
+  ...DarkTheme,
+  background: '#091517',
+  surface: '#102226',
+  surfaceElevated: '#173035',
+  card: '#102226',
+  cardBorder: 'rgba(94, 234, 212, 0.14)',
+  glassBg: '#102226',
+  glassBgSecondary: '#173035',
+  glassBgElevated: '#1B383E',
+  glassBorder: 'rgba(94, 234, 212, 0.16)',
+  accentPrimary: '#2DD4BF',
+  accentSoft: 'rgba(45, 212, 191, 0.14)',
+  primaryActionText: '#091517',
+  inputBg: '#13282C',
+  inputBorder: 'rgba(94, 234, 212, 0.18)',
+  chipBg: '#173035',
+  chipBorder: 'rgba(94, 234, 212, 0.16)',
+  navBg: '#0C1B1E',
+  navBorder: 'rgba(94, 234, 212, 0.12)',
+  activeTabBg: 'rgba(45, 212, 191, 0.16)',
+  activeTabText: '#5EEAD4',
+};
 
 export type AppTheme = typeof DarkTheme;
 
@@ -104,10 +171,13 @@ export function getTheme(themeOrDark: ThemeId | boolean): AppTheme {
   }
   switch (themeOrDark) {
     case 'navy_silver':
+      return NavySilverTheme;
     case 'teal_silver':
+      return TealSilverTheme;
     case 'dark':
       return DarkTheme;
     case 'white_blue':
+      return WhiteBlueTheme;
     case 'light':
     default:
       return LightTheme;

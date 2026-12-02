@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,16 +8,25 @@ import {
   Pressable,
   SectionList,
   TextInput,
-  Animated,
-  Easing,
-  PanResponder,
   useWindowDimensions,
   Platform,
 } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
 import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights } from '../../shared/theme';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useReduceMotion } from '../../shared/ui/hooks/useReduceMotion';
 import { AppIcon } from './AppIcon';
 import { EmptyState } from './EmptyState';
 
@@ -62,150 +71,114 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
     { type: 'delete'; id: string; title: string } | { type: 'clear' } | null
   >(null);
 
-  // ─── Smooth Drawer Slide & Fade Animations ─────────────────────────────────
-  const slideAnim = useRef(new Animated.Value(-drawerWidth)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  // ─── Smooth Reanimated 4 Drawer Slide & Fade Animations ────────────────────
+  const reduceMotion = useReduceMotion();
+  const slideX = useSharedValue(-drawerWidth);
+  const gestureStartX = useSharedValue(0);
   const [isRendered, setIsRendered] = useState(visible);
-
   const isClosingRef = useRef(false);
+
+  const DRAWER_SPRING = useMemo(
+    () => ({
+      damping: 26,
+      stiffness: 290,
+      mass: 0.88,
+      overshootClamping: true,
+    }),
+    []
+  );
+
+  const finishClose = useCallback((afterClose?: () => void) => {
+    isClosingRef.current = false;
+    setIsRendered(false);
+    afterClose?.();
+  }, []);
 
   useEffect(() => {
     if (visible) {
       isClosingRef.current = false;
       setIsRendered(true);
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 240,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          tension: 65,
-          friction: 11,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: 200,
-          easing: Easing.in(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: -drawerWidth,
-          duration: 220,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
+      if (reduceMotion) {
+        slideX.value = 0;
+      } else {
+        slideX.value = -drawerWidth;
+        slideX.value = withSpring(0, DRAWER_SPRING);
+      }
+    } else if (isRendered && !isClosingRef.current) {
+      if (reduceMotion) {
+        slideX.value = -drawerWidth;
+        setIsRendered(false);
+      } else {
+        slideX.value = withTiming(
+          -drawerWidth,
+          { duration: 210, easing: Easing.in(Easing.cubic) },
+          (finished) => {
+            if (finished) {
+              runOnJS(finishClose)();
+            }
+          }
+        );
+      }
+    }
+  }, [DRAWER_SPRING, drawerWidth, finishClose, isRendered, reduceMotion, slideX, visible]);
+
+  const handleClose = useCallback(
+    (afterClose?: () => void) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+      if (reduceMotion) {
+        slideX.value = -drawerWidth;
         isClosingRef.current = false;
         setIsRendered(false);
-      });
-    }
-  }, [visible, drawerWidth, fadeAnim, slideAnim]);
-
-  const handleClose = (afterClose?: () => void) => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.in(Easing.ease),
-        useNativeDriver: true,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: -drawerWidth,
-        duration: 200,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      isClosingRef.current = false;
-      onClose();
-      afterClose?.();
-    });
-  };
-
-  // ─── Swipe-to-close gesture ────────────────────────────────────────────────
-  // The PanResponder is created once, so it reads every changing value through
-  // a ref. Capturing props/state directly would pin the first render's values.
-  const visibleRef = useRef(visible);
-  const editingConvRef = useRef(editingConv);
-  const drawerWidthRef = useRef(drawerWidth);
-  const handleCloseRef = useRef(handleClose);
-  const slideOffsetRef = useRef(-drawerWidth);
-  const gestureStartOffset = useRef(-drawerWidth);
-
-  useEffect(() => {
-    visibleRef.current = visible;
-    editingConvRef.current = editingConv;
-    drawerWidthRef.current = drawerWidth;
-    handleCloseRef.current = handleClose;
-  });
-
-  // Mirror the native-driven slide animation so a drag starts from wherever the
-  // drawer currently sits, even if the user grabs it mid-animation.
-  useEffect(() => {
-    const listenerId = slideAnim.addListener(({ value }) => {
-      slideOffsetRef.current = value;
-    });
-    return () => slideAnim.removeListener(listenerId);
-  }, [slideAnim]);
-
-  const drawerPanResponderRef = useRef<ReturnType<typeof PanResponder.create> | null>(null);
-  if (!drawerPanResponderRef.current) {
-    drawerPanResponderRef.current = PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, gesture) => {
-        if (!visibleRef.current || editingConvRef.current) return false;
-        // Require clear horizontal intent before stealing the gesture
-        return Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5;
-      },
-      onPanResponderGrant: () => {
-        slideAnim.stopAnimation();
-        gestureStartOffset.current = slideOffsetRef.current;
-      },
-      onPanResponderMove: (_, gesture) => {
-        if (editingConvRef.current) return;
-        const nextX = Math.min(
-          0,
-          Math.max(-drawerWidthRef.current, gestureStartOffset.current + gesture.dx)
-        );
-        slideAnim.setValue(nextX);
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (editingConvRef.current) {
-          setEditingConv(null);
-          return;
+        onClose();
+        afterClose?.();
+        return;
+      }
+      slideX.value = withTiming(
+        -drawerWidth,
+        { duration: 200, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) {
+            runOnJS(onClose)();
+            runOnJS(finishClose)(afterClose);
+          }
         }
-        // Close once the drawer travels past 30% of its width
-        if (gesture.dx < -drawerWidthRef.current * 0.3) {
-          handleCloseRef.current();
-        } else {
-          Animated.spring(slideAnim, {
-            toValue: 0,
-            tension: 65,
-            friction: 11,
-            useNativeDriver: true,
-          }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          tension: 65,
-          friction: 11,
-          useNativeDriver: true,
-        }).start();
-      },
-    });
-  }
-  const drawerPanResponder = drawerPanResponderRef.current;
+      );
+    },
+    [drawerWidth, finishClose, onClose, reduceMotion, slideX]
+  );
+
+  const drawerPanGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(visible && !editingConv && !reduceMotion)
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-12, 12])
+        .onStart(() => {
+          gestureStartX.value = slideX.value;
+        })
+        .onUpdate((event) => {
+          const nextX = Math.min(0, Math.max(-drawerWidth, gestureStartX.value + event.translationX));
+          slideX.value = nextX;
+        })
+        .onEnd((event) => {
+          const projectedX = slideX.value + event.velocityX * 0.14;
+          if (projectedX < -drawerWidth * 0.35) {
+            runOnJS(handleClose)();
+          } else {
+            slideX.value = withSpring(0, DRAWER_SPRING);
+          }
+        }),
+    [DRAWER_SPRING, drawerWidth, editingConv, gestureStartX, handleClose, reduceMotion, slideX, visible]
+  );
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(slideX.value, [-drawerWidth, 0], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const drawerAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideX.value }],
+  }));
 
   // ─── Date Grouping Logic ───────────────────────────────────────────────────
   const groupedConversations = useMemo<ConversationGroup[]>(() => {
@@ -304,7 +277,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
   return (
     <Modal
-      visible={visible}
+      visible={isRendered}
       animationType="none"
       transparent={true}
       statusBarTranslucent={true}
@@ -319,16 +292,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         }
       }}
     >
-      <View style={styles.overlay}>
+      <GestureHandlerRootView style={styles.overlay}>
         {/* Animated backdrop with fade */}
-        <Animated.View
-          style={[
-            styles.backdrop,
-            {
-              opacity: fadeAnim,
-            },
-          ]}
-        >
+        <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
@@ -339,20 +305,20 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         </Animated.View>
 
         {/* Animated Slide-in Sidebar */}
-        <Animated.View
-          {...drawerPanResponder.panHandlers}
-          style={[
-            styles.sheetContainer,
-            {
-              width: drawerWidth,
-              backgroundColor: theme.background,
-              borderColor: theme.glassBorder,
-              paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
-              paddingBottom: insets.bottom + 12,
-              transform: [{ translateX: slideAnim }],
-            },
-          ]}
-        >
+        <GestureDetector gesture={drawerPanGesture}>
+          <Animated.View
+            style={[
+              styles.sheetContainer,
+              {
+                width: drawerWidth,
+                backgroundColor: theme.background,
+                borderColor: theme.glassBorder,
+                paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
+                paddingBottom: insets.bottom + 12,
+              },
+              drawerAnimStyle,
+            ]}
+          >
           {/* Header Row */}
           <View style={[styles.headerRow, { borderBottomColor: theme.glassBorder }]}>
             <View style={styles.headerLeft}>
@@ -637,9 +603,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               )}
             </View>
           )}
-        </Animated.View>
-      </View>
-
+          </Animated.View>
+        </GestureDetector>
       {/* Rename Conversation Dialog */}
       {editingConv && (
         <View style={styles.confirmationOverlay}>
@@ -773,6 +738,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           </View>
         </View>
       )}
+      </GestureHandlerRootView>
     </Modal>
   );
 };

@@ -35,7 +35,7 @@ export const MemoryScreen: React.FC = () => {
     updateMemory,
   } = useMemoryStore();
   const conversationId = useConversationStore((state) => state.activeConversationId);
-  const [scope, setScope] = useState<MemoryScope>('global');
+  const [scope, setScope] = useState<'all' | MemoryScope>('all');
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -54,7 +54,7 @@ export const MemoryScreen: React.FC = () => {
     () =>
       memories.filter(
         (item) =>
-          item.scope === scope &&
+          (scope === 'all' || item.scope === scope) &&
           (scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
           `${item.factText} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase())
       ),
@@ -154,6 +154,12 @@ export const MemoryScreen: React.FC = () => {
 
         {/* Scope Filter */}
         <SettingsSection title="Scope filter">
+          <SettingsRow
+            title="All Memories"
+            description="Show saved memories across global, project, and chat scopes"
+            value={scope === 'all' ? 'Selected' : undefined}
+            onPress={() => setScope('all')}
+          />
           <SettingsRow
             title="Global"
             description="Available across all conversations and skills"

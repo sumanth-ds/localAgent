@@ -1,6 +1,19 @@
-import React, { useEffect, useRef } from 'react';
-import { Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Text, StyleSheet, TouchableOpacity } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../theme';
+import { triggerHaptic } from '../../utils/haptics';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 
 export interface UndoSnackbarProps {
   visible: boolean;
@@ -9,6 +22,8 @@ export interface UndoSnackbarProps {
   onDismiss: () => void;
 }
 
+const SNACKBAR_SPRING = { damping: 22, stiffness: 280, mass: 0.85 };
+
 export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   visible,
   message,
@@ -16,60 +31,114 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   onDismiss,
 }) => {
   const theme = useTheme();
-  const slideAnim = useRef(new Animated.Value(80)).current;
+  const reduceMotion = useReduceMotion();
+  const [isRendered, setIsRendered] = useState(visible);
+  const translateY = useSharedValue(visible ? 0 : 88);
+  const opacity = useSharedValue(visible ? 1 : 0);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
     if (visible) {
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }).start();
+      setIsRendered(true);
+      if (reduceMotion) {
+        translateY.value = 0;
+        opacity.value = 1;
+      } else {
+        translateY.value = withSpring(0, SNACKBAR_SPRING);
+        opacity.value = withTiming(1, { duration: 180, easing: Easing.out(Easing.ease) });
+      }
 
       const timer = setTimeout(() => {
         onDismissRef.current?.();
       }, 5000);
 
       return () => clearTimeout(timer);
-    } else {
-      Animated.timing(slideAnim, {
-        toValue: 80,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+    } else if (isRendered) {
+      if (reduceMotion) {
+        translateY.value = 88;
+        opacity.value = 0;
+        setIsRendered(false);
+      } else {
+        opacity.value = withTiming(0, { duration: 160, easing: Easing.in(Easing.ease) });
+        translateY.value = withTiming(
+          88,
+          { duration: 190, easing: Easing.in(Easing.cubic) },
+          (finished) => {
+            if (finished) {
+              runOnJS(setIsRendered)(false);
+            }
+          }
+        );
+      }
     }
-  }, [visible, slideAnim]);
+  }, [isRendered, opacity, reduceMotion, translateY, visible]);
 
-  if (!visible) return null;
+  const swipeDismissGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(visible && !reduceMotion)
+        .activeOffsetY([10, 10])
+        .onUpdate((event) => {
+          if (event.translationY > 0) {
+            translateY.value = event.translationY;
+            opacity.value = interpolate(
+              event.translationY,
+              [0, 72],
+              [1, 0.25],
+              Extrapolation.CLAMP
+            );
+          }
+        })
+        .onEnd((event) => {
+          if (event.translationY > 36 || event.velocityY > 400) {
+            runOnJS(onDismissRef.current)();
+          } else {
+            translateY.value = withSpring(0, SNACKBAR_SPRING);
+            opacity.value = withTiming(1, { duration: 150 });
+          }
+        }),
+    [opacity, reduceMotion, translateY, visible]
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  if (!isRendered) return null;
 
   return (
-    <Animated.View
-      style={[
-        styles.container,
-        {
-          backgroundColor: theme.surfaceElevated,
-          borderColor: theme.accentPrimary,
-          shadowColor: theme.shadowColor,
-          transform: [{ translateY: slideAnim }],
-        },
-      ]}
-    >
-      <Text style={[styles.message, { color: theme.textPrimary }]} numberOfLines={1}>
-        {message}
-      </Text>
-      <TouchableOpacity
-        style={[styles.undoBtn, { backgroundColor: theme.accentPrimary }]}
-        onPress={onUndo}
-        activeOpacity={0.8}
-        accessibilityRole="button"
-        accessibilityLabel="Undo previous action"
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+    <GestureDetector gesture={swipeDismissGesture}>
+      <Animated.View
+        style={[
+          styles.container,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.accentPrimary,
+            shadowColor: theme.shadowColor,
+          },
+          animatedStyle,
+        ]}
       >
-        <Text style={[styles.undoText, { color: theme.primaryActionText }]}>UNDO</Text>
-      </TouchableOpacity>
-    </Animated.View>
+        <Text style={[styles.message, { color: theme.textPrimary }]} numberOfLines={1}>
+          {message}
+        </Text>
+        <TouchableOpacity
+          style={[styles.undoBtn, { backgroundColor: theme.accentPrimary }]}
+          onPress={() => {
+            triggerHaptic('light');
+            onUndo();
+          }}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Undo previous action"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Text style={[styles.undoText, { color: theme.primaryActionText }]}>UNDO</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    </GestureDetector>
   );
 };
 
@@ -79,7 +148,7 @@ const styles = StyleSheet.create({
     bottom: 75,
     left: 16,
     right: 16,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
     flexDirection: 'row',
@@ -106,7 +175,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderRadius: 6,
+    borderRadius: 8,
   },
   undoText: {
     fontFamily: FontFamily.sans,

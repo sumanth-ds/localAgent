@@ -4,11 +4,11 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  Modal,
   BackHandler,
   PanResponder,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AnimatedOverlay } from '../../../shared/ui';
 import { type FlashListRef } from '@shopify/flash-list';
 import { useConversationStore, type ChatMessageItem } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
@@ -220,6 +220,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const {
     isGenerating,
     sendMessage,
+    stopGeneration,
     confirmMessageAction,
     cancelMessageAction,
     selectMessageCandidate,
@@ -265,6 +266,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Back button handling
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (promptLabVisible) {
+        setPromptLabVisible(false);
+        return true;
+      }
+      if (aiHubVisible) {
+        setAiHubVisible(false);
+        return true;
+      }
       if (skillsHubVisible) {
         setSkillsHubVisible(false);
         return true;
@@ -280,7 +289,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       return false;
     });
     return () => sub.remove();
-  }, [skillsHubVisible, historyDrawerVisible, activeAction, cancelPendingAction]);
+  }, [
+    promptLabVisible,
+    aiHubVisible,
+    skillsHubVisible,
+    historyDrawerVisible,
+    activeAction,
+    cancelPendingAction,
+  ]);
 
   // Auto-scroll when keyboard appears or messages update
   useEffect(() => {
@@ -292,7 +308,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, [keyboardVisible, scrollToBottom]);
 
   useEffect(() => {
-    if (activeMessages.length > 0) {
+    if (activeMessages.length > 2) {
       triggerScrollSequence([0, 100]);
     }
   }, [activeMessages.length, triggerScrollSequence]);
@@ -306,10 +322,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         clearSelectedDocument();
       }
       isNearBottomRef.current = true;
-      triggerScrollSequence([0, 60], true);
+      if (activeMessages.length > 1) {
+        triggerScrollSequence([0, 60], true);
+      }
       await sendMessage(text, doc, { textOverride: Boolean(textOverride) });
     },
-    [inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
+    [activeMessages.length, inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
   );
 
   const headerPaddingTop = 8;
@@ -383,6 +401,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           inputText={inputText}
           onInputTextChange={setInputText}
           onSend={() => void handleSend()}
+          onStopGenerating={() => void stopGeneration()}
           isGenerating={isGenerating}
           selectedDocument={selectedDocument}
           onRemoveDocument={removeDraftAttachment}
@@ -411,18 +430,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         activeTab={activeTab}
       />
 
-      {/* 4. Skills Hub Modal */}
-      <Modal
-        visible={skillsHubVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        statusBarTranslucent={true}
-        navigationBarTranslucent={true}
-        onRequestClose={() => setSkillsHubVisible(false)}
-      >
+      {/* 4. Skills Hub Overlay */}
+      <AnimatedOverlay visible={skillsHubVisible} variant="slide-up">
         <SafeAreaView
           style={{ flex: 1, backgroundColor: theme.background }}
-          edges={['top', 'bottom', 'left', 'right']}
+          edges={['bottom', 'left', 'right']}
         >
           <SkillsHubScreen
             onBack={() => setSkillsHubVisible(false)}
@@ -432,20 +444,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             }}
           />
         </SafeAreaView>
-      </Modal>
+      </AnimatedOverlay>
 
-      {/* 5. AI Hub Modal */}
-      <Modal
-        visible={aiHubVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        statusBarTranslucent={true}
-        navigationBarTranslucent={true}
-        onRequestClose={() => setAiHubVisible(false)}
-      >
+      {/* 5. AI Hub Overlay */}
+      <AnimatedOverlay visible={aiHubVisible} variant="slide-up">
         <SafeAreaView
           style={{ flex: 1, backgroundColor: theme.background }}
-          edges={['top', 'bottom', 'left', 'right']}
+          edges={['bottom', 'left', 'right']}
         >
           <AIHubScreen
             onBack={() => setAiHubVisible(false)}
@@ -467,24 +472,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             }}
           />
         </SafeAreaView>
-      </Modal>
+      </AnimatedOverlay>
 
-      {/* 6. Prompt Lab Modal */}
-      <Modal
-        visible={promptLabVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        statusBarTranslucent={true}
-        navigationBarTranslucent={true}
-        onRequestClose={() => setPromptLabVisible(false)}
-      >
+      {/* 6. Prompt Lab Overlay */}
+      <AnimatedOverlay visible={promptLabVisible} variant="slide-up">
         <SafeAreaView
           style={{ flex: 1, backgroundColor: theme.background }}
-          edges={['top', 'bottom', 'left', 'right']}
+          edges={['bottom', 'left', 'right']}
         >
           <PromptLabScreen onBack={() => setPromptLabVisible(false)} />
         </SafeAreaView>
-      </Modal>
+      </AnimatedOverlay>
     </View>
   );
 };

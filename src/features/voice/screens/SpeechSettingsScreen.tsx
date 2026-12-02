@@ -41,6 +41,11 @@ import { AppIcon, type IconName } from '../../../presentation/components/AppIcon
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
 import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
+import { SpeechModelCatalog } from '../../../speech/models/SpeechModelCatalog';
+import { SpeechModelRepository } from '../../../speech/models/SpeechModelRepository';
+import { SpeechModelDownloader, type DownloadProgress } from '../../../speech/models/SpeechModelDownloader';
+import { getModelDir } from '../../../speech/models/SpeechModelStorage';
+import { SherpaSpeechEngine } from '../../../engine/voice/SherpaSpeechEngine';
 
 interface SpeechSettingsScreenProps {
   onBack: () => void;
@@ -60,6 +65,7 @@ const OFFLINE_MODELS = [
     size: '20 MB',
     lang: 'en-US, en-IN',
     hw: 'ARM NEON CPU',
+    primaryLang: 'en-IN',
   },
   {
     id: 'sherpa-zipformer-hi-int8',
@@ -67,6 +73,7 @@ const OFFLINE_MODELS = [
     size: '32 MB',
     lang: 'hi-IN',
     hw: 'ARM NEON CPU',
+    primaryLang: 'hi-IN',
   },
   {
     id: 'sherpa-zipformer-te-int8',
@@ -74,6 +81,31 @@ const OFFLINE_MODELS = [
     size: '34 MB',
     lang: 'te-IN',
     hw: 'ARM NEON CPU',
+    primaryLang: 'te-IN',
+  },
+  {
+    id: 'sherpa-indicconformer-te-int8',
+    name: 'Telugu – AI4Bharat IndicConformer (INT8)',
+    size: '120 MB',
+    lang: 'te-IN',
+    hw: 'NeMo CTC ONNX',
+    primaryLang: 'te-IN',
+  },
+  {
+    id: 'sherpa-indicconformer-hi-int8',
+    name: 'Hindi – AI4Bharat IndicConformer (INT8)',
+    size: '120 MB',
+    lang: 'hi-IN',
+    hw: 'NeMo CTC ONNX',
+    primaryLang: 'hi-IN',
+  },
+  {
+    id: 'sherpa-whisper-small-int8',
+    name: 'Multilingual – Whisper Small (INT8 · Translate)',
+    size: '375 MB',
+    lang: 'en-IN, hi-IN, te-IN',
+    hw: 'Whisper ONNX',
+    primaryLang: undefined,
   },
 ];
 
@@ -247,6 +279,11 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
           label: 'Hindi (India)',
           selected: preferences.language === 'hi-IN',
         },
+        {
+          key: 'te-IN',
+          label: 'Telugu (India)',
+          selected: preferences.language === 'te-IN',
+        },
       ];
     }
 
@@ -259,12 +296,66 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     }));
   };
 
-  const handleSelectModel = (modelId: string) => {
+  const handleSelectModel = async (modelId: string) => {
+    const modelMeta = OFFLINE_MODELS.find((m) => m.id === modelId);
+    const repo = new SpeechModelRepository();
+    await repo.hydrate();
+
+    if (repo.getState(modelId) !== 'READY') {
+      const manifest = new SpeechModelCatalog().getById(modelId);
+      if (!manifest) {
+        showPopup('Model Unavailable', `Could not find manifest for ${modelId}.`);
+        return;
+      }
+      setDownloadStates((prev) => ({
+        ...prev,
+        [modelId]: { status: 'downloading', progress: 0 },
+      }));
+      try {
+        const destDir = getModelDir(manifest.id, manifest.version ?? '1.0.0');
+        const downloader = new SpeechModelDownloader();
+        await downloader.download(
+          manifest.id,
+          manifest.files,
+          destDir,
+          (p: DownloadProgress) => {
+            setDownloadStates((prev) => ({
+              ...prev,
+              [modelId]: { status: 'downloading', progress: p.percentage },
+            }));
+          }
+        );
+        repo.setState(manifest.id, 'READY');
+        await repo.persist();
+        setDownloadStates((prev) => ({
+          ...prev,
+          [modelId]: { status: 'installed', progress: 100 },
+        }));
+      } catch (err) {
+        setDownloadStates((prev) => ({
+          ...prev,
+          [modelId]: { status: 'error' },
+        }));
+        showPopup(
+          'Speech Model Download Failed',
+          err instanceof Error ? err.message : 'Check your connection and try again.'
+        );
+        return;
+      }
+    }
+
     setPreferences({
       selectedModelId: modelId,
       enginePreference: 'sherpa-onnx',
+      ...(modelMeta?.primaryLang ? { language: modelMeta.primaryLang } : {}),
     });
-    showPopup('Active Speech Model Set', `Selected ${modelId} as the primary offline ASR model.`);
+    await SherpaSpeechEngine.getInstance().ensureInitialized(
+      modelMeta?.primaryLang || preferences.language
+    );
+    showPopup(
+      'Active Speech Model Set',
+      `${modelMeta?.name || modelId} is installed and active for offline speech.`
+    );
   };
 
   const handleToggleFloatingIcon = async (enabled: boolean) => {
@@ -446,7 +537,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                 right={
                   !isActive ? (
                     <TouchableOpacity
-                      onPress={() => handleSelectModel(model.id)}
+                      onPress={() => void handleSelectModel(model.id)}
                       style={[styles.useButton, { backgroundColor: theme.chipBg }]}
                       accessibilityRole="button"
                       accessibilityLabel={`Use speech model ${model.name}`}
@@ -602,7 +693,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                 </Text>
                 <Text style={[styles.automationGuideText, { color: theme.textSecondary }]}>
                   1. Open Android Settings → Apps → K Voice → ⋮ → Allow restricted settings.
-                  {'\n'}2. Tap Enable above → Downloaded apps → Kyvanta → Turn ON.
+                  {'\n'}2. Tap Enable above → Downloaded apps → Kyvanta Dictation Insertion → Turn ON.
                 </Text>
                 <Text style={[styles.automationWarningText, { color: theme.accentWarning }]}>
                   Note: Banking & UPI apps may show a security warning while Accessibility is ON. Keep UI Automation OFF during payments.

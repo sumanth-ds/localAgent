@@ -1,5 +1,11 @@
-import React, { useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity, useWindowDimensions } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
@@ -95,15 +101,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ? liveTranscript
       : '';
 
-  // ── Transcript fade ──────────────────────────────────────────────────────
-  const transcriptOpacity = useRef(new Animated.Value(0)).current;
+  // ── Transcript fade (Reanimated 4 UI-thread) ────────────────────────────
+  const transcriptOpacity = useSharedValue(0);
   useEffect(() => {
-    Animated.timing(transcriptOpacity, {
-      toValue: userTranscript ? 1 : 0,
-      duration: 240,
-      useNativeDriver: true,
-    }).start();
+    transcriptOpacity.value = withTiming(userTranscript ? 1 : 0, {
+      duration: 220,
+      easing: Easing.out(Easing.ease),
+    });
   }, [userTranscript, transcriptOpacity]);
+
+  const transcriptAnimStyle = useAnimatedStyle(() => ({
+    opacity: transcriptOpacity.value,
+  }));
 
   // The background glow follows the orb state without competing with its rings.
   const glowColor = isError
@@ -209,7 +218,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
 
         {Boolean(userTranscript) && (
-          <Animated.View style={[styles.transcriptWrap, { opacity: transcriptOpacity }]}>
+          <Animated.View style={[styles.transcriptWrap, transcriptAnimStyle]}>
             <Text
               style={[styles.transcriptText, { color: titleColor }]}
               numberOfLines={3}

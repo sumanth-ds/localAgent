@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useConversationStore } from '../../../state/useConversationStore';
 import { useModelStore } from '../../../state/useModelStore';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
@@ -6,6 +6,7 @@ import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetry
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
 import { AvailableModels, type ModelInfo } from '../../../constants/ModelCatalog';
 import { ModelDownloader } from '../../../engine/ai/ModelDownloader';
+import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
 import { AIOrchestrator } from '../../../engine/orchestrator/AIOrchestrator';
 import { ConversationIntelligenceEngine } from '../../../engine/conversation/ConversationIntelligenceEngine';
 import { StreamingTokenBuffer } from '../../../engine/conversation/StreamingTokenBuffer';
@@ -27,6 +28,8 @@ function formatModelInfo(modelName: string, backend?: string): string {
 
 export function useChatConversation(onScrollToBottom: (animated?: boolean) => void) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const activeAssistantIdRef = useRef<string | null>(null);
+  const cancelledTurnRef = useRef(false);
 
   const addMessage = useConversationStore((s) => s.addMessage);
   const updateStreamingMessage = useConversationStore((s) => s.updateStreamingMessage);
@@ -102,6 +105,8 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         replyToMessageId: userMessageId,
         retryPrompt: typedPrompt || prompt,
       });
+      activeAssistantIdRef.current = assistantMessageId;
+      cancelledTurnRef.current = false;
       const tokenBuffer = StreamingTokenBuffer.getInstance();
       tokenBuffer.start(assistantMessageId);
       onScrollToBottom(false);
@@ -170,6 +175,9 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         );
 
         const bufferedPartial = tokenBuffer.complete(assistantMessageId);
+        if (cancelledTurnRef.current) {
+          return true;
+        }
         if (bufferedPartial) {
           updateStreamingMessage(bufferedPartial);
         }
@@ -251,12 +259,28 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
         );
         return true;
       } finally {
+        activeAssistantIdRef.current = null;
         setIsGenerating(false);
         onScrollToBottom(true);
       }
     },
     [isGenerating, addMessage, updateStreamingMessage, finalizeStreamingMessage, onScrollToBottom]
   );
+
+  const stopGeneration = useCallback(async () => {
+    if (!isGenerating) return;
+    cancelledTurnRef.current = true;
+    const activeId = activeAssistantIdRef.current;
+    try {
+      await RuntimeFactory.getRuntime().cancel();
+    } catch {
+      // Ignore runtime cancel errors
+    }
+    const partial = activeId ? StreamingTokenBuffer.getInstance().cancel(activeId) : '';
+    finalizeStreamingMessage(partial || 'Generation stopped.', undefined, undefined, false);
+    activeAssistantIdRef.current = null;
+    setIsGenerating(false);
+  }, [finalizeStreamingMessage, isGenerating]);
 
   const confirmMessageAction = useCallback(
     async (messageId: string, action: AgentActionPayload) => {
@@ -317,6 +341,7 @@ export function useChatConversation(onScrollToBottom: (animated?: boolean) => vo
   return {
     isGenerating,
     sendMessage,
+    stopGeneration,
     confirmMessageAction,
     cancelMessageAction,
     selectMessageCandidate,

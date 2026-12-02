@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
+import { triggerHaptic } from '../../utils/haptics';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 
 export interface PopupAction {
   text: string;
@@ -31,13 +40,37 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
   children,
 }) => {
   const theme = useTheme();
+  const reduceMotion = useReduceMotion();
+  const boxScale = useSharedValue(0.94);
+  const boxOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (!visible) {
+      boxScale.value = 0.94;
+      boxOpacity.value = 0;
+      return;
+    }
+
+    if (reduceMotion) {
+      boxScale.value = 1;
+      boxOpacity.value = 1;
+    } else {
+      boxScale.value = withSpring(1, { damping: 22, stiffness: 320, mass: 0.8 });
+      boxOpacity.value = withTiming(1, { duration: 160, easing: Easing.out(Easing.ease) });
+    }
+  }, [boxOpacity, boxScale, reduceMotion, visible]);
+
+  const boxAnimStyle = useAnimatedStyle(() => ({
+    opacity: boxOpacity.value,
+    transform: [{ scale: boxScale.value }],
+  }));
 
   if (!visible) return null;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
-        <View
+        <Animated.View
           style={[
             styles.box,
             {
@@ -45,6 +78,7 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
               borderColor: theme.glassBorder,
               shadowColor: theme.shadowColor,
             },
+            boxAnimStyle,
           ]}
         >
           {/* Header */}
@@ -114,7 +148,10 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
                       borderColor: border,
                     },
                   ]}
-                  onPress={action.onPress}
+                  onPress={() => {
+                    triggerHaptic(isDestructive ? 'medium' : 'light');
+                    action.onPress();
+                  }}
                   activeOpacity={0.75}
                   accessibilityRole="button"
                   accessibilityLabel={action.text}
@@ -127,7 +164,7 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
               );
             })}
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -158,41 +195,41 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   iconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
-    letterSpacing: -0.2,
     flex: 1,
+    letterSpacing: -0.2,
   },
   message: {
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 8,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 18,
   },
   buttonRow: {
     flexDirection: 'row',
-    gap: 10,
     justifyContent: 'flex-end',
-    marginTop: 18,
-    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 6,
   },
   button: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    flex: 1,
+    minHeight: 48,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 76,
   },
   buttonText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
 });

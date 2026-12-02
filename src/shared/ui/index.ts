@@ -10,4 +10,7 @@ export * from './Feedback/UndoSnackbar';
 export * from './Feedback/StatusBadge';
 export * from './Layout/ScreenHeader';
 export * from './Layout/ScreenContainer';
+export * from './Layout/AnimatedOverlay';
+export * from './Layout/AnimatedStackView';
 export * from './Glass/GlassSurface';
+export * from './hooks/useReduceMotion';
