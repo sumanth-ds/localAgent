@@ -11,6 +11,10 @@ const NotesParamsSchema = z.object({
   content: z.coerce.string().optional(),
   query: z.coerce.string().optional(),
   id: z.coerce.string().optional(),
+  category: z.enum(['note', 'task', 'meeting']).optional(),
+  priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+  dueDate: z.coerce.string().optional(),
+  checklist: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   patch: z.record(z.any()).optional(),
   operation: z.enum(['REWRITE', 'REPHRASE', 'SUMMARIZE', 'TRANSLATE', 'GRAMMAR_FIX', 'PROFESSIONALIZE', 'SIMPLIFY', 'EXPAND', 'SHORTEN']).optional(),
@@ -20,9 +24,9 @@ const NotesParamsSchema = z.object({
 export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
   id = 'notes' as const;
   name = 'Notes';
-  description = 'Create, view, edit, search, pin, and delete personal notes stored securely on-device.';
+  description = 'Unified on-device Notes, Tasks, and Meeting Notes: create, view, edit, search, pin, complete, and delete.';
   category = 'productivity' as const;
-  supportedActions = ['create', 'view', 'edit', 'search', 'pin', 'delete', 'list', 'rewrite', 'summarize'];
+  supportedActions = ['create', 'view', 'edit', 'search', 'pin', 'delete', 'list', 'complete', 'rewrite', 'summarize'];
   requiredPermissions = [];
   securityTier = 2 as const;
   schema = NotesParamsSchema;
@@ -77,18 +81,31 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
 
     switch (action) {
       case 'create': {
+        const category = params.category ?? 'note';
         const content = params.content?.trim() || '';
-        if (!content) return { success: false, message: 'What should the note say? Nothing was saved.' };
-        const title = params.title || 'Note';
-        const note = store.addNote(title, content, params.tags);
+        const title = params.title?.trim() || (category === 'task' ? '' : 'Note');
+        if (!content && !(category === 'task' && title)) {
+          return { success: false, message: 'What should the note say? Nothing was saved.' };
+        }
+        const checklist = params.checklist?.map((text, idx) => ({
+          id: `chk-${Date.now()}-${idx}`,
+          text: text.trim(),
+          isCompleted: false,
+        })).filter((c) => c.text.length > 0);
+        const note = store.addNote(title || 'Untitled Task', content, params.tags, {
+          category,
+          priority: params.priority,
+          dueDate: params.dueDate,
+          checklist,
+        });
         return {
           success: true,
-          message: `Saved note "${note.title}".`,
+          message: `Saved ${category} "${note.title}".`,
           data: note,
         };
       }
       case 'search': {
-        const results = store.searchNotes(params.query || '');
+        const results = store.searchNotes(params.query || '', params.category ?? 'all');
         return {
           success: true,
           message: results.length > 0 ? `Found ${results.length} matching note(s).` : 'No matching notes found.',
@@ -97,11 +114,28 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
       }
       case 'list':
       case 'view': {
-        const all = store.notes;
+        const all = params.category ? store.getByCategory(params.category) : store.notes;
         return {
           success: true,
           message: all.length > 0 ? `You have ${all.length} note(s).` : 'Your notes vault is empty.',
           data: all,
+        };
+      }
+      case 'complete': {
+        let targetId = params.id;
+        if (!targetId) {
+          const pending = store.getPendingTasks();
+          if (pending.length > 0) {
+            targetId = pending[0].id;
+          } else {
+            return { success: false, message: 'No pending tasks to complete.' };
+          }
+        }
+        const isCompleted = store.toggleComplete(targetId);
+        return {
+          success: true,
+          message: isCompleted ? 'Marked as completed.' : 'Reopened item.',
+          data: { isCompleted },
         };
       }
       case 'pin': {
