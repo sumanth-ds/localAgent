@@ -21,7 +21,9 @@ export type SkillsActiveView =
   | 'hub'
   | 'notes'
   | 'tasks'
+  | 'meeting_notes'
   | 'reminders'
+  | 'calendar'
   | 'calculator'
   | 'memory';
 
