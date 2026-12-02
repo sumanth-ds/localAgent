@@ -33,7 +33,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   };
 
   return (
-    <View style={[styles.topHeaderBar, { top: topInset }]}>
+    <View style={[styles.topHeaderBar, { paddingTop: topInset }]}>
       {/* Independently centered brand identity */}
       <View style={styles.centerTitleOverlay} pointerEvents="box-none">
         <TouchableOpacity
@@ -205,10 +205,9 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
 
 const styles = StyleSheet.create({
   topHeaderBar: {
-    position: 'absolute',
-    left: DesignTokens.spacing.md + 4,
-    right: DesignTokens.spacing.md + 4,
-    height: 56,
+    paddingHorizontal: DesignTokens.spacing.md + 4,
+    paddingBottom: DesignTokens.spacing.xs,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

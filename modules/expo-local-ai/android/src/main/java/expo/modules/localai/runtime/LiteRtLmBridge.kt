@@ -29,7 +29,7 @@ class LiteRtLmBridge(
     private var activeConfig: RuntimeConfig? = null
     private val cancelled = AtomicBoolean(false)
 
-    fun isReady(): Boolean = engine != null && conversation != null
+    fun isReady(): Boolean = engine != null
 
     fun isGenerating(): Boolean = session.isGenerating()
 

@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { ModelRuntimeOptions } from '../../../types/model';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useModelStore } from '../../../state/useModelStore';
+import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { ModelDownloader } from '../ModelDownloader';
 import { ChatResponseStream, cleanChatResponse } from '../ChatResponse';
 import type { IModelRuntime } from '../IModelRuntime';
@@ -103,6 +104,10 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
       `[AdaptiveModelRuntimeAdapter] generate req=${requestId} rawLen=${prompt.length} sysLen=${systemPrompt?.length ?? 0} userLen=${userPrompt.length}`
     );
     let finalText = '';
+    const startedAt = Date.now();
+    let ttftMs = 0;
+    let decodeTps = 0;
+    let totalTokens = 0;
 
     try {
       for await (const event of this.service.generate({
@@ -115,12 +120,18 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
         signal: options.signal,
       })) {
         if (event.type === 'token') {
+          if (ttftMs === 0) {
+            ttftMs = Date.now() - startedAt;
+          }
           const filtered = streamFilter.push(event.text);
           if (filtered && options.onToken) {
             options.onToken(filtered);
           }
         } else if (event.type === 'completed') {
           finalText = cleanChatResponse(event.fullText);
+          ttftMs = event.timeToFirstTokenMs > 0 ? event.timeToFirstTokenMs : ttftMs;
+          decodeTps = event.decodeTokensPerSec;
+          totalTokens = event.totalTokens;
         } else if (event.type === 'error') {
           this.lastError = event.error;
           throw new Error(event.error);
@@ -131,6 +142,22 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
       if (trailing && options.onToken) {
         options.onToken(trailing);
       }
+
+      const durationMs = Math.max(1, Date.now() - startedAt);
+      const status = this.service.getStatus();
+      const backend = status.activeBackend ?? 'CPU';
+      const resolvedTps =
+        decodeTps > 0 ? decodeTps : totalTokens > 0 ? (totalTokens * 1000) / durationMs : 0;
+      useInferenceTelemetryStore
+        .getState()
+        .recordInferenceMetrics(
+          backend,
+          this.getRuntimeName(),
+          ttftMs > 0 ? ttftMs : durationMs,
+          resolvedTps,
+          durationMs,
+          totalTokens
+        );
 
       return finalText;
     } finally {

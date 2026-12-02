@@ -79,7 +79,7 @@ const OFFLINE_MODELS = [
 
 export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
   onBack,
-  onOpenModelManager,
+  onOpenModelManager: _onOpenModelManager,
 }) => {
   const theme = useTheme();
   const { preferences, setPreferences } = useSpeechPreferencesStore();
@@ -458,19 +458,10 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                     </TouchableOpacity>
                   ) : undefined
                 }
-                last={idx === OFFLINE_MODELS.length - 1 && !onOpenModelManager}
+                last={idx === OFFLINE_MODELS.length - 1}
               />
             );
           })}
-          {onOpenModelManager ? (
-            <SettingsRow
-              icon="sliders"
-              title="Advanced Speech Model Manager"
-              description="Manage raw model weights and verify checksums"
-              onPress={onOpenModelManager}
-              last
-            />
-          ) : null}
         </SettingsSection>
 
         {/* Voice Replies & TTS */}
@@ -500,11 +491,11 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         </SettingsSection>
 
         {Platform.OS === 'android' ? (
-          <SettingsSection title="Global Floating Agent">
+          <SettingsSection title="Global Assistant Orb">
             <SettingsRow
-              icon="apps"
-              title="Floating voice icon"
-              description="Tap-activated floating icon over other apps (no wake word)"
+              icon="sparkles"
+              title="Global assistant orb"
+              description="Tap-activated assistant orb over other apps"
               right={
                 <SettingsSwitch
                   value={overlayVisible}
@@ -517,7 +508,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             <SettingsRow
               icon="shield"
               title="Display over other apps"
-              description="Required to show the floating voice icon"
+              description="Required to show the global assistant orb"
               right={
                 <TouchableOpacity
                   onPress={() => {
@@ -593,8 +584,30 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                     </Text>
                   </TouchableOpacity>
                 }
-                last
+                last={!accessibilityRunning}
               />
+            ) : null}
+            {distributionProfile === 'direct' ? (
+              <View
+                style={[
+                  styles.automationGuideBox,
+                  {
+                    backgroundColor: theme.glassBgSecondary,
+                    borderColor: theme.glassBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.automationGuideTitle, { color: theme.textPrimary }]}>
+                  How to enable UI Automation (Android 13+)
+                </Text>
+                <Text style={[styles.automationGuideText, { color: theme.textSecondary }]}>
+                  1. Open Android Settings → Apps → K Voice → ⋮ → Allow restricted settings.
+                  {'\n'}2. Tap Enable above → Downloaded apps → Kyvanta → Turn ON.
+                </Text>
+                <Text style={[styles.automationWarningText, { color: theme.accentWarning }]}>
+                  Note: Banking & UPI apps may show a security warning while Accessibility is ON. Keep UI Automation OFF during payments.
+                </Text>
+              </View>
             ) : null}
           </SettingsSection>
         ) : null}
@@ -741,6 +754,29 @@ const styles = StyleSheet.create({
   },
   useButtonText: {
     fontSize: 12,
+    fontWeight: '600',
+  },
+  automationGuideBox: {
+    marginHorizontal: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.md,
+    marginTop: DesignTokens.spacing.xs,
+    padding: DesignTokens.spacing.sm + 4,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+    gap: DesignTokens.spacing.xs,
+  },
+  automationGuideTitle: {
+    ...SettingsTypography.rowTitle,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  automationGuideText: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  automationWarningText: {
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
   },
 });

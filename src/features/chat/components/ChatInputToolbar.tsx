@@ -58,8 +58,8 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   onChooseFile,
   onExploreSkills,
   isReadingDocument,
-  sttState,
-  onToggleMic,
+  sttState: _sttState,
+  onToggleMic: _onToggleMic,
   slashSkills,
   showSlashSuggestions,
   onSelectSlashSkill,
@@ -70,7 +70,6 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   const insets = useSafeAreaInsets();
   const [attachMenuVisible, setAttachMenuVisible] = useState(false);
 
-  const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
   const hasTextOrDoc = inputText.trim().length > 0 || Boolean(selectedDocument);
   const canSend = hasTextOrDoc && !isGenerating;
 
@@ -200,8 +199,6 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
         isGenerating={isGenerating}
         onAttach={() => setAttachMenuVisible(true)}
         isAttaching={isReadingDocument}
-        isListening={isMicActive}
-        onToggleMic={onToggleMic}
         keyboardVisible={keyboardVisible}
         placeholder="Message Kyvanta…"
       />
