@@ -1,16 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Animated, {
   Easing,
-  Extrapolation,
-  interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTheme, FontFamily, FontSizes, FontWeights, LineHeights } from '../../theme';
 import { triggerHaptic } from '../../utils/haptics';
 import { useReduceMotion } from '../hooks/useReduceMotion';
@@ -74,33 +71,6 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
     }
   }, [isRendered, opacity, reduceMotion, translateY, visible]);
 
-  const swipeDismissGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(visible && !reduceMotion)
-        .activeOffsetY([10, 10])
-        .onUpdate((event) => {
-          if (event.translationY > 0) {
-            translateY.value = event.translationY;
-            opacity.value = interpolate(
-              event.translationY,
-              [0, 72],
-              [1, 0.25],
-              Extrapolation.CLAMP
-            );
-          }
-        })
-        .onEnd((event) => {
-          if (event.translationY > 36 || event.velocityY > 400) {
-            runOnJS(onDismissRef.current)();
-          } else {
-            translateY.value = withSpring(0, SNACKBAR_SPRING);
-            opacity.value = withTiming(1, { duration: 150 });
-          }
-        }),
-    [opacity, reduceMotion, translateY, visible]
-  );
-
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
     transform: [{ translateY: translateY.value }],
@@ -109,7 +79,6 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
   if (!isRendered) return null;
 
   return (
-    <GestureDetector gesture={swipeDismissGesture}>
       <Animated.View
         style={[
           styles.container,
@@ -138,7 +107,6 @@ export const UndoSnackbar: React.FC<UndoSnackbarProps> = ({
           <Text style={[styles.undoText, { color: theme.primaryActionText }]}>UNDO</Text>
         </TouchableOpacity>
       </Animated.View>
-    </GestureDetector>
   );
 };
 

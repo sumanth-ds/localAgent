@@ -18,6 +18,7 @@ import { AudioSessionCoordinator } from '../voice/modular/AudioSessionCoordinato
 import { MicrophoneController } from '../voice/modular/MicrophoneController';
 import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
+import { SkillQueryReasoner } from '../skills/SkillQueryReasoner';
 import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
 import { DeterministicActionParser } from '../agent/DeterministicActionParser';
@@ -988,8 +989,36 @@ export class AIOrchestrator {
       return devResult.message;
     }
 
-    // 2. High-confidence deterministic Skill & Intent Router across all 14 skills
-    const intent = SkillRegistry.getInstance().classifyIntent(sanitized);
+    // 2. LLM-first Skill Query Understanding (with deterministic fallback when model is unavailable)
+    const deterministicIntent = SkillRegistry.getInstance().classifyIntent(sanitized);
+    let intent: { skillId: import('../../types/skills').SkillId; action: string; params: Record<string, unknown> } | null =
+      deterministicIntent;
+
+    const shouldUseLlmForSkill =
+      deterministicIntent !== null || SkillQueryReasoner.isPotentialSkillQuery(sanitized);
+
+    if (shouldUseLlmForSkill && !this.runtime.isReady() && useModelStore.getState().activeModelId) {
+      await this.ensureRuntimeReady();
+      if (turnVersion !== this.turnVersion || signal.aborted) return '';
+    }
+
+    if (shouldUseLlmForSkill && this.runtime.isReady()) {
+      const reasoned = await SkillQueryReasoner.understand(sanitized, this.runtime, {
+        signal,
+        fallbackHint: deterministicIntent,
+      });
+      if (turnVersion !== this.turnVersion || signal.aborted) return '';
+      if (reasoned?.matched) {
+        intent = {
+          skillId: reasoned.skillId,
+          action: reasoned.action,
+          params: reasoned.params,
+        };
+      } else if (reasoned && !reasoned.matched) {
+        intent = null;
+      }
+    }
+
     if (intent) {
       if (
         isAppLocked &&
