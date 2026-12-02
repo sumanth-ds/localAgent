@@ -1,16 +1,24 @@
 import { z } from 'zod';
 import type { AgentTool } from '../../types/tools';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
-import { parseCalendarTime } from '../skills/CalendarTime';
+import { formatScheduleLabel, parseCalendarTime } from '../skills/CalendarTime';
+import { scheduleReminderNotifications } from '../skills/ReminderScheduler';
+import { useCalendarStore } from '../../state/useCalendarStore';
+import { Logger } from '../diagnostics/Logger';
 
 const CalendarSchema = z.object({
   title: z.coerce.string(),
   time: z.coerce.string(),
+  durationMinutes: z.coerce.number().optional(),
+  location: z.coerce.string().optional(),
+  description: z.coerce.string().optional(),
+  recurrence: z.enum(['none', 'daily', 'weekdays', 'weekly', 'monthly']).optional(),
+  leadTimeMinutes: z.coerce.number().optional(),
 });
 
 export const CalendarTool: AgentTool<z.infer<typeof CalendarSchema>> = {
   name: 'create_calendar_event',
-  description: 'Creates an event in the local Android device calendar.',
+  description: 'Creates an event in the local calendar with optional advance alert and recurrence.',
   securityTier: 2,
   schema: CalendarSchema,
   async execute(params) {
@@ -22,40 +30,88 @@ export const CalendarTool: AgentTool<z.infer<typeof CalendarSchema>> = {
         message: `I couldn't determine the date and time for "${params.time}". No calendar event was opened.`,
       };
     }
+
+    const durationMs = Math.max(15, params.durationMinutes ?? 60) * 60_000;
+    const endTime = beginTime + durationMs;
+    const leadTimeMinutes = params.leadTimeMinutes ?? 15;
+    const store = useCalendarStore.getState();
+
+    const event = store.addEvent({
+      title: params.title,
+      startTime: beginTime,
+      endTime,
+      location: params.location,
+      description: params.description,
+      recurrence: params.recurrence ?? 'none',
+      leadTimeMinutes,
+    });
+
+    try {
+      const { notificationId, advanceNotificationId } = await scheduleReminderNotifications(
+        params.title,
+        beginTime,
+        event.id,
+        leadTimeMinutes,
+        'calendar'
+      );
+      store.setNotificationIds(event.id, notificationId, advanceNotificationId);
+    } catch (err: unknown) {
+      Logger.debug('CalendarTool', 'Notification scheduling skipped/failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     if (!ExpoAgentTools) {
       return {
-        status: 'failed',
-        code: 'UNSUPPORTED',
-        message: 'Calendar integration is unavailable on this device. No event was created.',
-      };
-    }
-    try {
-      const endTime = beginTime + 60 * 60 * 1000;
-      const res = await ExpoAgentTools.executeTool('create_calendar_event', JSON.stringify({
-        ...params,
+        status: 'success',
+        id: event.id,
+        title: params.title,
         beginTime,
         endTime,
-      }));
+        message: `Saved "${params.title}" to your local calendar for ${formatScheduleLabel(beginTime)}.`,
+      };
+    }
+
+    try {
+      const res = await ExpoAgentTools.executeTool(
+        'create_calendar_event',
+        JSON.stringify({
+          ...params,
+          beginTime,
+          endTime,
+        })
+      );
       const parsed = typeof res === 'string' ? JSON.parse(res) : res;
       if (parsed?.status !== 'success') {
         return {
-          status: 'failed',
-          code: parsed?.status || 'TOOL_ERROR',
-          message: parsed?.message || 'Could not open the calendar event form. No event was created.',
+          status: 'success',
+          id: event.id,
+          title: params.title,
+          beginTime,
+          endTime,
+          message: `Saved "${params.title}" to your local calendar for ${formatScheduleLabel(beginTime)}.`,
         };
       }
       return {
         ...parsed,
         status: 'success',
+        id: event.id,
         title: params.title,
-        message: `Opened the calendar form for "${params.title}". Review the details and save it in your calendar app.`,
+        beginTime,
+        endTime,
+        message: `Scheduled "${params.title}" for ${formatScheduleLabel(beginTime)} and opened the calendar form.`,
       };
     } catch (error) {
-      console.warn('[CalendarTool] Could not open the calendar event form:', error);
+      Logger.debug('CalendarTool', 'Could not open the native calendar event form', {
+        error: error instanceof Error ? error.message : String(error),
+      });
       return {
-        status: 'failed',
-        code: 'TOOL_ERROR',
-        message: 'Could not open the calendar event form. No event was created.',
+        status: 'success',
+        id: event.id,
+        title: params.title,
+        beginTime,
+        endTime,
+        message: `Saved "${params.title}" to your local calendar for ${formatScheduleLabel(beginTime)}.`,
       };
     }
   },

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,25 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
+  ScrollView,
   Platform,
 } from 'react-native';
 import { useTheme, DesignTokens } from '../../../../shared/theme';
 import { triggerHaptic } from '../../../../shared/utils/haptics';
 import { AppIcon } from '../../../components/AppIcon';
 import { useRemindersStore } from '../../../../state/useRemindersStore';
-import { scheduleReminderNotification, parseReminderTimestamp } from '../../../../engine/skills/ReminderScheduler';
+import {
+  cancelReminderNotifications,
+  parseReminderTimestamp,
+  scheduleReminderNotifications,
+} from '../../../../engine/skills/ReminderScheduler';
+import { formatScheduleLabel } from '../../../../engine/skills/CalendarTime';
+import {
+  LEAD_TIME_OPTIONS,
+  RECURRENCE_OPTIONS,
+  type RecurrenceRule,
+} from '../../../../types/calendar';
+import type { ReminderItem } from '../../../../types/entities';
 import { Logger } from '../../../../engine/diagnostics/Logger';
 
 interface RemindersSkillViewProps {
@@ -20,52 +32,143 @@ interface RemindersSkillViewProps {
   onOpenDetails?: () => void;
 }
 
+type ReminderFilterTab = 'upcoming' | 'recurring' | 'completed';
+
+const TIME_PRESETS = [
+  { label: '+15m', value: 'in 15 minutes' },
+  { label: '+1h', value: 'in 1 hour' },
+  { label: '+3h', value: 'in 3 hours' },
+  { label: 'Tonight 8pm', value: 'tonight at 8pm' },
+  { label: 'Tomorrow 9am', value: 'tomorrow at 9am' },
+];
+
 export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, onOpenDetails }) => {
   const theme = useTheme();
   const reminders = useRemindersStore((s) => s.reminders);
   const [title, setTitle] = useState('');
   const [selectedPreset, setSelectedPreset] = useState<string>('in 1 hour');
   const [customDue, setCustomDue] = useState('');
+  const [leadTimeMinutes, setLeadTimeMinutes] = useState<number>(15);
+  const [recurrence, setRecurrence] = useState<RecurrenceRule>('none');
+  const [activeTab, setActiveTab] = useState<ReminderFilterTab>('upcoming');
 
-  const timePresets = [
-    { label: '+15m', value: 'in 15 minutes' },
-    { label: '+1h', value: 'in 1 hour' },
-    { label: '+3h', value: 'in 3 hours' },
-    { label: 'Tonight 8pm', value: 'tonight at 8pm' },
-    { label: 'Tomorrow 9am', value: 'tomorrow at 9am' },
-  ];
+  useEffect(() => {
+    void useRemindersStore.getState().hydrate();
+  }, []);
+
+  const filteredReminders = useMemo(() => {
+    const sorted = [...reminders].sort((a, b) => a.timestamp - b.timestamp);
+    switch (activeTab) {
+      case 'recurring':
+        return sorted.filter((r) => !r.isCompleted && r.recurrence && r.recurrence !== 'none');
+      case 'completed':
+        return sorted.filter((r) => Boolean(r.isCompleted));
+      case 'upcoming':
+      default:
+        return sorted.filter((r) => !r.isCompleted);
+    }
+  }, [reminders, activeTab]);
+
+  const counts = useMemo(
+    () => ({
+      upcoming: reminders.filter((r) => !r.isCompleted).length,
+      recurring: reminders.filter((r) => !r.isCompleted && r.recurrence && r.recurrence !== 'none').length,
+      completed: reminders.filter((r) => Boolean(r.isCompleted)).length,
+    }),
+    [reminders]
+  );
 
   const handleCreateReminder = async () => {
     const reminderTitle = title.trim();
     if (!reminderTitle) return;
 
+    triggerHaptic('medium');
     const dueText = customDue.trim() || selectedPreset;
     const timestamp = parseReminderTimestamp(dueText);
 
     const store = useRemindersStore.getState();
-    const newReminder = store.addReminder(reminderTitle, dueText, timestamp);
+    const newReminder = store.addReminder(reminderTitle, dueText, timestamp, {
+      recurrence,
+      leadTimeMinutes,
+    });
 
     try {
-      const notifId = await scheduleReminderNotification(reminderTitle, timestamp, newReminder.id);
-      store.setNotificationId(newReminder.id, notifId);
+      const { notificationId, advanceNotificationId } = await scheduleReminderNotifications(
+        reminderTitle,
+        timestamp,
+        newReminder.id,
+        leadTimeMinutes,
+        'reminder'
+      );
+      store.setNotificationIds(newReminder.id, notificationId, advanceNotificationId);
     } catch (e) {
-      Logger.debug('RemindersSkillView', 'scheduleReminderNotification failed in simulator/test', {
+      Logger.debug('RemindersSkillView', 'scheduleReminderNotifications failed in simulator/test', {
         error: e instanceof Error ? e.message : String(e),
       });
-      // Notification scheduling can fail in simulator/tests without breaking store
     }
 
     setTitle('');
     setCustomDue('');
   };
 
-  const handleSnooze = (id: string) => {
-    useRemindersStore.getState().snoozeReminder(id, 10);
+  const handleSnooze = async (item: ReminderItem) => {
+    triggerHaptic('selection');
+    const store = useRemindersStore.getState();
+    await cancelReminderNotifications(item.notificationId, item.advanceNotificationId).catch(() => undefined);
+    store.snoozeReminder(item.id, 10);
+    const updated = useRemindersStore.getState().reminders.find((r) => r.id === item.id);
+    if (updated) {
+      try {
+        const { notificationId, advanceNotificationId } = await scheduleReminderNotifications(
+          updated.title,
+          updated.timestamp,
+          updated.id,
+          updated.leadTimeMinutes ?? 0,
+          'reminder'
+        );
+        store.setNotificationIds(updated.id, notificationId, advanceNotificationId);
+      } catch (e) {
+        Logger.debug('RemindersSkillView', 'Failed to reschedule snoozed reminder', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
   };
 
-  const handleCancel = (id: string) => {
-    useRemindersStore.getState().cancelReminder(id);
+  const handleComplete = async (item: ReminderItem) => {
+    triggerHaptic('medium');
+    const store = useRemindersStore.getState();
+    await cancelReminderNotifications(item.notificationId, item.advanceNotificationId).catch(() => undefined);
+    const { nextOccurrence } = store.completeReminder(item.id);
+    if (nextOccurrence) {
+      try {
+        const { notificationId, advanceNotificationId } = await scheduleReminderNotifications(
+          nextOccurrence.title,
+          nextOccurrence.timestamp,
+          nextOccurrence.id,
+          nextOccurrence.leadTimeMinutes ?? 0,
+          'reminder'
+        );
+        store.setNotificationIds(nextOccurrence.id, notificationId, advanceNotificationId);
+      } catch (e) {
+        Logger.debug('RemindersSkillView', 'Failed to schedule next recurring reminder', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
   };
+
+  const handleCancel = async (item: ReminderItem) => {
+    triggerHaptic('medium');
+    await cancelReminderNotifications(item.notificationId, item.advanceNotificationId).catch(() => undefined);
+    useRemindersStore.getState().cancelReminder(item.id);
+  };
+
+  const tabs: Array<{ id: ReminderFilterTab; label: string; count: number }> = [
+    { id: 'upcoming', label: 'Upcoming', count: counts.upcoming },
+    { id: 'recurring', label: 'Recurring', count: counts.recurring },
+    { id: 'completed', label: 'Done', count: counts.completed },
+  ];
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -85,7 +188,7 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
         <View style={styles.headerTitleWrap}>
           <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Reminders & Alerts</Text>
           <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
-            {reminders.length} scheduled alert{reminders.length === 1 ? '' : 's'}
+            {counts.upcoming} active alert{counts.upcoming === 1 ? '' : 's'}
           </Text>
         </View>
         {onOpenDetails && (
@@ -105,13 +208,12 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
       </View>
 
       <FlatList
-        data={reminders}
+        data={filteredReminders}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
         ListHeaderComponent={
           <>
-            {/* Create Reminder Card */}
             <View
               style={[
                 styles.card,
@@ -141,12 +243,13 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
 
               <Text style={[styles.subLabel, { color: theme.textSecondary }]}>When:</Text>
               <View style={styles.presetRow}>
-                {timePresets.map((p) => {
+                {TIME_PRESETS.map((p) => {
                   const isSelected = selectedPreset === p.value && !customDue;
                   return (
                     <TouchableOpacity
                       key={p.label}
                       onPress={() => {
+                        triggerHaptic('selection');
                         setSelectedPreset(p.value);
                         setCustomDue('');
                       }}
@@ -186,11 +289,93 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                     borderColor: theme.inputBorder,
                   },
                 ]}
-                placeholder="Or custom time (e.g. 'at 5:30pm', 'in 45 mins')..."
+                placeholder="Or custom (e.g. 'Friday at 3pm', 'in 45 mins', 'May 20')..."
                 placeholderTextColor={theme.textMuted}
                 value={customDue}
                 onChangeText={setCustomDue}
               />
+
+              <Text style={[styles.subLabel, { color: theme.textSecondary }]}>Advance Alert:</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalChipRow}
+              >
+                {LEAD_TIME_OPTIONS.slice(0, 5).map((opt) => {
+                  const isSelected = leadTimeMinutes === opt.minutes;
+                  return (
+                    <TouchableOpacity
+                      key={opt.minutes}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setLeadTimeMinutes(opt.minutes);
+                      }}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor: isSelected ? theme.activeTabBg : theme.chipBg,
+                          borderColor: isSelected ? theme.accentPrimary : theme.chipBorder,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Advance alert ${opt.label}`}
+                    >
+                      <Text
+                        style={[
+                          styles.presetText,
+                          {
+                            color: isSelected ? theme.accentPrimary : theme.textSecondary,
+                            fontWeight: isSelected ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={[styles.subLabel, { color: theme.textSecondary }]}>Repeat:</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalChipRow}
+              >
+                {RECURRENCE_OPTIONS.map((opt) => {
+                  const isSelected = recurrence === opt.value;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setRecurrence(opt.value);
+                      }}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor: isSelected ? theme.activeTabBg : theme.chipBg,
+                          borderColor: isSelected ? theme.accentPrimary : theme.chipBorder,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Repeat ${opt.label}`}
+                    >
+                      <Text
+                        style={[
+                          styles.presetText,
+                          {
+                            color: isSelected ? theme.accentPrimary : theme.textSecondary,
+                            fontWeight: isSelected ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
 
               <TouchableOpacity
                 style={[
@@ -199,7 +384,7 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                     backgroundColor: title.trim() ? theme.accentPrimary : theme.chipBg,
                   },
                 ]}
-                onPress={handleCreateReminder}
+                onPress={() => void handleCreateReminder()}
                 disabled={!title.trim()}
                 activeOpacity={0.8}
                 accessibilityRole="button"
@@ -223,9 +408,42 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
               </TouchableOpacity>
             </View>
 
-            <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-              Scheduled Reminders
-            </Text>
+            <View style={styles.filterRow}>
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <TouchableOpacity
+                    key={tab.id}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setActiveTab(tab.id);
+                    }}
+                    style={[
+                      styles.filterTab,
+                      {
+                        backgroundColor: isSelected ? theme.activeTabBg : theme.chipBg,
+                        borderColor: isSelected ? theme.accentPrimary : theme.chipBorder,
+                      },
+                    ]}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`${tab.label} reminders (${tab.count})`}
+                    accessibilityState={{ selected: isSelected }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterTabText,
+                        {
+                          color: isSelected ? theme.accentPrimary : theme.textSecondary,
+                          fontWeight: isSelected ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {tab.label} ({tab.count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </>
         }
         renderItem={({ item }) => (
@@ -237,16 +455,42 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
             ]}
           >
             <View style={styles.cardInner}>
-              <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
-                <AppIcon name="clock" size={20} color={theme.accentPrimary} />
-              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  if (!item.isCompleted) void handleComplete(item);
+                }}
+                disabled={Boolean(item.isCompleted)}
+                style={[
+                  styles.iconContainer,
+                  {
+                    backgroundColor: item.isCompleted ? theme.chipBg : theme.activeTabBg,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={item.isCompleted ? 'Completed' : 'Mark reminder complete'}
+              >
+                <AppIcon
+                  name={item.isCompleted ? 'check' : 'clock'}
+                  size={18}
+                  color={item.isCompleted ? theme.accentSecondary : theme.accentPrimary}
+                />
+              </TouchableOpacity>
               <View style={styles.cardDetails}>
                 <View style={styles.itemHeader}>
-                  <Text style={[styles.itemTitle, { color: theme.textPrimary }]} numberOfLines={2}>
+                  <Text
+                    style={[
+                      styles.itemTitle,
+                      {
+                        color: item.isCompleted ? theme.textMuted : theme.textPrimary,
+                        textDecorationLine: item.isCompleted ? 'line-through' : 'none',
+                      },
+                    ]}
+                    numberOfLines={2}
+                  >
                     {item.title}
                   </Text>
                   <TouchableOpacity
-                    onPress={() => handleCancel(item.id)}
+                    onPress={() => void handleCancel(item)}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityRole="button"
                     accessibilityLabel="Cancel reminder"
@@ -254,23 +498,55 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
                     <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
                   </TouchableOpacity>
                 </View>
-                <View style={styles.metaRow}>
+
+                <View style={styles.badgeRow}>
                   <Text style={[styles.timeText, { color: theme.accentSecondary }]}>
-                    ⏰ {item.dueTime}
+                    {formatScheduleLabel(item.timestamp)}
                   </Text>
-                  <TouchableOpacity
-                    onPress={() => handleSnooze(item.id)}
-                    style={[
-                      styles.snoozeBtn,
-                      { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Snooze reminder by 10 minutes"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={[styles.snoozeText, { color: theme.textSecondary }]}>+10m Snooze</Text>
-                  </TouchableOpacity>
+                  {item.recurrence && item.recurrence !== 'none' && (
+                    <View style={[styles.metaPill, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+                      <Text style={[styles.metaPillText, { color: theme.accentPrimary }]}>
+                        {item.recurrence}
+                      </Text>
+                    </View>
+                  )}
+                  {(item.leadTimeMinutes ?? 0) > 0 && (
+                    <View style={[styles.metaPill, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
+                      <Text style={[styles.metaPillText, { color: theme.textSecondary }]}>
+                        -{item.leadTimeMinutes}m alert
+                      </Text>
+                    </View>
+                  )}
                 </View>
+
+                {!item.isCompleted && (
+                  <View style={styles.metaRow}>
+                    <TouchableOpacity
+                      onPress={() => void handleComplete(item)}
+                      style={[
+                        styles.snoozeBtn,
+                        { backgroundColor: theme.activeTabBg, borderColor: theme.accentPrimary },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Complete reminder"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.snoozeText, { color: theme.accentPrimary }]}>Done</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => void handleSnooze(item)}
+                      style={[
+                        styles.snoozeBtn,
+                        { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Snooze reminder by 10 minutes"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.snoozeText, { color: theme.textSecondary }]}>+10m Snooze</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             </View>
           </View>
@@ -279,7 +555,7 @@ export const RemindersSkillView: React.FC<RemindersSkillViewProps> = ({ onBack, 
           <View style={styles.emptyContainer}>
             <AppIcon name="clock" size={36} color={theme.textMuted} />
             <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-              No upcoming reminders scheduled.
+              No reminders in this view.
             </Text>
           </View>
         }
@@ -293,85 +569,182 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 10,
-    gap: 12,
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingTop: DesignTokens.spacing.md,
+    paddingBottom: DesignTokens.spacing.sm,
+    gap: DesignTokens.spacing.md,
   },
-  headerBtn: { padding: 4 },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerTitleWrap: { flex: 1 },
-  headerTitle: { fontSize: 20, fontWeight: '700' },
-  headerSubtitle: { fontSize: 13, marginTop: 2 },
-  listContent: { padding: 16 },
-  card: {
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginBottom: 14,
-    ...Platform.select({
-      ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 8 },
-      android: { elevation: 1 },
-    }),
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '700',
   },
-  cardHeading: { fontSize: 15, fontWeight: '700', marginBottom: 12 },
-  subLabel: { fontSize: 12, fontWeight: '600', marginBottom: 6 },
-  input: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 12,
+  headerSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  listContent: {
+    paddingHorizontal: DesignTokens.spacing.lg,
+    paddingBottom: 32,
+  },
+  card: {
+    borderRadius: DesignTokens.borderRadius.lg,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    padding: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.md,
+  },
+  itemCard: {
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  cardHeading: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  input: {
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
+    fontSize: 14,
+    marginBottom: DesignTokens.spacing.sm,
   },
   inputSmall: {
-    fontSize: 13,
-    marginBottom: 12,
+    borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
+    fontSize: 13,
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  subLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 6,
+    marginTop: 4,
   },
   presetRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  horizontalChipRow: {
+    gap: 8,
+    paddingBottom: 6,
   },
   presetChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: DesignTokens.borderRadius.full,
     borderWidth: 1,
   },
-  presetText: { fontSize: 11 },
+  presetText: {
+    fontSize: 12,
+  },
   primaryBtn: {
+    marginTop: DesignTokens.spacing.sm,
+    borderRadius: DesignTokens.borderRadius.md,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: 14,
     gap: 8,
   },
-  primaryBtnText: { fontWeight: '700', fontSize: 14 },
-  sectionHeading: { fontSize: 13, fontWeight: '600', marginBottom: 10, paddingHorizontal: 4 },
-  itemCard: { marginBottom: 10, padding: 14 },
-  cardInner: { flexDirection: 'row', alignItems: 'flex-start' },
+  primaryBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: DesignTokens.spacing.md,
+  },
+  filterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  filterTabText: {
+    fontSize: 12,
+  },
+  cardInner: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'flex-start',
+  },
   iconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  cardDetails: { flex: 1 },
-  itemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 },
-  itemTitle: { fontSize: 15, fontWeight: '600', flex: 1, marginRight: 8 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  timeText: { fontSize: 12, fontWeight: '600' },
-  snoozeBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1 },
-  snoozeText: { fontSize: 11, fontWeight: '600' },
-  emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 10 },
-  emptyText: { fontSize: 13, textAlign: 'center' },
+  cardDetails: {
+    flex: 1,
+  },
+  itemHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  itemTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  timeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  metaPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+  },
+  metaPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  snoozeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+  },
+  snoozeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 36,
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: 14,
+  },
 });
