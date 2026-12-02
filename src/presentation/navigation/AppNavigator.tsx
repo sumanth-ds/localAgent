@@ -13,12 +13,10 @@ import {
 import Animated, {
   Extrapolation,
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../../features/voice';
 import { ChatScreen } from '../../features/chat';
@@ -48,7 +46,6 @@ export const AppNavigator: React.FC = () => {
   const [reduceMotion, setReduceMotion] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   const transitionAnim = useSharedValue(0);
-  const gestureStartIndex = useSharedValue(0);
   const activeTabRef = useRef<MainTab>('chat');
 
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
@@ -104,48 +101,6 @@ export const AppNavigator: React.FC = () => {
       transitionAnim.value = withSpring(index, TAB_SPRING_CONFIG);
     },
     [TAB_SPRING_CONFIG, reduceMotion, transitionAnim]
-  );
-
-  const tabSwipeGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!reduceMotion)
-        .activeOffsetX([-24, 24])
-        .failOffsetY([-14, 14])
-        .onStart(() => {
-          gestureStartIndex.value = MAIN_TABS.indexOf(activeTabRef.current);
-          runOnJS(setMountedTabs)((prev) =>
-            prev.voice && prev.settings ? prev : { chat: true, voice: true, settings: true }
-          );
-        })
-        .onUpdate((event) => {
-          // Do not intercept left-edge swipe reserved for the Chat history drawer
-          if (gestureStartIndex.value === 0 && event.translationX > 0) {
-            return;
-          }
-          const delta = -event.translationX / Math.max(1, screenWidth);
-          const next = Math.max(0, Math.min(MAIN_TABS.length - 1, gestureStartIndex.value + delta));
-          transitionAnim.value = next;
-        })
-        .onEnd((event) => {
-          const baseIndex = gestureStartIndex.value;
-          if (baseIndex === 0 && event.translationX > 0) {
-            return;
-          }
-          const projected =
-            baseIndex + (-event.translationX - event.velocityX * 0.12) / Math.max(1, screenWidth);
-          const targetIndex = Math.max(
-            0,
-            Math.min(MAIN_TABS.length - 1, Math.round(projected))
-          );
-          const targetTab = MAIN_TABS[targetIndex];
-          if (targetTab && targetTab !== activeTabRef.current) {
-            runOnJS(handleTabChange)(targetTab);
-          } else {
-            transitionAnim.value = withSpring(baseIndex, TAB_SPRING_CONFIG);
-          }
-        }),
-    [TAB_SPRING_CONFIG, gestureStartIndex, handleTabChange, reduceMotion, screenWidth, transitionAnim]
   );
 
   useEffect(() => {
@@ -291,8 +246,7 @@ export const AppNavigator: React.FC = () => {
         style={[styles.container, { backgroundColor: rootBackgroundColor }]}
         edges={['top', 'left', 'right']}
       >
-        <GestureDetector gesture={tabSwipeGesture}>
-          <View style={styles.screenContainer}>
+        <View style={styles.screenContainer}>
           <Animated.View
             style={[styles.screen, { backgroundColor: rootBackgroundColor }, chatStyle]}
             pointerEvents={activeTab === 'chat' ? 'auto' : 'none'}
@@ -336,7 +290,6 @@ export const AppNavigator: React.FC = () => {
             </Animated.View>
           )}
           </View>
-        </GestureDetector>
       </SafeAreaView>
     </AppLockGate>
   );

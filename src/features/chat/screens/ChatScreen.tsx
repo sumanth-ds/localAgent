@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   BackHandler,
-  PanResponder,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedOverlay } from '../../../shared/ui';
@@ -35,7 +34,6 @@ import { useChatConversation } from '../hooks/useChatConversation';
 import { ChatMessageList } from '../components/ChatMessageList';
 import { ChatInputToolbar } from '../components/ChatInputToolbar';
 import { ChatTopNavBar } from '../components/ChatTopNavBar';
-import { isHistoryDrawerOpenSwipe } from '../../../presentation/navigation/swipeMath';
 
 export interface ChatScreenProps {
   keyboardVisible?: boolean;
@@ -59,24 +57,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
   const [aiHubVisible, setAiHubVisible] = useState(false);
   const [promptLabVisible, setPromptLabVisible] = useState(false);
-  const keyboardVisibleRef = useRef(keyboardVisible);
-  keyboardVisibleRef.current = keyboardVisible;
-  const historyDrawerVisibleRef = useRef(historyDrawerVisible);
-  historyDrawerVisibleRef.current = historyDrawerVisible;
-  const historySwipeResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_event, gestureState) =>
-        !keyboardVisibleRef.current &&
-        !historyDrawerVisibleRef.current &&
-        isHistoryDrawerOpenSwipe(gestureState.dx, gestureState.dy, gestureState.x0),
-      onPanResponderRelease: (_event, gestureState) => {
-        if (isHistoryDrawerOpenSwipe(gestureState.dx, gestureState.dy, gestureState.x0)) {
-          setHistoryDrawerVisible(true);
-        }
-      },
-    })
-  ).current;
 
   // Tool action handler - routes tappable actions from tool cards through centralized confirmation policy
   const handleToolAction = useCallback(async (action: ToolDisplayAction) => {
@@ -333,10 +313,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const headerPaddingTop = 8;
 
   return (
-    <View
-      style={[styles.root, { backgroundColor: theme.background }]}
-      {...historySwipeResponder.panHandlers}
-    >
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
       {/* 1. Reusable Top Navigation Bar */}
       <ChatTopNavBar
         topInset={8}

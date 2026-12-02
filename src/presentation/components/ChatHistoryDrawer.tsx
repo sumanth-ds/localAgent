@@ -21,7 +21,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
 import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights } from '../../shared/theme';
@@ -74,7 +74,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   // ─── Smooth Reanimated 4 Drawer Slide & Fade Animations ────────────────────
   const reduceMotion = useReduceMotion();
   const slideX = useSharedValue(-drawerWidth);
-  const gestureStartX = useSharedValue(0);
   const [isRendered, setIsRendered] = useState(visible);
   const isClosingRef = useRef(false);
 
@@ -146,30 +145,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       );
     },
     [drawerWidth, finishClose, onClose, reduceMotion, slideX]
-  );
-
-  const drawerPanGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(visible && !editingConv && !reduceMotion)
-        .activeOffsetX([-14, 14])
-        .failOffsetY([-12, 12])
-        .onStart(() => {
-          gestureStartX.value = slideX.value;
-        })
-        .onUpdate((event) => {
-          const nextX = Math.min(0, Math.max(-drawerWidth, gestureStartX.value + event.translationX));
-          slideX.value = nextX;
-        })
-        .onEnd((event) => {
-          const projectedX = slideX.value + event.velocityX * 0.14;
-          if (projectedX < -drawerWidth * 0.35) {
-            runOnJS(handleClose)();
-          } else {
-            slideX.value = withSpring(0, DRAWER_SPRING);
-          }
-        }),
-    [DRAWER_SPRING, drawerWidth, editingConv, gestureStartX, handleClose, reduceMotion, slideX, visible]
   );
 
   const backdropAnimStyle = useAnimatedStyle(() => ({
@@ -305,7 +280,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         </Animated.View>
 
         {/* Animated Slide-in Sidebar */}
-        <GestureDetector gesture={drawerPanGesture}>
           <Animated.View
             style={[
               styles.sheetContainer,
@@ -604,7 +578,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             </View>
           )}
           </Animated.View>
-        </GestureDetector>
       {/* Rename Conversation Dialog */}
       {editingConv && (
         <View style={styles.confirmationOverlay}>
