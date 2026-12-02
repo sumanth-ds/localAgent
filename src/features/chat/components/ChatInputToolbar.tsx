@@ -22,6 +22,7 @@ export interface ChatInputToolbarProps {
   inputText: string;
   onInputTextChange: (text: string) => void;
   onSend: () => void;
+  onStopGenerating?: () => void;
   isGenerating: boolean;
   selectedDocument: SelectedDocumentState | null;
   onRemoveDocument: () => void;
@@ -51,6 +52,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   inputText,
   onInputTextChange,
   onSend,
+  onStopGenerating,
   isGenerating,
   selectedDocument,
   onRemoveDocument,
@@ -195,6 +197,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
         value={inputText}
         onChangeText={onInputTextChange}
         onSend={onSend}
+        onStopGenerating={onStopGenerating}
         canSend={canSend}
         isGenerating={isGenerating}
         onAttach={() => setAttachMenuVisible(true)}

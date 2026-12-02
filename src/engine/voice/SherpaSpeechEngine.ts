@@ -1,5 +1,6 @@
 import type { STTCallbacks, STTState } from '../../types/voice';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import { useSpeechPreferencesStore } from '../../state/useSpeechPreferencesStore';
 import { Logger } from '../diagnostics/Logger';
 import { SpeechModelCatalog } from '../../speech/models/SpeechModelCatalog';
 import { SpeechModelRepository } from '../../speech/models/SpeechModelRepository';
@@ -7,7 +8,11 @@ import { getModelDir } from '../../speech/models/SpeechModelStorage';
 
 export interface SherpaConfig {
   sampleRate?: number;
-  modelType?: 'transducer' | 'paraformer' | 'zipformer2_ctc' | 'auto';
+  modelType?: 'transducer' | 'paraformer' | 'zipformer2_ctc' | 'nemo_ctc' | 'whisper' | 'auto';
+  recognitionMode?: 'streaming' | 'offline';
+  whisperLanguage?: string;
+  whisperTask?: 'transcribe' | 'translate';
+  modelId?: string;
   modelPath?: {
     type: 'asset' | 'file';
     path: string;
@@ -26,6 +31,11 @@ interface SherpaStream {
   release: () => Promise<void>;
 }
 
+interface SherpaOfflineEngineContract {
+  transcribeSamples: (sampleRate: number, samples: number[]) => Promise<{ text?: string }>;
+  destroy?: () => Promise<void> | void;
+}
+
 interface SherpaEngineContract {
   createStream: () => Promise<SherpaStream>;
   destroy?: () => Promise<void> | void;
@@ -33,14 +43,18 @@ interface SherpaEngineContract {
 
 /**
  * SherpaSpeechEngine:
- * 100% on-device, private streaming speech recognition using sherpa-onnx.
- * Runs on CPU / NPU with zero network calls and zero dependency on Google Speech Services.
+ * 100% on-device, private streaming & offline speech recognition using sherpa-onnx.
+ * Supports Zipformer2 streaming, AI4Bharat IndicConformer (NeMo CTC), and Whisper Small.
  */
 export class SherpaSpeechEngine {
   private static instance: SherpaSpeechEngine | null = null;
   private state: STTState = 'IDLE';
   private callbacks: STTCallbacks = {};
   private sherpaEngine: SherpaEngineContract | null = null;
+  private offlineEngine: SherpaOfflineEngineContract | null = null;
+  private offlineSamplesBuffer: number[] = [];
+  private activeModelId: string | null = null;
+  private activeRecognitionMode: 'streaming' | 'offline' = 'streaming';
   private activeStream: SherpaStream | null = null;
   private activeSessionId: string | null = null;
   private hasEmittedSpeechStart = false;
@@ -82,17 +96,15 @@ export class SherpaSpeechEngine {
    * Check if react-native-sherpa-onnx native module and STT model are ready
    */
   async isAvailable(): Promise<boolean> {
-    if (this.isInitialized && this.sherpaEngine) return true;
+    if (this.isInitialized && (this.sherpaEngine || this.offlineEngine)) return true;
     return false;
   }
 
   /**
    * Resolves an installed Sherpa-ONNX model from SpeechModelRepository + SpeechModelStorage
-   * and initializes the streaming engine if not already initialized.
+   * and (re)initializes the engine whenever the selected model or language changes.
    */
   async ensureInitialized(language?: string): Promise<boolean> {
-    if (this.isInitialized && this.sherpaEngine) return true;
-
     try {
       const repo = new SpeechModelRepository();
       await repo.hydrate();
@@ -106,21 +118,48 @@ export class SherpaSpeechEngine {
         .map((id) => catalog.getById(id))
         .filter((m): m is NonNullable<typeof m> => Boolean(m));
 
-      const normalizedLang = language?.toLowerCase();
-      const preferred =
-        (normalizedLang
-          ? manifests.find((m) =>
-              m.languages.some((l) => l.toLowerCase() === normalizedLang)
-            )
-          : undefined) ??
-        manifests[0];
+      const prefs = useSpeechPreferencesStore.getState().preferences;
+      const selectedManifest = prefs.selectedModelId
+        ? manifests.find((m) => m.id === prefs.selectedModelId)
+        : undefined;
 
+      const normalizedLang = (language || prefs.language)?.toLowerCase();
+      const langManifest = normalizedLang
+        ? manifests.find((m) =>
+            m.languages.some((l) => l.toLowerCase() === normalizedLang)
+          )
+        : undefined;
+
+      const preferred = selectedManifest ?? langManifest ?? manifests[0];
       const modelId = preferred?.id ?? installedIds[0];
+
+      if (
+        this.isInitialized &&
+        (this.sherpaEngine || this.offlineEngine) &&
+        this.activeModelId === modelId
+      ) {
+        return true;
+      }
+
+      if (this.isInitialized) {
+        await this.destroy();
+      }
+
       const version = preferred?.version ?? '1.0.0';
       const modelDir = getModelDir(modelId, version);
+      const modelType: SherpaConfig['modelType'] =
+        preferred?.architecture === 'whisper'
+          ? 'whisper'
+          : preferred?.architecture === 'nemo_ctc'
+            ? 'nemo_ctc'
+            : 'auto';
+
       return await this.init({
+        modelId,
         modelPath: { type: 'file', path: modelDir },
-        modelType: 'auto',
+        modelType,
+        recognitionMode: preferred?.recognitionMode ?? 'streaming',
+        whisperLanguage: normalizedLang?.split('-')[0] || undefined,
       });
     } catch (err: unknown) {
       Logger.debug('SherpaSpeechEngine', 'ensureInitialized failed', {
@@ -131,10 +170,10 @@ export class SherpaSpeechEngine {
   }
 
   /**
-   * Initializes the Sherpa-ONNX streaming STT engine.
+   * Initializes the Sherpa-ONNX streaming or offline STT engine.
    */
   async init(customConfig?: Partial<SherpaConfig>): Promise<boolean> {
-    if (this.isInitialized && this.sherpaEngine) return true;
+    if (this.isInitialized && (this.sherpaEngine || this.offlineEngine)) return true;
 
     if (customConfig) {
       this.config = { ...this.config, ...customConfig };
@@ -142,12 +181,36 @@ export class SherpaSpeechEngine {
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { createStreamingSTT } = require('react-native-sherpa-onnx/stt');
-      if (typeof createStreamingSTT !== 'function') {
+      const sttMod = require('react-native-sherpa-onnx/stt');
+      const mode = this.config.recognitionMode ?? 'streaming';
+      this.activeRecognitionMode = mode;
+
+      if (mode === 'offline' && typeof sttMod.createSTT === 'function') {
+        const modelOptions =
+          this.config.modelType === 'whisper'
+            ? {
+                whisper: {
+                  language: this.config.whisperLanguage || '',
+                  task: this.config.whisperTask || 'transcribe',
+                },
+              }
+            : undefined;
+        this.offlineEngine = await sttMod.createSTT({
+          modelPath: this.config.modelPath,
+          modelType: this.config.modelType ?? 'auto',
+          preferInt8: true,
+          modelOptions,
+        });
+        this.activeModelId = this.config.modelId ?? null;
+        this.isInitialized = true;
+        return true;
+      }
+
+      if (typeof sttMod.createStreamingSTT !== 'function') {
         return false;
       }
 
-      this.sherpaEngine = await createStreamingSTT({
+      this.sherpaEngine = await sttMod.createStreamingSTT({
         modelPath: this.config.modelPath,
         modelType: this.config.modelType ?? 'auto',
         enableEndpoint: true,
@@ -170,6 +233,7 @@ export class SherpaSpeechEngine {
         },
       });
 
+      this.activeModelId = this.config.modelId ?? null;
       this.isInitialized = true;
       return true;
     } catch (err: unknown) {
@@ -190,7 +254,7 @@ export class SherpaSpeechEngine {
     this.hasEmittedSpeechStart = false;
     this.setState('STARTING');
 
-    if (!this.sherpaEngine) {
+    if (!this.sherpaEngine && !this.offlineEngine) {
       const ok = await this.init();
       if (!ok) {
         this.activeSessionId = null;
@@ -201,6 +265,11 @@ export class SherpaSpeechEngine {
     }
 
     try {
+      if (this.activeRecognitionMode === 'offline' && this.offlineEngine) {
+        this.offlineSamplesBuffer = [];
+        this.setState('LISTENING');
+        return true;
+      }
       if (!this.sherpaEngine) return false;
       this.activeStream = await this.sherpaEngine.createStream();
       this.setState('LISTENING');
@@ -224,12 +293,27 @@ export class SherpaSpeechEngine {
     samples: number[] | Float32Array,
     listeningSessionId?: string
   ): Promise<void> {
-    if (!this.activeStream || this.state === 'IDLE') return;
+    if (this.state === 'IDLE') return;
     if (listeningSessionId && this.activeSessionId && listeningSessionId !== this.activeSessionId) {
       return;
     }
 
     const sessionId = this.activeSessionId ?? listeningSessionId;
+
+    if (this.activeRecognitionMode === 'offline' && this.offlineEngine) {
+      const arr = Array.isArray(samples) ? samples : Array.from(samples);
+      for (let i = 0; i < arr.length; i += 1) {
+        this.offlineSamplesBuffer.push(arr[i]);
+      }
+      if (!this.hasEmittedSpeechStart && arr.length > 0) {
+        this.hasEmittedSpeechStart = true;
+        this.setState('RECORDING');
+        this.callbacks.onSpeechStarted?.(sessionId);
+      }
+      return;
+    }
+
+    if (!this.activeStream) return;
 
     try {
       const res = await this.activeStream.processAudioChunk?.(
@@ -277,10 +361,26 @@ export class SherpaSpeechEngine {
     const sessionId = this.activeSessionId ?? undefined;
     this.activeSessionId = null;
     this.hasEmittedSpeechStart = false;
-    if (this.state === 'IDLE' && !this.activeStream) return true;
+    if (this.state === 'IDLE' && !this.activeStream && this.offlineSamplesBuffer.length === 0) {
+      return true;
+    }
 
     try {
-      if (this.activeStream) {
+      if (this.activeRecognitionMode === 'offline' && this.offlineEngine) {
+        const samples = this.offlineSamplesBuffer;
+        this.offlineSamplesBuffer = [];
+        if (emitFinal && samples.length > 0) {
+          this.setState('PROCESSING');
+          this.callbacks.onSpeechEnded?.(sessionId);
+          const result = await this.offlineEngine.transcribeSamples(
+            this.config.sampleRate ?? 16000,
+            samples
+          );
+          if (result?.text) {
+            this.callbacks.onFinalResult?.(result.text, sessionId);
+          }
+        }
+      } else if (this.activeStream) {
         if (emitFinal) {
           await this.activeStream.inputFinished();
           if (await this.activeStream.isReady()) {
@@ -308,7 +408,7 @@ export class SherpaSpeechEngine {
    * Release native resources.
    */
   async destroy(): Promise<void> {
-    await this.stopListening();
+    await this.stopListening(false);
     if (this.sherpaEngine) {
       try {
         await this.sherpaEngine.destroy?.();
@@ -318,7 +418,18 @@ export class SherpaSpeechEngine {
         });
       }
       this.sherpaEngine = null;
-      this.isInitialized = false;
     }
+    if (this.offlineEngine) {
+      try {
+        await this.offlineEngine.destroy?.();
+      } catch (e) {
+        Logger.warn('SherpaSpeechEngine', 'Error destroying offline sherpa engine', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+      this.offlineEngine = null;
+    }
+    this.activeModelId = null;
+    this.isInitialized = false;
   }
 }

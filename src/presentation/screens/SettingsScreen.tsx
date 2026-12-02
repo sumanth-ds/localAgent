@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, BackHandler } from 'react-native';
+import { AnimatedStackView } from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import { SettingsLandingScreen, type SettingsCategoryKey } from './settings/SettingsLandingScreen';
 import { GeneralSettingsScreen } from './settings/GeneralSettingsScreen';
 import { LLMModelSettingsScreen } from './settings/LLMModelSettingsScreen';
@@ -38,15 +40,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [categoryStack, setCategoryStack] = useState<SettingsCategoryKey[]>(
     initialCategory ? [initialCategory] : []
   );
+  const [navDirection, setNavDirection] = useState<'forward' | 'back'>('forward');
   const theme = useTheme();
 
   const activeCategory = categoryStack.length > 0 ? categoryStack[categoryStack.length - 1] : null;
 
   const pushCategory = (category: SettingsCategoryKey) => {
+    triggerHaptic('selection');
+    setNavDirection('forward');
     setCategoryStack((prev) => [...prev, category]);
   };
 
   const handleBack = () => {
+    triggerHaptic('light');
+    setNavDirection('back');
     setCategoryStack((prev) => (prev.length > 0 ? prev.slice(0, prev.length - 1) : []));
   };
 
@@ -148,7 +155,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {renderActiveScreen()}
+      <AnimatedStackView
+        transitionKey={activeCategory ?? 'landing'}
+        direction={navDirection}
+      >
+        {renderActiveScreen()}
+      </AnimatedStackView>
     </View>
   );
 };

@@ -1,8 +1,17 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, Modal } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme';
 import type { ToolCallPayload } from '../../../types/tools';
 import { AppButton } from '../Button/AppButton';
+import { triggerHaptic } from '../../utils/haptics';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 
 export interface ConfirmationModalProps {
   visible: boolean;
@@ -18,14 +27,28 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   onCancel,
 }) => {
   const theme = useTheme();
+  const reduceMotion = useReduceMotion();
   const [countdown, setCountdown] = useState(10);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const dialogScale = useSharedValue(0.94);
+  const dialogOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (!visible) {
       setCountdown(10);
+      dialogScale.value = 0.94;
+      dialogOpacity.value = 0;
       return;
+    }
+
+    triggerHaptic('medium');
+    if (reduceMotion) {
+      dialogScale.value = 1;
+      dialogOpacity.value = 1;
+    } else {
+      dialogScale.value = withSpring(1, { damping: 22, stiffness: 320, mass: 0.8 });
+      dialogOpacity.value = withTiming(1, { duration: 160, easing: Easing.out(Easing.ease) });
     }
 
     setCountdown(10);
@@ -41,14 +64,19 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [visible]);
+  }, [dialogOpacity, dialogScale, reduceMotion, visible]);
+
+  const dialogAnimStyle = useAnimatedStyle(() => ({
+    opacity: dialogOpacity.value,
+    transform: [{ scale: dialogScale.value }],
+  }));
 
   if (!toolCall) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
-        <View
+        <Animated.View
           style={[
             styles.dialog,
             {
@@ -56,6 +84,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
               borderColor: theme.glassBorder,
               shadowColor: theme.shadowColor,
             },
+            dialogAnimStyle,
           ]}
         >
           <View style={styles.header}>
@@ -90,7 +119,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
               style={styles.button}
             />
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -148,8 +177,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   timerText: {
-    textAlign: 'center',
     fontSize: 12,
+    textAlign: 'right',
     marginBottom: 16,
   },
   countdown: {

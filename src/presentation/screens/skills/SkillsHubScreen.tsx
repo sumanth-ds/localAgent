@@ -6,6 +6,8 @@ import {
   BackHandler,
 } from 'react-native';
 import { useTheme } from '../../../shared/theme';
+import { AnimatedStackView } from '../../../shared/ui';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import { AppIcon } from '../../components/AppIcon';
 import { SettingsHeader } from '../settings/SettingsHeader';
 import { SettingsScrollView } from '../settings/SettingsScrollView';
@@ -59,8 +61,14 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
 
   // Screen and modal states
   const [activeSubView, setActiveSubView] = useState<SkillsActiveView>('hub');
+  const [navDirection, setNavDirection] = useState<'forward' | 'back'>('forward');
   const [selectedSkillForModal, setSelectedSkillForModal] = useState<AgentSkill | null>(null);
-  // Search and filter removed as requested
+
+  const navigateToSubView = (view: SkillsActiveView) => {
+    triggerHaptic(view === 'hub' ? 'light' : 'selection');
+    setNavDirection(view === 'hub' ? 'back' : 'forward');
+    setActiveSubView(view);
+  };
 
   // Handle hardware back button
   useEffect(() => {
@@ -70,7 +78,7 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         return true;
       }
       if (activeSubView !== 'hub') {
-        setActiveSubView('hub');
+        navigateToSubView('hub');
         return true;
       }
       if (onBack) {
@@ -128,22 +136,23 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   const handleSkillPress = (skill: AgentSkill) => {
     switch (skill.id) {
       case 'notes':
-        setActiveSubView('notes');
+        navigateToSubView('notes');
         break;
       case 'tasks':
-        setActiveSubView('tasks');
+        navigateToSubView('tasks');
         break;
       case 'reminders':
-        setActiveSubView('reminders');
+        navigateToSubView('reminders');
         break;
       case 'calculator':
-        setActiveSubView('calculator');
+        navigateToSubView('calculator');
         break;
       case 'personal_memory':
-        setActiveSubView('memory');
+        navigateToSubView('memory');
         break;
       default:
         // Opens the interactive Skill Detail & Action Runner modal
+        triggerHaptic('light');
         setSelectedSkillForModal(skill);
         break;
     }
@@ -153,19 +162,19 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
   const handleOpenWorkspaceFromModal = (skillId: string) => {
     switch (skillId) {
       case 'notes':
-        setActiveSubView('notes');
+        navigateToSubView('notes');
         break;
       case 'tasks':
-        setActiveSubView('tasks');
+        navigateToSubView('tasks');
         break;
       case 'reminders':
-        setActiveSubView('reminders');
+        navigateToSubView('reminders');
         break;
       case 'calculator':
-        setActiveSubView('calculator');
+        navigateToSubView('calculator');
         break;
       case 'personal_memory':
-        setActiveSubView('memory');
+        navigateToSubView('memory');
         break;
     }
   };
@@ -203,66 +212,68 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {activeSubView === 'hub' && (
-        <>
-          <SettingsHeader
-            title="AI Skills Hub"
-            subtitle="Explore and launch modular on-device assistant skills"
-            onBack={onBack}
+      <AnimatedStackView transitionKey={activeSubView} direction={navDirection}>
+        {activeSubView === 'hub' && (
+          <>
+            <SettingsHeader
+              title="AI Skills Hub"
+              subtitle="Explore and launch modular on-device assistant skills"
+              onBack={onBack}
+            />
+            {renderHub()}
+          </>
+        )}
+
+        {activeSubView === 'notes' && (
+          <NotesSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('notes');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
           />
-          {renderHub()}
-        </>
-      )}
+        )}
 
-      {activeSubView === 'notes' && (
-        <NotesSkillView
-          onBack={() => setActiveSubView('hub')}
-          onOpenDetails={() => {
-            const skill = registry.getSkill('notes');
-            if (skill) setSelectedSkillForModal(skill);
-          }}
-        />
-      )}
+        {activeSubView === 'tasks' && (
+          <TasksSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('tasks');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
 
-      {activeSubView === 'tasks' && (
-        <TasksSkillView
-          onBack={() => setActiveSubView('hub')}
-          onOpenDetails={() => {
-            const skill = registry.getSkill('tasks');
-            if (skill) setSelectedSkillForModal(skill);
-          }}
-        />
-      )}
+        {activeSubView === 'reminders' && (
+          <RemindersSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('reminders');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
 
-      {activeSubView === 'reminders' && (
-        <RemindersSkillView
-          onBack={() => setActiveSubView('hub')}
-          onOpenDetails={() => {
-            const skill = registry.getSkill('reminders');
-            if (skill) setSelectedSkillForModal(skill);
-          }}
-        />
-      )}
+        {activeSubView === 'calculator' && (
+          <CalculatorSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('calculator');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
 
-      {activeSubView === 'calculator' && (
-        <CalculatorSkillView
-          onBack={() => setActiveSubView('hub')}
-          onOpenDetails={() => {
-            const skill = registry.getSkill('calculator');
-            if (skill) setSelectedSkillForModal(skill);
-          }}
-        />
-      )}
-
-      {activeSubView === 'memory' && (
-        <MemorySkillView
-          onBack={() => setActiveSubView('hub')}
-          onOpenDetails={() => {
-            const skill = registry.getSkill('personal_memory');
-            if (skill) setSelectedSkillForModal(skill);
-          }}
-        />
-      )}
+        {activeSubView === 'memory' && (
+          <MemorySkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('personal_memory');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+      </AnimatedStackView>
 
       {/* Modular Detail & Quick-Action Modal for ANY Skill */}
       <SkillDetailModal
