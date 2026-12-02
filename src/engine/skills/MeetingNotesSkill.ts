@@ -1,6 +1,6 @@
 import { BaseSkill } from './BaseSkill';
 import type { SkillActionResult } from '../../types/skills';
-import { useTasksStore } from '../../state/useTasksStore';
+import type { NoteChecklistItem, NoteItem } from '../../types/entities';
 import { useNotesStore } from '../../state/useNotesStore';
 import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { z } from 'zod';
@@ -68,51 +68,84 @@ export class MeetingNotesSkill extends BaseSkill<z.infer<typeof MeetingNotesPara
     }
 
     // High quality deterministic local structuring fallback
-    if (!formattedOutput) {
-      const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-      const actionItems: string[] = [];
-      const discussionPoints: string[] = [];
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    const extractedDecisions: string[] = [];
+    const extractedActionItems: string[] = [];
+    const discussionPoints: string[] = [];
 
-      for (const line of lines) {
-        if (/todo|action item|task|follow up|assign/i.test(line)) {
-          actionItems.push(line.replace(/^[•\-\d.\s]+/, ''));
-        } else {
-          discussionPoints.push(line.replace(/^[•\-\d.\s]+/, ''));
-        }
+    for (const line of lines) {
+      const cleaned = line.replace(/^[•\-\d.\s]+/, '');
+      if (/^decision\b|decided\b|agreed\b/i.test(cleaned)) {
+        extractedDecisions.push(cleaned);
+      } else if (/todo|action item|task|follow up|assign/i.test(cleaned)) {
+        extractedActionItems.push(cleaned);
+      } else {
+        discussionPoints.push(cleaned);
       }
+    }
 
-      if (actionItems.length === 0 && discussionPoints.length > 1) {
-        actionItems.push(discussionPoints[discussionPoints.length - 1]);
+    if (!formattedOutput) {
+      if (extractedActionItems.length === 0 && discussionPoints.length > 1) {
+        extractedActionItems.push(discussionPoints[discussionPoints.length - 1]);
       }
 
       formattedOutput = [
         `### Meeting: ${title}`,
         `\n**Summary:**`,
         discussionPoints.slice(0, 3).map((d) => `• ${d}`).join('\n') || `• Discussion covered: ${raw.slice(0, 100)}...`,
+        ...(extractedDecisions.length > 0
+          ? [`\n**Decisions:**`, extractedDecisions.map((d) => `• ${d}`).join('\n')]
+          : []),
         `\n**Key Action Items:**`,
-        actionItems.map((a) => `• [ ] ${a}`).join('\n') || '• [ ] Review meeting summary with team',
+        extractedActionItems.map((a) => `• [ ] ${a}`).join('\n') || '• [ ] Review meeting summary with team',
       ].join('\n');
     }
 
-    // Save note to local store
-    useNotesStore.getState().addNote(
-      title,
-      `## ${title}\n\n${formattedOutput}\n\n---\n*Original input:*\n${raw}`,
-      ['meeting', 'minutes']
-    );
-
-    // Extract action items into real tasks if requested or by default
+    // Extract action item lines from formatted output
     const actionItemLines = formattedOutput
       .split('\n')
       .filter((line) => line.trim().startsWith('•') || line.trim().startsWith('-') || /^\d+\./.test(line.trim()));
 
-    const createdTasks = [];
+    const checklistItems: NoteChecklistItem[] = (
+      extractedActionItems.length > 0
+        ? extractedActionItems
+        : actionItemLines.map((l) => l.replace(/^[•\-\d.\[\]\s]+/, '').trim()).filter(Boolean)
+    ).map((text, idx) => ({
+      id: `mchk-${Date.now()}-${idx}`,
+      text,
+      isCompleted: false,
+    }));
+
+    const notesStore = useNotesStore.getState();
+
+    // Save unified meeting note to local store
+    const savedNote = notesStore.addNote(
+      title,
+      `## ${title}\n\n${formattedOutput}\n\n---\n*Original input:*\n${raw}`,
+      ['meeting', 'minutes'],
+      {
+        category: 'meeting',
+        checklist: checklistItems,
+        meetingMeta: {
+          summary: discussionPoints.slice(0, 3).join(' ') || formattedOutput,
+          decisions: extractedDecisions,
+          actionItems: checklistItems.map((c) => c.text),
+          originalTranscript: raw,
+        },
+      }
+    );
+
+    // Extract action items into unified task notes if requested
+    const createdTasks: NoteItem[] = [];
     if (params.autoCreateTasks || action === 'extract_tasks') {
-      const tasksStore = useTasksStore.getState();
       for (const item of actionItemLines.slice(0, 3)) {
         const cleanTitle = item.replace(/^[•\-\d.\[\]\s]+/, '').trim();
         if (cleanTitle.length > 3) {
-          const t = tasksStore.addTask(cleanTitle, 'high', 'This week', `From: ${title}`);
+          const t = notesStore.addNote(cleanTitle, `From: ${title}`, ['task', 'meeting'], {
+            category: 'task',
+            priority: 'high',
+            dueDate: 'This week',
+          });
           createdTasks.push(t);
         }
       }
@@ -120,8 +153,8 @@ export class MeetingNotesSkill extends BaseSkill<z.infer<typeof MeetingNotesPara
 
     return {
       success: true,
-      message: `${formattedOutput}${createdTasks.length > 0 ? `\n\n📋 *Created ${createdTasks.length} task(s) in Tasks.*` : ''}`,
-      data: { formattedOutput, tasks: createdTasks, title },
+      message: `${formattedOutput}${createdTasks.length > 0 ? `\n\n📋 *Created ${createdTasks.length} task(s) in Notes.*` : ''}`,
+      data: { formattedOutput, tasks: createdTasks, title, note: savedNote },
     };
   }
 }

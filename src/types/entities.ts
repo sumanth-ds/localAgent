@@ -1,13 +1,36 @@
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
+export type NoteCategory = 'note' | 'task' | 'meeting';
+
+export interface NoteChecklistItem {
+  id: string;
+  text: string;
+  isCompleted: boolean;
+}
+
+export interface MeetingNoteMeta {
+  summary?: string;
+  decisions: string[];
+  actionItems: string[];
+  participants?: string[];
+  originalTranscript?: string;
+}
+
 export interface NoteItem {
   id: string;
   title: string;
   content: string;
+  category: NoteCategory;
   tags: string[];
   isPinned: boolean;
   createdAt: number;
   updatedAt: number;
+  priority?: TaskPriority;
+  dueDate?: string;
+  isCompleted?: boolean;
+  completedAt?: number;
+  checklist?: NoteChecklistItem[];
+  meetingMeta?: MeetingNoteMeta;
 }
 
 export interface TaskItem {
