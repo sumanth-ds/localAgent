@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
   Linking,
+  NativeModules,
   PermissionsAndroid,
   Platform,
   StyleSheet,

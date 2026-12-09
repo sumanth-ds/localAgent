@@ -3,7 +3,7 @@ global.__DEV__ = false;
 process.env.EXPO_OS = 'android';
 
 const path = require('path');
-require('./setup.ts');
+require('./setup.cjs');
 
 const Module = require('module');
 const orig = Module.prototype.require;

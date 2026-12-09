@@ -118,6 +118,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Setup Android SDK
+        if: env.ANDROID_HOME == ''
+        uses: android-actions/setup-android@v3
+
       - name: Setup Gradle Cache
         uses: actions/cache@v4
         with:

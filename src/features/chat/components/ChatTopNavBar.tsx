@@ -24,7 +24,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   const theme = useTheme();
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuTop, setMenuTop] = useState(topInset + 64);
-  const brandButtonRef = useRef<View>(null);
+  const brandButtonRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const hasQuickNav = Boolean(onOpenHub || onOpenVoice || onOpenSettings);
 
