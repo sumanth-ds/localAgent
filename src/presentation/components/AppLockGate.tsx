@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, AppState } from 'react-native';
 import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
 import { hydrateConversationStore, useConversationStore } from '../../state/useConversationStore';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { hydrateMemoryStore, useMemoryStore } from '../../state/useMemoryStore';
+import { useTheme, Typography, DesignTokens } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 
 interface AppLockGateProps {
@@ -12,6 +13,8 @@ interface AppLockGateProps {
 export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   const theme = useTheme();
   const conversationsHydrated = useConversationStore((state) => state.hydrated);
+  const memoriesHydrated = useMemoryStore((state) => state.hydrated);
+  const memoryStorageError = useMemoryStore((state) => state.storageError);
   const {
     isHydrated,
     isLocked,
@@ -30,9 +33,21 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
   }, [initialize]);
 
   useEffect(() => {
-    if (!isHydrated || (appLockEnabled && isLocked) || conversationsHydrated) return;
-    void hydrateConversationStore();
-  }, [isHydrated, appLockEnabled, isLocked, conversationsHydrated]);
+    if (!isHydrated || (appLockEnabled && isLocked)) return;
+    if (!conversationsHydrated) {
+      void hydrateConversationStore();
+    }
+    if (!memoriesHydrated || memoryStorageError) {
+      void hydrateMemoryStore();
+    }
+  }, [
+    isHydrated,
+    appLockEnabled,
+    isLocked,
+    conversationsHydrated,
+    memoriesHydrated,
+    memoryStorageError,
+  ]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -64,8 +79,8 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
           style={[
             styles.iconWrapper,
             {
-              backgroundColor: theme.isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(79, 70, 229, 0.08)',
-              borderColor: theme.isDark ? 'rgba(99, 102, 241, 0.3)' : 'rgba(79, 70, 229, 0.2)',
+              backgroundColor: theme.accentSoft,
+              borderColor: theme.glassBorder,
             },
           ]}
         >
@@ -82,7 +97,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             style={[
               styles.warningCard,
               {
-                backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(220, 38, 38, 0.08)',
+                backgroundColor: theme.dangerSoft,
                 borderColor: theme.accentDanger,
               },
             ]}
@@ -99,6 +114,9 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             <TouchableOpacity
               style={[styles.warningButton, { backgroundColor: theme.accentDanger }]}
               onPress={dismissEnrollmentWarning}
+              accessibilityRole="button"
+              accessibilityLabel="Verify and re-arm cryptographic key"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Text style={styles.warningButtonText}>Verify & Re-arm Key</Text>
             </TouchableOpacity>
@@ -110,7 +128,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             style={[
               styles.errorCard,
               {
-                backgroundColor: theme.isDark ? 'rgba(239, 68, 68, 0.10)' : 'rgba(220, 38, 38, 0.06)',
+                backgroundColor: theme.dangerSoft,
                 borderColor: theme.accentDanger,
               },
             ]}
@@ -128,15 +146,18 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ children }) => {
             },
           ]}
           onPress={() => unlock()}
+          accessibilityRole="button"
+          accessibilityLabel="Unlock with biometrics"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           disabled={isAuthenticating}
           activeOpacity={0.8}
         >
           {isAuthenticating ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={theme.primaryActionText} />
           ) : (
             <View style={styles.buttonInner}>
-              <AppIcon name="shield" size={18} color="#FFFFFF" />
-              <Text style={styles.unlockButtonText}>Unlock with Biometrics</Text>
+              <AppIcon name="shield" size={18} color={theme.primaryActionText} />
+              <Text style={[styles.unlockButtonText, { color: theme.primaryActionText }]}>Unlock with Biometrics</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -206,14 +227,16 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   warningButton: {
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 14,
+    minHeight: 48,
     borderRadius: DesignTokens.borderRadius.sm,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   warningButtonText: {
     ...Typography.smallMeta,
-    color: '#FFFFFF',
+    color: DesignTokens.colors.white,
     fontWeight: '600',
   },
   errorCard: {
@@ -230,6 +253,7 @@ const styles = StyleSheet.create({
   },
   unlockButton: {
     width: '100%',
+    minHeight: 48,
     paddingVertical: 14,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
@@ -242,7 +266,7 @@ const styles = StyleSheet.create({
   },
   unlockButtonText: {
     ...Typography.bodyMedium,
-    color: '#FFFFFF',
+    color: DesignTokens.colors.white,
     fontWeight: '600',
   },
 });

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, BackHandler } from 'react-native';
+import { AnimatedStackView } from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import { SettingsLandingScreen, type SettingsCategoryKey } from './settings/SettingsLandingScreen';
 import { GeneralSettingsScreen } from './settings/GeneralSettingsScreen';
 import { LLMModelSettingsScreen } from './settings/LLMModelSettingsScreen';
@@ -11,35 +13,47 @@ import { AppLockSettingsScreen } from './settings/AppLockSettingsScreen';
 import { AppPermissionsSettingsScreen } from './settings/AppPermissionsSettingsScreen';
 import { StorageSettingsScreen } from './settings/StorageSettingsScreen';
 import { AboutSettingsScreen } from './settings/AboutSettingsScreen';
+import { AppUpdateScreen } from './settings/AppUpdateScreen';
 import { MemorySettingsScreen } from './settings/MemorySettingsScreen';
 import { AuditLogSettingsScreen } from './settings/AuditLogSettingsScreen';
 import { ToolDiagnosticsScreen } from './settings/ToolDiagnosticsScreen';
 import { BackendDownloadScreen } from './settings/BackendDownloadScreen';
+import { HardwareServicesScreen } from './settings/HardwareServicesScreen';
 import { NetworkActivityHistoryScreen } from './settings/NetworkActivityHistoryScreen';
 import { SkillsHubScreen } from './skills/SkillsHubScreen';
 import { SpeechSettingsScreen } from '../../features/voice/screens/SpeechSettingsScreen';
 import { ModelManagerScreen } from '../../features/voice/screens/ModelManagerScreen';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme } from '../../shared/theme';
 import { diagnosticsEnabled } from '../../config/featureFlags';
 
 interface SettingsScreenProps {
   initialCategory?: SettingsCategoryKey | null;
   onBackToChat?: () => void;
+  onExecutePrompt?: (prompt: string) => void;
 }
 
-export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory = null, onBackToChat }) => {
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  initialCategory = null,
+  onBackToChat,
+  onExecutePrompt,
+}) => {
   const [categoryStack, setCategoryStack] = useState<SettingsCategoryKey[]>(
     initialCategory ? [initialCategory] : []
   );
+  const [navDirection, setNavDirection] = useState<'forward' | 'back'>('forward');
   const theme = useTheme();
 
   const activeCategory = categoryStack.length > 0 ? categoryStack[categoryStack.length - 1] : null;
 
   const pushCategory = (category: SettingsCategoryKey) => {
+    triggerHaptic('selection');
+    setNavDirection('forward');
     setCategoryStack((prev) => [...prev, category]);
   };
 
   const handleBack = () => {
+    triggerHaptic('light');
+    setNavDirection('back');
     setCategoryStack((prev) => (prev.length > 0 ? prev.slice(0, prev.length - 1) : []));
   };
 
@@ -72,10 +86,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
         return <ModelManagerScreen onBack={handleBack} />;
       case 'llm-model':
         return <LLMModelSettingsScreen onBack={handleBack} />;
+      case 'hardware-services':
+        return (
+          <HardwareServicesScreen
+            onBack={handleBack}
+            onOpenModelSettings={() => pushCategory('llm-model')}
+            onOpenSpeechSettings={() => pushCategory('speech-settings')}
+          />
+        );
       case 'backend-download':
         return <BackendDownloadScreen onBack={handleBack} />;
       case 'skills-hub':
-        return <SkillsHubScreen onBack={handleBack} />;
+        return <SkillsHubScreen onBack={handleBack} onExecutePrompt={onExecutePrompt} />;
       case 'model-health':
         return <ModelHealthScreen onBack={handleBack} />;
       case 'performance':
@@ -116,7 +138,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
           />
         );
       case 'about':
-        return <AboutSettingsScreen onBack={handleBack} />;
+        return (
+          <AboutSettingsScreen
+            onBack={handleBack}
+            onOpenAppUpdate={() => pushCategory('app-update')}
+          />
+        );
+      case 'app-update':
+        return <AppUpdateScreen onBack={handleBack} />;
       case 'memory':
         return <MemorySettingsScreen onBack={handleBack} />;
       default:
@@ -126,7 +155,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialCategory 
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {renderActiveScreen()}
+      <AnimatedStackView
+        transitionKey={activeCategory ?? 'landing'}
+        direction={navDirection}
+      >
+        {renderActiveScreen()}
+      </AnimatedStackView>
     </View>
   );
 };
@@ -136,4 +170,3 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
-

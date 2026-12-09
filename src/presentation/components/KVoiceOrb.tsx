@@ -1,12 +1,24 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   StyleSheet,
-  Animated,
-  Easing,
   Image,
   Platform,
 } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
@@ -14,14 +26,13 @@ import Svg, {
   LinearGradient,
   Stop,
   Path,
-  G,
-  Ellipse,
 } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
-import { useTheme } from '../../constants/DesignTokens';
 import { AppIcon } from './AppIcon';
+import { DesignTokens } from '../../shared/theme';
 
-const K_LOGO_IMG = require('../../../assets/k_logo_transparent.png');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+export const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
 
 export type KAssistantState =
   | 'idle'
@@ -44,226 +55,182 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   audioLevel: propAudioLevel,
   isStatic = false,
 }) => {
-  const theme = useTheme();
   const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
   const audioLevel = propAudioLevel !== undefined ? propAudioLevel : storeRms;
 
-  // ─── Animation Controllers ───────────────────────────────────────────────
-  const breathAnim = useRef(new Animated.Value(1)).current;
-  const audioScale = useRef(new Animated.Value(1)).current;
-  const rotateAnim = useRef(new Animated.Value(0)).current;
+  // ─── UI-Thread Reanimated Shared Values ──────────────────────────────────
+  const breathAnim = useSharedValue(1);
+  const audioScale = useSharedValue(1);
+  const orbitalAnim = useSharedValue(0);
+  const ring1 = useSharedValue(0);
+  const ring2 = useSharedValue(0);
+  const ring3 = useSharedValue(0);
 
-  // Listening Expanding Rings (Concentric circles)
-  const ring1 = useRef(new Animated.Value(0)).current;
-  const ring2 = useRef(new Animated.Value(0)).current;
-  const ring3 = useRef(new Animated.Value(0)).current;
-
-  // Speaking Flanking Waveform Bars (4 left + 4 right)
-  const waveBars = useRef(
-    [0.4, 0.7, 1.0, 0.6, 0.6, 1.0, 0.7, 0.4].map((v) => new Animated.Value(v))
-  ).current;
-  const speakingPhase = useRef(new Animated.Value(0)).current;
-
-  // ─── 1. Idle Subtle Breathing (Minimalist - slower, smaller scale)
+  // ─── 1. Idle Subtle Breathing (UI Thread) ────────────────────────────────
   useEffect(() => {
-    if (isStatic) return;
+    if (isStatic) {
+      cancelAnimation(breathAnim);
+      breathAnim.value = 1;
+      return;
+    }
 
-    const breathLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathAnim, {
-          toValue: 1.025,
-          duration: 3000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(breathAnim, {
-          toValue: 1,
-          duration: 3000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
+    breathAnim.value = withRepeat(
+      withSequence(
+        withTiming(1.025, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
     );
-    breathLoop.start();
 
     return () => {
-      breathLoop.stop();
-      breathAnim.setValue(1);
+      cancelAnimation(breathAnim);
+      breathAnim.value = 1;
     };
   }, [breathAnim, isStatic]);
 
-  // ─── 2. Listening Expanding Rings ─────────────────────────────────────────
+  // ─── 1b. Always-On Orbital Spin (UI Thread) ──────────────────────────────
   useEffect(() => {
-    if (isStatic || state !== 'listening') {
-      ring1.setValue(0);
-      ring2.setValue(0);
-      ring3.setValue(0);
+    if (isStatic) {
+      cancelAnimation(orbitalAnim);
+      orbitalAnim.value = 0;
       return;
     }
 
-    const createRingLoop = (anim: Animated.Value, delay: number) => {
-      return Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.timing(anim, {
-            toValue: 1,
-            duration: 1800,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(anim, {
-            toValue: 0,
-            duration: 0,
-            useNativeDriver: true,
-          }),
-        ])
+    orbitalAnim.value = 0;
+    orbitalAnim.value = withRepeat(
+      withTiming(1, {
+        duration: state === 'processing' ? 1200 : 4000,
+        easing: Easing.linear,
+      }),
+      -1,
+      false
+    );
+
+    return () => {
+      cancelAnimation(orbitalAnim);
+    };
+  }, [orbitalAnim, isStatic, state]);
+
+  // ─── 2. Listening Expanding Rings (UI Thread) ────────────────────────────
+  useEffect(() => {
+    if (isStatic || state !== 'listening') {
+      cancelAnimation(ring1);
+      cancelAnimation(ring2);
+      cancelAnimation(ring3);
+      ring1.value = 0;
+      ring2.value = 0;
+      ring3.value = 0;
+      return;
+    }
+
+    const startRing = (sv: SharedValue<number>, delayMs: number) => {
+      sv.value = 0;
+      sv.value = withDelay(
+        delayMs,
+        withRepeat(
+          withSequence(
+            withTiming(1, { duration: 1800, easing: Easing.out(Easing.ease) }),
+            withTiming(0, { duration: 0 })
+          ),
+          -1,
+          false
+        )
       );
     };
 
-    const l1 = createRingLoop(ring1, 0);
-    const l2 = createRingLoop(ring2, 600);
-    const l3 = createRingLoop(ring3, 1200);
-
-    l1.start();
-    l2.start();
-    l3.start();
+    startRing(ring1, 0);
+    startRing(ring2, 600);
+    startRing(ring3, 1200);
 
     return () => {
-      l1.stop();
-      l2.stop();
-      l3.stop();
+      cancelAnimation(ring1);
+      cancelAnimation(ring2);
+      cancelAnimation(ring3);
     };
   }, [state, isStatic, ring1, ring2, ring3]);
 
-  // ─── 3. Processing Rotating Orbital Sweep ──────────────────────────────────
-  useEffect(() => {
-    if (isStatic || state !== 'processing') {
-      rotateAnim.setValue(0);
-      return;
-    }
-
-    const rotLoop = Animated.loop(
-      Animated.timing(rotateAnim, {
-        toValue: 1,
-        duration: 1600,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    rotLoop.start();
-
-    return () => {
-      rotLoop.stop();
-      rotateAnim.setValue(0);
-    };
-  }, [state, isStatic, rotateAnim]);
-
-  // ─── 4. Speaking Flanking Waveform Bars Animation ─────────────────────────
-  useEffect(() => {
-    if (isStatic || state !== 'speaking') {
-      speakingPhase.setValue(0);
-      return;
-    }
-
-    const spkLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(speakingPhase, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-        Animated.timing(speakingPhase, {
-          toValue: 0,
-          duration: 900,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
-        }),
-      ])
-    );
-    spkLoop.start();
-
-    const listenerId = speakingPhase.addListener(({ value }) => {
-      waveBars.forEach((anim, i) => {
-        const offset = Math.sin(value * Math.PI * 2 + i * 0.7);
-        const target = Math.max(0.25, Math.min(1.2, 0.4 + (offset + 1) * 0.35));
-        anim.setValue(target);
-      });
-    });
-
-    return () => {
-      spkLoop.stop();
-      speakingPhase.removeListener(listenerId);
-    };
-  }, [state, isStatic, speakingPhase, waveBars]);
-
-  // ─── 5. Audio-Reactive Scale Boost ────────────────────────────────────────
+  // ─── 3. Audio-Reactive Scale Boost (UI-Thread Spring) ────────────────────
   useEffect(() => {
     if (isStatic) {
-      audioScale.setValue(1);
+      audioScale.value = 1;
       return;
     }
 
     if (state === 'listening' || state === 'speaking') {
       const clamped = Math.max(0, Math.min(1, audioLevel));
       const targetScale = 1 + clamped * 0.12;
-      Animated.spring(audioScale, {
-        toValue: targetScale,
-        tension: 160,
-        friction: 6,
-        useNativeDriver: true,
-      }).start();
+      audioScale.value = withSpring(targetScale, {
+        damping: 12,
+        stiffness: 240,
+        mass: 0.6,
+      });
     } else {
-      Animated.timing(audioScale, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
+      audioScale.value = withTiming(1, { duration: 200 });
     }
   }, [audioLevel, state, audioScale, isStatic]);
 
-  // Orbital rotation interpolation
-  const spinInterpolation = rotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const orbitalAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${orbitalAnim.value * 360}deg` }],
+  }));
 
-  // Halo Aura Color by State (Matching Blender Guide)
+  const orbBodyAnimatedStyle = useAnimatedStyle(() => ({
+    transform: isStatic
+      ? []
+      : [{ scale: breathAnim.value * audioScale.value }],
+  }));
+
+  const ring1Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring1.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring1.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
+
+  const ring2Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring2.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring2.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
+
+  const ring3Style = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(ring3.value, [0, 1], [1.02, 1.85], Extrapolation.CLAMP) }],
+    opacity: interpolate(ring3.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
+  }));
+
+  // Halo Aura Color by State (Matching Blender Guide & DesignTokens.orb)
   const getHaloColors = () => {
     switch (state) {
       case 'success':
         return {
-          glow: '#10B981',
-          stop1: '#34D399',
-          stop2: '#10B981',
+          glow: DesignTokens.orb.success.glow,
+          stop1: DesignTokens.orb.success.stop1,
+          stop2: DesignTokens.orb.success.stop2,
           opacity: 0.65,
         };
       case 'error':
         return {
-          glow: '#EF4444',
-          stop1: '#F87171',
-          stop2: '#DC2626',
+          glow: DesignTokens.orb.error.glow,
+          stop1: DesignTokens.orb.error.stop1,
+          stop2: DesignTokens.orb.error.stop2,
           opacity: 0.7,
         };
       case 'listening':
         return {
-          glow: '#38BDF8',
-          stop1: '#38BDF8',
-          stop2: '#2563EB',
+          glow: DesignTokens.orb.listening.glow,
+          stop1: DesignTokens.orb.listening.stop1,
+          stop2: DesignTokens.orb.listening.stop2,
           opacity: 0.5,
         };
       case 'processing':
         return {
-          glow: '#60A5FA',
-          stop1: '#60A5FA',
-          stop2: '#3B82F6',
+          glow: DesignTokens.orb.thinking.glow,
+          stop1: DesignTokens.orb.thinking.stop1,
+          stop2: DesignTokens.orb.thinking.stop2,
           opacity: 0.45,
         };
       default:
         return {
-          glow: '#38BDF8',
-          stop1: '#60A5FA',
-          stop2: '#1D4ED8',
+          glow: DesignTokens.orb.speaking.glow,
+          stop1: DesignTokens.orb.speaking.stop1,
+          stop2: DesignTokens.orb.speaking.stop2,
           opacity: 0.35,
         };
     }
@@ -272,229 +239,151 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
   const halo = getHaloColors();
 
   // Helper for Listening Concentric Expanding Rings
-  const renderListeningRing = (anim: Animated.Value, key: number) => {
-    const scale = anim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [1.02, 1.85],
-    });
-    const opacity = anim.interpolate({
-      inputRange: [0, 0.25, 0.75, 1],
-      outputRange: [0.75, 0.55, 0.2, 0],
-    });
-
-    return (
-      <Animated.View
-        key={key}
-        style={[
-          styles.listeningRing,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            borderColor: '#60A5FA',
-            transform: [{ scale }],
-            opacity,
-          },
-        ]}
-      />
-    );
-  };
-
-  // Waveform Bar heights (flanking speaking bars)
-  const leftBars = [0, 1, 2, 3];
-  const rightBars = [4, 5, 6, 7];
-  const baseBarHeight = size * 0.45;
+  const renderListeningRing = (animatedStyle: ReturnType<typeof useAnimatedStyle>, key: number) => (
+    <Animated.View
+      key={key}
+      style={[
+        styles.listeningRing,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderColor: DesignTokens.orb.palette.blueMid,
+        },
+        animatedStyle,
+      ]}
+    />
+  );
 
   return (
-    <View style={[styles.root, { width: size * 1.8, height: size * 1.5 }]}>
-      {/* ── 1. Speaking State: Left Flanking Audio Waveform Bars ── */}
-      {!isStatic && state === 'speaking' && (
-        <View style={[styles.flankingWaveform, { right: size * 0.9 + 10 }]}>
-          {leftBars.map((idx) => {
-            const h = Animated.multiply(waveBars[idx], baseBarHeight);
-            return (
-              <Animated.View
-                key={idx}
-                style={[
-                  styles.waveformBar,
-                  {
-                    height: h,
-                    backgroundColor: '#1D66F5',
-                  },
-                ]}
-              />
-            );
-          })}
-        </View>
-      )}
+    <View style={[styles.root, { width: size * 1.45, height: size * 1.45 }]}>
+
+      {/* ── BACKGROUND AURA: Soft radial glow blending with UI ── */}
+      <View
+        style={[
+          styles.centerAbsolute,
+          {
+            width: size * 1.55,
+            height: size * 1.55,
+            borderRadius: size * 0.775,
+            backgroundColor: 'transparent',
+            ...Platform.select({
+              ios: {
+                shadowColor: DesignTokens.orb.palette.cyan,
+                shadowOffset: { width: 0, height: 0 },
+                shadowOpacity: halo.opacity * 0.45,
+                shadowRadius: size * 0.55,
+              },
+            }),
+          },
+        ]}
+        pointerEvents="none"
+      />
+
+      {/* ── CONCENTRIC BACKGROUND RINGS (delicate atmospheric halo) ── */}
+      <View style={styles.centerAbsolute} pointerEvents="none">
+        {[1.38, 1.18].map((scale, i) => (
+          <View
+            key={`static-ring-${i}`}
+            style={{
+              position: 'absolute',
+              width: size * scale,
+              height: size * scale,
+              borderRadius: (size * scale) / 2,
+              borderWidth: 1,
+              borderColor: DesignTokens.orb.palette.blueLight,
+              opacity: 0.14 + i * 0.08,
+            }}
+          />
+        ))}
+      </View>
 
       {/* ── 2. Listening State: Concentric Radiating Rings ── */}
       {!isStatic && state === 'listening' && (
         <View style={styles.centerAbsolute} pointerEvents="none">
-          {renderListeningRing(ring1, 1)}
-          {renderListeningRing(ring2, 2)}
-          {renderListeningRing(ring3, 3)}
+          {renderListeningRing(ring1Style, 1)}
+          {renderListeningRing(ring2Style, 2)}
+          {renderListeningRing(ring3Style, 3)}
         </View>
       )}
 
-      {/* ── 3. Processing State: Rotating Orbital Arc / Light Sweep ── */}
-      {!isStatic && state === 'processing' && (
+      {/* ── 3. Always-On Subtle Orbital Rim ── */}
+      {!isStatic && (
         <Animated.View
           style={[
             styles.centerAbsolute,
-            {
-              transform: [{ rotate: spinInterpolation }],
-            },
+            orbitalAnimatedStyle,
           ]}
           pointerEvents="none"
         >
-          <Svg width={size * 1.35} height={size * 1.35} viewBox="0 0 140 140">
+          <Svg width={size * 1.24} height={size * 1.24} viewBox="0 0 160 160">
             <Defs>
-              <LinearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#38BDF8" stopOpacity="1" />
-                <Stop offset="60%" stopColor="#2563EB" stopOpacity="0.4" />
-                <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
+              <LinearGradient id="orbitalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.8" />
+                <Stop offset="35%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.6" />
+                <Stop offset="70%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.2" />
+                <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
               </LinearGradient>
             </Defs>
-            {/* Primary rotating progress arc */}
             <Path
-              d="M 70 8 A 62 62 0 0 1 132 70"
-              stroke="url(#sweepGrad)"
-              strokeWidth="3.5"
+              d="M 80 12 A 68 68 0 0 1 148 80"
+              stroke="url(#orbitalGrad)"
+              strokeWidth={state === 'processing' ? 2.8 : 1.6}
               strokeLinecap="round"
-              fill="none"
-            />
-            {/* Counter minor arc */}
-            <Path
-              d="M 70 132 A 62 62 0 0 1 20 95"
-              stroke="#60A5FA"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeOpacity="0.75"
               fill="none"
             />
           </Svg>
         </Animated.View>
       )}
 
-      {/* ── 4. Central 3D Blue Glass Sphere with 'K' Logo ── */}
+      {/* ── 4. Central Blended Orb Icon (replaces static 'K' vector) ── */}
       <Animated.View
         style={[
           styles.sphereWrapper,
           {
             width: size,
             height: size,
-            transform: isStatic
-              ? []
-              : [{ scale: breathAnim }, { scale: audioScale }],
+            borderRadius: size / 2,
           },
+          orbBodyAnimatedStyle,
         ]}
       >
-        <Svg width={size} height={size} viewBox="0 0 120 120">
+        {/* Outer State-Sensitive Halo Ring */}
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
           <Defs>
-            {/* Outer State-Sensitive Halo / Glow */}
             <RadialGradient id="haloGrad" cx="50%" cy="50%" r="50%">
-              <Stop offset="75%" stopColor={halo.glow} stopOpacity="0" />
-              <Stop offset="90%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.6} />
+              <Stop offset="70%" stopColor={halo.glow} stopOpacity="0" />
+              <Stop offset="88%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.7} />
               <Stop offset="100%" stopColor={halo.stop2} stopOpacity={halo.opacity} />
             </RadialGradient>
-
-            {/* 3D Glass Sphere Body */}
-            <RadialGradient id="sphereGrad" cx="42%" cy="28%" r="66%">
-              <Stop offset="0%" stopColor="#93C5FD" stopOpacity="1" />
-              <Stop offset="20%" stopColor="#3B82F6" stopOpacity="1" />
-              <Stop offset="50%" stopColor="#2563EB" stopOpacity="1" />
-              <Stop offset="76%" stopColor="#1D4ED8" stopOpacity="1" />
-              <Stop offset="92%" stopColor="#1E3A8A" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#0B1C3D" stopOpacity="1" />
-            </RadialGradient>
-
-            {/* Top Specular Curved Highlight */}
-            <LinearGradient id="specularGrad" x1="30%" y1="0%" x2="55%" y2="80%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-              <Stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.32" />
-              <Stop offset="85%" stopColor="#93C5FD" stopOpacity="0.06" />
-              <Stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
-            </LinearGradient>
-
-            {/* Bottom Caustic Rim Accent */}
-            <RadialGradient id="bottomRim" cx="30%" cy="85%" r="42%">
-              <Stop
-                offset="0%"
-                stopColor={state === 'success' ? '#34D399' : state === 'error' ? '#F87171' : '#C084FC'}
-                stopOpacity="0.75"
-              />
-              <Stop offset="50%" stopColor="#818CF8" stopOpacity="0.3" />
-              <Stop offset="100%" stopColor="#1E3A8A" stopOpacity="0" />
-            </RadialGradient>
           </Defs>
-
-          {/* Outer Halo Glow */}
-          <Circle cx="60" cy="60" r="58" fill="url(#haloGrad)" />
-
-          {/* 3D Sphere Body */}
-          <Circle cx="60" cy="60" r="54" fill="url(#sphereGrad)" />
-
-          {/* Bottom Caustic Glow */}
-          <Circle cx="60" cy="60" r="54" fill="url(#bottomRim)" />
-
-          {/* Top Glass Lens Reflection */}
-          <Ellipse cx="54" cy="28" rx="32" ry="16" fill="url(#specularGrad)" />
-
-          {/* Thin Glass Edge Rim */}
-          <Circle
-            cx="60"
-            cy="60"
-            r="53.5"
-            stroke="#FFFFFF"
-            strokeWidth="0.8"
-            strokeOpacity="0.5"
-            fill="none"
-          />
+          <Circle cx="60" cy="60" r="59" fill="url(#haloGrad)" />
         </Svg>
 
-        {/* Central Source 'K' Vector Logo */}
+        {/* Circular Transparent Orb Image centered cleanly inside the halo */}
         <Image
-          source={K_LOGO_IMG}
-          style={[styles.kLogoImage, { width: size * 0.54, height: size * 0.54 }]}
+          source={ASSISTANT_ICON_IMG}
+          style={{
+            width: size * 0.92,
+            height: size * 0.92,
+          }}
           resizeMode="contain"
         />
 
-        {/* ── 5. Success State: Green Check Badge (Matching Blender Guide) ── */}
+        {/* ── 5. Success State: Green Check Badge ── */}
         {!isStatic && state === 'success' && (
-          <View style={[styles.badgeContainer, { backgroundColor: '#10B981' }]}>
-            <AppIcon name="check" size={12} color="#FFFFFF" />
+          <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentSecondary }]}>
+            <AppIcon name="check" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
 
-        {/* ── 6. Error State: Red Warning Badge (Matching Blender Guide) ── */}
+        {/* ── 6. Error State: Red Warning Badge ── */}
         {!isStatic && state === 'error' && (
-          <View style={[styles.badgeContainer, { backgroundColor: '#EF4444' }]}>
-            <AppIcon name="alert" size={12} color="#FFFFFF" />
+          <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentDanger }]}>
+            <AppIcon name="alert" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
       </Animated.View>
-
-      {/* ── 7. Speaking State: Right Flanking Audio Waveform Bars ── */}
-      {!isStatic && state === 'speaking' && (
-        <View style={[styles.flankingWaveform, { left: size * 0.9 + 10 }]}>
-          {rightBars.map((idx) => {
-            const h = Animated.multiply(waveBars[idx], baseBarHeight);
-            return (
-              <Animated.View
-                key={idx}
-                style={[
-                  styles.waveformBar,
-                  {
-                    height: h,
-                    backgroundColor: '#1D66F5',
-                  },
-                ]}
-              />
-            );
-          })}
-        </View>
-      )}
     </View>
   );
 };
@@ -514,13 +403,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#2563EB',
+        shadowColor: DesignTokens.orb.palette.blueDeep,
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.35,
-        shadowRadius: 14,
+        shadowOpacity: 0.4,
+        shadowRadius: 18,
       },
       android: {
-        elevation: 6,
+        elevation: 8,
       },
     }),
   },
@@ -541,12 +430,12 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: DesignTokens.colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: DesignTokens.colors.backgroundDark,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 3,
@@ -560,11 +449,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3.5,
+    gap: 3,
   },
   waveformBar: {
-    width: 3.5,
-    borderRadius: 2,
+    width: 4,
+    borderRadius: 3,
     minHeight: 4,
   },
 });

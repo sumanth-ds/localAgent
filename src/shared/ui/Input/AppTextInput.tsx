@@ -74,7 +74,14 @@ export const AppTextInput: React.FC<AppTextInputProps> = ({
         />
 
         {showClearButton && Boolean(value) && onClear && (
-          <TouchableOpacity onPress={onClear} style={styles.clearButton} activeOpacity={0.7}>
+          <TouchableOpacity
+            onPress={onClear}
+            style={styles.clearButton}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Clear text"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
             <AppIcon name="close" size={16} color={theme.textMuted} />
           </TouchableOpacity>
         )}

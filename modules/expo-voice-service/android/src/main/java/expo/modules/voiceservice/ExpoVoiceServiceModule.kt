@@ -1,6 +1,8 @@
 package expo.modules.voiceservice
 
 import android.app.ActivityManager
+import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -55,6 +57,27 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         fun dispatchAssistantInvocation() {
             instance?.sendEvent("onAssistantInvocation", emptyMap<String, Any>())
         }
+
+        fun dispatchOverlayAction(action: String, payload: Map<String, Any?> = emptyMap()) {
+            val data = HashMap<String, Any?>(payload)
+            data["action"] = action
+            instance?.sendEvent("onOverlayAction", data)
+        }
+
+        fun dispatchVoiceCaptureBlocked(sessionId: String, code: String, reason: String) {
+            instance?.sendEvent(
+                "onVoiceCaptureBlocked",
+                mapOf("sessionId" to sessionId, "code" to code, "reason" to reason)
+            )
+        }
+
+        fun dispatchVoiceCaptureAuthorized(sessionId: String) {
+            instance?.sendEvent("onVoiceCaptureAuthorized", mapOf("sessionId" to sessionId))
+        }
+
+        fun dispatchVoiceCaptureStopped(reason: String) {
+            instance?.sendEvent("onVoiceCaptureStopped", mapOf("reason" to reason))
+        }
     }
 
     private var isMuted = false
@@ -63,6 +86,14 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private var isTtsInitialized = false
     private var voiceSessionManager: VoiceSessionManager? = null
     private var speechEngineRegistry: SpeechEngineRegistry? = null
+    @Volatile private var suppressStartEarcon: Boolean = true
+    @Volatile private var suppressStopEarcon: Boolean = true
+
+    // Silent AudioRecord PCM capture pipeline for Sherpa-ONNX STT
+    private var pcmCaptureManager: AudioCaptureManager? = null
+    private val pcmAudioFrontend = AudioFrontend(expectedSampleRate = 16_000)
+    private var pcmCaptureThread: Thread? = null
+    @Volatile private var activePcmSessionId: String? = null
 
     private fun readRuntimeConditions(context: Context): Map<String, Any?> {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -105,6 +136,7 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isListening = false
     private var isRecognizerBusy = false
+    @Volatile private var activeListeningSessionId: String? = null
     private var wakeBroadcastReceiver: BroadcastReceiver? = null
 
     override fun onInit(status: Int) {
@@ -159,6 +191,24 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
         mainHandler.postDelayed({ onReady() }, delayMs)
     }
 
+    private fun stopPcmCaptureInternal() {
+        activePcmSessionId = null
+        val thread = pcmCaptureThread
+        pcmCaptureThread = null
+        try {
+            pcmCaptureManager?.stop()
+        } catch (_: Exception) {}
+        pcmCaptureManager = null
+        if (thread != null && thread != Thread.currentThread()) {
+            try {
+                thread.join(300L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        pcmAudioFrontend.reset()
+    }
+
     override fun definition() = ModuleDefinition {
         Name("ExpoVoiceService")
 
@@ -169,7 +219,12 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             "onWakeWordHealth",
             "onAssistantInvocation",
             "onOverlayQuery",
+            "onOverlayAction",
+            "onVoiceCaptureBlocked",
+            "onVoiceCaptureAuthorized",
+            "onVoiceCaptureStopped",
             "onAudioAmplitude",
+            "onAudioPcmChunk",
             "onSpeechEndpoint",
             "onSpeechReady",
             "onSpeechStart",
@@ -198,13 +253,33 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             if (context != null) {
                 speechEngineRegistry = expo.modules.voiceservice.speech.SpeechEngineRegistry(context)
                 voiceSessionManager = VoiceSessionManager(context) { eventName, payload ->
+                    if (eventName == "onBargeInTriggered") {
+                        mainHandler.post {
+                            try { tts?.stop() } catch (_: Exception) {}
+                        }
+                    }
                     sendEvent(eventName, payload)
                 }
             }
         }
 
         OnDestroy {
+            activeListeningSessionId = null
+            mainHandler.post {
+                try {
+                    speechRecognizer?.cancel()
+                    speechRecognizer?.destroy()
+                } catch (_: Exception) {}
+                speechRecognizer = null
+                isListening = false
+                isRecognizerBusy = false
+                try { tts?.stop() } catch (_: Exception) {}
+            }
+        }
+
+        OnDestroy {
             if (instance == this@ExpoVoiceServiceModule) instance = null
+            stopPcmCaptureInternal()
             mainHandler.post {
                 try {
                     speechRecognizer?.cancel()
@@ -302,10 +377,54 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
 
         AsyncFunction("startVoiceCapture") {
             val context = appContext.reactContext ?: return@AsyncFunction false
-            try {
-                ContextCompat.startForegroundService(context, Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_CAPTURE))
-            } catch (_: Exception) { return@AsyncFunction false }
+            VoiceForegroundService.startCaptureWithAuthorization(context, "").success
+        }
+
+        AsyncFunction("startAuthorizedVoiceCapture") { sessionId: String ->
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "success" to false,
+                "errorCode" to "NO_CONTEXT",
+                "reason" to "React context unavailable."
+            )
+            val res = VoiceForegroundService.startCaptureWithAuthorization(context, sessionId)
+            mapOf(
+                "success" to res.success,
+                "usedTrampoline" to res.usedTrampoline,
+                "errorCode" to res.errorCode,
+                "reason" to res.reason
+            )
+        }
+
+        AsyncFunction("showFloatingIcon") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            AssistantOverlayManager.show(context)
             true
+        }
+
+        AsyncFunction("hideFloatingIcon") {
+            AssistantOverlayManager.dismiss(appContext.reactContext)
+            true
+        }
+
+        AsyncFunction("updateFloatingIconState") { state: String ->
+            AssistantOverlayManager.updateState(state)
+            true
+        }
+
+        AsyncFunction("getOverlayDiagnostics") {
+            val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+                "overlayPermissionGranted" to false,
+                "overlayVisible" to false,
+                "recordAudioGranted" to false,
+                "postNotificationsGranted" to false,
+                "appInForeground" to false
+            )
+            OverlayPermissionManager.getDiagnostics(context).toMap()
+        }
+
+        AsyncFunction("requestOverlayPermission") {
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            OverlayPermissionManager.openOverlayPermissionSettings(context)
         }
 
         AsyncFunction("stopVoiceCapture") {
@@ -314,39 +433,151 @@ class ExpoVoiceServiceModule : Module(), TextToSpeech.OnInitListener {
             true
         }
 
-        // ─── Real Native Android Speech-To-Text ──────────────────────────────────
-        AsyncFunction("startSpeechRecognition") { language: String? ->
+        // ─── Silent AudioRecord PCM Capture (for Sherpa-ONNX STT) ────────────────
+        AsyncFunction("startPcmCapture") { listeningSessionId: String? ->
             val context = appContext.reactContext ?: return@AsyncFunction false
+            val sessionToken = listeningSessionId?.takeIf { it.isNotBlank() }
+                ?: "pcm-${UUID.randomUUID()}"
+
+            stopPcmCaptureInternal()
+            activePcmSessionId = sessionToken
+            pcmAudioFrontend.reset()
+
+            val capture = AudioCaptureManager(
+                context = context,
+                sampleRate = 16_000,
+                preferredAudioSource = MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            )
+            if (!capture.start()) {
+                activePcmSessionId = null
+                sendEvent(
+                    "onSpeechError",
+                    mapOf(
+                        "code" to -1,
+                        "message" to "AudioRecord failed to start",
+                        "soft" to false,
+                        "listeningSessionId" to sessionToken
+                    )
+                )
+                return@AsyncFunction false
+            }
+
+            pcmCaptureManager = capture
+            sendEvent("onSpeechReady", mapOf("ready" to true, "listeningSessionId" to sessionToken))
+
+            val chunkFrames = 1600 // 100ms @ 16kHz mono
+            val thread = Thread({
+                val shortBuf = ShortArray(chunkFrames)
+                val floatBuf = FloatArray(chunkFrames)
+                while (activePcmSessionId == sessionToken) {
+                    val readCount = capture.read(shortBuf, 0, chunkFrames)
+                    if (readCount > 0 && activePcmSessionId == sessionToken) {
+                        val features = pcmAudioFrontend.process(shortBuf, readCount, floatBuf)
+                        val sampleList = ArrayList<Double>(readCount)
+                        for (i in 0 until readCount) {
+                            sampleList.add(floatBuf[i].toDouble())
+                        }
+                        // Map normalized RMS [0..1] to SpeechRecognizer-like dB [-2..8] for visualizer parity
+                        val rmsDb = (features.rms * 10f - 2f).coerceIn(-2f, 10f).toDouble()
+                        sendEvent(
+                            "onAudioPcmChunk",
+                            mapOf(
+                                "samples" to sampleList,
+                                "sampleRate" to 16_000,
+                                "rms" to rmsDb,
+                                "listeningSessionId" to sessionToken
+                            )
+                        )
+                    }
+                }
+            }, "kyvanta-pcm-capture").apply {
+                isDaemon = true
+            }
+            pcmCaptureThread = thread
+            thread.start()
+            true
+        }
+
+        AsyncFunction("stopPcmCapture") { promise: expo.modules.kotlin.Promise ->
+            stopPcmCaptureInternal()
+            promise.resolve("LIFECYCLE_TERMINATED")
+        }
+
+        // ─── Real Native Android Speech-To-Text ──────────────────────────────────
+        AsyncFunction("setMicSoundPolicy") { suppressStart: Boolean, suppressStop: Boolean ->
+            mainHandler.post {
+                suppressStartEarcon = suppressStart
+                suppressStopEarcon = suppressStop
+            }
+            true
+        }
+
+        AsyncFunction("startSpeechRecognition") { language: String?, listeningSessionId: String? ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            val sessionToken = listeningSessionId?.takeIf { it.isNotBlank() }
+                ?: "native-${UUID.randomUUID()}"
+            activeListeningSessionId = sessionToken
 
             mainHandler.post {
-                // Tear down any previous session first, then start fresh after a delay
-                destroyRecognizerThen(delayMs = 250L) {
-                    startRecognitionSession(context, language)
+                if (activeListeningSessionId != sessionToken) {
+                    return@post
+                }
+                if (isRecognizerBusy) {
+                    try { speechRecognizer?.cancel() } catch (_: Exception) {}
+                    isListening = false
+                    isRecognizerBusy = false
+                    mainHandler.postDelayed({
+                        if (activeListeningSessionId == sessionToken) {
+                            startRecognitionSession(context, language, sessionToken)
+                        }
+                    }, 60L)
+                } else {
+                    startRecognitionSession(context, language, sessionToken)
                 }
             }
             true
         }
 
-        AsyncFunction("stopSpeechRecognition") {
+        AsyncFunction("stopSpeechRecognition") { promise: expo.modules.kotlin.Promise ->
+            activeListeningSessionId = null
             mainHandler.post {
+                val wasIdle = !isListening && !isRecognizerBusy
                 try {
                     speechRecognizer?.cancel()
-                } catch (_: Exception) {}
-                isListening = false
-                isRecognizerBusy = false
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve(if (wasIdle) "LIFECYCLE_TERMINATED" else "CANCEL_REQUESTED")
+                } catch (_: Exception) {
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve("FAILED")
+                }
             }
-            true
         }
 
-        AsyncFunction("cancelSpeechRecognition") {
+        AsyncFunction("cancelSpeechRecognition") { promise: expo.modules.kotlin.Promise ->
+            activeListeningSessionId = null
             mainHandler.post {
+                val wasIdle = !isListening && !isRecognizerBusy
                 try {
                     speechRecognizer?.cancel()
-                } catch (_: Exception) {}
-                isListening = false
-                isRecognizerBusy = false
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve(if (wasIdle) "LIFECYCLE_TERMINATED" else "CANCEL_REQUESTED")
+                } catch (_: Exception) {
+                    isListening = false
+                    isRecognizerBusy = false
+                    promise.resolve("FAILED")
+                }
             }
-            true
+        }
+
+        Function("isAcousticEchoCancelerAvailable") {
+            try {
+                android.media.audiofx.AcousticEchoCanceler.isAvailable()
+            } catch (_: Exception) {
+                false
+            }
         }
 
         Function("isSTTAvailable") {
@@ -645,7 +876,7 @@ AsyncFunction("sendOverlayResponse") { response: String ->
         }
 
         // ─── Real Native Android Text-To-Speech ──────────────────────────────────
-        AsyncFunction("speak") { text: String, rate: Double, pitch: Double ->
+        AsyncFunction("speak") { text: String, rate: Double, pitch: Double, queueMode: Int? ->
             mainHandler.post {
                 ensureTts()
                 if (tts != null) {
@@ -653,7 +884,8 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         val uid = UUID.randomUUID().toString()
                         tts?.setSpeechRate(rate.toFloat().coerceIn(0.5f, 2.0f))
                         tts?.setPitch(pitch.toFloat().coerceIn(0.5f, 2.0f))
-                        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+                        val mode = if (queueMode == 1) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+                        tts?.speak(text, mode, null, uid)
                     } catch (e: Exception) {
                         sendEvent("onTtsError", mapOf("error" to (e.message ?: "TTS error")))
                     }
@@ -799,24 +1031,30 @@ AsyncFunction("sendOverlayResponse") { response: String ->
     private fun startRecognitionSession(
         context: Context,
         requestedLanguage: String?,
+        boundSessionId: String,
         clientRetryAttempt: Int = 0,
         languageFallbackAttempt: Int = 0,
     ) {
-        if (isRecognizerBusy) return
+        if (isRecognizerBusy || activeListeningSessionId != boundSessionId) return
         isRecognizerBusy = true
 
         try {
             val isOnDevice = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                 SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-            val recognizer = if (isOnDevice) {
-                Log.i("ExpoVoiceService", "Initializing on-device SpeechRecognizer")
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                Log.i("ExpoVoiceService", "Initializing platform SpeechRecognizer")
-                SpeechRecognizer.createSpeechRecognizer(context)
+            // Reuse an existing recognizer whenever possible: creating one binds
+            // to the speech service and adds 250-500 ms to every turn.
+            val recognizer = speechRecognizer ?: run {
+                val created = if (isOnDevice) {
+                    Log.i("ExpoVoiceService", "Initializing on-device SpeechRecognizer")
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    Log.i("ExpoVoiceService", "Initializing platform SpeechRecognizer")
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+                speechRecognizer = created
+                created
             }
-            speechRecognizer = recognizer
 
             val langTag: String = when {
                 !requestedLanguage.isNullOrBlank() -> requestedLanguage
@@ -834,45 +1072,57 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+                // Shorter end-of-speech window keeps the turn snappy while still
+                // tolerating a natural breath between phrases.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
 
             recognizer.setRecognitionListener(object : RecognitionListener {
+                private fun isCurrentSession(): Boolean =
+                    activeListeningSessionId == boundSessionId
+
                 override fun onReadyForSpeech(params: Bundle?) {
+                    if (!isCurrentSession()) return
                     isListening = true
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onReadyForSpeech")
-                    sendEvent("onSpeechReady", mapOf("ready" to true))
+                    sendEvent("onSpeechReady", mapOf("ready" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onBeginningOfSpeech() {
+                    if (!isCurrentSession()) return
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onBeginningOfSpeech")
-                    voiceSessionManager?.onSpeechDetected()
-                    sendEvent("onSpeechStart", mapOf("started" to true))
+                    sendEvent("onSpeechStart", mapOf("started" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onRmsChanged(rmsdB: Float) {
-                    sendEvent("onSpeechRms", mapOf("rms" to rmsdB))
+                    if (!isCurrentSession()) return
+                    sendEvent("onSpeechRms", mapOf("rms" to rmsdB, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
                     isListening = false
-                    sendEvent("onSpeechEndpoint", mapOf("ended" to true))
+                    if (!isCurrentSession()) return
+                    sendEvent("onSpeechEndpoint", mapOf("ended" to true, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onError(error: Int) {
                     isListening = false
                     isRecognizerBusy = false
+                    if (!isCurrentSession()) return
                     Log.w("ExpoVoiceService", "SpeechRecognizer: onError code=$error")
 
-                    // ERROR_CLIENT (5): recognizer is briefly busy — retry once after a delay
-                    if (error == SpeechRecognizer.ERROR_CLIENT && clientRetryAttempt < 1) {
-                        destroyRecognizerThen(delayMs = 400L) {
-                            startRecognitionSession(context, requestedLanguage, clientRetryAttempt + 1, languageFallbackAttempt)
+                    val retryable = error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                    if (retryable && clientRetryAttempt < 1) {
+                        destroyRecognizerThen(delayMs = 250L) {
+                            if (isCurrentSession()) {
+                                startRecognitionSession(context, requestedLanguage, boundSessionId, clientRetryAttempt + 1, languageFallbackAttempt)
+                            }
                         }
                         return
                     }
@@ -881,13 +1131,14 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         val baseLanguage = Locale.forLanguageTag(langTag).language
                         if (languageFallbackAttempt == 0 && baseLanguage.isNotBlank() && !baseLanguage.equals(langTag, ignoreCase = true)) {
                             destroyRecognizerThen(delayMs = 250L) {
-                                startRecognitionSession(context, baseLanguage, languageFallbackAttempt = 1)
+                                if (isCurrentSession()) {
+                                    startRecognitionSession(context, baseLanguage, boundSessionId, languageFallbackAttempt = 1)
+                                }
                             }
                             return
                         }
                     }
 
-                    // Treat only no-match and timeout as soft events; missing language data needs user action.
                     val isSoft = error == SpeechRecognizer.ERROR_NO_MATCH ||
                                  error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
@@ -901,12 +1152,13 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech recognized"
                         else -> "Speech recognition ended (code $error)"
                     }
-                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to isSoft))
+                    sendEvent("onSpeechError", mapOf("code" to error, "message" to msg, "soft" to isSoft, "listeningSessionId" to boundSessionId))
                 }
 
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     isRecognizerBusy = false
+                    if (!isCurrentSession()) return
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                     val bestIndex = confidence?.indices?.maxByOrNull { confidence[it] }
@@ -915,23 +1167,26 @@ AsyncFunction("sendOverlayResponse") { response: String ->
                     Log.i("ExpoVoiceService", "SpeechRecognizer: onResults recognized='$recognized'")
                     sendEvent("onSpeechResults", mapOf(
                         "text" to recognized,
-                        "matches" to (matches ?: emptyList<String>())
+                        "matches" to (matches ?: emptyList<String>()),
+                        "listeningSessionId" to boundSessionId
                     ))
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (!isCurrentSession()) return
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val partial = matches?.firstOrNull() ?: ""
                     if (partial.isNotEmpty()) {
-                        sendEvent("onSpeechPartialResults", mapOf("text" to partial))
+                        sendEvent("onSpeechPartialResults", mapOf("text" to partial, "listeningSessionId" to boundSessionId))
                     }
                 }
 
                 override fun onSegmentResults(segmentResults: Bundle) {
+                    if (!isCurrentSession()) return
                     val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val segment = matches?.firstOrNull() ?: ""
                     if (segment.isNotEmpty()) {
-                        sendEvent("onSpeechPartialResults", mapOf("text" to segment))
+                        sendEvent("onSpeechPartialResults", mapOf("text" to segment, "listeningSessionId" to boundSessionId))
                     }
                 }
 
@@ -942,11 +1197,14 @@ AsyncFunction("sendOverlayResponse") { response: String ->
         } catch (e: Exception) {
             isListening = false
             isRecognizerBusy = false
-            sendEvent("onSpeechError", mapOf(
-                "code" to -1,
-                "message" to (e.message ?: "Failed to start recognition"),
-                "soft" to false
-            ))
+            if (activeListeningSessionId == boundSessionId) {
+                sendEvent("onSpeechError", mapOf(
+                    "code" to -1,
+                    "message" to (e.message ?: "Failed to start recognition"),
+                    "soft" to false,
+                    "listeningSessionId" to boundSessionId
+                ))
+            }
         }
     }
 
@@ -955,6 +1213,8 @@ AsyncFunction("sendOverlayResponse") { response: String ->
     }
 
     private fun startFallbackRecognitionSession(context: Context, language: String) {
-        startRecognitionSession(context, language)
+        val token = activeListeningSessionId ?: "fallback-${UUID.randomUUID()}"
+        activeListeningSessionId = token
+        startRecognitionSession(context, language, token)
     }
 }

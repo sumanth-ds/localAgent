@@ -8,7 +8,7 @@ export type RiskTier = 'LOW' | 'MEDIUM' | 'HIGH' | 'DESTRUCTIVE';
 
 export type PolicyDecision =
   | 'ALLOW'
-  | 'REQUIRE_VOICE_CONFIRMATION'
+  | 'REQUIRE_PHYSICAL_CONFIRMATION'
   | 'REQUIRE_BIOMETRIC_AUTH'
   | 'DENY';
 

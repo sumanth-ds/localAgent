@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { useTheme, VoiceTypography, DesignTokens } from '../../shared/theme';
 import { AppIcon } from './AppIcon';
 import type { ConversationStatus } from '../../types/voice';
 
@@ -67,7 +67,11 @@ export const VoiceStatusBanner: React.FC<VoiceStatusBannerProps> = ({
   const cfg = getStatusConfig();
 
   return (
-    <View style={[styles.container, { backgroundColor: cfg.bg, borderColor: cfg.color }]}>
+    <View
+      style={[styles.container, { backgroundColor: cfg.bg, borderColor: cfg.color }]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
       <View style={styles.leftRow}>
         <View style={[styles.pulseDot, { backgroundColor: cfg.color }]} />
         <Text style={[styles.statusText, { color: cfg.color }]}>{cfg.label}</Text>
@@ -78,7 +82,9 @@ export const VoiceStatusBanner: React.FC<VoiceStatusBannerProps> = ({
           style={styles.cancelBtn}
           onPress={onCancel}
           activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel voice processing"
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <AppIcon name="stop" size={14} color={cfg.color} />
         </TouchableOpacity>
@@ -110,9 +116,7 @@ const styles = StyleSheet.create({
     marginRight: DesignTokens.spacing.sm,
   },
   statusText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    fontSize: 11,
+    ...VoiceTypography.badgeText,
   },
   cancelBtn: {
     padding: 4,

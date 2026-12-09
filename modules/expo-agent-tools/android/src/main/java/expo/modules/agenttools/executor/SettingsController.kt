@@ -21,6 +21,8 @@ object SettingsController {
         val intent = when (cleanCat) {
             "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
             "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "hotspot", "tethering" -> Intent("android.settings.TETHER_SETTINGS")
+            "mobile_data", "cellular", "data", "network" -> Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
             "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             "notifications", "notification" -> {

@@ -99,7 +99,22 @@ class AlwaysOnVoiceEngine(
         setState(VoiceEngineState.ALWAYS_ON)
 
         try {
-            // 1. Initialize Sherpa-ONNX KeywordSpotter
+            // 1. Verify model availability before initializing Sherpa-ONNX KeywordSpotter
+            val modelPresentInAssets = try {
+                assets.open("$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.onnx").use { true }
+            } catch (_: Exception) {
+                false
+            }
+
+            if (!modelPresentInAssets) {
+                Log.w(TAG, "Wake-word Zipformer model not found in app assets; dynamic download via SpeechModelCatalog required.")
+                onError("Wake-word model not found in assets. Download via speech catalog.")
+                setHealth(AudioHealthState.UNHEALTHY)
+                stop()
+                return false
+            }
+
+            // Initialize Sherpa-ONNX KeywordSpotter
             Log.i(TAG, "Initializing Sherpa-ONNX Zipformer2 KeywordSpotter...")
             val spotterConfig = KeywordSpotterConfig(
                 featConfig = FeatureConfig(sampleRate = config.sampleRate, featureDim = 80),

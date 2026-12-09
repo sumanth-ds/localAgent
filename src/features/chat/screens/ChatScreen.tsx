@@ -1,27 +1,33 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
-  FlatList,
-  TouchableOpacity,
   KeyboardAvoidingView,
-  Keyboard,
   Platform,
-  useWindowDimensions,
-  Modal,
   BackHandler,
-  StatusBar,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useConversationStore } from '../../../state/useConversationStore';
+import { AnimatedOverlay } from '../../../shared/ui';
+import { type FlashListRef } from '@shopify/flash-list';
+import { useConversationStore, type ChatMessageItem } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
+import { useSettingsStore } from '../../../state/useSettingsStore';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
-import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
-import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import {
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../../../engine/security/ConfirmationPolicy';
+import { useTheme, DesignTokens } from '../../../shared/theme';
 import { AgentActionCard } from '../../../presentation/components/AgentActionCard';
+import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleCard';
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
+import { AIHubScreen } from '../../hub/screens/AIHubScreen';
+import { PromptLabScreen } from '../../lab/screens/PromptLabScreen';
+import { Logger } from '../../../engine/diagnostics/Logger';
+import type { ToolDisplayAction } from '../../../types/tools';
+import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
+import type { SkillId } from '../../../types/skills';
 import { useChatAttachments } from '../hooks/useChatAttachments';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
 import { useChatConversation } from '../hooks/useChatConversation';
@@ -39,60 +45,173 @@ export interface ChatScreenProps {
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
   keyboardVisible = false,
-  keyboardHeight = 0,
+  keyboardHeight: _keyboardHeight = 0,
   activeTab = 'chat',
   onTabChange,
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [inputText, setInputText] = useState('');
   const [historyDrawerVisible, setHistoryDrawerVisible] = useState(false);
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
+  const [aiHubVisible, setAiHubVisible] = useState(false);
+  const [promptLabVisible, setPromptLabVisible] = useState(false);
 
-  const flatListRef = useRef<FlatList>(null);
+  // Tool action handler - routes tappable actions from tool cards through centralized confirmation policy
+  const handleToolAction = useCallback(async (action: ToolDisplayAction) => {
+    if (!action) return;
+    const { type, phoneNumber, contactName } = action;
+    const skillRegistry = SkillRegistry.getInstance();
+    const settingsState = useSettingsStore.getState();
 
-  const activeMessages = useConversationStore((s) => s.activeMessages);
-  const createConversation = useConversationStore((s) => s.createConversation);
-  const addMessage = useConversationStore((s) => s.addMessage);
+    const config: Record<
+      ToolDisplayAction['type'],
+      { skillId: SkillId; skillAction: string; label: string; appTarget: AgentActionPayload['app'] }
+    > = {
+      call: { skillId: 'phone', skillAction: 'call', label: 'Call', appTarget: 'phone' },
+      sms: { skillId: 'sms', skillAction: 'compose', label: 'Open SMS composer', appTarget: 'sms' },
+      whatsapp: { skillId: 'whatsapp', skillAction: 'open', label: 'Open WhatsApp', appTarget: 'whatsapp' },
+      open: { skillId: 'device_commands', skillAction: 'open', label: 'Open', appTarget: 'system' },
+      rerun: { skillId: 'device_commands', skillAction: 'run', label: action.label || 'Run action', appTarget: 'system' },
+    };
 
-  const activeAction = useAgentActionStore((s) => s.activeAction);
-  const actionHistory = useAgentActionStore((s) => s.actionHistory);
-  const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
+    const selected = config[type];
+    const appPermission = settingsState.appPermissions[selected.appTarget] ?? 'FULL';
+    if (appPermission === 'BLOCKED') {
+      useConversationStore.getState().addMessage({
+        sender: 'assistant',
+        text: `${selected.appTarget.toUpperCase()} actions are blocked in Action Permissions settings.`,
+      });
+      return;
+    }
 
-  // Scroll utilities
-  const scrollToBottom = useCallback((animated = false) => {
-    if (!flatListRef.current) return;
-    try {
-      flatListRef.current.scrollToOffset({ offset: 999999, animated });
-      flatListRef.current.getScrollResponder()?.scrollToEnd({ animated });
-    } catch {
-      try {
-        flatListRef.current?.scrollToEnd({ animated });
-      } catch {}
+    const category = mapTargetToConfirmationCategory(type === 'open' || type === 'rerun' ? action.toolName : type);
+    const needsConfirmation = resolveConfirmationRequirement({
+      category,
+      appPermission,
+      defaultRequiresConfirmation: type === 'call' || type === 'sms' || type === 'whatsapp',
+    });
+
+    const params: Record<string, unknown> =
+      type === 'rerun' && action.params
+        ? action.params
+        : {
+            contact: contactName,
+            phoneNumber,
+            message: action.message,
+          };
+
+    const target = contactName || phoneNumber || action.message || 'this action';
+    const actionId = `tool-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const payload: AgentActionPayload = {
+      id: actionId,
+      app: selected.appTarget,
+      action: selected.skillAction,
+      title: `${selected.label} · ${target}`,
+      subtitle: phoneNumber,
+      details: {
+        contact: contactName,
+        phone: phoneNumber,
+        message: action.message,
+        lastCalledAt: action.lastCalledAt,
+        callStatus: action.callStatus,
+        callDurationSeconds: action.callDurationSeconds,
+      },
+      riskLevel: type === 'call' || type === 'sms' || type === 'whatsapp' ? ('high' as const) : ('medium' as const),
+      securityTier: type === 'call' || type === 'sms' || type === 'whatsapp' ? (3 as const) : (2 as const),
+      state: needsConfirmation ? ('CONFIRMATION_REQUIRED' as const) : ('EXECUTING' as const),
+      requiresConfirmation: needsConfirmation,
+      confirmationPrompt:
+        type === 'call'
+          ? `Call ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm before the call starts.`
+          : type === 'sms' || type === 'whatsapp'
+            ? `Open ${type === 'sms' ? 'SMS' : 'WhatsApp'} for ${target}${phoneNumber ? ` (${phoneNumber})` : ''}? Review and confirm to continue.`
+            : `${selected.label}? Review and confirm to continue.`,
+      createdAt: Date.now(),
+    };
+
+    const executor = async () => {
+      const result = await skillRegistry.executeSkill(
+        selected.skillId,
+        selected.skillAction,
+        params,
+        {
+          sessionId: actionId,
+          timestamp: Date.now(),
+          isConfirmedByUser: true,
+        }
+      );
+      if (!result.success) {
+        Logger.warn('ChatScreen', `Tool-card action ${selected.skillAction} failed`, {
+          error: result.error || result.message,
+        });
+      }
+      return { success: result.success, message: result.message };
+    };
+
+    if (needsConfirmation) {
+      useAgentActionStore.getState().setPendingAction(payload, executor);
+    } else {
+      await useAgentActionStore.getState().executeDirectAction(payload, executor);
     }
   }, []);
 
-  const triggerScrollSequence = useCallback((delays: number[] = [0, 50, 150]) => {
-    delays.forEach((delay) => {
-      if (delay === 0) {
-        requestAnimationFrame(() => scrollToBottom(false));
-      } else {
-        setTimeout(() => scrollToBottom(false), delay);
-      }
-    });
-  }, [scrollToBottom]);
+  const flatListRef = useRef<FlashListRef<ChatMessageItem>>(null);
+
+  const activeMessages = useConversationStore((s) => s.activeMessages);
+  const hydrated = useConversationStore((s) => s.hydrated);
+  const storageError = useConversationStore((s) => s.storageError);
+  const createConversation = useConversationStore((s) => s.createConversation);
+  const addMessage = useConversationStore((s) => s.addMessage);
+
+  const activeAction = useAgentActionStore((s) => s.pendingAction || s.activeAction);
+  const actionHistory = useAgentActionStore((s) => s.actionHistory);
+  const cancelPendingAction = useAgentActionStore((s) => s.cancelPendingAction);
+
+  const isNearBottomRef = useRef(true);
+
+  // Scroll utilities — only auto-scroll when near bottom unless forced (e.g. user sent a message)
+  const scrollToBottom = useCallback((animated = false, force = false) => {
+    if (!flatListRef.current || (!force && !isNearBottomRef.current)) return;
+    try {
+      flatListRef.current.scrollToEnd({ animated });
+    } catch (e) {
+      Logger.debug('ChatScreen', 'FlashList scrollToEnd failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }, []);
+
+  const triggerScrollSequence = useCallback(
+    (delays: number[] = [0, 50, 150], force = false) => {
+      delays.forEach((delay) => {
+        if (delay === 0) {
+          requestAnimationFrame(() => scrollToBottom(false, force));
+        } else {
+          setTimeout(() => scrollToBottom(false, force), delay);
+        }
+      });
+    },
+    [scrollToBottom]
+  );
 
   // Chat conversation hook
-  const { isGenerating, sendMessage, confirmMessageAction, cancelMessageAction } =
-    useChatConversation(scrollToBottom);
+  const {
+    isGenerating,
+    sendMessage,
+    stopGeneration,
+    confirmMessageAction,
+    cancelMessageAction,
+    selectMessageCandidate,
+  } = useChatConversation(scrollToBottom);
 
   // Chat attachments hook
   const {
     selectedDocument,
     isReadingDocument,
-    chooseDocument,
+    chooseImage,
+    chooseFile,
     removeDraftAttachment,
     clearSelectedDocument,
   } = useChatAttachments((errorMsg) => {
@@ -111,7 +230,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Slash skills resolution
   const allSkills = useMemo(() => SkillRegistry.getInstance().getAllSkills(), []);
   const slashSkillQuery = inputText.startsWith('/')
-    ? inputText.slice(1).trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    ? (inputText.slice(1).trim().split(/\s+/)[0]?.toLowerCase() ?? '')
     : null;
   const slashSkills = useMemo(() => {
     if (slashSkillQuery === null) return [];
@@ -127,6 +246,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Back button handling
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (promptLabVisible) {
+        setPromptLabVisible(false);
+        return true;
+      }
+      if (aiHubVisible) {
+        setAiHubVisible(false);
+        return true;
+      }
       if (skillsHubVisible) {
         setSkillsHubVisible(false);
         return true;
@@ -142,7 +269,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       return false;
     });
     return () => sub.remove();
-  }, [skillsHubVisible, historyDrawerVisible, activeAction, cancelPendingAction]);
+  }, [
+    promptLabVisible,
+    aiHubVisible,
+    skillsHubVisible,
+    historyDrawerVisible,
+    activeAction,
+    cancelPendingAction,
+  ]);
 
   // Auto-scroll when keyboard appears or messages update
   useEffect(() => {
@@ -154,7 +288,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, [keyboardVisible, scrollToBottom]);
 
   useEffect(() => {
-    if (activeMessages.length > 0) {
+    if (activeMessages.length > 2) {
       triggerScrollSequence([0, 100]);
     }
   }, [activeMessages.length, triggerScrollSequence]);
@@ -167,21 +301,27 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         setInputText('');
         clearSelectedDocument();
       }
+      isNearBottomRef.current = true;
+      if (activeMessages.length > 1) {
+        triggerScrollSequence([0, 60], true);
+      }
       await sendMessage(text, doc, { textOverride: Boolean(textOverride) });
     },
-    [inputText, selectedDocument, clearSelectedDocument, sendMessage]
+    [activeMessages.length, inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
   );
 
-  const headerPaddingTop = 64;
+  const headerPaddingTop = 8;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       {/* 1. Reusable Top Navigation Bar */}
       <ChatTopNavBar
-        topInset={12}
+        topInset={8}
         onOpenHistory={() => setHistoryDrawerVisible(true)}
-        onSwitchToVoice={() => onTabChange?.('voice')}
-        onOpenSettings={() => onTabChange?.('settings')}
+        onNewChat={() => createConversation()}
+        onOpenHub={() => setAiHubVisible(true)}
+        onOpenVoice={onTabChange ? () => onTabChange('voice') : undefined}
+        onOpenSettings={onTabChange ? () => onTabChange('settings') : undefined}
       />
 
       {/* 2. Message List with Keyboard Avoidance */}
@@ -198,17 +338,37 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onRetry={(prompt) => void handleSend(prompt)}
           onConfirmAction={confirmMessageAction}
           onCancelAction={cancelMessageAction}
+          onSelectCandidate={selectMessageCandidate}
+          onToolAction={handleToolAction}
           onSelectSuggestion={(prompt) => void handleSend(prompt)}
+          onNearBottomChange={(near) => {
+            isNearBottomRef.current = near;
+          }}
+          hydrated={hydrated}
+          storageError={storageError}
+          isGenerating={isGenerating}
           headerPaddingTop={headerPaddingTop}
         />
 
-        {/* Active Agent Action Confirmation Card */}
-        {activeAction && activeAction.state === 'CONFIRMATION_REQUIRED' && (
+        {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
+        <View style={styles.actionCardContainer}>
+          <DeviceToggleCard />
+        </View>
+
+        {/* Active Agent Action Confirmation / Disambiguation Card (only when not already inline on a message) */}
+        {activeAction &&
+          !activeMessages.some((m) => m.actionPayload?.id === activeAction.id) &&
+          (activeAction.state === 'CONFIRMATION_REQUIRED' ||
+            activeAction.state === 'AWAITING_SELECTION' ||
+            activeAction.state === 'AWAITING_PERMISSION') && (
           <View style={styles.actionCardContainer}>
             <AgentActionCard
               action={activeAction}
               onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
               onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
+              onSelectCandidate={(candidate: ContactCandidate) =>
+                void selectMessageCandidate(activeAction.id, activeAction, candidate)
+              }
             />
           </View>
         )}
@@ -218,16 +378,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           inputText={inputText}
           onInputTextChange={setInputText}
           onSend={() => void handleSend()}
+          onStopGenerating={() => void stopGeneration()}
           isGenerating={isGenerating}
           selectedDocument={selectedDocument}
           onRemoveDocument={removeDraftAttachment}
-          onChooseDocument={chooseDocument}
+          onChooseImage={chooseImage}
+          onChooseFile={chooseFile}
+          onExploreSkills={() => setSkillsHubVisible(true)}
           isReadingDocument={isReadingDocument}
           sttState={sttState}
           onToggleMic={toggleMic}
           slashSkills={slashSkills}
           showSlashSuggestions={slashSkillQuery !== null}
-          onSelectSlashSkill={(skillName) => setInputText(`What can I do with the ${skillName} skill?`)}
+          onSelectSlashSkill={(skillName) =>
+            setInputText(`What can I do with the ${skillName} skill?`)
+          }
           onCloseSlashSuggestions={() => setInputText('')}
           keyboardVisible={keyboardVisible}
         />
@@ -237,19 +402,17 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       <ChatHistoryDrawer
         visible={historyDrawerVisible}
         onClose={() => setHistoryDrawerVisible(false)}
-        onNewChat={() => createConversation()}
-        onBrowseSkills={() => setSkillsHubVisible(true)}
+        onOpenVoice={() => onTabChange?.('voice')}
+        onOpenSettings={() => onTabChange?.('settings')}
+        activeTab={activeTab}
       />
 
-      {/* 4. Skills Hub Modal */}
-      <Modal
-        visible={skillsHubVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        statusBarTranslucent={true}
-        onRequestClose={() => setSkillsHubVisible(false)}
-      >
-        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }} edges={['top', 'bottom', 'left', 'right']}>
+      {/* 4. Skills Hub Overlay */}
+      <AnimatedOverlay visible={skillsHubVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
           <SkillsHubScreen
             onBack={() => setSkillsHubVisible(false)}
             onExecutePrompt={(prompt) => {
@@ -258,7 +421,45 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             }}
           />
         </SafeAreaView>
-      </Modal>
+      </AnimatedOverlay>
+
+      {/* 5. AI Hub Overlay */}
+      <AnimatedOverlay visible={aiHubVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <AIHubScreen
+            onBack={() => setAiHubVisible(false)}
+            onOpenVoice={() => {
+              setAiHubVisible(false);
+              onTabChange?.('voice');
+            }}
+            onOpenPromptLab={() => {
+              setAiHubVisible(false);
+              setPromptLabVisible(true);
+            }}
+            onOpenSkills={() => {
+              setAiHubVisible(false);
+              setSkillsHubVisible(true);
+            }}
+            onOpenSettings={() => {
+              setAiHubVisible(false);
+              onTabChange?.('settings');
+            }}
+          />
+        </SafeAreaView>
+      </AnimatedOverlay>
+
+      {/* 6. Prompt Lab Overlay */}
+      <AnimatedOverlay visible={promptLabVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <PromptLabScreen onBack={() => setPromptLabVisible(false)} />
+        </SafeAreaView>
+      </AnimatedOverlay>
     </View>
   );
 };

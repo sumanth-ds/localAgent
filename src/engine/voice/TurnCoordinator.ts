@@ -7,6 +7,8 @@
  * - Rejects late or stale asynchronous results from previously cancelled turns.
  */
 
+import { Logger } from '../diagnostics/Logger';
+
 export interface VoiceTurnContext {
   sessionId: string;
   turnId: string;
@@ -62,6 +64,15 @@ export class TurnCoordinator {
       return false;
     }
     this.activeTurn.cancelled = true;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { TurnCoordinator: CognitiveTurnCoordinator } = require('../orchestrator/TurnCoordinator');
+      CognitiveTurnCoordinator.getInstance().cancelCurrentTurn(reason);
+    } catch (e) {
+      Logger.debug('VoiceTurnCoordinator', 'CognitiveTurnCoordinator cancellation sync skipped', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
     return true;
   }
 

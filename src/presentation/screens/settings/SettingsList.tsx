@@ -1,6 +1,7 @@
 import React, { type ReactNode } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import { AppIcon, type IconName } from '../../components/AppIcon';
 
 export const SettingsSection: React.FC<{
@@ -108,7 +109,10 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   return (
     <TouchableOpacity
       style={styles.rowWrapper}
-      onPress={onPress}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || `${title}${description ? `. ${description}` : ''}`}
@@ -123,16 +127,14 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 10,
+    ...SettingsTypography.sectionHeader,
+    marginBottom: 8,
     marginTop: 4,
     paddingHorizontal: 8,
-    letterSpacing: -0.1,
   },
   sectionBody: {
-    borderRadius: 18,
-    borderWidth: 0,
+    borderRadius: 20,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   rowWrapper: {
@@ -159,20 +161,14 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    lineHeight: 22,
+    ...SettingsTypography.rowTitle,
   },
   description: {
-    fontSize: 13.5,
-    fontWeight: '400',
-    lineHeight: 18,
+    ...SettingsTypography.rowSubtitle,
     marginTop: 3,
   },
   value: {
-    fontSize: 15,
-    fontWeight: '400',
+    ...SettingsTypography.rowValue,
     maxWidth: '40%',
     textAlign: 'right',
     marginRight: 6,

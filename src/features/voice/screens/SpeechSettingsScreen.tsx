@@ -1,30 +1,32 @@
-/**
- * @file SpeechSettingsScreen.tsx
- * @description Comprehensive speech settings screen using custom UI modals.
- * Allows user to configure speech engine, offline enforcement, language, and performance profiles.
- */
-
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
+  Linking,
+  NativeModules,
+  PermissionsAndroid,
   Platform,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography, DesignTokens } from '../../../shared/theme';
 import { SettingsHeader } from '../../../presentation/screens/settings/SettingsHeader';
 import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
+import {
+  SettingsSegmentedControl,
+  SettingsStatusBadge,
+  SettingsSwitch,
+  type SegmentedOption,
+} from '../../../presentation/screens/settings/components';
 import {
   useSpeechPreferencesStore,
   type EnginePreference,
   type PerformanceProfile,
 } from '../../../state/useSpeechPreferencesStore';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import type {
-  SpeechRecognitionLanguage,
   SpeechRecognitionLanguageSupport,
 } from '../../../../modules/expo-voice-service/src';
 import ExpoVoiceService from '../../../../modules/expo-voice-service/src';
@@ -36,19 +38,20 @@ import {
   CustomPopupModal,
   type PopupAction,
 } from '../../../presentation/components/CustomPopupModal';
-import type { IconName } from '../../../presentation/components/AppIcon';
+import { AppIcon, type IconName } from '../../../presentation/components/AppIcon';
 import { useSettingsStore } from '../../../state/useSettingsStore';
+import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
+import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
+import { SpeechModelCatalog } from '../../../speech/models/SpeechModelCatalog';
+import { SpeechModelRepository } from '../../../speech/models/SpeechModelRepository';
+import { SpeechModelDownloader, type DownloadProgress } from '../../../speech/models/SpeechModelDownloader';
+import { getModelDir } from '../../../speech/models/SpeechModelStorage';
+import { SherpaSpeechEngine } from '../../../engine/voice/SherpaSpeechEngine';
 
 interface SpeechSettingsScreenProps {
   onBack: () => void;
   onOpenModelManager?: () => void;
 }
-
-const ENGINE_LABELS: Record<EnginePreference, string> = {
-  automatic: 'Automatic',
-  android: 'Android (System)',
-  'sherpa-onnx': 'Local (Offline)',
-};
 
 const PERFORMANCE_LABELS: Record<PerformanceProfile, string> = {
   battery: 'Battery Saver',
@@ -56,26 +59,78 @@ const PERFORMANCE_LABELS: Record<PerformanceProfile, string> = {
   quality: 'High Quality',
 };
 
+const OFFLINE_MODELS = [
+  {
+    id: 'sherpa-zipformer-en-20m-int8',
+    name: 'English – Zipformer 20M (INT8)',
+    size: '20 MB',
+    lang: 'en-US, en-IN',
+    hw: 'ARM NEON CPU',
+    primaryLang: 'en-IN',
+  },
+  {
+    id: 'sherpa-zipformer-hi-int8',
+    name: 'Hindi – Zipformer (INT8)',
+    size: '32 MB',
+    lang: 'hi-IN',
+    hw: 'ARM NEON CPU',
+    primaryLang: 'hi-IN',
+  },
+  {
+    id: 'sherpa-zipformer-te-int8',
+    name: 'Telugu – Zipformer (INT8)',
+    size: '34 MB',
+    lang: 'te-IN',
+    hw: 'ARM NEON CPU',
+    primaryLang: 'te-IN',
+  },
+  {
+    id: 'sherpa-indicconformer-te-int8',
+    name: 'Telugu – AI4Bharat IndicConformer (INT8)',
+    size: '120 MB',
+    lang: 'te-IN',
+    hw: 'NeMo CTC ONNX',
+    primaryLang: 'te-IN',
+  },
+  {
+    id: 'sherpa-indicconformer-hi-int8',
+    name: 'Hindi – AI4Bharat IndicConformer (INT8)',
+    size: '120 MB',
+    lang: 'hi-IN',
+    hw: 'NeMo CTC ONNX',
+    primaryLang: 'hi-IN',
+  },
+  {
+    id: 'sherpa-whisper-small-int8',
+    name: 'Multilingual – Whisper Small (INT8 · Translate)',
+    size: '375 MB',
+    lang: 'en-IN, hi-IN, te-IN',
+    hw: 'Whisper ONNX',
+    primaryLang: undefined,
+  },
+];
+
 export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
   onBack,
-  onOpenModelManager,
+  onOpenModelManager: _onOpenModelManager,
 }) => {
   const theme = useTheme();
   const { preferences, setPreferences } = useSpeechPreferencesStore();
+  const { audioFeedbackEnabled, setAudioFeedback } = useSettingsStore();
 
   const [languageSupport, setLanguageSupport] =
-    React.useState<SpeechRecognitionLanguageSupport | null>(null);
-  const [isLoadingLanguages, setIsLoadingLanguages] = React.useState(false);
-  const [languageError, setLanguageError] = React.useState('');
-  const [downloadStates, setDownloadStates] = React.useState<
+    useState<SpeechRecognitionLanguageSupport | null>(null);
+  const [, setDownloadStates] = useState<
     Record<string, { status: string; progress?: number }>
   >({});
+  const [activePicker, setActivePicker] = useState<'performance' | 'language' | null>(null);
+  const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(false);
+  const [recordAudioGranted, setRecordAudioGranted] = useState(false);
+  const [distributionProfile, setDistributionProfile] = useState<'play' | 'direct'>('play');
+  const [accessibilityRunning, setAccessibilityRunning] = useState(false);
 
-  // Custom UI Modals state
-  const [activePicker, setActivePicker] = React.useState<
-    'engine' | 'performance' | 'language' | null
-  >(null);
-  const [popupModal, setPopupModal] = React.useState<{
+  const [popupModal, setPopupModal] = useState<{
     visible: boolean;
     title: string;
     message?: string;
@@ -110,26 +165,55 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     });
   };
 
-  const refreshLanguages = React.useCallback(async () => {
+  const refreshLanguages = useCallback(async () => {
     if (!ExpoVoiceService || Platform.OS !== 'android') return;
-    setIsLoadingLanguages(true);
-    setLanguageError('');
     try {
       const result = await ExpoVoiceService.getSpeechRecognitionLanguages();
       setLanguageSupport(result);
-    } catch (err) {
-      setLanguageError(
-        err instanceof Error ? err.message : 'Could not load speech languages.'
-      );
-    } finally {
-      setIsLoadingLanguages(false);
+    } catch (e) {
+      Logger.debug('SpeechSettingsScreen', 'getSpeechRecognitionLanguages failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+      // Ignored
     }
   }, []);
 
-  React.useEffect(() => {
+  const refreshFloatingCapabilities = useCallback(async () => {
+    if (Platform.OS !== 'android') return;
+    try {
+      const diag = await VoiceCapabilityService.getInstance().getDiagnostics();
+      setOverlayPermissionGranted(diag.overlayPermissionGranted);
+      setOverlayVisible(diag.overlayVisible);
+      setRecordAudioGranted(diag.recordAudioGranted);
+    } catch {
+      // Ignore outside native Android runtime
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('../../../../modules/expo-agent-tools/src');
+      const agentTools = mod.default || mod;
+      if (agentTools?.getDeviceAutomationStatus) {
+        const parsed = JSON.parse(agentTools.getDeviceAutomationStatus()) as {
+          distributionProfile?: string;
+          accessibilityServiceRunning?: boolean;
+        };
+        setDistributionProfile(parsed.distributionProfile === 'direct' ? 'direct' : 'play');
+        setAccessibilityRunning(Boolean(parsed.accessibilityServiceRunning));
+      }
+    } catch {
+      // Ignore outside native Android runtime
+    }
+  }, []);
+
+  useEffect(() => {
     void refreshLanguages();
+    void refreshFloatingCapabilities();
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refreshLanguages();
+      if (state === 'active') {
+        void refreshLanguages();
+        void refreshFloatingCapabilities();
+      }
     });
     const downloadSub = ExpoVoiceService?.addListener?.(
       'onSpeechModelDownload',
@@ -147,9 +231,6 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
             progress: event.progress,
           },
         }));
-        if (event.status === 'error') {
-          setLanguageError(event.message || 'Language download failed.');
-        }
         if (event.status === 'installed') void refreshLanguages();
       }
     );
@@ -159,74 +240,50 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     };
   }, [refreshLanguages]);
 
-  // Options for Engine Picker Modal
-  const engineOptions: SelectOptionItem[] = [
-    {
-      key: 'automatic',
-      label: 'Automatic',
-      description: 'Intelligently chooses Android or local Sherpa based on network & language',
-      selected: preferences.enginePreference === 'automatic',
-      badge: 'Recommended',
-    },
-    {
-      key: 'android',
-      label: 'Android SpeechRecognizer',
-      description: 'Uses the system-provided Google speech recognition service',
-      selected: preferences.enginePreference === 'android',
-    },
-    {
-      key: 'sherpa-onnx',
-      label: 'Local Sherpa-ONNX',
-      description: '100% private, on-device streaming recognition with zero cloud egress',
-      selected: preferences.enginePreference === 'sherpa-onnx',
-      badge: 'Offline',
-    },
-  ];
-
-  // Options for Performance Picker Modal
   const performanceOptions: SelectOptionItem[] = [
     {
       key: 'battery',
       label: 'Battery Saver',
-      description: 'Prefers smallest quantized models, minimizes background CPU and battery drain',
+      description: 'Smallest footprint, lowest background CPU consumption',
       selected: preferences.performanceProfile === 'battery',
     },
     {
       key: 'balanced',
       label: 'Balanced',
-      description: 'Optimal balance of fast recognition latency and accurate speech transcription',
+      description: 'Optimal balance of fast latency and accurate transcription',
       selected: preferences.performanceProfile === 'balanced',
       badge: 'Default',
     },
     {
       key: 'quality',
       label: 'High Quality',
-      description: 'Utilizes larger parameter models for maximum speech recognition accuracy',
+      description: 'Larger acoustic window for maximum speech accuracy',
       selected: preferences.performanceProfile === 'quality',
     },
   ];
 
-  // Options for Language Picker Modal
   const getLanguageOptions = (): SelectOptionItem[] => {
     if (!languageSupport || languageSupport.languages.length === 0) {
       return [
         {
           key: 'en-IN',
           label: 'English (India)',
-          description: 'Default language',
           selected: preferences.language === 'en-IN',
         },
         {
           key: 'en-US',
           label: 'English (US)',
-          description: 'Standard English',
           selected: preferences.language === 'en-US',
         },
         {
           key: 'hi-IN',
           label: 'Hindi (India)',
-          description: 'Hindi speech recognition',
           selected: preferences.language === 'hi-IN',
+        },
+        {
+          key: 'te-IN',
+          label: 'Telugu (India)',
+          selected: preferences.language === 'te-IN',
         },
       ];
     }
@@ -234,95 +291,211 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     return languageSupport.languages.map((l) => ({
       key: l.tag,
       label: l.name,
-      description: `Locale: ${l.tag} (${l.status === 'installed' ? 'On-device' : 'Downloadable'})`,
+      description: l.status === 'installed' ? 'On-Device Pack' : 'Cloud/Downloadable',
       selected: preferences.language === l.tag,
       badge: l.status === 'installed' ? 'Installed' : undefined,
     }));
   };
 
-  const handleSelectEngine = (key: string) => {
-    setPreferences({ enginePreference: key as EnginePreference });
-  };
+  const handleSelectModel = async (modelId: string) => {
+    const modelMeta = OFFLINE_MODELS.find((m) => m.id === modelId);
+    const repo = new SpeechModelRepository();
+    await repo.hydrate();
 
-  const handleSelectPerformance = (key: string) => {
-    setPreferences({ performanceProfile: key as PerformanceProfile });
-  };
-
-  const handleSelectLanguage = (key: string) => {
-    setPreferences({ language: key });
-    useSettingsStore.getState().updateConfig({ speechRecognitionLanguage: key });
-  };
-
-  const downloadLanguage = async (lang: SpeechRecognitionLanguage) => {
-    if (!ExpoVoiceService) return;
-    setDownloadStates((cur) => ({
-      ...cur,
-      [lang.tag]: { status: 'downloading', progress: 0 },
-    }));
-    try {
-      const started = await ExpoVoiceService.downloadSpeechRecognitionLanguage(lang.tag);
-      if (started === false) {
-        setDownloadStates((cur) => ({
-          ...cur,
-          [lang.tag]: { status: 'error' },
+    if (repo.getState(modelId) !== 'READY') {
+      const manifest = new SpeechModelCatalog().getById(modelId);
+      if (!manifest) {
+        showPopup('Model Unavailable', `Could not find manifest for ${modelId}.`);
+        return;
+      }
+      setDownloadStates((prev) => ({
+        ...prev,
+        [modelId]: { status: 'downloading', progress: 0 },
+      }));
+      try {
+        const destDir = getModelDir(manifest.id, manifest.version ?? '1.0.0');
+        const downloader = new SpeechModelDownloader();
+        await downloader.download(
+          manifest.id,
+          manifest.files,
+          destDir,
+          (p: DownloadProgress) => {
+            setDownloadStates((prev) => ({
+              ...prev,
+              [modelId]: { status: 'downloading', progress: p.percentage },
+            }));
+          }
+        );
+        repo.setState(manifest.id, 'READY');
+        await repo.persist();
+        setDownloadStates((prev) => ({
+          ...prev,
+          [modelId]: { status: 'installed', progress: 100 },
+        }));
+      } catch (err) {
+        setDownloadStates((prev) => ({
+          ...prev,
+          [modelId]: { status: 'error' },
         }));
         showPopup(
-          'Offline Pack Unavailable',
-          `Android Speech Services on this device does not support in-app offline downloading for ${lang.name}. You can install language packs in Android Settings or use Local Sherpa-ONNX for full offline speech recognition.`,
-          'alert',
-          theme.accentDanger
+          'Speech Model Download Failed',
+          err instanceof Error ? err.message : 'Check your connection and try again.'
         );
         return;
       }
-      showPopup('Download Started', `Downloading offline language pack for ${lang.name}...`);
-    } catch (err) {
-      setDownloadStates((cur) => ({
-        ...cur,
-        [lang.tag]: { status: 'error' },
-      }));
-      showPopup(
-        'Download Failed',
-        err instanceof Error ? err.message : 'Could not download language.',
-        'alert',
-        theme.accentDanger
-      );
+    }
+
+    setPreferences({
+      selectedModelId: modelId,
+      enginePreference: 'sherpa-onnx',
+      ...(modelMeta?.primaryLang ? { language: modelMeta.primaryLang } : {}),
+    });
+    await SherpaSpeechEngine.getInstance().ensureInitialized(
+      modelMeta?.primaryLang || preferences.language
+    );
+    showPopup(
+      'Active Speech Model Set',
+      `${modelMeta?.name || modelId} is installed and active for offline speech.`
+    );
+  };
+
+  const handleToggleFloatingIcon = async (enabled: boolean) => {
+    if (!enabled) {
+      await GlobalAgentOverlay.getInstance().hide();
+      setOverlayVisible(false);
+      return;
+    }
+
+    if (!overlayPermissionGranted) {
+      setPopupModal({
+        visible: true,
+        title: 'Display Over Other Apps Required',
+        message:
+          'Kyvanta needs permission to show the floating voice icon over other apps. Voice audio is processed locally and only starts when you tap the icon.',
+        icon: 'shield',
+        iconColor: theme.accentPrimary,
+        actions: [
+          {
+            text: 'Cancel',
+            style: 'cancel',
+            onPress: () => setPopupModal((prev) => ({ ...prev, visible: false })),
+          },
+          {
+            text: 'Open Settings',
+            style: 'primary',
+            onPress: () => {
+              setPopupModal((prev) => ({ ...prev, visible: false }));
+              void VoiceCapabilityService.getInstance().requestOverlayPermission();
+            },
+          },
+        ],
+      });
+      return;
+    }
+
+    const shown = await GlobalAgentOverlay.getInstance().show();
+    setOverlayVisible(shown);
+  };
+
+  const handleRequestMicPermission = async () => {
+    if (Platform.OS !== 'android') return;
+    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (res === PermissionsAndroid.RESULTS.GRANTED) {
+      setRecordAudioGranted(true);
+    } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      await Linking.openSettings();
     }
   };
 
-  const modelDisplayName =
-    preferences.selectedModelId ??
-    (preferences.enginePreference === 'sherpa-onnx'
-      ? 'English – Zipformer 20M (INT8)'
-      : 'Managed by Android ASR');
+  const handleOpenAccessibilitySettings = () => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('../../../../modules/expo-agent-tools/src');
+      const agentTools = mod.default || mod;
+      agentTools?.openAccessibilitySettings?.();
+    } catch {
+      void Linking.openSettings();
+    }
+  };
+
+  const isSherpa = preferences.enginePreference === 'sherpa-onnx';
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
-        title="Speech Recognition"
-        subtitle="Engine, languages, offline mode & performance"
+        title="Speech & Voice"
+        subtitle="Speech-to-text, offline models & voice replies"
         onBack={onBack}
       />
 
-      <SettingsScrollView>
-        {/* Speech Engine and Settings Grouped */}
+      <SettingsScrollView contentContainerStyle={styles.content}>
+        {/* Active STT Engine Status Banner */}
         <SettingsSection>
-          <SettingsRow
-            icon="sliders"
-            title="Speech Engine"
-            value={ENGINE_LABELS[preferences.enginePreference]}
-            onPress={() => setActivePicker('engine')}
-          />
-          <SettingsRow
-            icon="chat"
-            title="Primary Language"
-            value={preferences.language || 'System default (en-IN)'}
-            onPress={() => setActivePicker('language')}
-          />
+          <View
+            style={[
+              styles.statusBanner,
+              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
+            ]}
+          >
+            <View style={styles.bannerTop}>
+              <View style={[styles.iconBox, { backgroundColor: theme.activeTabBg }]}>
+                <AppIcon name="mic" size={20} color={theme.accentPrimary} />
+              </View>
+              <View style={styles.bannerInfo}>
+                <Text style={[styles.bannerTitle, { color: theme.textPrimary }]}>
+                  {isSherpa ? 'Local Sherpa-ONNX Engine' : 'Android Speech Services'}
+                </Text>
+                <Text style={[styles.bannerSubtitle, { color: theme.textSecondary }]}>
+                  {isSherpa ? '100% On-Device · Strict Air-Gap' : 'System Native Recognizer'}
+                </Text>
+              </View>
+              <SettingsStatusBadge
+                label={isSherpa ? 'Offline' : 'System'}
+                tone={isSherpa ? 'secondary' : 'primary'}
+              />
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            <View style={styles.bannerBottom}>
+              <View style={styles.bottomCol}>
+                <Text style={[styles.bottomLabel, { color: theme.textMuted }]}>Acoustic Model</Text>
+                <Text style={[styles.bottomValue, { color: theme.textPrimary }]}>
+                  {preferences.selectedModelId ? 'Zipformer INT8' : 'English Zipformer 20M'}
+                </Text>
+              </View>
+              <View style={[styles.bottomCol, { alignItems: 'flex-end' }]}>
+                <Text style={[styles.bottomLabel, { color: theme.textMuted }]}>Hardware Delegate</Text>
+                <Text style={[styles.bottomValue, { color: theme.accentPrimary }]}>
+                  CPU (ARM NEON)
+                </Text>
+              </View>
+            </View>
+          </View>
+        </SettingsSection>
+
+        {/* Engine Switcher */}
+        <SettingsSection title="Recognition Engine">
+          <View style={styles.segmentedWrapper}>
+            <SettingsSegmentedControl
+              options={
+                [
+                  { value: 'automatic', label: 'Auto' },
+                  { value: 'sherpa-onnx', label: 'Offline Sherpa' },
+                  { value: 'android', label: 'Android' },
+                ] as readonly SegmentedOption<EnginePreference>[]
+              }
+              value={preferences.enginePreference}
+              onChange={(engine) => setPreferences({ enginePreference: engine })}
+            />
+          </View>
+
           <SettingsRow
             icon="shield"
-            title="Offline Only Mode"
+            title="Enforce Offline Only"
+            description="Prevent all network audio streaming fallback"
             right={
-              <Switch
+              <SettingsSwitch
                 value={preferences.offlineOnly}
                 onValueChange={(val) => {
                   setPreferences({ offlineOnly: val });
@@ -330,86 +503,216 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                     setPreferences({ enginePreference: 'sherpa-onnx' });
                   }
                 }}
-                thumbColor={preferences.offlineOnly ? theme.accentPrimary : '#666'}
-                trackColor={{ false: '#333', true: theme.activeTabBg }}
               />
             }
           />
           <SettingsRow
             icon="cpu"
-            title="Hardware Profile"
+            title="Performance Profile"
             value={PERFORMANCE_LABELS[preferences.performanceProfile]}
             onPress={() => setActivePicker('performance')}
           />
           <SettingsRow
-            icon="hard-drive"
-            title="Active Speech Model"
-            value={modelDisplayName}
-            onPress={onOpenModelManager}
-            last={!(preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0)}
+            icon="chat"
+            title="Spoken Language"
+            value={preferences.language || 'en-IN'}
+            onPress={() => setActivePicker('language')}
+            last
           />
-
-          {/* Android Language Packs List Grouped */}
-          {preferences.enginePreference !== 'sherpa-onnx' && languageSupport && languageSupport.languages.length > 0 &&
-            languageSupport.languages.map((lang, index) => {
-              const isSelected = preferences.language === lang.tag;
-              const dlState = downloadStates[lang.tag];
-              const isDownloading = dlState?.status === 'downloading';
-              const isInstalled = lang.status === 'installed' || dlState?.status === 'installed';
-
-              return (
-                <SettingsRow
-                  key={lang.tag}
-                  icon="globe"
-                  title={lang.name}
-                  value={isSelected ? 'Active' : isInstalled ? 'Installed' : undefined}
-                  right={
-                    isInstalled ? (
-                      <TouchableOpacity
-                        onPress={() => handleSelectLanguage(lang.tag)}
-                        style={styles.actionButton}
-                      >
-                        <Text style={[styles.actionText, { color: isSelected ? theme.accentPrimary : theme.textSecondary }]}>
-                          {isSelected ? 'Active ✓' : 'Use'}
-                        </Text>
-                      </TouchableOpacity>
-                    ) : (
-                      <TouchableOpacity
-                        onPress={() => void downloadLanguage(lang)}
-                        disabled={isDownloading}
-                        style={styles.actionButton}
-                      >
-                        <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
-                          {isDownloading ? 'Downloading...' : 'Download'}
-                        </Text>
-                      </TouchableOpacity>
-                    )
-                  }
-                  last={index === languageSupport.languages.length - 1}
-                />
-              );
-            })}
         </SettingsSection>
+
+        {/* Offline Speech Models (Sherpa-ONNX) */}
+        <SettingsSection title="Offline Speech Models (Sherpa-ONNX)">
+          {OFFLINE_MODELS.map((model, idx) => {
+            const isActive =
+              preferences.selectedModelId === model.id ||
+              (!preferences.selectedModelId && model.id === 'sherpa-zipformer-en-20m-int8');
+
+            return (
+              <SettingsRow
+                key={model.id}
+                icon="hard-drive"
+                title={model.name}
+                description={`${model.size} · ${model.hw} · ${model.lang}`}
+                value={isActive ? 'Active ✓' : undefined}
+                right={
+                  !isActive ? (
+                    <TouchableOpacity
+                      onPress={() => void handleSelectModel(model.id)}
+                      style={[styles.useButton, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use speech model ${model.name}`}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.useButtonText, { color: theme.accentPrimary }]}>
+                        Use
+                      </Text>
+                    </TouchableOpacity>
+                  ) : undefined
+                }
+                last={idx === OFFLINE_MODELS.length - 1}
+              />
+            );
+          })}
+        </SettingsSection>
+
+        {/* Voice Replies & TTS */}
+        <SettingsSection title="Voice Output (TTS)">
+          <SettingsRow
+            icon="volume"
+            title="Read Replies Aloud"
+            description="Synthesize spoken response using on-device VITS"
+            right={
+              <SettingsSwitch
+                value={audioFeedbackEnabled}
+                onValueChange={setAudioFeedback}
+              />
+            }
+          />
+          <SettingsRow
+            icon="zap"
+            title="TTS Engine"
+            value={
+              preferences.enginePreference === 'sherpa-onnx'
+                ? 'Sherpa-ONNX VITS'
+                : 'Android System TTS'
+            }
+            description="Built-in system voice with zero external download"
+            last
+          />
+        </SettingsSection>
+
+        {Platform.OS === 'android' ? (
+          <SettingsSection title="Global Assistant Orb">
+            <SettingsRow
+              icon="sparkles"
+              title="Global assistant orb"
+              description="Tap-activated assistant orb over other apps"
+              right={
+                <SettingsSwitch
+                  value={overlayVisible}
+                  onValueChange={(val) => {
+                    void handleToggleFloatingIcon(val);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="shield"
+              title="Display over other apps"
+              description="Required to show the global assistant orb"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void VoiceCapabilityService.getInstance().requestOverlayPermission();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    overlayPermissionGranted
+                      ? 'Display over other apps enabled'
+                      : 'Grant display over other apps permission'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
+                  </Text>
+                </TouchableOpacity>
+              }
+            />
+            <SettingsRow
+              icon="mic"
+              title="Microphone permission"
+              description="Used only when you tap to speak"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void handleRequestMicPermission();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {recordAudioGranted ? 'Granted' : 'Grant Access'}
+                  </Text>
+                </TouchableOpacity>
+              }
+              last={distributionProfile !== 'direct'}
+            />
+            {distributionProfile === 'direct' ? (
+              <SettingsRow
+                icon="zap"
+                title="UI Automation (Direct)"
+                description="Optional Accessibility service for Direct APK builds"
+                right={
+                  <TouchableOpacity
+                    onPress={handleOpenAccessibilitySettings}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text
+                      style={[
+                        styles.actionText,
+                        { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
+                      ]}
+                    >
+                      {accessibilityRunning ? 'Enabled' : 'Enable'}
+                    </Text>
+                  </TouchableOpacity>
+                }
+                last={!accessibilityRunning}
+              />
+            ) : null}
+            {distributionProfile === 'direct' ? (
+              <View
+                style={[
+                  styles.automationGuideBox,
+                  {
+                    backgroundColor: theme.glassBgSecondary,
+                    borderColor: theme.glassBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.automationGuideTitle, { color: theme.textPrimary }]}>
+                  How to enable UI Automation (Android 13+)
+                </Text>
+                <Text style={[styles.automationGuideText, { color: theme.textSecondary }]}>
+                  1. Open Android Settings → Apps → K Voice → ⋮ → Allow restricted settings.
+                  {'\n'}2. Tap Enable above → Downloaded apps → Kyvanta Dictation Insertion → Turn ON.
+                </Text>
+                <Text style={[styles.automationWarningText, { color: theme.accentWarning }]}>
+                  Note: Banking & UPI apps may show a security warning while Accessibility is ON. Keep UI Automation OFF during payments.
+                </Text>
+              </View>
+            ) : null}
+          </SettingsSection>
+        ) : null}
       </SettingsScrollView>
 
-      {/* Custom Picker Modals */}
-      <CustomOptionSelectModal
-        visible={activePicker === 'engine'}
-        title="Speech Recognition Engine"
-        subtitle="Choose how speech is converted to text"
-        icon="sliders"
-        options={engineOptions}
-        onSelect={handleSelectEngine}
-        onClose={() => setActivePicker(null)}
-      />
-
+      {/* Picker Modals */}
       <CustomOptionSelectModal
         visible={activePicker === 'performance'}
         title="Performance Profile"
         subtitle="Tune speed vs battery consumption"
         icon="cpu"
         options={performanceOptions}
-        onSelect={handleSelectPerformance}
+        onSelect={(key) => setPreferences({ performanceProfile: key as PerformanceProfile })}
         onClose={() => setActivePicker(null)}
       />
 
@@ -419,11 +722,19 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         subtitle="Select spoken language"
         icon="chat"
         options={getLanguageOptions()}
-        onSelect={handleSelectLanguage}
+        onSelect={(key) => {
+          setPreferences({ language: key });
+          useSettingsStore.getState().updateConfig({ speechRecognitionLanguage: key });
+          if (Platform.OS === 'android') {
+            const dictationMod = NativeModules.DictationNativeModule as
+              | { setLanguage?: (lang: string) => Promise<boolean> }
+              | undefined;
+            void dictationMod?.setLanguage?.(key).catch(() => false);
+          }
+        }}
         onClose={() => setActivePicker(null)}
       />
 
-      {/* Custom Popup Modal for alerts & notices */}
       <CustomPopupModal
         visible={popupModal.visible}
         title={popupModal.title}
@@ -438,24 +749,132 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
+  actionText: {
+    ...SettingsTypography.actionText,
+  },
   container: {
     flex: 1,
   },
-  languageInfo: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+  content: {
+    padding: DesignTokens.spacing.md,
+    paddingBottom: 110,
   },
-  rowSubtitle: {
+  statusBanner: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 6,
+  },
+  bannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  bannerInfo: {
+    flex: 1,
+  },
+  bannerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  bannerSubtitle: {
     fontSize: 12,
-    lineHeight: 17,
+    marginTop: 2,
+  },
+  segmentedWrapper: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 12,
+  },
+  divider: {
+    height: 1,
+    marginVertical: 10,
+  },
+  bannerBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  bottomCol: {
+    flex: 1,
+  },
+  bottomLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    marginBottom: 2,
+  },
+  bottomValue: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  segmentedCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 10,
     marginBottom: 8,
   },
-  actionButton: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
+  segmentedContainer: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
   },
-  actionText: {
+  segmentedButton: {
+    flex: 1,
+    paddingVertical: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  segmentedButtonActive: {
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  segmentedButtonText: {
+    ...SettingsTypography.segmentedText,
+  },
+  useButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  useButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  automationGuideBox: {
+    marginHorizontal: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.md,
+    marginTop: DesignTokens.spacing.xs,
+    padding: DesignTokens.spacing.sm + 4,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+    gap: DesignTokens.spacing.xs,
+  },
+  automationGuideTitle: {
+    ...SettingsTypography.rowTitle,
     fontSize: 13,
+    fontWeight: '700',
+  },
+  automationGuideText: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  automationWarningText: {
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
   },
 });

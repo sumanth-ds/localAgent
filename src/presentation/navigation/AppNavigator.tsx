@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,8 +7,16 @@ import {
   Platform,
   AppState,
   Keyboard,
-  Animated,
+  AccessibilityInfo,
+  useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeScreen } from '../../features/voice';
 import { ChatScreen } from '../../features/chat';
@@ -16,36 +24,84 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { useTheme } from '../../shared/theme';
-import ExpoVoiceService from '../../../modules/expo-voice-service/src';
-import { AIOrchestrator } from '../../engine/orchestrator/AIOrchestrator';
+import { OverlayCoordinatorService } from '../../features/voice/services/OverlayCoordinatorService';
 import { AppLockGate } from '../components/AppLockGate';
-import { useBiometricAuthStore } from '../../state/useBiometricAuthStore';
-import { useSwipeNavigation } from './useSwipeNavigation';
+import { Logger } from '../../engine/diagnostics/Logger';
+import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
 
-const overlayOrchestrator = new AIOrchestrator();
+type MainTab = 'chat' | 'voice' | 'settings';
+const MAIN_TABS: readonly MainTab[] = ['chat', 'voice', 'settings'];
 
 export const AppNavigator: React.FC = () => {
   const [assistantInvocationKey, setAssistantInvocationKey] = useState(0);
   const [assistantTranscript, setAssistantTranscript] = useState('');
-  const [wakeInvocationKey] = useState(0);
-  const [wakeDetectorActive] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  const {
-    activeTab,
-    handleTabChange,
-    translateX,
-    panResponder,
-    screenWidth,
-  } = useSwipeNavigation({
-    initialTab: 'chat',
-    keyboardVisible,
+  const [activeTab, setActiveTab] = useState<MainTab>('chat');
+  const [mountedTabs, setMountedTabs] = useState<Record<MainTab, boolean>>({
+    chat: true,
+    voice: false,
+    settings: false,
   });
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const { width: screenWidth } = useWindowDimensions();
+  const transitionAnim = useSharedValue(0);
+  const activeTabRef = useRef<MainTab>('chat');
 
   const isOnboarded = useSettingsStore((s) => s.isOnboarded);
   const theme = useTheme();
   const lastBackPressRef = useRef(0);
+
+  const TAB_SPRING_CONFIG = useMemo(
+    () => ({
+      damping: 24,
+      stiffness: 260,
+      mass: 0.9,
+      overshootClamping: true,
+    }),
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (active) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  const handleTabChange = useCallback(
+    (tab: MainTab) => {
+      const index = MAIN_TABS.indexOf(tab);
+      if (index < 0 || tab === activeTabRef.current) return;
+
+      if (activeTabRef.current === 'chat') {
+        Keyboard.dismiss();
+        setKeyboardVisible(false);
+      }
+
+      setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+      activeTabRef.current = tab;
+      setActiveTab(tab);
+
+      if (reduceMotion) {
+        transitionAnim.value = index;
+        return;
+      }
+
+      // Interruptible UI-thread spring: never locks taps during an active transition
+      transitionAnim.value = withSpring(index, TAB_SPRING_CONFIG);
+    },
+    [TAB_SPRING_CONFIG, reduceMotion, transitionAnim]
+  );
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -63,6 +119,8 @@ export const AppNavigator: React.FC = () => {
       if (state === 'active') {
         const visible = Keyboard.isVisible();
         setKeyboardVisible(visible);
+      } else if (state === 'background') {
+        void AudioPlaybackCoordinator.getInstance().stop();
       }
     });
     return () => {
@@ -82,55 +140,44 @@ export const AppNavigator: React.FC = () => {
   };
 
   useEffect(() => {
+    const overlayService = OverlayCoordinatorService.getInstance();
     const consumeInvocation = () => {
       try {
-        const result = ExpoVoiceService?.consumeAssistantInvocation?.();
+        const result = overlayService.consumeAssistantInvocation();
         if (result?.invoked) {
           handleTabChange('voice');
           setAssistantTranscript(result.transcript || '');
           setAssistantInvocationKey((key) => key + 1);
         }
-      } catch {}
+      } catch (err) {
+        Logger.warn('AppNavigator', 'Failed to consume assistant invocation', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     };
     consumeInvocation();
+    overlayService.start();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') consumeInvocation();
     });
-    const invocationSubscription = ExpoVoiceService?.addListener('onAssistantInvocation', consumeInvocation);
-    const overlaySubscription = ExpoVoiceService?.addListener?.('onOverlayQuery', async ({ query }: { query: string }) => {
-      try {
-        console.log('[AppNavigator] Overlay query received for local AI execution:', query);
-        if (useBiometricAuthStore.getState().isLocked) {
-          await ExpoVoiceService?.sendOverlayResponse?.('The app is locked with biometric security. Please unlock the app first.');
-          return;
-        }
-        const reply = await overlayOrchestrator.processUtterance(query, true, true);
-        await ExpoVoiceService?.sendOverlayResponse?.(reply);
-      } catch (err: any) {
-        console.error('[AppNavigator] Overlay model inference failed:', err);
-        await ExpoVoiceService?.sendOverlayResponse?.('Sorry, could not process that request.');
-      }
-    });
+    const invocationSubscription = overlayService.addAssistantInvocationListener(consumeInvocation);
 
     return () => {
       subscription.remove();
-      invocationSubscription?.remove();
-      overlaySubscription?.remove();
+      invocationSubscription.remove();
+      overlayService.stop();
     };
   }, [handleTabChange]);
 
-  const armWakeDetector = useCallback(async () => false, []);
-  const pauseWakeDetector = useCallback(async () => {}, []);
-
   useEffect(() => {
     const onBackPress = () => {
-      // 1. If currently on Voice or Settings tab, smoothly animate back to Chat tab
+      // 1. If currently on Voice or Settings, return to Chat
       if (activeTab !== 'chat') {
         handleTabChange('chat');
         return true;
       }
 
-      // 2. If already on root Chat tab, double tap within 2 seconds to exit
+      // 2. If already on root Chat screen, double tap within 2 seconds to exit
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
         BackHandler.exitApp();
@@ -148,50 +195,101 @@ export const AppNavigator: React.FC = () => {
     return () => backSubscription.remove();
   }, [activeTab, handleTabChange]);
 
+  const chatStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [0, -screenWidth, -screenWidth * 2],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const voiceStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [screenWidth, 0, -screenWidth],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
+  const settingsStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: interpolate(
+          transitionAnim.value,
+          [0, 1, 2],
+          [screenWidth * 2, screenWidth, 0],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
+
   if (!isOnboarded) {
     return <OnboardingScreen />;
   }
 
+  const rootBackgroundColor = theme.background;
+
   return (
     <AppLockGate>
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-        <View style={styles.screenContainer} {...panResponder.panHandlers}>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: rootBackgroundColor }]}
+        edges={['top', 'left', 'right']}
+      >
+        <View style={styles.screenContainer}>
           <Animated.View
-            style={[
-              styles.animatedTrack,
-              {
-                width: screenWidth * 3,
-                transform: [{ translateX }],
-              },
-            ]}
+            style={[styles.screen, { backgroundColor: rootBackgroundColor }, chatStyle]}
+            pointerEvents={activeTab === 'chat' ? 'auto' : 'none'}
+            accessibilityElementsHidden={activeTab !== 'chat'}
+            importantForAccessibility={activeTab === 'chat' ? 'auto' : 'no-hide-descendants'}
           >
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
-              <ChatScreen
-                keyboardVisible={keyboardVisible}
-                keyboardHeight={keyboardHeight}
-                onKeyboardVisibilityChange={setKeyboardVisible}
-                activeTab={activeTab}
-                onTabChange={handleTabChange}
-              />
-            </View>
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
+            <ChatScreen
+              keyboardVisible={keyboardVisible}
+              keyboardHeight={keyboardHeight}
+              onKeyboardVisibilityChange={setKeyboardVisible}
+              activeTab={activeTab}
+              onTabChange={handleTabChange}
+            />
+          </Animated.View>
+
+          {mountedTabs.voice && (
+            <Animated.View
+              style={[styles.screen, { backgroundColor: rootBackgroundColor }, voiceStyle]}
+              pointerEvents={activeTab === 'voice' ? 'auto' : 'none'}
+              accessibilityElementsHidden={activeTab !== 'voice'}
+              importantForAccessibility={activeTab === 'voice' ? 'auto' : 'no-hide-descendants'}
+            >
               <HomeScreen
                 active={activeTab === 'voice'}
                 assistantInvocationKey={assistantInvocationKey}
                 assistantTranscript={assistantTranscript}
                 onAssistantInvocationHandled={clearAssistantInvocation}
-                wakeInvocationKey={wakeInvocationKey}
-                wakeDetectorActive={wakeDetectorActive}
-                onArmWakeDetector={armWakeDetector}
-                onPauseWakeDetector={pauseWakeDetector}
-                onTabChange={handleTabChange}
+                onBackToChat={() => handleTabChange('chat')}
               />
-            </View>
-            <View style={[styles.tabScreen, { width: screenWidth }]}>
+            </Animated.View>
+          )}
+
+          {mountedTabs.settings && (
+            <Animated.View
+              style={[styles.screen, { backgroundColor: rootBackgroundColor }, settingsStyle]}
+              pointerEvents={activeTab === 'settings' ? 'auto' : 'none'}
+              accessibilityElementsHidden={activeTab !== 'settings'}
+              importantForAccessibility={activeTab === 'settings' ? 'auto' : 'no-hide-descendants'}
+            >
               <SettingsScreen onBackToChat={() => handleTabChange('chat')} />
-            </View>
-          </Animated.View>
-        </View>
+            </Animated.View>
+          )}
+          </View>
       </SafeAreaView>
     </AppLockGate>
   );
@@ -205,11 +303,11 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: 'hidden',
   },
-  animatedTrack: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  tabScreen: {
-    flex: 1,
+  screen: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
 });

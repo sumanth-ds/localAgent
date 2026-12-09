@@ -1,19 +1,23 @@
-/**
+﻿/**
  * @file VoiceAssistantScreen.tsx
  * @description Primary voice assistant interface for Kyvanta.
  * Provides push-to-activate speech recognition, dynamic waveforms,
  * partial/final transcripts, and access to speech settings and offline model management.
+ *
+ * Icon style: Matches the reference blended icon — 3D glass-blue orb with
+ * always-visible orbital ring, flanking waveform bars, concentric background rings,
+ * and a soft aura glow that blends seamlessly with the light UI.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
-import { VoiceActivationButton } from '../components/VoiceActivationButton';
 import { VoiceStatusView } from '../components/VoiceStatusView';
 import { TranscriptView } from '../components/TranscriptView';
 import { ConversationController } from '../conversation/ConversationController';
+import { KVoiceOrb } from '../../../presentation/components/KVoiceOrb';
 
 interface VoiceAssistantScreenProps {
   onOpenSettings?: () => void;
@@ -29,7 +33,6 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
   const { preferences } = useSpeechPreferencesStore();
 
   const controllerRef = useRef<ConversationController | null>(null);
-  const [activeText, setActiveText] = useState('');
 
   useEffect(() => {
     controllerRef.current = new ConversationController();
@@ -38,16 +41,6 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
       controllerRef.current?.destroy();
     };
   }, []);
-
-  useEffect(() => {
-    if (partialTranscript) {
-      setActiveText(partialTranscript);
-    } else if (streamingResponse) {
-      setActiveText(streamingResponse);
-    } else {
-      setActiveText('');
-    }
-  }, [partialTranscript, streamingResponse]);
 
   const handleActivationPress = async () => {
     if (status === 'LISTENING') {
@@ -70,6 +63,18 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
       ? 'ERROR'
       : 'IDLE';
 
+  // Map buttonStatus → KVoiceOrb KAssistantState
+  const orbState =
+    buttonStatus === 'LISTENING'
+      ? 'listening'
+      : buttonStatus === 'PROCESSING'
+      ? 'processing'
+      : buttonStatus === 'SPEAKING'
+      ? 'speaking'
+      : buttonStatus === 'ERROR'
+      ? 'error'
+      : 'idle';
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Top Bar */}
@@ -84,7 +89,9 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
             <TouchableOpacity
               onPress={onOpenModelManager}
               style={[styles.iconButton, { borderColor: theme.border }]}
+              accessibilityRole="button"
               accessibilityLabel="Open Model Manager"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '600' }}>Models</Text>
             </TouchableOpacity>
@@ -93,7 +100,9 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
             <TouchableOpacity
               onPress={onOpenSettings}
               style={[styles.iconButton, { borderColor: theme.border, marginLeft: 8 }]}
+              accessibilityRole="button"
               accessibilityLabel="Open Speech Settings"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
               <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '600' }}>Settings</Text>
             </TouchableOpacity>
@@ -101,14 +110,44 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
         </View>
       </View>
 
-      {/* Center Transcript Area */}
+      {/* Center — blended KVoiceOrb hero icon (reference image style) */}
       <View style={styles.contentArea}>
+        {/* Hero Orb — tappable, full animated with orbital + waveform bars */}
+        <TouchableOpacity
+          onPress={handleActivationPress}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={
+            status === 'LISTENING'
+              ? 'Listening — tap to stop'
+              : status === 'SPEAKING'
+              ? 'Tap to interrupt'
+              : 'Tap to activate voice assistant'
+          }
+          style={styles.orbTouchable}
+        >
+          <KVoiceOrb size={110} state={orbState} isStatic={false} />
+        </TouchableOpacity>
+
+        {/* Status label beneath the orb */}
+        <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+          {status === 'LISTENING'
+            ? 'Listening… tap to stop'
+            : status === 'SPEAKING'
+            ? 'Tap to interrupt'
+            : status === 'THINKING' || status === 'TRANSCRIBING'
+            ? 'Processing…'
+            : 'Tap orb to speak'}
+        </Text>
+
+        {/* Status view (small chip) */}
         <VoiceStatusView
           status={status}
           partialTranscript={partialTranscript}
           engineId={preferences.enginePreference === 'sherpa-onnx' ? 'sherpa-onnx' : 'android'}
         />
 
+        {/* Transcript */}
         <View style={styles.transcriptContainer}>
           <TranscriptView
             partialText={partialTranscript}
@@ -119,22 +158,6 @@ export const VoiceAssistantScreen: React.FC<VoiceAssistantScreenProps> = ({
             <Text style={[styles.errorText, { color: theme.accentDanger }]}>{error}</Text>
           ) : null}
         </View>
-      </View>
-
-      {/* Bottom Push-to-Activate Button */}
-      <View style={styles.bottomControls}>
-        <VoiceActivationButton
-          status={buttonStatus}
-          onPress={handleActivationPress}
-          size={84}
-        />
-        <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-          {status === 'LISTENING'
-            ? 'Listening... Tap to process'
-            : status === 'SPEAKING'
-            ? 'Tap to interrupt'
-            : 'Tap microphone to speak'}
-        </Text>
       </View>
     </SafeAreaView>
   );
@@ -168,7 +191,11 @@ const styles = StyleSheet.create({
   },
   iconButton: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
+    minHeight: 48,
+    minWidth: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
     borderWidth: 1,
   },
@@ -178,23 +205,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 24,
   },
+  orbTouchable: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  hintText: {
+    marginTop: 16,
+    fontSize: 14,
+    fontWeight: '500',
+    textAlign: 'center',
+    letterSpacing: 0.1,
+  },
   transcriptContainer: {
     marginTop: 24,
     minHeight: 120,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 8,
   },
   errorText: {
     marginTop: 12,
     fontSize: 14,
     textAlign: 'center',
-  },
-  bottomControls: {
-    alignItems: 'center',
-    paddingBottom: 36,
-  },
-  hintText: {
-    marginTop: 14,
-    fontSize: 13,
   },
 });

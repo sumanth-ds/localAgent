@@ -6,11 +6,10 @@ import type {
   ExecutionResult, 
   SkillContract 
 } from '../../types/skillContract';
-import type { SkillId, SkillActionResult } from '../../types/skills';
-import type { SecurityTier, ToolContext } from '../../types/tools';
-import { z } from 'zod';
+import type { SkillActionResult } from '../../types/skills';
+import type { ToolContext } from '../../types/tools';
 
-export abstract class EnhancedBaseSkill<TParams = any, TResult = any> 
+export abstract class EnhancedBaseSkill<TParams = unknown, TResult = unknown> 
   extends BaseSkill<TParams, TResult> 
   implements SkillContract<TParams, TResult> {
   
@@ -34,7 +33,7 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
     const intent: AgentIntent = {
       skill: this.id,
       action,
-      params: params as Record<string, any>,
+      params: params as Record<string, unknown>,
       confidence: 1,
       requiresConfirmation: false,
     };
@@ -86,8 +85,8 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
       const executionResult = await this.determineExecutionResult(intent, actionResult, context);
       
       return { actionResult, executionResult };
-    } catch (err: any) {
-      this.lastError = err?.message || 'Execution failed';
+    } catch (err: unknown) {
+      this.lastError = err instanceof Error ? err.message : (typeof err === 'string' ? err : 'Execution failed');
       const errorResult = await this.handleError(err, intent, context);
       
       return {
@@ -104,7 +103,7 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
   async verify(
     executionResult: ExecutionResult,
     actionResult: SkillActionResult<TResult>,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<VerificationResult> {
     // Default implementation - subclasses should override with skill-specific verification
     if (executionResult.executionType === 'direct' && actionResult.success) {
@@ -135,15 +134,16 @@ export abstract class EnhancedBaseSkill<TParams = any, TResult = any>
   }
   
   async handleError(
-    error: any,
+    error: unknown,
     intent: AgentIntent,
-    context: ToolContext
+    _context: ToolContext
   ): Promise<SkillActionResult<TResult>> {
+    const errorMsg = error instanceof Error ? error.message : String(error);
     // Default error handling - subclasses should override
     return {
       success: false,
-      message: `Skill [${this.name}] action "${intent.action}" failed: ${error.message}`,
-      error: error.message,
+      message: `Skill [${this.name}] action "${intent.action}" failed: ${errorMsg}`,
+      error: errorMsg,
     };
   }
   

@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Switch } from 'react-native';
-import { SettingsScrollView } from './SettingsScrollView';
-import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
+import { SettingsPageLayout, SettingsSwitch } from './components';
 
 interface AppLockSettingsScreenProps {
   onBack: () => void;
@@ -39,86 +37,75 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
     TIMEOUT_OPTIONS.find((option) => option.value === autoLockTimeoutMs)?.label || 'Immediately';
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SettingsHeader title="App Lock" onBack={onBack} />
-      <SettingsScrollView contentContainerStyle={styles.content}>
-        <SettingsSection>
-          <SettingsRow
-            icon="shield"
-            title="Enable App Lock"
-            right={
-              <Switch
-                value={appLockEnabled}
-                onValueChange={(enabled) => {
-                  void setAppLockEnabled(enabled);
-                }}
-                thumbColor="#FFFFFF"
-                trackColor={{ false: theme.border, true: theme.accentPrimary }}
-              />
-            }
-            last={!appLockEnabled}
-          />
+    <SettingsPageLayout title="App Lock" onBack={onBack}>
+      <SettingsSection>
+        <SettingsRow
+          icon="shield"
+          title="Enable App Lock"
+          right={
+            <SettingsSwitch
+              value={appLockEnabled}
+              onValueChange={(enabled) => {
+                void setAppLockEnabled(enabled);
+              }}
+            />
+          }
+          last={!appLockEnabled}
+        />
 
-          {appLockEnabled ? (
-            <>
-              <SettingsRow
-                icon="shield"
-                title="Device credential fallback"
-                right={
-                  <Switch
-                    value={deviceCredentialFallbackAllowed}
-                    onValueChange={(enabled) => {
-                      void setDeviceCredentialFallbackAllowed(enabled);
-                    }}
-                    thumbColor="#FFFFFF"
-                    trackColor={{ false: theme.border, true: theme.accentPrimary }}
-                  />
-                }
-              />
-              <SettingsRow
-                icon="shield"
-                title="Protect sensitive actions"
-                right={
-                  <Switch
-                    value={requireAuthForSensitiveActions}
-                    onValueChange={(enabled) => {
-                      void setRequireAuthForSensitiveActions(enabled);
-                    }}
-                    thumbColor="#FFFFFF"
-                    trackColor={{ false: theme.border, true: theme.accentPrimary }}
-                  />
-                }
-              />
-              <SettingsRow
-                icon="clock"
-                title="Auto-lock timeout"
-                value={currentTimeoutLabel}
-                onPress={() => setTimeoutModalVisible(true)}
-              />
-              <SettingsRow
-                icon="database"
-                title="Keystore backing"
-                value={availability?.isHardwareBacked ? 'Hardware TEE' : 'Android Keystore'}
-              />
-              <SettingsRow
-                icon="shield"
-                title="App switcher protection"
-                right={
-                  <Switch
-                    value={hideInAppSwitcher}
-                    onValueChange={(enabled) => {
-                      void setHideInAppSwitcher(enabled);
-                    }}
-                    thumbColor="#FFFFFF"
-                    trackColor={{ false: theme.border, true: theme.accentPrimary }}
-                  />
-                }
-                last
-              />
-            </>
-          ) : null}
-        </SettingsSection>
-      </SettingsScrollView>
+        {appLockEnabled ? (
+          <>
+            <SettingsRow
+              icon="shield"
+              title="Device credential fallback"
+              right={
+                <SettingsSwitch
+                  value={deviceCredentialFallbackAllowed}
+                  onValueChange={(enabled) => {
+                    void setDeviceCredentialFallbackAllowed(enabled);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="shield"
+              title="Protect sensitive actions"
+              right={
+                <SettingsSwitch
+                  value={requireAuthForSensitiveActions}
+                  onValueChange={(enabled) => {
+                    void setRequireAuthForSensitiveActions(enabled);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="clock"
+              title="Auto-lock timeout"
+              value={currentTimeoutLabel}
+              onPress={() => setTimeoutModalVisible(true)}
+            />
+            <SettingsRow
+              icon="database"
+              title="Keystore backing"
+              value={availability?.isHardwareBacked ? 'Hardware TEE' : 'Android Keystore'}
+            />
+            <SettingsRow
+              icon="shield"
+              title="App switcher protection"
+              right={
+                <SettingsSwitch
+                  value={hideInAppSwitcher}
+                  onValueChange={(enabled) => {
+                    void setHideInAppSwitcher(enabled);
+                  }}
+                />
+              }
+              last
+            />
+          </>
+        ) : null}
+      </SettingsSection>
 
       <CustomPopupModal
         visible={timeoutModalVisible}
@@ -143,11 +130,6 @@ export const AppLockSettingsScreen: React.FC<AppLockSettingsScreenProps> = ({ on
           },
         ]}
       />
-    </View>
+    </SettingsPageLayout>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 100 },
-});

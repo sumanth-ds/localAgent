@@ -1,4 +1,4 @@
-import type { DeviceActionPayload, DeviceActionType } from '../../types/deviceAutomation';
+import type { DeviceActionPayload } from '../../types/deviceAutomation';
 import { DeviceContextTracker } from './DeviceContextTracker';
 
 export class DeterministicActionParser {

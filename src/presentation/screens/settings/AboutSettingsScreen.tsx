@@ -2,16 +2,22 @@ import React from 'react';
 import { ActivityIndicator, Text, View, StyleSheet } from 'react-native';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
-import { useTheme } from '../../../shared/theme';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { useAboutSettings } from '../../../features/settings';
+import { useAboutSettings } from '../../../features/settings/hooks/useAboutSettings';
+import { getCurrentAppVersion } from '../../../engine/updates/ReleaseUpdateService';
 
 interface AboutSettingsScreenProps {
   onBack: () => void;
+  onOpenAppUpdate?: () => void;
 }
 
-export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack }) => {
+export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({
+  onBack,
+  onOpenAppUpdate,
+}) => {
   const theme = useTheme();
+  const currentVersion = getCurrentAppVersion();
   const {
     profile,
     hwInfo,
@@ -53,9 +59,11 @@ export const AboutSettingsScreen: React.FC<AboutSettingsScreenProps> = ({ onBack
             value="Zero Cloud Egress"
           />
           <SettingsRow
-            icon="layers"
-            title="Release Version"
-            value="v1.0.0 (Release)"
+            icon="download"
+            title="App Updates"
+            description="Download the latest signed release APK"
+            value={`v${currentVersion}`}
+            onPress={onOpenAppUpdate}
             last
           />
         </SettingsSection>
@@ -170,7 +178,6 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   action: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
 });

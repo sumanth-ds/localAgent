@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="expo.modules.voiceservice">
+
+    <application>
+        <service
+            android:name=".VoiceForegroundService"
+            android:foregroundServiceType="microphone"
+            android:exported="false" />
+
+        <activity
+            android:name=".VoiceCaptureTrampolineActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+    </application>
+</manifest>

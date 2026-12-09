@@ -1,4 +1,4 @@
-export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+import type { RecurrenceRule, ReminderPriority } from './calendar';
 
 export interface NoteItem {
   id: string;
@@ -10,17 +10,6 @@ export interface NoteItem {
   updatedAt: number;
 }
 
-export interface TaskItem {
-  id: string;
-  title: string;
-  description?: string;
-  priority: TaskPriority;
-  dueDate?: string;
-  isCompleted: boolean;
-  createdAt: number;
-  completedAt?: number;
-}
-
 export interface ReminderItem {
   id: string;
   title: string;
@@ -30,13 +19,11 @@ export interface ReminderItem {
   isSnoozed: boolean;
   createdAt: number;
   notificationId?: string;
-}
-
-export interface MeetingNoteItem {
-  id: string;
-  title: string;
-  summary: string;
-  decisions: string[];
-  actionItems: string[];
-  createdAt: number;
+  advanceNotificationId?: string;
+  leadTimeMinutes?: number;
+  recurrence?: RecurrenceRule;
+  priority?: ReminderPriority;
+  notes?: string;
+  isCompleted?: boolean;
+  completedAt?: number;
 }

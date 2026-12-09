@@ -5,10 +5,10 @@ import { SettingsHeader } from './SettingsHeader';
 import { usePrivacyAuditStore, type AppNetworkActivityRecord } from '../../../state/usePrivacyAuditStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
 import { useBiometricAuthStore } from '../../../state/useBiometricAuthStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { CustomPopupModal } from '../../components/CustomPopupModal';
-import { AppIcon } from '../../components/AppIcon';
+import { AppIcon, type IconName } from '../../components/AppIcon';
 import { updateNetworkActivityStats } from '../../../engine/ai/NetworkActivityTracker';
 
 interface PrivacySecuritySettingsScreenProps {
@@ -163,7 +163,13 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
         <View style={[styles.modalContainer, { backgroundColor: theme.background }]}>
           {/* Modal Header */}
           <View style={[styles.modalHeader, { backgroundColor: theme.surface, borderBottomColor: theme.cardBorder }]}>
-            <TouchableOpacity onPress={() => setNetworkHistoryVisible(false)} style={styles.backButton}>
+            <TouchableOpacity
+              onPress={() => setNetworkHistoryVisible(false)}
+              style={styles.backButton}
+              accessibilityRole="button"
+              accessibilityLabel="Close network activity history"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <AppIcon name="back" size={24} color={theme.accentPrimary} />
             </TouchableOpacity>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Network Activity</Text>
@@ -180,10 +186,6 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
             </View>
           ) : (
             <>
-              {(() => {
-                const totalActivityBytes = networkHistory.reduce((sum, item) => sum + item.bytesUsed, 0);
-                return null;
-              })()}
               <FlatList
                 data={networkHistory}
                 keyExtractor={(item, index) => `${item.activityName}-${item.timestamp}-${index}`}
@@ -200,7 +202,7 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
                     {/* Icon */}
                     <View style={[styles.iconBox, { backgroundColor: theme.surfaceElevated }]}>
                       <AppIcon
-                        name={getActivityIcon(item.activityType) as any}
+                        name={getActivityIcon(item.activityType) as IconName}
                         size={18}
                         color={theme.accentPrimary}
                         strokeWidth={1.8}
@@ -358,19 +360,15 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   activityName: {
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
     marginBottom: 2,
   },
   activityDescription: {
-    fontSize: 12,
-    lineHeight: 17,
+    ...SettingsTypography.rowSubtitle,
     marginBottom: 3,
   },
   activityTime: {
-    fontSize: 11,
-    fontWeight: '500',
+    ...SettingsTypography.caption,
   },
   dataColumn: {
     alignItems: 'flex-end',
@@ -378,8 +376,7 @@ const styles = StyleSheet.create({
     minWidth: 60,
   },
   bytesValue: {
-    fontSize: 13,
-    fontWeight: '700',
+    ...SettingsTypography.rowValueActive,
   },
   summaryFooter: {
     paddingHorizontal: 14,
@@ -392,13 +389,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   summaryLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    ...SettingsTypography.actionText,
   },
   summaryValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: -0.1,
+    ...SettingsTypography.rowTitle,
   },
 });

@@ -33,5 +33,20 @@ export async function initVulkanComputeContext(): Promise<VulkanComputeContextIn
   return NativeModule.initVulkanComputeContext();
 }
 
+export async function setMicSoundPolicy(suppressStart: boolean, suppressStop: boolean): Promise<boolean> {
+  if (!NativeModule?.setMicSoundPolicy) return false;
+  return NativeModule.setMicSoundPolicy(suppressStart, suppressStop);
+}
+
+export async function startPcmCapture(listeningSessionId?: string): Promise<boolean> {
+  if (!NativeModule?.startPcmCapture) return false;
+  return NativeModule.startPcmCapture(listeningSessionId);
+}
+
+export async function stopPcmCapture(): Promise<string> {
+  if (!NativeModule?.stopPcmCapture) return 'LIFECYCLE_TERMINATED';
+  return NativeModule.stopPcmCapture();
+}
+
 export { eventEmitter };
 export default NativeModule;

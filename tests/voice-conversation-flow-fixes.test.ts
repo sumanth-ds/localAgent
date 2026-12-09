@@ -242,7 +242,7 @@ describe('ISSUE-013: VoiceForegroundService resilience to process kill', () => {
     // Find the onStartCommand block where intent.action == ACTION_START_CAPTURE is handled
     const captureIdx = src.indexOf('intent.action == ACTION_START_CAPTURE');
     assert.ok(captureIdx !== -1, 'intent.action == ACTION_START_CAPTURE handler must exist');
-    const captureBlock = src.slice(captureIdx, captureIdx + 500);
+    const captureBlock = src.slice(captureIdx, captureIdx + 1200);
     assert.ok(
       captureBlock.includes('START_REDELIVER_INTENT'),
       'Voice capture service must use START_REDELIVER_INTENT so Android re-delivers intent after process kill'
@@ -304,7 +304,7 @@ describe('ISSUE-010: IntentRouter contextual multi-turn resolution', () => {
     assert.ok(src.includes("case 'stop':"), 'SystemAppHandler must implement stop action');
   });
 
-  it('YouTubeHandler handles ordinal selection and natural voice feedback', () => {
+  it('YouTubeHandler refuses to fabricate ordinal playback without UI observation', () => {
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(
@@ -312,8 +312,8 @@ describe('ISSUE-010: IntentRouter contextual multi-turn resolution', () => {
       'utf8'
     );
     assert.ok(
-      src.includes('Playing the ${ordinal} video.'),
-      'YouTubeHandler must format natural voice feedback for ordinal video playback'
+      src.includes('Cannot play the ${ordinal} video via intent alone'),
+      'YouTubeHandler must refuse to fabricate ordinal playback without UI observation'
     );
   });
 });
@@ -386,20 +386,66 @@ describe('ISSUE-016 & A11y: Configurable silence endpoint and event-driven readi
     );
   });
 
-  it('WindowReadinessCondition uses event-driven CountDownLatch on window change', () => {
+  it('DirectAccessibilityBridge uses event-driven CountDownLatch on window change', () => {
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(
-      path.join(__dirname, '../modules/expo-agent-tools/android/src/main/java/expo/modules/agenttools/automation/WindowReadinessCondition.kt'),
+      path.join(__dirname, '../modules/expo-agent-tools/android/src/direct/java/expo/modules/agenttools/accessibility/DirectAccessibilityBridge.kt'),
       'utf8'
     );
     assert.ok(
       src.includes('AgentAccessibilityService.addWindowChangeListener'),
-      'WindowReadinessCondition must attach a window change listener for event-driven wakeups'
+      'DirectAccessibilityBridge must attach a window change listener for event-driven wakeups'
     );
     assert.ok(
       src.includes('latch.await'),
-      'WindowReadinessCondition must use CountDownLatch to avoid fixed sleep polling'
+      'DirectAccessibilityBridge must use CountDownLatch to avoid fixed sleep polling'
+    );
+  });
+});
+
+// ─── ISSUE-017: Silent AudioRecord capture, no global stream muting, & recognizer reuse ───
+describe('ISSUE-017: silent AudioRecord capture replaces global stream muting and reuses recognizer', () => {
+  const readModule = () =>
+    require('fs').readFileSync(
+      require('path').join(
+        __dirname,
+        '../modules/expo-voice-service/android/src/main/java/expo/modules/voiceservice/ExpoVoiceServiceModule.kt'
+      ),
+      'utf8'
+    ) as string;
+
+  it('does not mute global AudioManager streams and exposes silent AudioRecord PCM capture', () => {
+    const src = readModule();
+    assert.ok(!src.includes('suppressRecognitionEarcons'), 'global stream muting must be removed');
+    assert.ok(!src.includes('AudioManager.ADJUST_MUTE'), 'must never globally mute OS audio streams');
+    assert.ok(!src.includes('adjustStreamVolume'), 'must never call adjustStreamVolume');
+    assert.ok(src.includes('AsyncFunction("startPcmCapture")'), 'silent AudioRecord PCM capture must exist');
+    assert.ok(src.includes('AsyncFunction("stopPcmCapture")'), 'silent AudioRecord PCM stop must exist');
+    assert.ok(src.includes('"onAudioPcmChunk"'), 'PCM chunk event must be emitted for Sherpa-ONNX');
+  });
+
+  it('never blocks or mutes assistant speech during recognition transitions', () => {
+    const src = readModule();
+    const speakIdx = src.indexOf('AsyncFunction("speak")');
+    assert.ok(speakIdx !== -1, 'native speak must exist');
+    const speakBlock = src.slice(speakIdx, speakIdx + 1200);
+    assert.ok(speakBlock.includes('tts?.speak'), 'native speak must call tts.speak directly');
+    assert.ok(!speakBlock.includes('ADJUST_MUTE'), 'speak must not involve stream muting');
+  });
+
+  it('startSpeechRecognition reuses the live recognizer instead of recreating it each turn', () => {
+    const src = readModule();
+    const startIdx = src.indexOf('AsyncFunction("startSpeechRecognition")');
+    assert.ok(startIdx !== -1, 'startSpeechRecognition must exist');
+    const block = src.slice(startIdx, startIdx + 900);
+    assert.ok(
+      !block.includes('destroyRecognizerThen'),
+      'a normal turn start must not destroy and recreate the recognizer'
+    );
+    assert.ok(
+      src.includes('val recognizer = speechRecognizer ?: run {'),
+      'startRecognitionSession must reuse an existing recognizer'
     );
   });
 });

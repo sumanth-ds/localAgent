@@ -20,23 +20,17 @@
 -keep class com.sherpaonnx.** { *; }
 -keep class ai.onnxruntime.** { *; }
 
-# AndroidX WorkManager, Room & Startup
+# AndroidX WorkManager & Startup
 -keep class androidx.work.** { *; }
 -keep class androidx.startup.** { *; }
--keep class androidx.room.** { *; }
--keep class * extends androidx.room.RoomDatabase { *; }
--keepclassmembers class * extends androidx.room.RoomDatabase {
-    void <init>();
-    <fields>;
-    <methods>;
-}
 -keep class * extends androidx.work.Worker { *; }
 -keep class * extends androidx.work.ListenableWorker { *; }
 -dontwarn androidx.work.**
--dontwarn androidx.room.**
 
 # Expo Modules & React Native
 -keep class expo.modules.** { *; }
+-keep class expo.modules.apkupdater.** { *; }
+-keepclassmembers class expo.modules.apkupdater.** { *; }
 -keep class com.facebook.react.** { *; }
 
 # Strip verbose and debug logging in production release builds to prevent credential and PII leaks
@@ -52,6 +46,10 @@
 -keep class expo.modules.agenttools.BiometricSecurityManager { *; }
 -keep class expo.modules.agenttools.security.** { *; }
 
-# Preserve llama.rn JNI and native interfaces
--keep class com.rnllama.** { *; }
+# Preserve LiteRT-LM JNI and native callback interfaces
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keepclassmembers class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+-keep class kotlinx.coroutines.channels.** { *; }
+-keepclassmembers class kotlinx.coroutines.channels.** { *; }
 

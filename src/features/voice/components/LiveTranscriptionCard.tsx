@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { useTheme } from '../../../shared/theme';
-import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import { useTheme, VoiceTypography, FontFamily, FontSizes, FontWeights, LineHeights } from '../../../shared/theme';
 import type { ConversationStatus } from '../../../types/voice';
 import type { VoiceState } from '../../../types/voiceSessionState';
 
@@ -53,60 +52,25 @@ export const LiveTranscriptionCard: React.FC<LiveTranscriptionCardProps> = ({
 
   const hasSpokenSentence = isSpeaking && Boolean(spokenSentence);
 
+  // When TTS is active, HighlightedTTSCard in HomeScreen handles display
+  if (hasSpokenSentence) {
+    return null;
+  }
+
   return (
     <View style={styles.container}>
-      {/* 1. User Live Speech Bubble */}
+      {/* 1. User Live Transcript — floating text, no pill/badge */}
       {hasUserTranscript && (
-        <View style={styles.ambientSection}>
-          <View
-            style={[
-              styles.ambientPill,
-              {
-                backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-              },
-            ]}
-          >
-            <AppIcon name="mic" size={12} color={theme.accentPrimary} />
-            <Text style={[styles.ambientPillText, { color: theme.textSecondary }]}>
-              You
-            </Text>
-          </View>
-          <Text style={[styles.transcriptionText, { color: theme.textPrimary }]}>
-            {userTranscript}
-          </Text>
-        </View>
-      )}
-
-      {/* 2. Assistant Response: Currently Spoken Sentence Only */}
-      {hasSpokenSentence && (
-        <Animated.View
-          style={[
-            styles.ambientSection,
-            {
-              opacity: fadeAnim,
-            },
-          ]}
+        <Text
+          style={styles.transcriptFloating}
+          numberOfLines={2}
+          ellipsizeMode="tail"
         >
-          <View
-            style={[
-              styles.ambientPill,
-              {
-                backgroundColor: theme.isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(99, 102, 241, 0.08)',
-              },
-            ]}
-          >
-            <AppIcon name="sparkles" size={12} color={theme.accentSecondary} />
-            <Text style={[styles.ambientPillText, { color: theme.accentSecondary }]}>
-              Assistant
-            </Text>
-          </View>
-          <Text style={[styles.sentenceText, { color: theme.textPrimary }]}>
-            {spokenSentence}
-          </Text>
-        </Animated.View>
+          {userTranscript}
+        </Text>
       )}
 
-      {/* 3. Error Recovery Notice */}
+      {/* 2. Error Recovery Notice — dark rounded card */}
       {isError && errorMessage && (
         <View style={styles.errorCard}>
           <Text style={[styles.errorText, { color: theme.accentDanger }]}>
@@ -135,54 +99,30 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     alignItems: 'center',
-    minHeight: 100,
+    minHeight: 60,
     justifyContent: 'center',
     paddingHorizontal: 16,
     marginVertical: 12,
   },
-  ambientSection: {
-    width: '100%',
-    maxWidth: 480,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  ambientPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    marginBottom: 10,
-    gap: 5,
-  },
-  ambientPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  transcriptionText: {
-    fontSize: 18,
-    lineHeight: 26,
-    fontWeight: '400',
+  transcriptFloating: {
+    ...VoiceTypography.transcription,
+    color: 'rgba(255,255,255,0.75)',
+    fontStyle: 'italic',
     textAlign: 'center',
-    letterSpacing: -0.2,
-  },
-  sentenceText: {
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '500',
-    textAlign: 'center',
-    letterSpacing: -0.3,
   },
   errorCard: {
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    backgroundColor: 'rgba(30,30,40,0.85)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   errorText: {
-    fontSize: 14,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
+    lineHeight: LineHeights.base,
     textAlign: 'center',
     marginBottom: 10,
   },
@@ -192,7 +132,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   retryBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
+    fontWeight: FontWeights.semibold,
+    lineHeight: LineHeights.base,
   },
 });

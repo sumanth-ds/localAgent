@@ -1,0 +1,8 @@
+{
+  "name": "expo-local-ai",
+  "platforms": ["android"],
+  "android": {
+    "package": "expo.modules.localai",
+    "modules": ["expo.modules.localai.ExpoLocalAiModule"]
+  }
+}

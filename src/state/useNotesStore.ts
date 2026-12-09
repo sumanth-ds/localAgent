@@ -1,9 +1,15 @@
 import { create } from 'zustand';
 import type { NoteItem } from '../types/entities';
 
+export interface AddNoteOptions {
+  id?: string;
+  isPinned?: boolean;
+  createdAt?: number;
+}
+
 interface NotesStore {
   notes: NoteItem[];
-  addNote: (title: string, content: string, tags?: string[]) => NoteItem;
+  addNote: (title: string, content: string, tags?: string[], options?: AddNoteOptions) => NoteItem;
   updateNote: (id: string, patch: Partial<NoteItem>) => boolean;
   deleteNote: (id: string) => boolean;
   togglePin: (id: string) => boolean;
@@ -11,20 +17,30 @@ interface NotesStore {
   clearAll: () => void;
 }
 
+function createNoteId(): string {
+  return `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
 export const useNotesStore = create<NotesStore>((set, get) => ({
   notes: [],
 
-  addNote: (title, content, tags = []) => {
+  addNote: (title, content, tags = [], options = {}) => {
+    const now = options.createdAt ?? Date.now();
     const newNote: NoteItem = {
-      id: `note-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      id: options.id || createNoteId(),
       title: title.trim() || 'Untitled Note',
       content: content.trim(),
       tags,
-      isPinned: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      isPinned: options.isPinned ?? false,
+      createdAt: now,
+      updatedAt: now,
     };
-    set((state) => ({ notes: [newNote, ...state.notes] }));
+
+    set((state) => {
+      const next = [newNote, ...state.notes];
+      next.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
+      return { notes: next };
+    });
     return newNote;
   },
 
@@ -34,7 +50,11 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
       const updated = state.notes.map((n) => {
         if (n.id === id) {
           found = true;
-          return { ...n, ...patch, updatedAt: Date.now() };
+          return {
+            ...n,
+            ...patch,
+            updatedAt: Date.now(),
+          };
         }
         return n;
       });
@@ -68,7 +88,6 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
         }
         return n;
       });
-      // Sort pinned to top
       updated.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
       return { notes: updated };
     });
@@ -77,14 +96,20 @@ export const useNotesStore = create<NotesStore>((set, get) => ({
 
   searchNotes: (query) => {
     const q = query.toLowerCase().trim();
-    if (!q) return get().notes;
-    return get().notes.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        n.content.toLowerCase().includes(q) ||
-        n.tags.some((t) => t.toLowerCase().includes(q))
-    );
+    const base = get().notes;
+    if (!q) return base;
+    return base.filter((n) => {
+      if (n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q)) {
+        return true;
+      }
+      if (n.tags.some((t) => t.toLowerCase().includes(q))) {
+        return true;
+      }
+      return false;
+    });
   },
 
-  clearAll: () => set({ notes: [] }),
+  clearAll: () => {
+    set({ notes: [] });
+  },
 }));

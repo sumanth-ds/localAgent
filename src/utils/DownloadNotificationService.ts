@@ -1,22 +1,47 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { AudioFeedbackManager } from '../engine/voice/AudioFeedbackManager';
 
-const DOWNLOAD_CHANNEL_ID = 'local-download-channel';
+export const DOWNLOAD_CHANNEL_AUDIBLE_ID = 'local-download-channel-audible-v2';
+export const DOWNLOAD_CHANNEL_SILENT_ID = 'local-download-channel-silent-v2';
+
+export function selectDownloadNotificationChannel(playSound: boolean): {
+  channelId: string;
+  sound: 'default' | null;
+  importance: Notifications.AndroidImportance;
+} {
+  if (playSound) {
+    return {
+      channelId: DOWNLOAD_CHANNEL_AUDIBLE_ID,
+      sound: 'default',
+      importance: Notifications.AndroidImportance.HIGH,
+    };
+  }
+  return {
+    channelId: DOWNLOAD_CHANNEL_SILENT_ID,
+    sound: null,
+    importance: Notifications.AndroidImportance.DEFAULT,
+  };
+}
 
 /**
- * Triggers a mobile device notification when a download finishes.
+ * Triggers a mobile device notification when a download finishes, routing through
+ * separate audible/silent Android notification channels (since channel sound is immutable).
  */
 export async function sendDownloadCompleteNotification(
   title: string,
   body: string
 ): Promise<void> {
   try {
+    const playSound = AudioFeedbackManager.getInstance().shouldPlayGeneralNotification();
+    const channelConfig = selectDownloadNotificationChannel(playSound);
+
     if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(DOWNLOAD_CHANNEL_ID, {
-        name: 'Download Notifications',
-        importance: Notifications.AndroidImportance.HIGH,
-        sound: 'default',
-        vibrationPattern: [0, 250, 250, 250],
+      await Notifications.setNotificationChannelAsync(channelConfig.channelId, {
+        name: playSound ? 'Download Notifications' : 'Download Notifications (Silent)',
+        importance: channelConfig.importance,
+        sound: channelConfig.sound,
+        vibrationPattern: playSound ? [0, 250, 250, 250] : undefined,
         enableLights: true,
       });
     }
@@ -37,12 +62,14 @@ export async function sendDownloadCompleteNotification(
       content: {
         title,
         body,
-        sound: 'default',
-        priority: Notifications.AndroidNotificationPriority.HIGH,
+        sound: channelConfig.sound ?? undefined,
+        priority: playSound
+          ? Notifications.AndroidNotificationPriority.HIGH
+          : Notifications.AndroidNotificationPriority.DEFAULT,
       },
       trigger: {
-        channelId: DOWNLOAD_CHANNEL_ID,
-      } as any,
+        channelId: channelConfig.channelId,
+      } as unknown as Notifications.NotificationTriggerInput,
     });
     console.log('[DownloadNotificationService] Notification delivered:', title);
   } catch (error) {

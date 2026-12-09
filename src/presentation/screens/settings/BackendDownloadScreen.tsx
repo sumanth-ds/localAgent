@@ -1,14 +1,26 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
-import { SettingsScrollView as ScrollView } from './SettingsScrollView';
-import { SettingsHeader } from './SettingsHeader';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { SettingsRow, SettingsSection } from './SettingsList';
-import { AppIcon, CustomPopupModal } from '../../../shared/ui';
-import { useHardwareBackends } from '../../../features/settings';
+import { AppIcon, CustomPopupModal, type IconName } from '../../../shared/ui';
+import { useHardwareBackends } from '../../../features/settings/hooks/useHardwareBackends';
+import { SettingsTypography } from '../../../constants/DesignTokens';
+import {
+  SettingsPageLayout,
+  SettingsProgressBar,
+  SettingsSegmentedControl,
+  type SegmentedOption,
+} from './components';
 
 interface BackendDownloadScreenProps {
   onBack: () => void;
 }
+
+const ACCEL_OPTIONS: readonly SegmentedOption<'AUTO' | 'GPU' | 'NPU' | 'CPU'>[] = [
+  { value: 'AUTO', label: 'Auto' },
+  { value: 'GPU', label: 'GPU' },
+  { value: 'NPU', label: 'NPU' },
+  { value: 'CPU', label: 'CPU' },
+];
 
 export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ onBack }) => {
   const {
@@ -31,227 +43,182 @@ export const BackendDownloadScreen: React.FC<BackendDownloadScreenProps> = ({ on
 
   if (loading) {
     return (
-      <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <SettingsHeader title="Hardware Backends" subtitle="Download GPU/NPU acceleration" onBack={onBack} />
+      <SettingsPageLayout
+        title="Hardware Backends"
+        subtitle="Download GPU/NPU acceleration"
+        onBack={onBack}
+        scrollable={false}
+      >
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={theme.accentPrimary} />
-          <Text style={[styles.loadingText, { color: theme.textSecondary }]}>Loading backends...</Text>
+          <Text style={[styles.loadingText, { color: theme.textSecondary }]}>
+            Loading backends...
+          </Text>
         </View>
-      </View>
+      </SettingsPageLayout>
     );
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SettingsHeader title="Hardware Backends" subtitle="Download GPU/NPU acceleration" onBack={onBack} />
-
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Acceleration Mode */}
-        <SettingsSection title="Acceleration Mode">
-          <View style={[styles.accelCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
-            <View style={styles.accelHeader}>
-              <View style={[styles.accelIconBox, { backgroundColor: `${theme.accentPrimary}15` }]}>
-                <AppIcon name="zap" size={20} color={theme.accentPrimary} />
-              </View>
-              <View style={styles.accelHeaderInfo}>
-                <Text style={[styles.accelTitle, { color: theme.textPrimary }]}>Inference Engine</Text>
-                <Text style={[styles.accelActiveSubtitle, { color: theme.textSecondary }]}>
-                  Active: <Text style={{ color: theme.accentPrimary, fontWeight: '700' }}>{backendName}</Text>
-                </Text>
-              </View>
+    <SettingsPageLayout
+      title="Hardware Backends"
+      subtitle="Download GPU/NPU acceleration"
+      onBack={onBack}
+    >
+      {/* Acceleration Mode */}
+      <SettingsSection title="Acceleration Mode">
+        <View style={styles.accelCard}>
+          <View style={styles.accelHeader}>
+            <View style={[styles.accelIconBox, { backgroundColor: theme.activeTabBg }]}>
+              <AppIcon name="zap" size={20} color={theme.accentPrimary} />
             </View>
-
-            {/* Segmented Selector */}
-            <View style={[styles.segmentedContainer, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}>
-              {(['AUTO', 'GPU', 'NPU', 'CPU'] as const).map((pref) => {
-                const isSelected = userPreference === pref;
-                return (
-                  <TouchableOpacity
-                    key={pref}
-                    onPress={() => handlePreferenceChange(pref)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    style={[
-                      styles.segmentedButton,
-                      isSelected && [
-                        styles.segmentedButtonActive,
-                        { backgroundColor: theme.accentPrimary },
-                      ],
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentedButtonText,
-                        { color: isSelected ? theme.primaryActionText : theme.textSecondary },
-                        isSelected && { fontWeight: '700' },
-                      ]}
-                    >
-                      {pref === 'AUTO' ? 'Auto' : pref}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        </SettingsSection>
-
-        {/* CPU Backend - Always Available */}
-        <SettingsSection title="Installed Backends">
-          <SettingsRow
-            icon="cpu"
-            title="CPU Backend (Included)"
-            description="ARM NEON vector instructions · Compatible with all devices"
-            value="Built-in"
-            last
-          />
-        </SettingsSection>
-
-        {/* GPU Backend */}
-        <SettingsSection title="GPU Acceleration (Vulkan Compute)">
-          <SettingsRow
-            icon="zap"
-            title="Adreno / Mali / PowerVR"
-            description={
-              hasGpu
-                ? 'GPU offload for 2-5x faster inference · Compatible with device'
-                : "Limited or uncertain GPU support on this device's chipset"
-            }
-            value={installedBackends.includes('GPU') ? `${formatBytes(backendSizes.GPU)}` : hasGpu ? 'Compatible' : 'Not supported'}
-            right={
-              downloading === 'GPU' ? (
-                <ActivityIndicator size="small" color={theme.accentPrimary} />
-              ) : installedBackends.includes('GPU') ? (
-                <Text style={[styles.installed, { color: theme.accentSecondary }]}>✓ Installed</Text>
-              ) : (
-                <Text style={[styles.available, { color: theme.textMuted }]}>⬇ ~25 MB</Text>
-              )
-            }
-          />
-          {downloading === 'GPU' && progress && (
-            <View style={styles.progressSection}>
-              <View style={[styles.progressBar, { backgroundColor: theme.isDark ? '#374151' : '#E5E7EB' }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${Math.min(progress.progress, 100)}%`,
-                      backgroundColor: theme.accentPrimary,
-                    },
-                  ]}
-                />
-              </View>
-              <Text style={[styles.progressText, { color: theme.textSecondary }]}>
-                {progress.status} · {progress.progress}%
+            <View style={styles.accelHeaderInfo}>
+              <Text style={[styles.accelTitle, { color: theme.textPrimary }]}>
+                Inference Engine
+              </Text>
+              <Text style={[styles.accelActiveSubtitle, { color: theme.textSecondary }]}>
+                Active:{' '}
+                <Text style={{ color: theme.accentPrimary, fontWeight: '700' }}>{backendName}</Text>
               </Text>
             </View>
-          )}
-          <View style={styles.buttonRow}>
-            <SettingsRow
-              title={installedBackends.includes('GPU') && downloading !== 'GPU' ? 'Remove' : 'Download'}
-              onPress={() => {
-                if (installedBackends.includes('GPU') && downloading !== 'GPU') {
-                  handleRemove('GPU');
-                } else if (downloading !== 'GPU') {
-                  handleDownload('GPU');
-                }
-              }}
-              last
-            />
           </View>
-        </SettingsSection>
 
-        {/* NPU Backend */}
-        <SettingsSection title="NPU Acceleration (Hexagon HTP)">
-          <SettingsRow
-            icon="zap"
-            title="Qualcomm Snapdragon"
-            description="Hexagon NPU for 5-10x faster inference"
-            value={installedBackends.includes('NPU') ? `${formatBytes(backendSizes.NPU)}` : 'Available'}
-            right={
-              downloading === 'NPU' ? (
-                <ActivityIndicator size="small" color={theme.accentPrimary} />
-              ) : installedBackends.includes('NPU') ? (
-                <Text style={[styles.installed, { color: theme.accentSecondary }]}>✓ Installed</Text>
-              ) : (
-                <Text style={[styles.available, { color: theme.textMuted }]}>⬇ ~30 MB</Text>
-              )
-            }
+          <SettingsSegmentedControl
+            options={ACCEL_OPTIONS}
+            value={userPreference}
+            onChange={handlePreferenceChange}
           />
-          {downloading === 'NPU' && progress && (
-            <View style={styles.progressSection}>
-              <View style={[styles.progressBar, { backgroundColor: theme.isDark ? '#374151' : '#E5E7EB' }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${Math.min(progress.progress, 100)}%`,
-                      backgroundColor: theme.accentPrimary,
-                    },
-                  ]}
-                />
-              </View>
-              <Text style={[styles.progressText, { color: theme.textSecondary }]}>
-                {progress.status} · {progress.progress}%
-              </Text>
-            </View>
-          )}
-          <View style={styles.buttonRow}>
-            <SettingsRow
-              title={installedBackends.includes('NPU') && downloading !== 'NPU' ? 'Remove' : 'Download'}
-              onPress={() => {
-                if (installedBackends.includes('NPU') && downloading !== 'NPU') {
-                  handleRemove('NPU');
-                } else if (downloading !== 'NPU') {
-                  handleDownload('NPU');
-                }
-              }}
-              last
+        </View>
+      </SettingsSection>
+
+      {/* CPU Backend - Always Available */}
+      <SettingsSection title="Installed Backends">
+        <SettingsRow
+          icon="cpu"
+          title="CPU Backend (Included)"
+          description="ARM NEON vector instructions · Compatible with all devices"
+          value="Built-in"
+          last
+        />
+      </SettingsSection>
+
+      {/* GPU Backend */}
+      <SettingsSection title="GPU Acceleration (Vulkan Compute)">
+        <SettingsRow
+          icon="zap"
+          title="Adreno / Mali / PowerVR"
+          description={
+            hasGpu
+              ? 'GPU offload for 2-5x faster inference · Compatible with device'
+              : "Limited or uncertain GPU support on this device's chipset"
+          }
+          value={
+            installedBackends.includes('GPU')
+              ? `${formatBytes(backendSizes.GPU)}`
+              : hasGpu
+              ? 'Compatible'
+              : 'Not supported'
+          }
+          right={
+            downloading === 'GPU' ? (
+              <ActivityIndicator size="small" color={theme.accentPrimary} />
+            ) : installedBackends.includes('GPU') ? (
+              <Text style={[styles.installed, { color: theme.accentSecondary }]}>✓ Installed</Text>
+            ) : (
+              <Text style={[styles.available, { color: theme.textMuted }]}>⬇ ~25 MB</Text>
+            )
+          }
+        />
+        {downloading === 'GPU' && progress ? (
+          <View style={styles.progressSection}>
+            <SettingsProgressBar
+              progress={progress.progress}
+              label={`${progress.status} · ${progress.progress}%`}
             />
           </View>
-        </SettingsSection>
+        ) : null}
+        <SettingsRow
+          title={installedBackends.includes('GPU') && downloading !== 'GPU' ? 'Remove' : 'Download'}
+          onPress={() => {
+            if (installedBackends.includes('GPU') && downloading !== 'GPU') {
+              handleRemove('GPU');
+            } else if (downloading !== 'GPU') {
+              handleDownload('GPU');
+            }
+          }}
+          last
+        />
+      </SettingsSection>
 
-        {/* Info */}
-        <SettingsSection title="After Download">
-          <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-            • Backends become available automatically{'\n'}
-            • Restart the app to load new backends{'\n'}
-            • Check "Active acceleration" in AI Model settings{'\n'}
-            • GPU/NPU will be used automatically
-          </Text>
-        </SettingsSection>
-      </ScrollView>
+      {/* NPU Backend */}
+      <SettingsSection title="NPU Acceleration (Hexagon HTP)">
+        <SettingsRow
+          icon="zap"
+          title="Qualcomm Snapdragon"
+          description="Hexagon NPU for 5-10x faster inference"
+          value={installedBackends.includes('NPU') ? `${formatBytes(backendSizes.NPU)}` : 'Available'}
+          right={
+            downloading === 'NPU' ? (
+              <ActivityIndicator size="small" color={theme.accentPrimary} />
+            ) : installedBackends.includes('NPU') ? (
+              <Text style={[styles.installed, { color: theme.accentSecondary }]}>✓ Installed</Text>
+            ) : (
+              <Text style={[styles.available, { color: theme.textMuted }]}>⬇ ~30 MB</Text>
+            )
+          }
+        />
+        {downloading === 'NPU' && progress ? (
+          <View style={styles.progressSection}>
+            <SettingsProgressBar
+              progress={progress.progress}
+              label={`${progress.status} · ${progress.progress}%`}
+            />
+          </View>
+        ) : null}
+        <SettingsRow
+          title={installedBackends.includes('NPU') && downloading !== 'NPU' ? 'Remove' : 'Download'}
+          onPress={() => {
+            if (installedBackends.includes('NPU') && downloading !== 'NPU') {
+              handleRemove('NPU');
+            } else if (downloading !== 'NPU') {
+              handleDownload('NPU');
+            }
+          }}
+          last
+        />
+      </SettingsSection>
 
-      {/* Shared Custom Popup Modal */}
+      {/* Info */}
+      <SettingsSection title="After Download">
+        <Text style={[styles.infoText, { color: theme.textSecondary }]}>
+          • Backends become available automatically{'\n'}
+          • Restart the app to load new backends{'\n'}
+          • Check "Active acceleration" in AI Model settings{'\n'}
+          • GPU/NPU will be used automatically
+        </Text>
+      </SettingsSection>
+
       <CustomPopupModal
         visible={popupModal.visible}
         title={popupModal.title}
         message={popupModal.message}
-        icon={popupModal.icon as any}
+        icon={popupModal.icon as IconName}
         iconColor={popupModal.iconColor}
         actions={popupModal.actions}
         onDismiss={closePopup}
       />
-    </View>
+    </SettingsPageLayout>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    paddingBottom: 40,
-  },
   accelCard: {
-    borderRadius: 16,
-    borderWidth: 1,
     padding: 14,
-    marginBottom: 4,
   },
   accelHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   accelIconBox: {
     width: 36,
@@ -265,37 +232,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accelTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    ...SettingsTypography.cardTitle,
     marginBottom: 2,
   },
   accelActiveSubtitle: {
-    fontSize: 12,
-  },
-  segmentedContainer: {
-    flexDirection: 'row',
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 3,
-    gap: 4,
-  },
-  segmentedButton: {
-    flex: 1,
-    paddingVertical: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-  },
-  segmentedButtonActive: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  segmentedButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...SettingsTypography.segmentedText,
   },
   centerContainer: {
     flex: 1,
@@ -304,39 +245,21 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   loadingText: {
+    ...SettingsTypography.rowSubtitle,
     marginTop: 12,
-    fontSize: 14,
   },
   installed: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...SettingsTypography.actionText,
   },
   available: {
-    fontSize: 13,
+    ...SettingsTypography.actionText,
   },
   progressSection: {
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  progressBar: {
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-    marginBottom: 6,
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  progressText: {
-    fontSize: 12,
-  },
-  buttonRow: {
-    marginTop: 8,
-  },
   infoText: {
-    fontSize: 13,
-    lineHeight: 20,
+    ...SettingsTypography.rowSubtitle,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },

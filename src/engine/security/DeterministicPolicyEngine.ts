@@ -1,4 +1,4 @@
-import { RiskTier, PolicyDecision, PolicyEvaluationResult } from '../../types/automationTransaction';
+import type { PolicyEvaluationResult } from '../../types/automationTransaction';
 
 /**
  * Deterministic Security Policy Engine (Subsystem 4 & 5).
@@ -46,7 +46,7 @@ export class DeterministicPolicyEngine {
       return {
         action: upper,
         riskTier: 'HIGH',
-        decision: 'REQUIRE_VOICE_CONFIRMATION',
+        decision: 'REQUIRE_PHYSICAL_CONFIRMATION',
         reason: `Action '${upper}' modifies external state or incurs communication costs.`,
       };
     }
@@ -57,7 +57,7 @@ export class DeterministicPolicyEngine {
         return {
           action: upper,
           riskTier: 'HIGH',
-          decision: 'REQUIRE_VOICE_CONFIRMATION',
+          decision: 'REQUIRE_PHYSICAL_CONFIRMATION',
           reason: `Target '${target}' is classified as a sensitive financial or authentication context.`,
         };
       }
@@ -87,12 +87,11 @@ export class DeterministicPolicyEngine {
     };
   }
 
-  static validateConfirmation(utterance: string, pendingTransactionId?: string | null): boolean {
-    if (!pendingTransactionId) {
-      return false;
-    }
-    const normalized = (utterance || '').trim().toLowerCase();
-    const isAffirmative = /^(yes|yeah|yep|proceed|confirm|do it|sure|okay|ok)$/i.test(normalized);
-    return isAffirmative;
+  /**
+   * Voice-only confirmation is prohibited for Tier 3/4 operations.
+   * Physical confirmation via ConfirmationManager + AgentActionCard is required.
+   */
+  static validateConfirmation(_utterance: string, _pendingTransactionId?: string | null): boolean {
+    return false;
   }
 }

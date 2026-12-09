@@ -34,7 +34,7 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
           PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
           PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
         ]);
-      } catch (permErr: any) {
+      } catch (permErr: unknown) {
         console.warn('Contacts permission check exception:', permErr);
       }
     }
@@ -52,7 +52,7 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
             summary += `🎯 **Top Match:** ${parsed.bestMatch.name} (${parsed.bestMatch.phone})\n\n`;
           }
 
-          const lines = parsed.contacts.slice(0, 15).map((c: any) => {
+          const lines = parsed.contacts.slice(0, 15).map((c: { name?: string; phone?: string; matchType?: string }) => {
             const matchTag = c.matchType === 'exact' ? ' [Exact]' : '';
             return `• **${c.name}**: ${c.phone || 'No phone'}${matchTag}`;
           }).join('\n');
@@ -73,7 +73,7 @@ export class ContactsSkill extends BaseSkill<z.infer<typeof ContactsParamsSchema
             data: [],
           };
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.warn('Native contacts lookup error:', e);
       }
     }

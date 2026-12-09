@@ -22,7 +22,7 @@ class VoiceSessionManager(
     companion object {
         private const val TAG = "VoiceSessionManager"
         const val DEFAULT_INACTIVITY_TIMEOUT_MS = 7_000L
-        const val SPEECH_ENDPOINT_SILENCE_MS = 450L
+        const val SPEECH_ENDPOINT_SILENCE_MS = 220L
     }
 
     enum class SessionLifecycleState {
@@ -120,12 +120,6 @@ class VoiceSessionManager(
     @Synchronized
     fun onSpeechDetected() {
         cancelInactivityTimer()
-        if (conversationState == ConversationState.SPEAKING) {
-            Log.i(TAG, "Barge-in detected during SPEAKING! Interrupting TTS and transitioning to LISTENING.")
-            isBargeInActive.set(true)
-            emitEvent("onBargeInTriggered", mapOf("sessionId" to currentSessionId))
-            transitionConversation(ConversationState.LISTENING, "Barge-in speech detected")
-        }
     }
 
     @Synchronized

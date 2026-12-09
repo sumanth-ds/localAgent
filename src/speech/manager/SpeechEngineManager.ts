@@ -7,6 +7,7 @@ import type { SpeechModelManifest } from '../models/SpeechModelCatalog';
 import { resolveEngine, resolveSpeechModel } from './SpeechCapabilityResolver';
 import { validateSpeechPreferences, validateResolvedConfig } from './SpeechConfigValidator';
 import { createAdapter } from './SpeechEngineFactory';
+import { Logger } from '../../engine/diagnostics/Logger';
 
 /**
  * Generates a unique session identifier.
@@ -73,12 +74,20 @@ export class SpeechEngineManager {
   ): Promise<ResolvedSpeechConfig> {
     // Cancel any active session before re-configuring
     if (this.activeSessionId) {
-      await this.cancelSession().catch(() => {});
+      await this.cancelSession().catch((err: unknown) => {
+        Logger.debug('SpeechEngineManager', 'cancelSession threw during prepare', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     }
 
     // Destroy the previous adapter
     if (this.activeAdapter) {
-      await this.activeAdapter.destroy().catch(() => {});
+      await this.activeAdapter.destroy().catch((err: unknown) => {
+        Logger.debug('SpeechEngineManager', 'activeAdapter.destroy threw during prepare', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       this.activeAdapter = null;
     }
     this.disconnectAdapterListeners();
@@ -189,8 +198,10 @@ export class SpeechEngineManager {
     this.activeSessionId = null;
     try {
       await this.activeAdapter.cancel();
-    } catch (_) {
-      // best-effort
+    } catch (e) {
+      Logger.debug('SpeechEngineManager', 'activeAdapter.cancel threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 
@@ -217,10 +228,18 @@ export class SpeechEngineManager {
    * After calling this method, `prepare()` must be called again before use.
    */
   async destroy(): Promise<void> {
-    await this.cancelSession().catch(() => {});
+    await this.cancelSession().catch((err: unknown) => {
+      Logger.debug('SpeechEngineManager', 'cancelSession threw during destroy', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
     this.disconnectAdapterListeners();
     if (this.activeAdapter) {
-      await this.activeAdapter.destroy().catch(() => {});
+      await this.activeAdapter.destroy().catch((err: unknown) => {
+        Logger.debug('SpeechEngineManager', 'activeAdapter.destroy threw during destroy', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       this.activeAdapter = null;
     }
     this.activeConfig = null;

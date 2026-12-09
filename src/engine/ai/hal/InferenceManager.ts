@@ -10,6 +10,7 @@ import { MediaTekNeuroPilotBackend } from './MediaTekNeuroPilotBackend';
 import { GpuBackend } from './GpuBackend';
 import { CpuBackend } from './CpuBackend';
 import type { ChipsetDetectionResult } from './ChipsetHardwareDetector';
+import { Logger } from '../../diagnostics/Logger';
 
 export interface InferenceBackendSelection {
   accelerator: AcceleratorType;
@@ -200,10 +201,15 @@ export class InferenceManager {
         this.activeBackend = null;
       }
       // Force native garbage collection in JS engine to prevent memory fragmentation
-      if (typeof global !== 'undefined' && typeof (global as any).gc === 'function') {
+      const globalWithGc = globalThis as { gc?: () => void };
+      if (typeof globalThis !== 'undefined' && typeof globalWithGc.gc === 'function') {
         try {
-          (global as any).gc();
-        } catch {}
+          globalWithGc.gc();
+        } catch (e) {
+          Logger.debug('InferenceManager', 'Forced gc failed', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
       return true;
     }

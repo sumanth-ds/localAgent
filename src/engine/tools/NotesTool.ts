@@ -5,6 +5,7 @@ import { useNotesStore } from '../../state/useNotesStore';
 const NotesSchema = z.object({
   title: z.coerce.string(),
   content: z.coerce.string(),
+  tags: z.array(z.string()).optional(),
 });
 
 export const NotesTool: AgentTool<z.infer<typeof NotesSchema>> = {
@@ -13,7 +14,11 @@ export const NotesTool: AgentTool<z.infer<typeof NotesSchema>> = {
   securityTier: 2,
   schema: NotesSchema,
   async execute(params) {
-    const note = useNotesStore.getState().addNote(params.title, params.content);
+    const note = useNotesStore.getState().addNote(
+      params.title,
+      params.content,
+      params.tags,
+    );
 
     return {
       status: 'success',

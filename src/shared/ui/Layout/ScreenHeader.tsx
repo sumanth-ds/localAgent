@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../theme';
+import { triggerHaptic } from '../../utils/haptics';
 import { PrivacyBadge } from '../../../presentation/components/PrivacyBadge';
 import { AppIcon } from '../Icon/AppIcon';
 
@@ -33,7 +34,10 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
       <View style={styles.leftGroup}>
         {onBack && (
           <TouchableOpacity
-            onPress={onBack}
+            onPress={() => {
+              triggerHaptic('light');
+              onBack();
+            }}
             style={styles.backBtn}
             activeOpacity={0.7}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -60,10 +64,15 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
 
       {rightAction && (
         <TouchableOpacity
-          onPress={rightAction.onPress}
+          onPress={() => {
+            triggerHaptic('light');
+            rightAction.onPress();
+          }}
           style={styles.actionBtn}
           activeOpacity={0.7}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel={rightAction.label || 'Header action'}
         >
           {rightAction.icon}
         </TouchableOpacity>

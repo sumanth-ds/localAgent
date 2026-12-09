@@ -1,10 +1,14 @@
 import type { ToolCallPayload } from '../../types/tools';
+import { Logger } from '../diagnostics/Logger';
 
 function asParams(value: unknown): Record<string, unknown> | null {
   if (typeof value === 'string') {
     try {
       value = JSON.parse(value);
-    } catch {
+    } catch (e) {
+      Logger.debug('ToolCallNormalizer', 'asParams JSON.parse failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
@@ -15,11 +19,12 @@ function asParams(value: unknown): Record<string, unknown> | null {
 
 function normalizeCandidate(value: unknown): ToolCallPayload | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const candidate = value as Record<string, any>;
-  const functionCall = candidate.function_call || candidate.function;
+  const candidate = value as Record<string, unknown>;
+  const functionCall = (candidate.function_call || candidate.function) as Record<string, unknown> | undefined;
   const toolCalls = Array.isArray(candidate.tool_calls) ? candidate.tool_calls : null;
   if (toolCalls && toolCalls.length !== 1) return null;
-  const wrappedFunction = toolCalls?.[0]?.function || toolCalls?.[0];
+  const firstToolCall = toolCalls?.[0] as Record<string, unknown> | undefined;
+  const wrappedFunction = (firstToolCall?.function || firstToolCall) as Record<string, unknown> | undefined;
   const name = candidate.tool || candidate.toolName || candidate.name ||
     functionCall?.name || wrappedFunction?.name;
   const params = candidate.params ?? candidate.arguments ?? candidate.parameters ??
@@ -54,7 +59,10 @@ function findJsonObjects(text: string): unknown[] {
       if (depth === 0 && start >= 0) {
         try {
           objects.push(JSON.parse(text.slice(start, index + 1)));
-        } catch {
+        } catch (e) {
+          Logger.debug('ToolCallNormalizer', 'brace-bounded text JSON.parse failed (not JSON)', {
+            error: e instanceof Error ? e.message : String(e),
+          });
           // Other formats in the model output may contain brace-like text.
         }
         start = -1;

@@ -1,6 +1,12 @@
 import { SkillRegistry } from './SkillRegistry';
 import { DeviceCapabilityRegistry } from './DeviceCapabilityRegistry';
-import type { SkillHealth } from '../../types/skills';
+import type { AgentSkill } from '../../types/skills';
+
+interface DiagnosableSkill extends AgentSkill {
+  supportsDirectExecution?: () => boolean;
+  supportsVerification?: () => boolean;
+  getLimitations?: () => string[];
+}
 
 export interface SkillDiagnostic {
   skillId: string;
@@ -81,7 +87,7 @@ export class SkillHealthCheck {
     };
   }
 
-  private async diagnoseSkill(skill: any): Promise<SkillDiagnostic> {
+  private async diagnoseSkill(skill: DiagnosableSkill): Promise<SkillDiagnostic> {
     const health = skill.getHealth();
     
     // Check if skill is available
@@ -136,7 +142,7 @@ export class SkillHealthCheck {
     let intentAccuracy = 0.85; // Base accuracy
     if (skill.id === 'phone' || skill.id === 'sms') {
       intentAccuracy = 0.92;
-    } else if (skill.id === 'whatsapp' || skill.id === 'telegram') {
+    } else if (skill.id === 'whatsapp') {
       intentAccuracy = 0.88;
     } else if (skill.id === 'device_commands') {
       intentAccuracy = 0.95;

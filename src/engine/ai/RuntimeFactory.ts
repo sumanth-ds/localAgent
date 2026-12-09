@@ -1,8 +1,10 @@
 import Constants, { AppOwnership } from 'expo-constants';
 import type { IModelRuntime } from './IModelRuntime';
 import { NativeLlamaRuntime } from './NativeLlamaRuntime';
-import { MockSimulationRuntime } from './MockSimulationRuntime';
+import { UnavailableModelRuntime } from './UnavailableModelRuntime';
 import { ModelDownloader, PRIMARY_MODEL_ID } from './ModelDownloader';
+import { useLiteRtLmRuntime } from '../../config/featureFlags';
+import { AdaptiveModelRuntimeAdapter } from './runtime/AdaptiveModelRuntimeAdapter';
 
 export const isExpoGo = Constants.appOwnership === AppOwnership.Expo;
 
@@ -16,8 +18,11 @@ export class RuntimeFactory {
   static getRuntime(): IModelRuntime {
     if (!this.instance) {
       if (isExpoGo) {
-        console.log('[RuntimeFactory] Expo Go has no llama.cpp runtime; inference will report unavailable.');
-        this.instance = new MockSimulationRuntime();
+        console.log('[RuntimeFactory] Expo Go has no local LLM runtime; inference will report unavailable.');
+        this.instance = new UnavailableModelRuntime();
+      } else if (useLiteRtLmRuntime) {
+        console.log('[RuntimeFactory] Using LiteRT-LM AdaptiveModelRuntimeAdapter.');
+        this.instance = new AdaptiveModelRuntimeAdapter();
       } else {
         console.log('[RuntimeFactory] Detected Expo Development Build. Using NativeLlamaRuntime.');
         this.instance = new NativeLlamaRuntime();

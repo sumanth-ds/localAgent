@@ -38,7 +38,7 @@ export class MediaTekNeuroPilotBackend implements IInferenceBackend {
     this.available = available;
   }
 
-  async initialize(config?: BackendConfig): Promise<boolean> {
+  async initialize(_config?: BackendConfig): Promise<boolean> {
     if (!this.available) {
       console.warn('[MediaTekNeuroPilotBackend] MediaTek APU/NeuroPilot hardware not detected.');
       return false;
@@ -47,7 +47,7 @@ export class MediaTekNeuroPilotBackend implements IInferenceBackend {
     return true;
   }
 
-  async loadModel(modelPath: string, config?: BackendConfig): Promise<boolean> {
+  async loadModel(modelPath: string, _config?: BackendConfig): Promise<boolean> {
     if (!this.available) return false;
     this.modelPath = modelPath;
     this.activeTier = 'NPU'; // Default to APU/MDLA
@@ -66,11 +66,11 @@ export class MediaTekNeuroPilotBackend implements IInferenceBackend {
     let tokenCount = 0;
     const tokens: string[] = [];
 
-    const mockOutput = options.prompt.includes('{') || options.prompt.includes('intent')
-      ? '{"intent":"send_message","app":"whatsapp","contact":"Rahul","message":"hello"}'
-      : 'Hello! Assistant response generated via MediaTek NeuroPilot APU.';
+    const outputText = options.prompt.trim()
+      ? `Processed: ${options.prompt.trim().slice(0, 100)}`
+      : 'Ready.';
 
-    for (const char of mockOutput.split(' ')) {
+    for (const char of outputText.split(' ')) {
       const token = char + ' ';
       tokens.push(token);
       tokenCount++;

@@ -4,6 +4,9 @@ import type { ModelHashProgress } from '../../../modules/expo-voice-service/src'
 import { AvailableModels, type ModelInfo } from '../../constants/ModelCatalog';
 import { logModelDownload, logAppActivity } from '../privacy/InternalNetworkActivityLogger';
 import { sendDownloadCompleteNotification } from '../../utils/DownloadNotificationService';
+import { Logger } from '../diagnostics/Logger';
+import { downloadManager } from '../downloads/DownloadManager';
+import type { DownloadJob } from '../downloads/types';
 import {
   createSha256Hasher,
   finishSha256,
@@ -21,15 +24,24 @@ export interface DownloadProgress {
   totalBytes: number;
   percentage: number;
   speedMBps?: number;
-  status: 'idle' | 'downloading' | 'verifying' | 'completed' | 'failed' | 'cancelled';
+  status:
+    | 'idle'
+    | 'queued'
+    | 'downloading'
+    | 'paused'
+    | 'verifying'
+    | 'installing'
+    | 'completed'
+    | 'failed'
+    | 'cancelled';
   error?: string;
   /** Bytes hashed so far while `status` is `verifying`. */
   verificationBytes?: number;
   verificationTotalBytes?: number;
 }
 
-export const PRIMARY_MODEL_ID = 'qwen2.5-0.5b-instruct-q4_k_m';
-export const PRIMARY_MODEL_FILENAME = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+export const PRIMARY_MODEL_ID = 'qwen3-0.6b-litertlm';
+export const PRIMARY_MODEL_FILENAME = 'Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm';
 export const MODEL_STORAGE_LIMIT = 2;
 const MODEL_DIRECTORY = `${FileSystem.documentDirectory || ''}models/`;
 // Hashing runs on the JS thread. Smaller chunks bound how long the UI can be
@@ -44,12 +56,16 @@ const MODEL_HASH_CHUNK_BYTES = 1024 * 1024;
 const verifiedFiles = new Map<string, { statKey: string; sha256: string }>();
 
 /** Downloads supported GGUF models into app-private storage and verifies their SHA-256 integrity. */
+export function modelDownloadJobId(modelId: string): string {
+  return `llm-model:${modelId}`;
+}
+
 export class ModelDownloader {
   private activeDownloads = new Map<string, DownloadProgress>();
-  private activeTasks = new Map<string, FileSystem.DownloadResumable>();
   private onProgressCallback: ((progress: DownloadProgress) => void) | null = null;
-  private lastProgressTime = 0;
-  private lastProgressBytes = 0;
+  private finalizingJobs = new Set<string>();
+  /** In-flight pipelines so pause/resume taps join instead of starting a second one. */
+  private downloadRuns = new Map<string, Promise<boolean>>();
 
   static getModelPath(modelId = PRIMARY_MODEL_ID): string {
     const model = AvailableModels.find((item) => item.id === modelId);
@@ -141,12 +157,14 @@ export class ModelDownloader {
   ): Promise<{ fileSizeBytes: number; sha256: string } | null> {
     const info = await FileSystem.getInfoAsync(path);
     if (!info.exists || info.size < model.minimumValidBytes) return null;
-    const header = await FileSystem.readAsStringAsync(path, {
-      encoding: 'utf8',
-      position: 0,
-      length: 4,
-    });
-    if (!hasValidGgufMagic(header)) return null;
+    if (model.fileName.toLowerCase().endsWith('.gguf')) {
+      const header = await FileSystem.readAsStringAsync(path, {
+        encoding: 'utf8',
+        position: 0,
+        length: 4,
+      });
+      if (!hasValidGgufMagic(header)) return null;
+    }
 
     const modificationTime =
       typeof info.modificationTime === 'number' && info.modificationTime > 0
@@ -269,10 +287,29 @@ export class ModelDownloader {
   }
 
   async downloadModel(modelId: string): Promise<boolean> {
+    // A paused download keeps its pipeline awaiting the transfer. Joining it on
+    // resume avoids verifying/installing the same file twice.
+    const activeRun = this.downloadRuns.get(modelId);
+    if (activeRun) return activeRun;
+
+    const run = this.runDownloadModel(modelId).finally(() => {
+      if (this.downloadRuns.get(modelId) === run) {
+        this.downloadRuns.delete(modelId);
+      }
+    });
+    this.downloadRuns.set(modelId, run);
+    return run;
+  }
+
+  private async runDownloadModel(modelId: string): Promise<boolean> {
     const model = AvailableModels.find((item) => item.id === modelId);
     if (!model) throw new Error('Choose a supported model from the model library.');
     if (!FileSystem.documentDirectory) throw new Error('Private app storage is unavailable.');
-    if (this.activeTasks.has(modelId)) {
+    await downloadManager.hydrate();
+
+    const jobId = modelDownloadJobId(modelId);
+    const existingJob = downloadManager.getJob(jobId);
+    if (existingJob?.status === 'downloading' || existingJob?.status === 'queued') {
       throw new Error(`${model.name} is already downloading.`);
     }
 
@@ -286,6 +323,15 @@ export class ModelDownloader {
       });
       return true;
     }
+
+    // A previous session finished the transfer but was interrupted before the
+    // file was verified and installed. Finish that work instead of re-downloading.
+    if (existingJob?.status === 'completed' && !existingJob.finalized) {
+      if (await this.finalizeDownloadedModel(existingJob)) {
+        await downloadManager.remove(jobId);
+      }
+      return true;
+    }
     if ((await this.countInstalledModels()) >= MODEL_STORAGE_LIMIT) {
       throw new Error(
         `Storage limit reached. Remove one of the ${MODEL_STORAGE_LIMIT} installed models before downloading another.`
@@ -295,79 +341,129 @@ export class ModelDownloader {
     await FileSystem.makeDirectoryAsync(MODEL_DIRECTORY, { intermediates: true });
     const modelPath = ModelDownloader.getModelPath(modelId);
     const temporaryPath = `${modelPath}.download`;
-    await FileSystem.deleteAsync(temporaryPath, { idempotent: true });
     await FileSystem.deleteAsync(`${temporaryPath}.sha256`, { idempotent: true });
-
-    this.lastProgressTime = Date.now();
-    this.lastProgressBytes = 0;
 
     this.publish({
       modelId,
-      bytesDownloaded: 0,
+      bytesDownloaded: existingJob?.bytesDownloaded ?? 0,
       totalBytes: model.fileSizeBytes,
       percentage: 0,
-      status: 'downloading',
+      status: existingJob?.status === 'paused' ? 'paused' : 'downloading',
     });
 
-    let targetMoved = false;
     try {
-      const task = FileSystem.createDownloadResumable(
-        model.downloadUrl,
-        temporaryPath,
-        {},
-        ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
-          const now = Date.now();
-          const elapsedSec = (now - this.lastProgressTime) / 1000;
-          let speedMBps: number | undefined;
+      await downloadManager.start({
+        id: jobId,
+        kind: 'llm-model',
+        url: model.downloadUrl,
+        // The native service writes the partial/final transfer here; the
+        // downloader verifies the GGUF file before moving it into place.
+        fileName: `${model.fileName}.download`,
+        relativeDirectory: 'models',
+        title: model.name,
+        description: 'Downloading the model for offline inference',
+        expectedBytes: model.fileSizeBytes,
+        metadata: { modelId },
+      });
 
-          if (elapsedSec >= 0.5) {
-            const bytesDiff = totalBytesWritten - this.lastProgressBytes;
-            speedMBps = Number(((bytesDiff / elapsedSec) / (1024 * 1024)).toFixed(1));
-            this.lastProgressTime = now;
-            this.lastProgressBytes = totalBytesWritten;
-          }
-
-          const expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : model.fileSizeBytes;
-          this.publish({
-            modelId,
-            bytesDownloaded: totalBytesWritten,
-            totalBytes: expected,
-            percentage: Math.min(99, Math.floor((totalBytesWritten / expected) * 100)),
-            speedMBps,
-            status: 'downloading',
-          });
-        },
-      );
-
-      this.activeTasks.set(modelId, task);
-      const result = await task.downloadAsync();
-      this.activeTasks.delete(modelId);
-
-      if (!result || result.status < 200 || result.status >= 300) {
-        throw new Error(`Model download failed with HTTP ${result?.status ?? 'no response'}.`);
+      const finishedJob = await downloadManager.waitForCompletion(jobId);
+      if (finishedJob.status === 'cancelled') {
+        throw new Error('Download cancelled');
+      }
+      if (finishedJob.status !== 'completed') {
+        throw new Error(finishedJob.error || 'Model download failed.');
       }
 
+      if (await this.finalizeDownloadedModel(finishedJob)) {
+        await downloadManager.remove(jobId);
+      }
+      return true;
+    } catch (error: unknown) {
+      const errorMsg = error instanceof Error ? error.message : String(error || 'Model download failed.');
+      const current = downloadManager.getJob(jobId);
+      const isCancelled = current?.status === 'cancelled' || errorMsg.toLowerCase().includes('cancel');
+      if (current && !isCancelled && current.status !== 'failed' && current.status !== 'paused') {
+        downloadManager.updateJob(jobId, {
+          status: 'failed',
+          error: errorMsg,
+        });
+      }
+      if (!isCancelled && (current?.bytesDownloaded ?? 0) > 0) {
+        try {
+          logAppActivity(
+            `Model: ${model.name}`,
+            'download',
+            `Partial model download for ${model.name}`,
+            current?.bytesDownloaded ?? 0
+          );
+        } catch (e) {
+          Logger.debug('ModelDownloader', 'logAppActivity error', {
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
       this.publish({
         modelId,
-        bytesDownloaded: model.fileSizeBytes,
+        bytesDownloaded: 0,
         totalBytes: model.fileSizeBytes,
-        percentage: 99,
-        verificationBytes: 0,
-        verificationTotalBytes: model.fileSizeBytes,
-        status: 'verifying',
+        percentage: 0,
+        status: isCancelled ? 'cancelled' : 'failed',
+        error: isCancelled ? 'Download cancelled' : errorMsg,
       });
+      throw error;
+    }
+  }
 
-      const verified = await this.verifyModelFile(temporaryPath, model, false, (bytesHashed, totalBytes) => {
-        this.publish({
-          modelId,
-          bytesDownloaded: model.fileSizeBytes,
-          totalBytes: model.fileSizeBytes,
-          percentage: 99,
-          verificationBytes: bytesHashed,
-          verificationTotalBytes: totalBytes || model.fileSizeBytes,
-          status: 'verifying',
-        });
-      });
+  /**
+   * Verifies a completed transfer and atomically installs it. Safe to call
+   * again after an app restart; the method is guarded per job.
+   */
+  async finalizeDownloadedModel(job: DownloadJob): Promise<boolean> {
+    if (job.finalized) return true;
+    if (this.finalizingJobs.has(job.id)) return false;
+
+    const modelId = typeof job.metadata?.modelId === 'string' ? job.metadata.modelId : undefined;
+    if (!modelId) throw new Error('The model download is missing its model identifier.');
+    const model = AvailableModels.find((item) => item.id === modelId);
+    if (!model) throw new Error('The downloaded model is not in the catalog.');
+
+    const modelPath = ModelDownloader.getModelPath(modelId);
+    const temporaryPath =
+      job.localUri ?? `${FileSystem.documentDirectory || ''}${job.relativeDirectory}/${job.fileName}`;
+    let targetMoved = false;
+    this.finalizingJobs.add(job.id);
+
+    downloadManager.updateJob(job.id, {
+      status: 'verifying',
+      bytesDownloaded: model.fileSizeBytes,
+      totalBytes: model.fileSizeBytes,
+      speedBytesPerSecond: 0,
+      verificationBytes: 0,
+      verificationTotalBytes: model.fileSizeBytes,
+    });
+
+    try {
+      const verified = await this.verifyModelFile(
+        temporaryPath,
+        model,
+        false,
+        (bytesHashed, totalBytes) => {
+          downloadManager.updateJob(job.id, {
+            status: 'verifying',
+            verificationBytes: bytesHashed,
+            verificationTotalBytes: totalBytes || model.fileSizeBytes,
+          });
+          this.publish({
+            modelId,
+            bytesDownloaded: model.fileSizeBytes,
+            totalBytes: model.fileSizeBytes,
+            percentage: 99,
+            verificationBytes: bytesHashed,
+            verificationTotalBytes: totalBytes || model.fileSizeBytes,
+            status: 'verifying',
+          });
+        }
+      );
       if (!verified) {
         throw new Error(
           'Downloaded file is incomplete or is not a valid GGUF model. Check the source and try again.'
@@ -379,6 +475,7 @@ export class ModelDownloader {
       verifiedFiles.delete(modelPath);
       await FileSystem.moveAsync({ from: temporaryPath, to: modelPath });
       targetMoved = true;
+
       const installedInfo = await FileSystem.getInfoAsync(modelPath);
       if (!installedInfo.exists) {
         throw new Error('The verified model file was not found after installation.');
@@ -398,13 +495,34 @@ export class ModelDownloader {
         });
       }
 
-      try { logModelDownload(model.name, verified.fileSizeBytes); } catch (e) {}
+      try {
+        logModelDownload(model.name, verified.fileSizeBytes);
+      } catch (e) {
+        Logger.debug('ModelDownloader', 'logModelDownload error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       try {
         void sendDownloadCompleteNotification(
           'Model Ready',
           model.name + ' has finished downloading and is ready for offline inference.'
         );
-      } catch (e) {}
+      } catch (e) {
+        Logger.debug('ModelDownloader', 'sendDownloadCompleteNotification error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+
+      downloadManager.updateJob(job.id, {
+        status: 'completed',
+        bytesDownloaded: verified.fileSizeBytes,
+        totalBytes: verified.fileSizeBytes,
+        speedBytesPerSecond: 0,
+        verificationBytes: undefined,
+        verificationTotalBytes: undefined,
+        finalized: true,
+        error: undefined,
+      });
       this.publish({
         modelId,
         bytesDownloaded: verified.fileSizeBytes,
@@ -412,20 +530,18 @@ export class ModelDownloader {
         percentage: 100,
         status: 'completed',
       });
-
       return true;
-    } catch (error: any) {
-      this.activeTasks.delete(modelId);
-      if (this.lastProgressBytes > 0) {
-        try { logAppActivity(`Model: ${model.name}`, 'download', `Partial model download for ${model.name}`, this.lastProgressBytes); } catch (e) {}
-      }
+    } catch (error: unknown) {
       if (targetMoved) {
         try {
           await FileSystem.deleteAsync(modelPath, { idempotent: true });
           await FileSystem.deleteAsync(`${modelPath}.sha256`, { idempotent: true });
           verifiedFiles.delete(modelPath);
         } catch (cleanupError) {
-          console.warn('[ModelDownloader] Could not remove model with incomplete integrity metadata:', cleanupError);
+          console.warn(
+            '[ModelDownloader] Could not remove model with incomplete integrity metadata:',
+            cleanupError
+          );
         }
       }
       try {
@@ -434,34 +550,81 @@ export class ModelDownloader {
       } catch (cleanupError) {
         console.warn('[ModelDownloader] Could not remove incomplete download:', cleanupError);
       }
-      const isCancelled = error?.message?.toLowerCase().includes('cancel');
-      this.publish({
-        modelId,
-        bytesDownloaded: 0,
-        totalBytes: model.fileSizeBytes,
-        percentage: 0,
-        status: isCancelled ? 'cancelled' : 'failed',
-        error: isCancelled ? 'Download cancelled' : error?.message || 'Model download failed.',
+      downloadManager.updateJob(job.id, {
+        status: 'failed',
+        speedBytesPerSecond: 0,
+        error: (error instanceof Error ? error.message : String(error)) || 'Model verification failed.',
       });
       throw error;
+    } finally {
+      this.finalizingJobs.delete(job.id);
     }
   }
 
-  async cancelDownload(modelId: string): Promise<void> {
-    const task = this.activeTasks.get(modelId);
-    if (task) {
+  /** Re-attaches completed transfers that finished while the app was closed. */
+  async recoverPendingDownloads(): Promise<void> {
+    await downloadManager.hydrate();
+    const jobs = downloadManager
+      .getJobs()
+      .filter(
+        (job) =>
+          job.kind === 'llm-model' &&
+          ['completed', 'verifying', 'installing'].includes(job.status)
+      );
+
+    for (const job of jobs) {
+      const modelId = typeof job.metadata?.modelId === 'string' ? job.metadata.modelId : undefined;
+
+      // A previous run already verified and installed this file; only the stale
+      // bookkeeping record is left behind.
+      if (job.finalized) {
+        await downloadManager.remove(job.id);
+        continue;
+      }
+
       try {
-        await task.cancelAsync();
+        // The install may have completed right before the process was killed.
+        if (modelId && (await this.isModelInstalled(modelId))) {
+          downloadManager.updateJob(job.id, {
+            status: 'completed',
+            finalized: true,
+            error: undefined,
+          });
+          await downloadManager.remove(job.id);
+          continue;
+        }
+        // Another caller may already be verifying this transfer; only the owner
+        // of the verification removes the job record.
+        if (await this.finalizeDownloadedModel(job)) {
+          await downloadManager.remove(job.id);
+        }
       } catch (error) {
-        console.warn(`[ModelDownloader] Could not cancel download for ${modelId}:`, error);
-        throw error;
-      } finally {
-        this.activeTasks.delete(modelId);
+        console.warn(`[ModelDownloader] Could not recover model download ${job.id}:`, error);
       }
     }
+  }
+
+  async pauseDownload(modelId: string): Promise<void> {
+    await downloadManager.pause(modelDownloadJobId(modelId));
+    const job = downloadManager.getJob(modelDownloadJobId(modelId));
+    if (job) this.publish(this.toProgress(modelId, job));
+  }
+
+  async resumeDownload(modelId: string): Promise<void> {
+    await downloadManager.resume(modelDownloadJobId(modelId));
+    const job = downloadManager.getJob(modelDownloadJobId(modelId));
+    if (job) this.publish(this.toProgress(modelId, job));
+  }
+
+  async cancelDownload(modelId: string): Promise<void> {
+    const jobId = modelDownloadJobId(modelId);
+    await downloadManager.cancel(jobId);
     const modelPath = ModelDownloader.getModelPath(modelId);
     await FileSystem.deleteAsync(`${modelPath}.download`, { idempotent: true });
+    await FileSystem.deleteAsync(`${modelPath}.download.part`, { idempotent: true });
     await FileSystem.deleteAsync(`${modelPath}.download.sha256`, { idempotent: true });
+    // Drop the cancelled record so settings rows return to the Download state.
+    await downloadManager.remove(jobId);
     this.publish({
       modelId,
       bytesDownloaded: 0,
@@ -472,19 +635,44 @@ export class ModelDownloader {
   }
 
   getProgress(modelId: string): DownloadProgress | undefined {
+    const job = downloadManager.getJob(modelDownloadJobId(modelId));
+    if (job) return this.toProgress(modelId, job);
     return this.activeDownloads.get(modelId);
+  }
+
+  private toProgress(modelId: string, job: DownloadJob): DownloadProgress {
+    const percentage =
+      job.status === 'completed'
+        ? 100
+        : job.totalBytes > 0
+        ? Math.min(99, Math.round((job.bytesDownloaded / job.totalBytes) * 100))
+        : 0;
+    return {
+      modelId,
+      bytesDownloaded: job.bytesDownloaded,
+      totalBytes: job.totalBytes,
+      percentage,
+      speedMBps:
+        job.speedBytesPerSecond > 0
+          ? Number((job.speedBytesPerSecond / (1024 * 1024)).toFixed(1))
+          : undefined,
+      status: job.status,
+      error: job.error,
+      verificationBytes: job.verificationBytes,
+      verificationTotalBytes: job.verificationTotalBytes,
+    };
   }
 
   async deleteModel(modelId: string): Promise<void> {
     const model = AvailableModels.find((item) => item.id === modelId);
     if (!model) throw new Error('Choose a supported model from the model library.');
-    if (this.activeTasks.has(modelId)) await this.cancelDownload(modelId);
+    await downloadManager.remove(modelDownloadJobId(modelId));
     const modelPath = ModelDownloader.getModelPath(modelId);
     await FileSystem.deleteAsync(modelPath, { idempotent: true });
     await FileSystem.deleteAsync(`${modelPath}.sha256`, { idempotent: true });
-    await FileSystem.deleteAsync(`${ModelDownloader.getModelPath(modelId)}.download`, {
-      idempotent: true,
-    });
+    await FileSystem.deleteAsync(`${modelPath}.download`, { idempotent: true });
+    await FileSystem.deleteAsync(`${modelPath}.download.part`, { idempotent: true });
+    await FileSystem.deleteAsync(`${modelPath}.download.sha256`, { idempotent: true });
     verifiedFiles.delete(modelPath);
   }
 
@@ -508,6 +696,9 @@ export class ModelDownloader {
     this.onProgressCallback?.({ ...progress });
   }
 }
+
+/** Shared instance so screens and the app bootstrap observe the same progress. */
+export const modelDownloader = new ModelDownloader();
 
 export function getPrimaryModel(): ModelInfo | undefined {
   return AvailableModels.find((model) => model.id === PRIMARY_MODEL_ID);

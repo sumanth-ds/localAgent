@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useModelStore } from '../../../state/useModelStore';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
+import { useDownloadStore } from '../../../state/useDownloadStore';
 import {
   AvailableModels,
   getRecommendedModelForDevice,
@@ -8,17 +9,19 @@ import {
   type ModelInfo,
 } from '../../../constants/ModelCatalog';
 import {
-  ModelDownloader,
+  modelDownloader,
+  modelDownloadJobId,
   MODEL_STORAGE_LIMIT,
   type DownloadProgress,
 } from '../../../engine/ai/ModelDownloader';
+import { downloadManager } from '../../../engine/downloads/DownloadManager';
+import type { DownloadJob } from '../../../engine/downloads/types';
 import {
   HardwareAccelerationDetector,
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
 import { DeviceCapabilityService } from '../../../engine/ai/DeviceCapabilityService';
-
-const modelDownloader = new ModelDownloader();
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 export type ModelFilter = 'ALL' | 'RECOMMENDED' | 'GPU' | 'CPU' | 'NPU';
 
@@ -30,8 +33,8 @@ export function useLLMModelManagement() {
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [installedModels, setInstalledModels] = useState<Record<string, boolean>>({});
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const downloadJobs = useDownloadStore((state) => state.jobs);
   const [hwInfo, setHwInfo] = useState<HardwareDetectionResult | null>(null);
   const [deleteConfirmModel, setDeleteConfirmModel] = useState<ModelInfo | null>(null);
   const [replaceTargetModel, setReplaceTargetModel] = useState<{
@@ -48,6 +51,39 @@ export function useLLMModelManagement() {
     hwProfile.availableRamMb
   );
 
+  const activeDownloadJob = downloadJobs[modelDownloadJobId(activeModelId)] as
+    | DownloadJob
+    | undefined;
+  const downloadProgress = useMemo<DownloadProgress | null>(() => {
+    if (!activeDownloadJob) return null;
+    const percentage =
+      activeDownloadJob.status === 'completed'
+        ? 100
+        : activeDownloadJob.totalBytes > 0
+        ? Math.min(99, Math.round((activeDownloadJob.bytesDownloaded / activeDownloadJob.totalBytes) * 100))
+        : 0;
+    return {
+      modelId: activeModelId,
+      bytesDownloaded: activeDownloadJob.bytesDownloaded,
+      totalBytes: activeDownloadJob.totalBytes,
+      percentage,
+      speedMBps:
+        activeDownloadJob.speedBytesPerSecond > 0
+          ? Number((activeDownloadJob.speedBytesPerSecond / (1024 * 1024)).toFixed(1))
+          : undefined,
+      status: activeDownloadJob.status,
+      error: activeDownloadJob.error,
+      verificationBytes: activeDownloadJob.verificationBytes,
+      verificationTotalBytes: activeDownloadJob.verificationTotalBytes,
+    };
+  }, [activeDownloadJob, activeModelId]);
+
+  const getDownloadJob = useCallback(
+    (modelId: string): DownloadJob | undefined =>
+      downloadJobs[modelDownloadJobId(modelId)] as DownloadJob | undefined,
+    [downloadJobs]
+  );
+
   const refreshModels = useCallback(async () => {
     const statuses = await Promise.all(
       AvailableModels.map(
@@ -58,9 +94,34 @@ export function useLLMModelManagement() {
   }, []);
 
   useEffect(() => {
-    void refreshModels();
-    HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
+    void (async () => {
+      await downloadManager.hydrate();
+      await modelDownloader.recoverPendingDownloads();
+      await refreshModels();
+    })();
+    HardwareAccelerationDetector.detectCapabilities()
+      .then(setHwInfo)
+      .catch((err: unknown) => {
+        Logger.debug('useLLMModelManagement', 'detectCapabilities threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
   }, [refreshModels]);
+
+  useEffect(
+    () =>
+      useDownloadStore.subscribe((state, previous) => {
+        const completedNow = Object.values(state.jobs).some(
+          (job) =>
+            job.kind === 'llm-model' &&
+            job.status === 'completed' &&
+            job.finalized === true &&
+            previous.jobs[job.id]?.finalized !== true
+        );
+        if (completedNow) void refreshModels();
+      }),
+    [refreshModels]
+  );
 
   const supportedModels = AvailableModels.filter((model) => {
     if (installedModels[model.id]) return true;
@@ -80,22 +141,20 @@ export function useLLMModelManagement() {
     setDownloadError(null);
     let downloaded = false;
     try {
-      modelDownloader.setProgressCallback((p) => {
-        setDownloadProgress(p);
-      });
+      modelDownloader.setProgressCallback(() => {});
       const ok = await modelDownloader.downloadModel(model.id);
       if (ok) {
         downloaded = true;
         setInstalledModels((prev) => ({ ...prev, [model.id]: true }));
-        setDownloadProgress(null);
         if (model.id === activeModelId) {
           const loaded = await loadModel(model.name, model.id);
           setModelLoaded(loaded);
         }
       }
-    } catch (err: any) {
-      if (!err?.message?.toLowerCase().includes('cancel')) {
-        setDownloadError(err?.message || 'Download failed.');
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err || 'Download failed.');
+      if (!errMsg.toLowerCase().includes('cancel')) {
+        setDownloadError(errMsg);
       }
     } finally {
       setActionLoading(false);
@@ -131,18 +190,41 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(modelToDownload.name, modelToDownload.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not replace model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not replace model.'));
     }
   };
 
   const handleCancelDownload = async (modelId: string) => {
     try {
       await modelDownloader.cancelDownload(modelId);
-      setDownloadProgress(null);
     } catch (err) {
       console.warn('[useLLMModelManagement] Could not cancel download:', err);
       setDownloadError(err instanceof Error ? err.message : 'Could not cancel download.');
+    }
+  };
+
+  const handlePauseDownload = async (modelId: string) => {
+    try {
+      await modelDownloader.pauseDownload(modelId);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Could not pause download.');
+    }
+  };
+
+  const handleResumeDownload = async (modelId: string) => {
+    try {
+      setDownloadError(null);
+      const ok = await modelDownloader.downloadModel(modelId);
+      if (ok) {
+        setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
+        await refreshModels();
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err || 'Could not resume download.');
+      if (!errMsg.toLowerCase().includes('cancel')) {
+        setDownloadError(errMsg);
+      }
     }
   };
 
@@ -161,8 +243,8 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(model.name, model.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not switch model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not switch model.'));
     } finally {
       setActionLoading(false);
     }
@@ -179,8 +261,8 @@ export function useLLMModelManagement() {
         const loaded = await loadModel(activeModel.name, activeModel.id);
         setModelLoaded(loaded);
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not toggle model state.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not toggle model state.'));
     } finally {
       setActionLoading(false);
     }
@@ -207,8 +289,8 @@ export function useLLMModelManagement() {
           setModelLoaded(loaded);
         }
       }
-    } catch (err: any) {
-      setDownloadError(err?.message || 'Could not delete model.');
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : String(err || 'Could not delete model.'));
     } finally {
       setActionLoading(false);
     }
@@ -225,6 +307,8 @@ export function useLLMModelManagement() {
     actionLoading,
     installedModels,
     downloadProgress,
+    downloadJobs,
+    getDownloadJob,
     downloadError,
     hwInfo,
     deleteConfirmModel,
@@ -240,6 +324,8 @@ export function useLLMModelManagement() {
     handleDownloadWithLimit,
     confirmReplaceAndDownload,
     handleCancelDownload,
+    handlePauseDownload,
+    handleResumeDownload,
     handleSelectPrimary,
     handleToggleLoadActive,
     handleDeleteModel,

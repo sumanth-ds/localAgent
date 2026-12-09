@@ -13,6 +13,7 @@ import {
   HardwareAccelerationDetector,
   type HardwareDetectionResult,
 } from '../../../engine/ai/HardwareAccelerationDetector';
+import { Logger } from '../../../engine/diagnostics/Logger';
 import { getGpuAvailabilityStatus } from '../../../engine/ai/GpuAvailabilityStatus';
 
 export function useAboutSettings() {
@@ -44,8 +45,20 @@ export function useAboutSettings() {
   }, [activeModelId]);
 
   useEffect(() => {
-    DeviceCapabilityService.fetchHardwareProfile().then(setProfile).catch(() => {});
-    HardwareAccelerationDetector.detectCapabilities().then(setHwInfo).catch(() => {});
+    DeviceCapabilityService.fetchHardwareProfile()
+      .then(setProfile)
+      .catch((err: unknown) => {
+        Logger.debug('useAboutSettings', 'fetchHardwareProfile failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    HardwareAccelerationDetector.detectCapabilities()
+      .then(setHwInfo)
+      .catch((err: unknown) => {
+        Logger.debug('useAboutSettings', 'detectCapabilities failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
   }, []);
 
   const totalRamGb = profile.totalRamMb !== null ? (profile.totalRamMb / 1024).toFixed(1) : null;

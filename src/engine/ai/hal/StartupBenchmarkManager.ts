@@ -1,6 +1,7 @@
 import { ChipsetHardwareDetector } from './ChipsetHardwareDetector';
 import { InferenceManager, type InferenceBackendSelection } from './InferenceManager';
 import type { AcceleratorType } from './IInferenceBackend';
+import { Logger } from '../../diagnostics/Logger';
 
 const CACHE_KEY = 'KVOICE_STARTUP_BACKEND_SELECTION_V1';
 
@@ -27,7 +28,7 @@ export class StartupBenchmarkManager {
       return this.cachedSelection;
     }
     try {
-       
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.getItemAsync) {
         const raw = await SecureStore.getItemAsync(CACHE_KEY);
@@ -36,7 +37,10 @@ export class StartupBenchmarkManager {
           return this.cachedSelection;
         }
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore getItemAsync failed; using memory fallback', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // In non-native or test environments, fallback to in-memory store
       const raw = this.inMemoryStore.get(CACHE_KEY);
       if (raw) {
@@ -54,14 +58,16 @@ export class StartupBenchmarkManager {
     this.cachedSelection = selection;
     const serialized = JSON.stringify(selection);
     try {
-       
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.setItemAsync) {
         await SecureStore.setItemAsync(CACHE_KEY, serialized);
         return;
       }
-    } catch {
-      // Fallback
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore setItemAsync failed; using memory fallback', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
     this.inMemoryStore.set(CACHE_KEY, serialized);
   }
@@ -73,13 +79,15 @@ export class StartupBenchmarkManager {
     this.cachedSelection = null;
     this.inMemoryStore.delete(CACHE_KEY);
     try {
-       
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const SecureStore = require('expo-secure-store');
       if (SecureStore?.deleteItemAsync) {
         await SecureStore.deleteItemAsync(CACHE_KEY);
       }
-    } catch {
-      // No-op
+    } catch (e) {
+      Logger.debug('StartupBenchmarkManager', 'SecureStore deleteItemAsync failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 

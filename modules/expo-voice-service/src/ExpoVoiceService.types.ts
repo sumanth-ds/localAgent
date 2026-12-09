@@ -97,7 +97,10 @@ export interface ExpoVoiceServiceModuleContract {
   getWakeModelMetadata?(): Promise<WakeModelMetadataContract>;
   startVoiceCapture?(): Promise<boolean>;
   stopVoiceCapture?(): Promise<void>;
-  startSpeechRecognition(language?: string): Promise<boolean>;
+  setMicSoundPolicy?(suppressStart: boolean, suppressStop: boolean): Promise<boolean>;
+  startPcmCapture?(listeningSessionId?: string): Promise<boolean>;
+  stopPcmCapture?(): Promise<string>;
+  startSpeechRecognition(language?: string, listeningSessionId?: string): Promise<boolean>;
   getSpeechRecognitionLanguages(): Promise<SpeechRecognitionLanguageSupport>;
   downloadSpeechRecognitionLanguage(language: string): Promise<boolean>;
   setSpeechRecognitionLanguage(language: string): Promise<boolean>;
@@ -108,7 +111,7 @@ export interface ExpoVoiceServiceModuleContract {
   isDefaultVoiceAssistant(): boolean;
   openVoiceAssistantSettings(): Promise<boolean>;
   consumeAssistantInvocation(): { invoked: boolean; transcript: string };
-  speak(text: string, rate: number, pitch: number): Promise<boolean>;
+  speak(text: string, rate: number, pitch: number, queueMode?: number): Promise<boolean>;
   stopSpeaking(): Promise<boolean>;
   isSpeaking(): boolean;
   isTTSAvailable(): boolean;

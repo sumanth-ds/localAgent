@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { BaseAppHandler, type HandlerResult } from './BaseAppHandler';
 import type { ActionDetails, AppTarget } from '../../../types/agentControl';
+import { Logger } from '../../diagnostics/Logger';
 
 export class MapsHandler extends BaseAppHandler {
   readonly app: AppTarget = 'maps';
@@ -14,11 +15,30 @@ export class MapsHandler extends BaseAppHandler {
       try {
         if (await Linking.canOpenURL(defaultGeo)) {
           await Linking.openURL(defaultGeo);
-          return { success: true, message: 'Opening Google Maps.', openedUrl: defaultGeo };
+          return {
+            success: true,
+            handedOff: true,
+            handedOffApp: 'Google Maps',
+            evidenceLevel: 'HANDED_OFF',
+            message: 'Opening Google Maps.',
+            openedUrl: defaultGeo,
+          };
         }
-      } catch {}
+      } catch (e) {
+        Logger.warn('MapsHandler', 'Default geo URL failed, falling back to web', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
       await Linking.openURL(webUrl);
-      return { success: true, message: 'Opening Google Maps.', openedUrl: webUrl, fallbackOccurred: true };
+      return {
+        success: true,
+        handedOff: true,
+        handedOffApp: 'Google Maps',
+        evidenceLevel: 'HANDED_OFF',
+        message: 'Opening Google Maps.',
+        openedUrl: webUrl,
+        fallbackOccurred: true,
+      };
     }
 
     const encoded = encodeURIComponent(query);
@@ -30,16 +50,26 @@ export class MapsHandler extends BaseAppHandler {
         await Linking.openURL(geoUrl);
         return {
           success: true,
-          message: `Searching Maps for "${query}".`,
+          handedOff: true,
+          handedOffApp: 'Google Maps',
+          evidenceLevel: 'HANDED_OFF',
+          message: `Opened Maps for "${query}".`,
           openedUrl: geoUrl,
         };
       }
-    } catch {}
+    } catch (e) {
+      Logger.warn('MapsHandler', 'Geo URL failed, falling back to web', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
 
     await Linking.openURL(webUrl);
     return {
       success: true,
-      message: `Opening Google Maps for "${query}".`,
+      handedOff: true,
+      handedOffApp: 'Google Maps',
+      evidenceLevel: 'HANDED_OFF',
+      message: `Opened Google Maps for "${query}".`,
       openedUrl: webUrl,
       fallbackOccurred: true,
     };

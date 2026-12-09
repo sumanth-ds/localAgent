@@ -1,8 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, Typography } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
-import type { SkillId } from '../../types/skills';
 
 interface SkillShortcut {
   id: string;
@@ -20,7 +19,6 @@ const SHORTCUTS: SkillShortcut[] = [
   { id: 'wifi', label: 'Wi-Fi', icon: 'wifi', prompt: 'Turn on Wi-Fi' },
   { id: 'hotspot', label: 'Hotspot', icon: 'cpu', prompt: 'Turn on Hotspot' },
   { id: 'notes', label: 'Notes', icon: 'file-text', prompt: 'Save a note that ' },
-  { id: 'tasks', label: 'Tasks', icon: 'check-square', prompt: 'Create a high-priority task to ' },
   { id: 'reminders', label: 'Reminders', icon: 'clock', prompt: 'Remind me to ' },
   { id: 'calculator', label: 'Calculator', icon: 'cpu', prompt: 'What is 18% of 4,500?' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', prompt: 'Schedule a project meeting for tomorrow at 3 PM' },
@@ -29,7 +27,6 @@ const SHORTCUTS: SkillShortcut[] = [
   { id: 'document_summary', label: 'Summarize', icon: 'book-open', prompt: 'Summarize this document and list 5 key points' },
   { id: 'translation', label: 'Translate', icon: 'globe', prompt: 'Translate this message into Hindi: ' },
   { id: 'writing_assistant', label: 'Writing', icon: 'edit-3', prompt: 'Rewrite this email professionally: ' },
-  { id: 'meeting_notes', label: 'Meeting', icon: 'clipboard', prompt: 'Turn this transcript into meeting notes and action items: ' },
   { id: 'personal_memory', label: 'Memory', icon: 'brain', prompt: 'Remember that I prefer concise technical explanations' },
   { id: 'device_commands', label: 'Device', icon: 'battery-charging', prompt: 'What is the device battery level?' },
 ];
@@ -54,7 +51,9 @@ export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShor
             style={[styles.hubPill, { backgroundColor: theme.accentPrimary }]}
             onPress={onOpenSkillsHub}
             activeOpacity={0.8}
+            accessibilityRole="button"
             accessibilityLabel="Open 14 Skills Hub"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <AppIcon name="apps" size={13} color={theme.primaryActionText} />
             <Text style={[styles.hubPillText, { color: theme.primaryActionText }]}>14 Skills Hub</Text>
@@ -73,6 +72,9 @@ export const SkillShortcutBar: React.FC<SkillShortcutBarProps> = ({ onSelectShor
             ]}
             onPress={() => onSelectShortcut(item.prompt)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`Shortcut: ${item.label}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <AppIcon name={item.icon} size={12} color={theme.textSecondary} />
             <Text style={[styles.pillText, { color: theme.textPrimary }]}>{item.label}</Text>

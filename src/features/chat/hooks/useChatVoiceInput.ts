@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Keyboard } from 'react-native';
 import { NativeSpeechEngine, type STTState } from '../../../engine/voice/NativeSpeechEngine';
 import { useSettingsStore } from '../../../state/useSettingsStore';
+import { Logger } from '../../../engine/diagnostics/Logger';
 
 const speechEngine = NativeSpeechEngine.getInstance();
 
@@ -57,9 +58,17 @@ export function useChatVoiceInput(
     setSttState('IDLE');
     return () => {
       if (speechEngine.getState() !== 'IDLE') {
-        speechEngine.stopListening().catch(() => {});
+        speechEngine.stopListening().catch((err: unknown) => {
+          Logger.debug('useChatVoiceInput', 'stopListening on unmount threw', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
-      speechEngine.stopSpeaking().catch(() => {});
+      speechEngine.stopSpeaking().catch((err: unknown) => {
+        Logger.debug('useChatVoiceInput', 'stopSpeaking on unmount threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     };
   }, []);
 

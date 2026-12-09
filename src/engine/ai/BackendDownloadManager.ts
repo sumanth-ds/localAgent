@@ -1,7 +1,7 @@
 import * as FileSystemLegacy from 'expo-file-system/legacy';
 import { File, Directory } from 'expo-file-system';
-import { Platform } from 'react-native';
-import { logBackendDownload, logAppActivity } from '../privacy/InternalNetworkActivityLogger';
+import { logBackendDownload } from '../privacy/InternalNetworkActivityLogger';
+import { Logger } from '../diagnostics/Logger';
 
 export type BackendType = 'GPU' | 'NPU' | 'CPU';
 
@@ -58,7 +58,10 @@ export class BackendDownloadManager {
       return allowedHosts.some(
         (host) => parsed.hostname === host || parsed.hostname.endsWith('.' + host)
       );
-    } catch {
+    } catch (e) {
+      Logger.debug('BackendDownloadManager', 'URL validation threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -124,8 +127,10 @@ export class BackendDownloadManager {
           if (!dir.exists) {
             try {
               await dir.create();
-            } catch {
-              // May already exist
+            } catch (e) {
+              Logger.debug('BackendDownloadManager', 'Intermediate directory create threw (may exist)', {
+                error: e instanceof Error ? e.message : String(e),
+              });
             }
           }
         }
@@ -154,7 +159,10 @@ export class BackendDownloadManager {
       const backendPath = `${backendDir}${backendType.toLowerCase()}/`;
       const directory = new Directory(backendPath);
       return directory.exists;
-    } catch {
+    } catch (e) {
+      Logger.debug('BackendDownloadManager', 'URL validation threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -223,8 +231,10 @@ export class BackendDownloadManager {
         if (!dir.exists) {
           await dir.create();
         }
-      } catch {
-        // May already exist
+      } catch (e) {
+        Logger.debug('BackendDownloadManager', 'Backend directory create threw (may exist)', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
 
       const response = await fetch(pkg.downloadUrl, {
@@ -325,8 +335,10 @@ export class BackendDownloadManager {
         if (downloadFile.exists) {
           await downloadFile.delete();
         }
-      } catch {
-        // Ignore cleanup errors
+      } catch (e) {
+        Logger.debug('BackendDownloadManager', 'Cleanup download file threw', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
 
       onProgress?.({
@@ -367,7 +379,10 @@ export class BackendDownloadManager {
       const isInstalled = await this.isBackendInstalled(backendType);
       if (!isInstalled) return 0;
       return this.BACKEND_PACKAGES[backendType]?.sizeBytes || 0;
-    } catch {
+    } catch (e) {
+      Logger.debug('BackendDownloadManager', 'getBackendSize threw', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return 0;
     }
   }

@@ -1,49 +1,85 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  TextInput,
-  FlatList,
   BackHandler,
-  Platform,
 } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../../constants/DesignTokens';
-import { AppIcon, type IconName } from '../../components/AppIcon';
+import { useTheme } from '../../../shared/theme';
+import { AnimatedStackView } from '../../../shared/ui';
+import { triggerHaptic } from '../../../shared/utils/haptics';
+import { AppIcon } from '../../components/AppIcon';
 import { SettingsHeader } from '../settings/SettingsHeader';
 import { SettingsScrollView } from '../settings/SettingsScrollView';
-import { SettingsRow, SettingsSection } from '../settings/SettingsList';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
 import { useNotesStore } from '../../../state/useNotesStore';
-import { useTasksStore } from '../../../state/useTasksStore';
 import { useRemindersStore } from '../../../state/useRemindersStore';
+import { useCalendarStore } from '../../../state/useCalendarStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
-import type { SkillId } from '../../../types/skills';
+import type { AgentSkill, SkillId } from '../../../types/skills';
+
+// Modular Subviews & Components
+import {
+  type SkillSubGroupId,
+  type SkillSubGroup,
+  type SkillsActiveView,
+  SKILL_CATEGORY_META,
+} from './types';
+import { SkillCardRow } from './components/SkillCardRow';
+import { SkillCategoryGroup } from './components/SkillCategoryGroup';
+import { SkillDetailModal } from './components/SkillDetailModal';
+import { NotesSkillView } from './views/NotesSkillView';
+import { RemindersSkillView } from './views/RemindersSkillView';
+import { CalendarSkillView } from './views/CalendarSkillView';
+import { CalculatorSkillView } from './views/CalculatorSkillView';
+import { TranslationSkillView } from './views/TranslationSkillView';
+import { MemorySkillView } from './views/MemorySkillView';
 
 interface SkillsHubScreenProps {
   onBack?: () => void;
   onExecutePrompt?: (prompt: string) => void;
 }
 
+const CATEGORY_ORDER: SkillSubGroupId[] = [
+  'productivity',
+  'organization',
+  'communication',
+  'intelligence',
+  'device',
+  'utility',
+];
+
 export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExecutePrompt }) => {
   const theme = useTheme();
   const registry = SkillRegistry.getInstance();
   const allSkills = registry.getAllSkills();
 
+  // Store telemetry badges
   const notes = useNotesStore((s) => s.notes);
-  const tasks = useTasksStore((s) => s.tasks);
   const reminders = useRemindersStore((s) => s.reminders);
+  const calendarEvents = useCalendarStore((s) => s.events);
   const memories = useMemoryStore((s) => s.memories);
 
-  const [activeSubView, setActiveSubView] = useState<'hub' | 'notes' | 'tasks' | 'reminders' | 'memories'>('hub');
-  const [newTitle, setNewTitle] = useState('');
-  const [newContent, setNewContent] = useState('');
+  // Screen and modal states
+  const [activeSubView, setActiveSubView] = useState<SkillsActiveView>('hub');
+  const [navDirection, setNavDirection] = useState<'forward' | 'back'>('forward');
+  const [selectedSkillForModal, setSelectedSkillForModal] = useState<AgentSkill | null>(null);
 
+  const navigateToSubView = (view: SkillsActiveView) => {
+    triggerHaptic(view === 'hub' ? 'light' : 'selection');
+    setNavDirection(view === 'hub' ? 'back' : 'forward');
+    setActiveSubView(view);
+  };
+
+  // Handle hardware back button
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedSkillForModal) {
+        setSelectedSkillForModal(null);
+        return true;
+      }
       if (activeSubView !== 'hub') {
-        setActiveSubView('hub');
+        navigateToSubView('hub');
         return true;
       }
       if (onBack) {
@@ -53,309 +89,265 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
       return false;
     });
     return () => sub.remove();
-  }, [activeSubView, onBack]);
+  }, [activeSubView, selectedSkillForModal, onBack]);
 
-  const renderHubGrid = () => (
-    <SettingsScrollView>
-      <SettingsSection title="Assistant skills">
-        {allSkills.map((skill, index) => {
-          let badgeText = '';
-          if (skill.id === 'notes') badgeText = `${notes.length} saved`;
-          if (skill.id === 'tasks') badgeText = `${tasks.filter((t) => !t.isCompleted).length} pending`;
-          if (skill.id === 'reminders') badgeText = `${reminders.length} scheduled`;
-          if (skill.id === 'personal_memory') badgeText = `${memories.length} facts`;
+  // Compute skill badges
+  const getBadgeForSkill = (id: SkillId): string => {
+    switch (id) {
+      case 'notes':
+        return notes.length > 0 ? `${notes.length} saved` : 'Ready';
+      case 'reminders':
+        return reminders.length > 0 ? `${reminders.length} scheduled` : 'Ready';
+      case 'calendar':
+        return calendarEvents.length > 0 ? `${calendarEvents.length} events` : 'Ready';
+      case 'personal_memory':
+        return memories.length > 0 ? `${memories.length} facts` : 'Ready';
+      case 'calculator':
+        return 'Instant';
+      default:
+        return 'Ready';
+    }
+  };
 
-          return (
-            <SettingsRow
-              key={skill.id}
-              icon={getSkillIcon(skill.id)}
-              title={skill.name}
-              value={badgeText || undefined}
-              onPress={() => {
-                if (skill.id === 'notes') setActiveSubView('notes');
-                else if (skill.id === 'tasks') setActiveSubView('tasks');
-                else if (onExecutePrompt) onExecutePrompt(`Help me use the ${skill.name} skill.`);
-              }}
-              last={index === allSkills.length - 1}
-            />
-          );
-        })}
-      </SettingsSection>
+  // Group skills into sub-groups
+  const groupedSkills = useMemo(() => {
+    const groups: SkillSubGroup[] = [];
+
+    for (const catId of CATEGORY_ORDER) {
+      const meta = SKILL_CATEGORY_META[catId];
+      const skillsInGroup = allSkills.filter((s) => s.category === catId);
+
+      if (skillsInGroup.length > 0) {
+        groups.push({
+          id: catId,
+          title: meta.title,
+          subtitle: meta.subtitle,
+          icon: meta.icon,
+          skills: skillsInGroup,
+        });
+      }
+    }
+
+    return groups;
+  }, [allSkills]);
+
+  // Handle clicking a skill row
+  const handleSkillPress = (skill: AgentSkill) => {
+    switch (skill.id) {
+      case 'notes':
+        navigateToSubView('notes');
+        break;
+      case 'reminders':
+        navigateToSubView('reminders');
+        break;
+      case 'calendar':
+        navigateToSubView('calendar');
+        break;
+      case 'calculator':
+        navigateToSubView('calculator');
+        break;
+      case 'translation':
+        navigateToSubView('translation');
+        break;
+      case 'personal_memory':
+        navigateToSubView('memory');
+        break;
+      default:
+        // Opens the interactive Skill Detail & Action Runner modal
+        triggerHaptic('light');
+        setSelectedSkillForModal(skill);
+        break;
+    }
+  };
+
+  // Switch to dedicated workspace from modal
+  const handleOpenWorkspaceFromModal = (skillId: string) => {
+    switch (skillId) {
+      case 'notes':
+        navigateToSubView('notes');
+        break;
+      case 'reminders':
+        navigateToSubView('reminders');
+        break;
+      case 'calendar':
+        navigateToSubView('calendar');
+        break;
+      case 'calculator':
+        navigateToSubView('calculator');
+        break;
+      case 'translation':
+        navigateToSubView('translation');
+        break;
+      case 'personal_memory':
+        navigateToSubView('memory');
+        break;
+    }
+  };
+
+  // Render the hub with sub-groups
+  const renderHub = () => (
+    <SettingsScrollView showsVerticalScrollIndicator={false}>
+      {/* Render Sub-Groups */}
+      {groupedSkills.length > 0 ? (
+        groupedSkills.map((group) => (
+          <SkillCategoryGroup key={group.id} group={group}>
+            {group.skills.map((skill, index) => (
+              <SkillCardRow
+                key={skill.id}
+                skill={skill}
+                badgeText={getBadgeForSkill(skill.id)}
+                isLast={index === group.skills.length - 1}
+                onPress={() => handleSkillPress(skill)}
+                onInfoPress={() => setSelectedSkillForModal(skill)}
+              />
+            ))}
+          </SkillCategoryGroup>
+        ))
+      ) : (
+        <View style={styles.emptyState}>
+          <AppIcon name="apps" size={40} color={theme.textMuted} />
+          <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No skills found</Text>
+          <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+            No offline skills currently loaded.
+          </Text>
+        </View>
+      )}
     </SettingsScrollView>
-  );
-
-  const renderNotesView = () => (
-    <View style={styles.subViewContainer}>
-      <View style={styles.subHeader}>
-        <TouchableOpacity
-          onPress={() => setActiveSubView('hub')}
-          style={styles.backBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <AppIcon name="arrow-left" size={22} color={theme.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.subTitle, { color: theme.textPrimary }]}>Local Notes</Text>
-      </View>
-
-      <View style={[styles.inputCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-        <TextInput
-          style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
-          placeholder="Note title..."
-          placeholderTextColor={theme.textMuted}
-          value={newTitle}
-          onChangeText={setNewTitle}
-        />
-        <TextInput
-          style={[styles.inputArea, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
-          placeholder="Note content..."
-          placeholderTextColor={theme.textMuted}
-          value={newContent}
-          onChangeText={setNewContent}
-          multiline
-        />
-        <TouchableOpacity
-          style={[styles.actionBtn, { backgroundColor: theme.accentPrimary }]}
-          onPress={() => {
-            if (newTitle.trim() || newContent.trim()) {
-              useNotesStore.getState().addNote(newTitle, newContent);
-              setNewTitle('');
-              setNewContent('');
-            }
-          }}
-        >
-          <Text style={[styles.actionBtnText, { color: theme.primaryActionText }]}>Save Note</Text>
-        </TouchableOpacity>
-      </View>
-
-      <FlatList
-        data={notes}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <View style={[styles.itemCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-            <View style={styles.cardInner}>
-              <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
-                <AppIcon name="file-text" size={20} color={theme.accentPrimary} />
-              </View>
-              <View style={styles.cardDetails}>
-                <View style={styles.itemHeader}>
-                  <Text style={[styles.itemTitle, { color: theme.textPrimary }]} numberOfLines={1}>{item.title}</Text>
-                  <TouchableOpacity
-                    onPress={() => useNotesStore.getState().deleteNote(item.id)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
-                  </TouchableOpacity>
-                </View>
-                <Text style={[styles.itemBody, { color: theme.textSecondary }]}>{item.content}</Text>
-              </View>
-            </View>
-          </View>
-        )}
-        ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.textMuted }]}>No notes saved yet.</Text>}
-        showsVerticalScrollIndicator={false}
-      />
-    </View>
-  );
-
-  const renderTasksView = () => (
-    <View style={styles.subViewContainer}>
-      <View style={styles.subHeader}>
-        <TouchableOpacity
-          onPress={() => setActiveSubView('hub')}
-          style={styles.backBtn}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <AppIcon name="arrow-left" size={22} color={theme.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.subTitle, { color: theme.textPrimary }]}>Tasks & To-Dos</Text>
-      </View>
-
-      <View style={[styles.inputCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
-        <TextInput
-          style={[styles.input, { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
-          placeholder="New task title..."
-          placeholderTextColor={theme.textMuted}
-          value={newTitle}
-          onChangeText={setNewTitle}
-        />
-        <TouchableOpacity
-          style={[styles.actionBtn, { backgroundColor: theme.accentPrimary }]}
-          onPress={() => {
-            if (newTitle.trim()) {
-              useTasksStore.getState().addTask(newTitle, 'high');
-              setNewTitle('');
-            }
-          }}
-        >
-          <Text style={[styles.actionBtnText, { color: theme.primaryActionText }]}>Add Priority Task</Text>
-        </TouchableOpacity>
-      </View>
-
-      <FlatList
-        data={tasks}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={[styles.itemCard, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}
-            onPress={() => useTasksStore.getState().toggleComplete(item.id)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.cardInner}>
-              <View style={[styles.iconContainer, { backgroundColor: theme.activeTabBg }]}>
-                <AppIcon
-                  name={item.isCompleted ? 'check-circle' : 'circle'}
-                  size={20}
-                  color={item.isCompleted ? theme.accentSecondary : theme.accentPrimary}
-                />
-              </View>
-              <View style={styles.cardDetails}>
-                <View style={styles.itemHeader}>
-                  <Text
-                    style={[
-                      styles.itemTitle,
-                      {
-                        color: item.isCompleted ? theme.textMuted : theme.textPrimary,
-                        textDecorationLine: item.isCompleted ? 'line-through' : 'none',
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.title}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => useTasksStore.getState().deleteTask(item.id)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <AppIcon name="trash-2" size={16} color={theme.accentDanger} />
-                  </TouchableOpacity>
-                </View>
-                <Text style={[styles.taskMeta, { color: theme.accentPrimary }]}>
-                  {item.priority.toUpperCase()} {item.dueDate ? `• Due ${item.dueDate}` : ''}
-                </Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        )}
-        ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.textMuted }]}>No tasks added yet.</Text>}
-        showsVerticalScrollIndicator={false}
-      />
-    </View>
   );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SettingsHeader
-        title="AI Skills Hub"
-        subtitle="Available assistant tools and actions"
-        onBack={onBack}
+      <AnimatedStackView transitionKey={activeSubView} direction={navDirection}>
+        {activeSubView === 'hub' && (
+          <>
+            <SettingsHeader
+              title="AI Skills Hub"
+              subtitle="Explore and launch modular on-device assistant skills"
+              onBack={onBack}
+            />
+            {renderHub()}
+          </>
+        )}
+
+        {activeSubView === 'notes' && (
+          <NotesSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('notes');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'reminders' && (
+          <RemindersSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('reminders');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'calendar' && (
+          <CalendarSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('calendar');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'calculator' && (
+          <CalculatorSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('calculator');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'translation' && (
+          <TranslationSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('translation');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'memory' && (
+          <MemorySkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('personal_memory');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+      </AnimatedStackView>
+
+      {/* Modular Detail & Quick-Action Modal for ANY Skill */}
+      <SkillDetailModal
+        visible={selectedSkillForModal !== null}
+        skill={selectedSkillForModal}
+        onClose={() => setSelectedSkillForModal(null)}
+        onOpenWorkspace={handleOpenWorkspaceFromModal}
+        onExecutePrompt={onExecutePrompt}
       />
-      {activeSubView === 'hub' && renderHubGrid()}
-      {activeSubView === 'notes' && renderNotesView()}
-      {activeSubView === 'tasks' && renderTasksView()}
-      {activeSubView === 'reminders' && renderHubGrid()}
-      {activeSubView === 'memories' && renderHubGrid()}
     </View>
   );
 };
 
-function getSkillIcon(id: SkillId): IconName {
-  switch (id) {
-    case 'notes': return 'file-text';
-    case 'tasks': return 'check-square';
-    case 'reminders': return 'clock';
-    case 'calculator': return 'cpu';
-    case 'calendar': return 'calendar';
-    case 'contacts': return 'users';
-    case 'file_search': return 'folder';
-    case 'document_summary': return 'book-open';
-    case 'translation': return 'globe';
-    case 'writing_assistant': return 'edit-3';
-    case 'meeting_notes': return 'clipboard';
-    case 'personal_memory': return 'brain';
-    case 'device_commands': return 'battery-charging';
-    case 'agent_orchestrator': return 'layers';
-    default: return 'apps';
-  }
-}
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  subViewContainer: { flex: 1, padding: 16 },
-  subHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  backBtn: { padding: 4 },
-  subTitle: { fontSize: 20, fontWeight: '700' },
-  inputCard: {
-    padding: 16,
-    borderRadius: 22,
-    borderWidth: 1,
-    marginBottom: 14,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 1,
-      },
-    }),
-  },
-  input: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 8,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  inputArea: {
-    fontSize: 13,
-    minHeight: 60,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  actionBtn: { padding: 12, borderRadius: 16, alignItems: 'center', marginTop: 10 },
-  actionBtnText: { fontWeight: '700', fontSize: 13 },
-  itemCard: {
-    padding: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    marginBottom: 10,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 1,
-      },
-    }),
-  },
-  cardInner: {
+  searchBar: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    marginTop: 4,
+    gap: 8,
   },
-  iconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+  },
+  filterChipScroll: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 12,
+  },
+  emptyState: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    paddingVertical: 48,
+    gap: 8,
   },
-  cardDetails: {
-    flex: 1,
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 8,
   },
-  itemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  itemTitle: { fontSize: 15, fontWeight: '600', flex: 1, marginRight: 8 },
-  itemBody: { fontSize: 13, lineHeight: 18 },
-  taskMeta: { fontSize: 11, fontWeight: '700', marginTop: 4 },
-  emptyText: { textAlign: 'center', marginTop: 32, fontSize: 13 },
+  emptySubtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    maxWidth: 260,
+  },
 });

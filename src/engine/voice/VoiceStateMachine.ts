@@ -22,7 +22,7 @@ export type VoiceEvent =
   | 'RESET';
 
 export class VoiceStateMachine {
-  private inactivityTimer: NodeJS.Timeout | null = null;
+  private inactivityTimer: ReturnType<typeof setTimeout> | null = null;
   private isAlwaysOnMode = false;
   /**
    * FIX ISSUE-004: Track whether the user explicitly activated a session.

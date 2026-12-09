@@ -4,7 +4,7 @@ import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { SettingsRow, SettingsSection } from './SettingsList';
 
 interface StorageSettingsScreenProps {

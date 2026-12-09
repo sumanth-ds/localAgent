@@ -1,28 +1,41 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
+  Pressable,
   SectionList,
   TextInput,
-  Animated,
-  Easing,
   useWindowDimensions,
   Platform,
 } from 'react-native';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversationStore, type Conversation } from '../../state/useConversationStore';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, HistoryTypography, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights } from '../../shared/theme';
+import { triggerHaptic } from '../../shared/utils/haptics';
+import { useReduceMotion } from '../../shared/ui/hooks/useReduceMotion';
 import { AppIcon } from './AppIcon';
 import { EmptyState } from './EmptyState';
 
 interface ChatHistoryDrawerProps {
   visible: boolean;
   onClose: () => void;
-  onNewChat: () => void;
-  onBrowseSkills: () => void;
+  onOpenVoice?: () => void;
+  onOpenSettings?: () => void;
+  activeTab?: 'chat' | 'voice' | 'settings';
 }
 
 interface ConversationGroup {
@@ -33,8 +46,9 @@ interface ConversationGroup {
 export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   visible,
   onClose,
-  onNewChat,
-  onBrowseSkills,
+  onOpenVoice,
+  onOpenSettings,
+  activeTab = 'chat',
 }) => {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -57,66 +71,89 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
     { type: 'delete'; id: string; title: string } | { type: 'clear' } | null
   >(null);
 
-  // ─── Smooth Drawer Slide & Fade Animations ─────────────────────────────────
-  const slideAnim = useRef(new Animated.Value(-drawerWidth)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  // ─── Smooth Reanimated 4 Drawer Slide & Fade Animations ────────────────────
+  const reduceMotion = useReduceMotion();
+  const slideX = useSharedValue(-drawerWidth);
   const [isRendered, setIsRendered] = useState(visible);
+  const isClosingRef = useRef(false);
+
+  const DRAWER_SPRING = useMemo(
+    () => ({
+      damping: 26,
+      stiffness: 290,
+      mass: 0.88,
+      overshootClamping: true,
+    }),
+    []
+  );
+
+  const finishClose = useCallback((afterClose?: () => void) => {
+    isClosingRef.current = false;
+    setIsRendered(false);
+    afterClose?.();
+  }, []);
 
   useEffect(() => {
     if (visible) {
+      isClosingRef.current = false;
       setIsRendered(true);
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 240,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          tension: 65,
-          friction: 11,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: 200,
-          easing: Easing.in(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: -drawerWidth,
-          duration: 220,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
+      if (reduceMotion) {
+        slideX.value = 0;
+      } else {
+        slideX.value = -drawerWidth;
+        slideX.value = withSpring(0, DRAWER_SPRING);
+      }
+    } else if (isRendered && !isClosingRef.current) {
+      if (reduceMotion) {
+        slideX.value = -drawerWidth;
         setIsRendered(false);
-      });
+      } else {
+        slideX.value = withTiming(
+          -drawerWidth,
+          { duration: 210, easing: Easing.in(Easing.cubic) },
+          (finished) => {
+            if (finished) {
+              runOnJS(finishClose)();
+            }
+          }
+        );
+      }
     }
-  }, [visible, drawerWidth, fadeAnim, slideAnim]);
+  }, [DRAWER_SPRING, drawerWidth, finishClose, isRendered, reduceMotion, slideX, visible]);
 
-  const handleClose = () => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 180,
-        easing: Easing.in(Easing.ease),
-        useNativeDriver: true,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: -drawerWidth,
-        duration: 200,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      onClose();
-    });
-  };
+  const handleClose = useCallback(
+    (afterClose?: () => void) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+      if (reduceMotion) {
+        slideX.value = -drawerWidth;
+        isClosingRef.current = false;
+        setIsRendered(false);
+        onClose();
+        afterClose?.();
+        return;
+      }
+      slideX.value = withTiming(
+        -drawerWidth,
+        { duration: 200, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) {
+            runOnJS(onClose)();
+            runOnJS(finishClose)(afterClose);
+          }
+        }
+      );
+    },
+    [drawerWidth, finishClose, onClose, reduceMotion, slideX]
+  );
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(slideX.value, [-drawerWidth, 0], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const drawerAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideX.value }],
+  }));
 
   // ─── Date Grouping Logic ───────────────────────────────────────────────────
   const groupedConversations = useMemo<ConversationGroup[]>(() => {
@@ -165,12 +202,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   }, [conversations, searchQuery]);
 
   const handleSelect = (id: string) => {
+    triggerHaptic('light');
     setActiveConversation(id);
-    handleClose();
-  };
-
-  const handleNewChatPress = () => {
-    onNewChat();
     handleClose();
   };
 
@@ -219,9 +252,11 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
 
   return (
     <Modal
-      visible={visible}
+      visible={isRendered}
       animationType="none"
       transparent={true}
+      statusBarTranslucent={true}
+      navigationBarTranslucent={true}
       onRequestClose={() => {
         if (editingConv) {
           setEditingConv(null);
@@ -232,42 +267,36 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         }
       }}
     >
-      <View style={styles.overlay}>
+      <GestureHandlerRootView style={styles.overlay}>
         {/* Animated backdrop with fade */}
-        <Animated.View
-          style={[
-            styles.backdrop,
-            {
-              opacity: fadeAnim,
-            },
-          ]}
-        >
+        <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
           <TouchableOpacity
             style={StyleSheet.absoluteFill}
             activeOpacity={1}
-            onPress={handleClose}
+            onPress={() => handleClose()}
+            accessibilityRole="button"
             accessibilityLabel="Close chat history"
           />
         </Animated.View>
 
         {/* Animated Slide-in Sidebar */}
-        <Animated.View
-          style={[
-            styles.sheetContainer,
-            {
-              width: drawerWidth,
-              backgroundColor: theme.background,
-              borderColor: theme.cardBorder,
-              paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
-              paddingBottom: insets.bottom + 12,
-              transform: [{ translateX: slideAnim }],
-            },
-          ]}
-        >
+          <Animated.View
+            style={[
+              styles.sheetContainer,
+              {
+                width: drawerWidth,
+                backgroundColor: theme.background,
+                borderColor: theme.glassBorder,
+                paddingTop: insets.top + (Platform.OS === 'android' ? 8 : 4),
+                paddingBottom: insets.bottom + 12,
+              },
+              drawerAnimStyle,
+            ]}
+          >
           {/* Header Row */}
-          <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
+          <View style={[styles.headerRow, { borderBottomColor: theme.glassBorder }]}>
             <View style={styles.headerLeft}>
-              <View style={[styles.headerIconCircle, { backgroundColor: theme.accentPrimary + '18' }]}>
+              <View style={[styles.headerIconCircle, { backgroundColor: theme.accentSoft }]}>
                 <AppIcon name="chat" size={18} color={theme.accentPrimary} />
               </View>
               <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
@@ -276,36 +305,24 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             </View>
 
             <TouchableOpacity
-              style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
-              onPress={handleClose}
+              style={[
+                styles.closeBtn,
+                {
+                  backgroundColor: theme.glassBgSecondary,
+                  borderColor: theme.glassBorder,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={() => {
+                triggerHaptic('light');
+                handleClose();
+              }}
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel="Close drawer"
             >
               <AppIcon name="close" size={16} color={theme.textSecondary} />
-            </TouchableOpacity>
-          </View>
-
-          {/* New Chat Primary Action Button */}
-          <View style={styles.newChatWrapper}>
-            <TouchableOpacity
-              style={[
-                styles.newChatButton,
-                {
-                  backgroundColor: theme.accentPrimary,
-                  shadowColor: theme.accentPrimary,
-                },
-              ]}
-              onPress={handleNewChatPress}
-              activeOpacity={0.82}
-              accessibilityRole="button"
-              accessibilityLabel="Start new conversation"
-            >
-              <AppIcon name="plus" size={18} color={theme.primaryActionText} />
-              <Text style={[styles.newChatButtonText, { color: theme.primaryActionText }]}>
-                New Conversation
-              </Text>
             </TouchableOpacity>
           </View>
 
@@ -316,8 +333,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[
                   styles.searchBar,
                   {
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.inputBorder,
+                    backgroundColor: theme.glassBg,
+                    borderColor: theme.glassBorder,
                   },
                 ]}
               >
@@ -334,7 +351,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 {searchQuery.length > 0 && (
                   <TouchableOpacity
                     onPress={() => setSearchQuery('')}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search input"
                   >
                     <AppIcon name="close" size={14} color={theme.textMuted} />
                   </TouchableOpacity>
@@ -342,34 +361,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               </View>
             </View>
           )}
-
-          {/* Explore Skills Quick Shortcut */}
-          <TouchableOpacity
-            style={[
-              styles.skillsDiscoveryCard,
-              { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-            ]}
-            onPress={() => {
-              onBrowseSkills();
-              handleClose();
-            }}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel="Explore AI skills"
-          >
-            <View style={[styles.skillIconCircle, { backgroundColor: theme.accentPrimary + '15' }]}>
-              <AppIcon name="sparkles" size={16} color={theme.accentPrimary} />
-            </View>
-            <View style={styles.skillsDiscoveryText}>
-              <Text style={[styles.skillsDiscoveryTitle, { color: theme.textPrimary }]}>
-                Explore Assistant Skills
-              </Text>
-              <Text style={[styles.skillsDiscoveryDescription, { color: theme.textSecondary }]}>
-                Tools, system commands & automations
-              </Text>
-            </View>
-            <AppIcon name="chevron-right" size={16} color={theme.textMuted} />
-          </TouchableOpacity>
 
           {/* Grouped SectionList of Conversations */}
           <SectionList
@@ -396,13 +387,15 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   style={[
                     styles.itemCard,
                     {
-                      backgroundColor: isActive ? theme.surfaceElevated : theme.card,
-                      borderColor: isActive ? theme.accentPrimary : theme.cardBorder,
+                      backgroundColor: isActive ? theme.activeTabBg : 'transparent',
+                      borderColor: isActive ? theme.accentPrimary : theme.borderMuted,
                     },
                     isActive && styles.activeItemCard,
                   ]}
                   onPress={() => handleSelect(item.id)}
                   activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Conversation: ${item.title || 'Untitled'}. ${timeDisplay}`}
                 >
                   {/* Left accent bar on active conversation */}
                   {isActive && (
@@ -452,7 +445,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                         <TouchableOpacity
                           style={styles.actionIconBtn}
                           onPress={() => handleOpenRename(item)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 13, bottom: 13, left: 13, right: 13 }}
                           accessibilityLabel="Rename conversation"
                         >
                           <AppIcon name="edit-3" size={14} color={theme.textMuted} />
@@ -462,7 +456,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                         <TouchableOpacity
                           style={styles.actionIconBtn}
                           onPress={() => handleConfirmDelete(item.id, item.title)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 13, bottom: 13, left: 13, right: 13 }}
                           accessibilityLabel="Delete conversation"
                         >
                           <AppIcon name="trash" size={14} color={theme.accentDanger + 'B0'} />
@@ -479,8 +474,6 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                   icon={<AppIcon name="chat" size={28} color={theme.accentPrimary} />}
                   title="No chat history"
                   description="Your conversations are stored encrypted and locally on this device."
-                  actionLabel="Start New Chat"
-                  onAction={handleNewChatPress}
                 />
               ) : (
                 <View style={styles.noSearchResults}>
@@ -500,6 +493,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={styles.clearAllBtn}
                 onPress={handleConfirmClearAll}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Clear all chat history"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <AppIcon name="trash" size={14} color={theme.accentDanger} />
                 <Text style={[styles.clearAllText, { color: theme.accentDanger }]}>
@@ -508,16 +504,89 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               </TouchableOpacity>
             </View>
           )}
-        </Animated.View>
-      </View>
 
+          {/* Transparent Floating Voice & Settings Buttons */}
+          {(onOpenVoice || onOpenSettings) && (
+            <View
+              style={[
+                styles.floatingNavContainer,
+                { bottom: insets.bottom + DesignTokens.spacing.md },
+              ]}
+              pointerEvents="box-none"
+            >
+              {onOpenVoice && (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('light');
+                    handleClose(onOpenVoice);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Voice Assistant"
+                  accessibilityHint="Switch to hands-free voice mode"
+                  accessibilityState={{ selected: activeTab === 'voice' }}
+                  style={({ pressed }) => [
+                    styles.floatingNavButton,
+                    {
+                      borderColor: activeTab === 'voice' ? theme.accentPrimary : theme.glassBorder,
+                      backgroundColor: pressed
+                        ? theme.glassBgSecondary
+                        : activeTab === 'voice'
+                          ? theme.activeTabBg
+                          : theme.glassBgElevated,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="mic"
+                    size={21}
+                    color={activeTab === 'voice' ? theme.accentPrimary : theme.textPrimary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              )}
+
+              {onOpenSettings && (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('light');
+                    handleClose(onOpenSettings);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open Settings"
+                  accessibilityHint="Configure models, voice, privacy, and appearance"
+                  accessibilityState={{ selected: activeTab === 'settings' }}
+                  style={({ pressed }) => [
+                    styles.floatingNavButton,
+                    {
+                      borderColor: activeTab === 'settings' ? theme.accentPrimary : theme.glassBorder,
+                      backgroundColor: pressed
+                        ? theme.glassBgSecondary
+                        : activeTab === 'settings'
+                          ? theme.activeTabBg
+                          : theme.glassBgElevated,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="settings"
+                    size={21}
+                    color={activeTab === 'settings' ? theme.accentPrimary : theme.textPrimary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              )}
+            </View>
+          )}
+          </Animated.View>
       {/* Rename Conversation Dialog */}
       {editingConv && (
         <View style={styles.confirmationOverlay}>
           <TouchableOpacity
-            style={styles.confirmationBackdrop}
+            style={[styles.confirmationBackdrop, { backgroundColor: theme.glassOverlay }]}
             activeOpacity={1}
             onPress={() => setEditingConv(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss rename dialog"
           />
           <View
             style={[
@@ -525,12 +594,14 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               { backgroundColor: theme.surface, borderColor: theme.cardBorder },
             ]}
           >
-            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentPrimary + '20' }]}>
-              <AppIcon name="edit-3" size={20} color={theme.accentPrimary} />
+            <View style={styles.confirmationHeader}>
+              <View style={[styles.confirmationIcon, { backgroundColor: theme.accentPrimary + '20' }]}>
+                <AppIcon name="edit-3" size={18} color={theme.accentPrimary} />
+              </View>
+              <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+                Rename Conversation
+              </Text>
             </View>
-            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
-              Rename Conversation
-            </Text>
             <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
               Enter a new title for this conversation.
             </Text>
@@ -557,6 +628,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[styles.confirmationButton, styles.cancelConfirmationButton, { borderColor: theme.border }]}
                 onPress={() => setEditingConv(null)}
                 activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel rename"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
@@ -564,6 +638,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 style={[styles.confirmationButton, { backgroundColor: theme.accentPrimary }]}
                 onPress={handleSaveRename}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Save new conversation title"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.deleteConfirmationText, { color: theme.primaryActionText }]}>Save</Text>
               </TouchableOpacity>
@@ -576,9 +653,10 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       {pendingConfirmation && (
         <View style={styles.confirmationOverlay}>
           <TouchableOpacity
-            style={styles.confirmationBackdrop}
+            style={[styles.confirmationBackdrop, { backgroundColor: theme.glassOverlay }]}
             activeOpacity={1}
             onPress={() => setPendingConfirmation(null)}
+            accessibilityRole="button"
             accessibilityLabel="Cancel confirmation"
           />
           <View
@@ -588,12 +666,14 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             ]}
             accessibilityRole="alert"
           >
-            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentDanger + '20' }]}>
-              <AppIcon name="trash" size={20} color={theme.accentDanger} />
+            <View style={styles.confirmationHeader}>
+              <View style={[styles.confirmationIcon, { backgroundColor: theme.accentDanger + '20' }]}>
+                <AppIcon name="trash" size={18} color={theme.accentDanger} />
+              </View>
+              <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+                {pendingConfirmation.type === 'delete' ? 'Delete this conversation?' : 'Clear all conversations?'}
+              </Text>
             </View>
-            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
-              {pendingConfirmation.type === 'delete' ? 'Delete this conversation?' : 'Clear all conversations?'}
-            </Text>
             <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
               {pendingConfirmation.type === 'delete'
                 ? `“${pendingConfirmation.title}” and its messages will be permanently removed from this device.`
@@ -605,6 +685,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 onPress={() => setPendingConfirmation(null)}
                 activeOpacity={0.75}
                 accessibilityRole="button"
+                accessibilityLabel="Cancel delete"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.cancelConfirmationText, { color: theme.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
@@ -622,6 +704,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 }}
                 activeOpacity={0.8}
                 accessibilityRole="button"
+                accessibilityLabel="Confirm delete"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={styles.deleteConfirmationText}>
                   {pendingConfirmation.type === 'delete' ? 'Delete chat' : 'Clear all'}
@@ -631,6 +715,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
           </View>
         </View>
       )}
+      </GestureHandlerRootView>
     </Modal>
   );
 };
@@ -656,7 +741,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: DesignTokens.borderRadius.xl,
     borderRightWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 4, height: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 18,
@@ -684,8 +769,8 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     ...Typography.sectionTitle,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: FontSizes.xl,
+    fontWeight: FontWeights.bold,
   },
   closeBtn: {
     width: 32,
@@ -694,30 +779,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  newChatWrapper: {
-    paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.md,
-  },
-  newChatButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 44,
-    borderRadius: DesignTokens.borderRadius.md,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  newChatButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
   searchWrapper: {
     paddingHorizontal: DesignTokens.spacing.lg,
-    paddingTop: DesignTokens.spacing.sm + 4,
+    paddingTop: DesignTokens.spacing.md,
     paddingBottom: DesignTokens.spacing.xs,
   },
   searchBar: {
@@ -730,40 +794,10 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: FontSizes.sub,
+    fontFamily: FontFamily.sans,
     marginLeft: DesignTokens.spacing.sm,
     paddingVertical: 0,
-  },
-  skillsDiscoveryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.md,
-    marginHorizontal: DesignTokens.spacing.lg,
-    marginTop: DesignTokens.spacing.sm,
-    marginBottom: DesignTokens.spacing.sm,
-    padding: DesignTokens.spacing.md - 2,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderWidth: 1,
-  },
-  skillIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skillsDiscoveryText: {
-    flex: 1,
-  },
-  skillsDiscoveryTitle: {
-    ...Typography.bodyMedium,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  skillsDiscoveryDescription: {
-    ...Typography.smallMeta,
-    fontSize: 11,
-    marginTop: 1,
   },
   listContent: {
     paddingHorizontal: DesignTokens.spacing.lg,
@@ -775,10 +809,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   sectionHeaderText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    ...HistoryTypography.sectionHeader,
   },
   itemCard: {
     borderRadius: DesignTokens.borderRadius.md,
@@ -808,20 +839,15 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   itemTitle: {
-    ...Typography.bodyMedium,
-    fontSize: 14,
+    ...HistoryTypography.itemTitle,
     flex: 1,
     marginRight: DesignTokens.spacing.sm,
   },
   dateText: {
-    ...Typography.smallMeta,
-    fontSize: 11,
-    fontWeight: '500',
+    ...HistoryTypography.date,
   },
   snippetText: {
-    ...Typography.secondary,
-    fontSize: 12.5,
-    lineHeight: 17,
+    ...HistoryTypography.snippet,
     marginBottom: 8,
   },
   cardFooter: {
@@ -838,7 +864,7 @@ const styles = StyleSheet.create({
   },
   metaCount: {
     ...Typography.smallMeta,
-    fontSize: 11,
+    fontSize: FontSizes.xs,
   },
   cardActions: {
     flexDirection: 'row',
@@ -855,14 +881,35 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   noSearchText: {
-    fontSize: 13,
+    fontSize: FontSizes.sub,
     textAlign: 'center',
+    fontFamily: FontFamily.sans,
   },
   footer: {
     paddingHorizontal: DesignTokens.spacing.lg,
     paddingVertical: DesignTokens.spacing.sm + 2,
+    paddingRight: DesignTokens.spacing.lg + 120,
     borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'flex-start',
+    minHeight: 56,
+    justifyContent: 'center',
+  },
+  floatingNavContainer: {
+    position: 'absolute',
+    right: DesignTokens.spacing.md,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    zIndex: 5,
+  },
+  floatingNavButton: {
+    width: 48,
+    height: 48,
+    minHeight: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearAllBtn: {
     flexDirection: 'row',
@@ -872,8 +919,8 @@ const styles = StyleSheet.create({
   },
   clearAllText: {
     ...Typography.smallMeta,
-    fontWeight: '600',
-    fontSize: 12,
+    fontWeight: FontWeights.semibold,
+    fontSize: FontSizes.sm,
   },
   confirmationOverlay: {
     position: 'absolute',
@@ -883,7 +930,7 @@ const styles = StyleSheet.create({
     left: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: DesignTokens.spacing.xl,
+    padding: DesignTokens.spacing.lg,
     zIndex: 10,
   },
   confirmationBackdrop: {
@@ -892,55 +939,59 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   confirmationDialog: {
     width: '100%',
-    maxWidth: 380,
-    padding: DesignTokens.spacing.xl,
+    maxWidth: 360,
+    padding: DesignTokens.spacing.lg,
     borderRadius: DesignTokens.borderRadius.xl,
     borderWidth: 1,
-    elevation: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
+    elevation: 10,
+    shadowColor: DesignTokens.colors.backgroundDark,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+  },
+  confirmationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm + 2,
+    marginBottom: DesignTokens.spacing.sm,
   },
   confirmationIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: DesignTokens.spacing.md,
   },
   confirmationTitle: {
-    ...Typography.sectionTitle,
-    fontSize: 18,
-    marginBottom: DesignTokens.spacing.xs,
+    ...HistoryTypography.dialogTitle,
+    flex: 1,
   },
   confirmationDescription: {
-    ...Typography.secondary,
-    lineHeight: 21,
-    marginBottom: DesignTokens.spacing.md,
-    fontSize: 13,
+    ...HistoryTypography.dialogDescription,
+    lineHeight: LineHeights.md,
+    marginBottom: DesignTokens.spacing.lg,
   },
   renameInput: {
     borderWidth: 1,
     borderRadius: DesignTokens.borderRadius.md,
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm,
-    fontSize: 14,
+    fontSize: FontSizes.base,
+    fontFamily: FontFamily.sans,
     marginBottom: DesignTokens.spacing.lg,
   },
   confirmationActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: DesignTokens.spacing.sm,
+    flexWrap: 'wrap',
+    gap: DesignTokens.spacing.sm + 2,
   },
   confirmationButton: {
-    minWidth: 96,
-    minHeight: 42,
+    flex: 1,
+    minWidth: 110,
+    minHeight: 48,
     paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
@@ -952,12 +1003,12 @@ const styles = StyleSheet.create({
   },
   cancelConfirmationText: {
     ...Typography.bodyMedium,
-    fontSize: 14,
+    fontSize: FontSizes.base,
   },
   deleteConfirmationText: {
     ...Typography.bodyMedium,
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    color: DesignTokens.colors.white,
+    fontSize: FontSizes.base,
+    fontWeight: FontWeights.semibold,
   },
 });

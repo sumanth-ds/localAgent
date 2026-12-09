@@ -22,11 +22,17 @@ export interface AutoMemoryCandidate {
  */
 export class MemoryEngine {
   static rankRelevantMemories(query: string, memories: MemoryRecord[], limit = 5): { memory: MemoryRecord; score: number; matched: number }[] {
-    const terms = new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
-    if (!terms.size) return memories.map((memory) => ({ memory, score: memory.importance, matched: 0 }))
-      .sort((a, b) => b.score - a.score).slice(0, limit);
     const now = Date.now();
-    return memories.map((memory) => {
+    const active = memories.filter((memory) => memory.isActive && (!memory.expiresAt || memory.expiresAt > now));
+    const terms = new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+    if (!terms.size) {
+      return active
+        .map((memory) => ({ memory, score: memory.importance, matched: 0 }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit);
+    }
+
+    const scored = active.map((memory) => {
       const body = `${memory.factText} ${memory.category} ${memory.key || ''}`.toLowerCase();
       const matched = [...terms].filter((term) => body.includes(term)).length;
       const exact = body.includes(query.toLowerCase().trim()) ? 0.35 : 0;
@@ -34,8 +40,28 @@ export class MemoryEngine {
       const recency = 1 / (1 + Math.max(0, now - memory.updatedAt) / (1000 * 60 * 60 * 24 * 90));
       const score = relevance * 0.48 + memory.importance * 0.22 + memory.confidence * 0.18 + recency * 0.12 + exact;
       return { memory, score, matched };
-    }).filter((item) => item.matched > 0 || item.score >= 0.68)
-      .sort((a, b) => b.score - a.score).slice(0, limit);
+    });
+
+    const lexicalMatches = scored
+      .filter((item) => item.matched > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+
+    if (lexicalMatches.length > 0) {
+      return lexicalMatches;
+    }
+
+    // Category-aware fallback when no exact lexical keywords overlap (e.g. indirect profile/preference queries).
+    const fallbackCategories = new Set(['PROFILE', 'PREFERENCE', 'INSTRUCTION']);
+    return scored
+      .filter(
+        (item) =>
+          fallbackCategories.has(item.memory.category) &&
+          item.memory.importance >= 0.75 &&
+          item.memory.confidence >= 0.7
+      )
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
   }
 
   static filterByScope(memories: MemoryRecord[], context: MemoryScopeContext, now = Date.now()): MemoryRecord[] {
@@ -132,7 +158,7 @@ export class MemoryEngine {
       const cleaned = segment
         .replace(/^[,\s.!?]+/, '')
         .replace(/[,\s.!?]+$/, '')
-        .replace(/^(?:hey (?:agent|there|assistant)|hello|hi|by the way|also|fyi|just so you know|please note(?: that)?|keep in mind(?: that)?|to let you know|note that|i wanted to say that|remember that)[, ]*/i, '')
+        .replace(/^(?:hey (?:agent|there|assistant)|hello|hi|by the way|also|fyi|just so you know|please note(?: that)?|keep in mind(?: that)?|to let you know|note that|i wanted to say that|remember(?: that)?)[, ]*/i, '')
         .trim();
 
       // Skip questions and inquiries
@@ -202,8 +228,15 @@ export class MemoryEngine {
     if (conversationRemember) return { type: 'remember', fact: conversationRemember[1].trim(), scope: 'conversation' };
     if (/^remember this for (?:this|the) project\.?$/i.test(value)) return { type: 'remember', fact: 'this', scope: 'project' };
     if (/^remember this for (?:this|the) conversation\.?$/i.test(value)) return { type: 'remember', fact: 'this', scope: 'conversation' };
-    const globalRemember = value.match(/^(?:please )?remember (?:that )(.+?)[.!]*$/i) || value.match(/^remember:\s*(.+)$/i);
-    if (globalRemember) return { type: 'remember', fact: globalRemember[1].trim(), scope: 'global' };
+    if (
+      !value.trim().endsWith('?') &&
+      !/^(?:please )?remember\s+(?:when|what|where|why|how|who|if|whether)\b/i.test(value)
+    ) {
+      const globalRemember =
+        value.match(/^(?:please )?remember(?:\s+that)?\s+(.+?)[.!]*$/i) ||
+        value.match(/^remember:\s*(.+)$/i);
+      if (globalRemember) return { type: 'remember', fact: globalRemember[1].trim(), scope: 'global' };
+    }
     const saveToMemory = value.match(/^(?:please )?save (?:this|that|it) to memory[: ]*(.*)$/i);
     if (saveToMemory?.[1]?.trim()) return { type: 'remember', fact: saveToMemory[1].trim(), scope: 'global' };
     return null;
@@ -258,7 +291,6 @@ export class MemoryEngine {
    * Evaluates if a user's spoken input represents an explicit instruction to commit a fact to memory.
    */
   static extractMemoryIntent(text: string): { isMemoryIntent: boolean; factText: string } {
-    const lower = text.toLowerCase();
     const patterns = [
       /^remember\s+that\s+(.*)/i,
       /^remember:\s*(.*)/i,

@@ -1,14 +1,21 @@
 import React from 'react';
 import {
-  TouchableOpacity,
+  Pressable,
   Text,
   ActivityIndicator,
   StyleSheet,
   ViewStyle,
   TextStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme';
 import { Typography } from '../../theme/typography';
+import { DesignTokens } from '../../theme/tokens';
+import { triggerHaptic } from '../../utils/haptics';
 import { AppIcon, type IconName } from '../Icon/AppIcon';
 
 export interface AppButtonProps {
@@ -39,14 +46,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const theme = useTheme();
 
   const getBackgroundColor = () => {
-    if (disabled) return theme.isDark ? '#334155' : '#E2E8F0';
+    if (disabled) return theme.isDark ? theme.glassBgSecondary : theme.border;
     switch (variant) {
       case 'primary':
         return theme.accentPrimary;
       case 'secondary':
-        return theme.surface;
+        return theme.glassBg;
       case 'danger':
-        return theme.isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2';
+        return theme.isDark ? theme.dangerSoft : DesignTokens.colors.badge.dangerBgLight;
       case 'outline':
       case 'ghost':
         return 'transparent';
@@ -58,7 +65,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
     switch (variant) {
       case 'secondary':
       case 'outline':
-        return theme.border;
+        return theme.glassBorder;
       case 'danger':
         return theme.accentDanger;
       default:
@@ -85,44 +92,63 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const paddingVertical = size === 'small' ? 8 : size === 'large' ? 14 : 12;
   const paddingHorizontal = size === 'small' ? 14 : size === 'large' ? 20 : 16;
   const typographyStyle = size === 'small' ? Typography.buttonSmall : Typography.button;
+  const pressScale = useSharedValue(1);
+  const animatedScaleStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
 
   return (
-    <TouchableOpacity
-      style={[
-        styles.button,
-        {
-          backgroundColor: getBackgroundColor(),
-          borderColor: getBorderColor(),
-          borderWidth: variant === 'secondary' || variant === 'outline' || variant === 'danger' ? 1 : 0,
-          paddingVertical,
-          paddingHorizontal,
-        },
-        style,
-      ]}
-      onPress={onPress}
+    <Pressable
+      onPressIn={() => {
+        if (!disabled && !loading) {
+          pressScale.value = withSpring(0.96, { damping: 18, stiffness: 360 });
+        }
+      }}
+      onPressOut={() => {
+        pressScale.value = withSpring(1, { damping: 18, stiffness: 320 });
+      }}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
       disabled={disabled || loading}
-      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={getTextColor()} />
-      ) : (
-        <>
-          {icon && (
-            <AppIcon
-              name={icon}
-              size={size === 'small' ? 16 : 18}
-              color={getTextColor()}
-              strokeWidth={2}
-            />
-          )}
-          <Text style={[typographyStyle, { color: getTextColor() }, textStyle]}>
-            {title}
-          </Text>
-        </>
-      )}
-    </TouchableOpacity>
+      <Animated.View
+        style={[
+          styles.button,
+          {
+            backgroundColor: getBackgroundColor(),
+            borderColor: getBorderColor(),
+            borderWidth: variant === 'secondary' || variant === 'outline' || variant === 'danger' ? 1 : 0,
+            paddingVertical,
+            paddingHorizontal,
+          },
+          animatedScaleStyle,
+          style,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={getTextColor()} />
+        ) : (
+          <>
+            {icon && (
+              <AppIcon
+                name={icon}
+                size={size === 'small' ? 16 : 18}
+                color={getTextColor()}
+                strokeWidth={2}
+              />
+            )}
+            <Text style={[typographyStyle, { color: getTextColor() }, textStyle]}>
+              {title}
+            </Text>
+          </>
+        )}
+      </Animated.View>
+    </Pressable>
   );
 };
 
@@ -133,6 +159,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
     gap: 8,
-    minHeight: 44,
+    minHeight: 48,
   },
 });

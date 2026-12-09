@@ -3,14 +3,14 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  Platform,
 } from 'react-native';
-import { useTheme, DesignTokens } from '../../../constants/DesignTokens';
-import { AppIcon, type IconName } from '../../components/AppIcon';
+import { useTheme, DesignTokens, SettingsTypography } from '../../../shared/theme';
+import { type IconName } from '../../components/AppIcon';
 import { KVoiceOrb } from '../../components/KVoiceOrb';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
+import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import { SettingsStatusBadge } from './components';
 import { diagnosticsEnabled } from '../../../config/featureFlags';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 
@@ -19,6 +19,7 @@ export type SettingsCategoryKey =
   | 'speech-settings'
   | 'speech-models'
   | 'llm-model'
+  | 'hardware-services'
   | 'backend-download'
   | 'model-health'
   | 'skills-hub'
@@ -29,6 +30,7 @@ export type SettingsCategoryKey =
   | 'app-permissions'
   | 'storage'
   | 'about'
+  | 'app-update'
   | 'memory'
   | 'audit-log'
   | 'debug-tools'
@@ -47,6 +49,12 @@ interface SettingCardItem {
   badge?: 'healthy' | string;
 }
 
+interface SettingsGroup {
+  id: string;
+  title: string;
+  items: SettingCardItem[];
+}
+
 export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   onSelectCategory,
   onBack,
@@ -55,104 +63,140 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
   const modelStatus = useLLMHealthStore((s) => s.modelStatus);
   const isHealthy = modelStatus === 'Ready' || modelStatus === 'Unavailable';
 
-  const settingCards: SettingCardItem[] = [
+  const settingGroups: SettingsGroup[] = [
     {
-      key: 'llm-model',
-      icon: 'cpu',
-      title: 'AI Model',
-      description: 'Choose or manage the on-device model',
+      id: 'ai-group',
+      title: 'AI & Speech Engines',
+      items: [
+        {
+          key: 'llm-model',
+          icon: 'cpu',
+          title: 'AI Models & Inference',
+          description: 'On-device LLM models, parameters & hardware modes',
+          badge: isHealthy ? 'healthy' : undefined,
+        },
+        {
+          key: 'speech-settings',
+          icon: 'mic',
+          title: 'Speech & Voice Engine',
+          description: 'Sherpa-ONNX offline ASR, language & voice replies',
+        },
+        {
+          key: 'general',
+          icon: 'apps',
+          title: 'Voice & Floating Agent',
+          description: 'Global floating icon, overlay, mic & accessibility permissions',
+        },
+        {
+          key: 'skills-hub',
+          icon: 'apps',
+          title: 'Skills Hub',
+          description: '14 offline skills, device automation & tools',
+        },
+      ],
     },
     {
-      key: 'skills-hub',
-      icon: 'apps',
-      title: 'Skills',
-      description: 'Notes, reminders, files, translation & more',
+      id: 'hardware-group',
+      title: 'Hardware & System Telemetry',
+      items: [
+        {
+          key: 'hardware-services',
+          icon: 'zap',
+          title: 'Hardware & Active Services',
+          description: 'SoC, GPU/NPU delegates, RAM & live service mapping',
+        },
+        {
+          key: 'storage',
+          icon: 'hard-drive',
+          title: 'Storage & Memory',
+          description: 'Model weights, private vault & device disk space',
+        },
+      ],
     },
     {
-      key: 'model-health',
-      icon: 'activity',
-      title: 'Model Status',
-      description: 'Check model health and response speed',
-      badge: isHealthy ? 'healthy' : undefined,
+      id: 'privacy-group',
+      title: 'Privacy & Security',
+      items: [
+        {
+          key: 'privacy-security',
+          icon: 'shield',
+          title: 'Privacy & Data Vault',
+          description: 'Network air-gap, memory controls & data shredder',
+        },
+        {
+          key: 'audit-log',
+          icon: 'activity',
+          title: 'Activity & Audit Log',
+          description: 'Local event timeline, privacy checks & export',
+        },
+        {
+          key: 'app-lock',
+          icon: 'shield',
+          title: 'Biometric App Lock',
+          description: 'Fingerprint lock & Android Keystore gating',
+        },
+        {
+          key: 'app-permissions',
+          icon: 'settings',
+          title: 'App Permissions',
+          description: 'WhatsApp, Phone, SMS & device automation policies',
+        },
+      ],
     },
     {
-      key: 'speech-settings',
-      icon: 'sliders',
-      title: 'Speech Recognition',
-      description: 'Engine (Android / Sherpa), language & offline mode',
-    },
-    {
-      key: 'speech-models',
-      icon: 'hard-drive',
-      title: 'Speech Models',
-      description: 'Download and manage local offline ASR models',
-    },
-    {
-      key: 'general',
-      icon: 'mic',
-      title: 'Voice',
-      description: 'Wake word, voice style and spoken replies',
-    },
-    {
-      key: 'privacy-security',
-      icon: 'shield',
-      title: 'Privacy & Data',
-      description: 'Control your data and permissions',
-    },
-    {
-      key: 'appearance',
-      icon: 'palette',
-      title: 'Appearance',
-      description: 'Light, dark and theme color',
-    },
-    {
-      key: 'about',
-      icon: 'info',
-      title: 'About',
-      description: 'App version, updates and support',
+      id: 'system-group',
+      title: 'Preferences & Device',
+      items: [
+        {
+          key: 'appearance',
+          icon: 'palette',
+          title: 'Appearance',
+          description: 'Color themes, dark mode & layout contrast',
+        },
+        {
+          key: 'about',
+          icon: 'info',
+          title: 'About Device & App',
+          description: 'Version, hardware specs & offline verification',
+        },
+        {
+          key: 'app-update',
+          icon: 'download',
+          title: 'App Updates',
+          description: 'Download the latest signed release APK',
+        },
+      ],
     },
   ];
 
-  const debugCards: SettingCardItem[] = [];
   if (diagnosticsEnabled) {
-    debugCards.push({
-      key: 'debug-tools',
-      icon: 'activity',
-      title: 'Tool Diagnostics',
-      description: 'Registry health, execution errors, and attachment state',
+    settingGroups.push({
+      id: 'debug-group',
+      title: 'Developer Diagnostics',
+      items: [
+        {
+          key: 'debug-tools',
+          icon: 'activity',
+          title: 'Tool Diagnostics',
+          description: 'Registry health, execution errors, and attachment state',
+        },
+      ],
     });
   }
 
-  // Unified icon styling across all cards matching theme
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* Top Navigation Bar */}
-      <View style={styles.topNavRow}>
-        <View style={styles.topNavLeft}>
-          {onBack && (
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={onBack}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <AppIcon name="back" size={22} color={theme.textPrimary} strokeWidth={2.2} />
-            </TouchableOpacity>
-          )}
-          <Text style={[styles.navTitle, { color: theme.textPrimary }]}>Settings</Text>
-        </View>
-      </View>
+      <SettingsHeader title="Settings" onBack={onBack} />
 
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section: Minimalist Orb + Title */}
+        {/* Hero Section: Blended Orb + Title (matches reference image style) */}
         <View style={styles.heroSection}>
           <View style={styles.orbContainer}>
-            <KVoiceOrb size={84} isStatic={true} />
+            {/* isStatic=false so orbital ring, aura glow, and waveform bars are visible */}
+            <KVoiceOrb size={96} isStatic={false} state="idle" />
           </View>
 
           <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
@@ -160,39 +204,29 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           </Text>
 
           <Text style={[styles.heroSubtitle, { color: theme.textSecondary }]}>
-            Manage your assistant, privacy, and preferences
+            100% Private, On-Device AI & System Controls
           </Text>
         </View>
 
-        {/* Grouped Settings List */}
-        <SettingsSection>
-          {settingCards.map((item, index) => (
-            <SettingsRow
-              key={item.key}
-              icon={item.icon}
-              title={item.title}
-              onPress={() => onSelectCategory(item.key)}
-              right={
-                item.badge === 'healthy' ? (
-                  <View style={[styles.healthyBadge, { backgroundColor: theme.isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7' }]}>
-                    <AppIcon name="check" size={10} color="#10B981" strokeWidth={2.5} />
-                    <Text style={styles.healthyBadgeText}>Healthy</Text>
-                  </View>
-                ) : undefined
-              }
-              last={index === settingCards.length - 1 && debugCards.length === 0}
-            />
-          ))}
-          {debugCards.map((item, index) => (
-            <SettingsRow
-              key={item.key}
-              icon={item.icon}
-              title={item.title}
-              onPress={() => onSelectCategory(item.key)}
-              last={index === debugCards.length - 1}
-            />
-          ))}
-        </SettingsSection>
+        {/* Sub-Grouped Settings List */}
+        {settingGroups.map((group) => (
+          <SettingsSection key={group.id} title={group.title}>
+            {group.items.map((item, index) => (
+              <SettingsRow
+                key={item.key}
+                icon={item.icon}
+                title={item.title}
+                onPress={() => onSelectCategory(item.key)}
+                right={
+                  item.badge === 'healthy' ? (
+                    <SettingsStatusBadge label="Healthy" tone="secondary" showDot />
+                  ) : undefined
+                }
+                last={index === group.items.length - 1}
+              />
+            ))}
+          </SettingsSection>
+        ))}
       </ScrollView>
     </View>
   );
@@ -201,33 +235,6 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  topNavRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: Platform.OS === 'android' ? DesignTokens.spacing.sm : DesignTokens.spacing.sm + 2,
-    paddingBottom: DesignTokens.spacing.sm,
-    minHeight: 52,
-    zIndex: 10,
-  },
-  topNavLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: DesignTokens.spacing.md,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -DesignTokens.spacing.sm,
-  },
-  navTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
   },
   content: {
     paddingHorizontal: DesignTokens.spacing.md,
@@ -244,34 +251,19 @@ const styles = StyleSheet.create({
     marginVertical: DesignTokens.spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 140,
+    minHeight: 136,
   },
   heroTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    ...SettingsTypography.screenTitle,
     textAlign: 'center',
     marginTop: DesignTokens.spacing.md,
     marginBottom: DesignTokens.spacing.xs,
   },
   heroSubtitle: {
-    fontSize: 13,
-    fontWeight: '400',
+    ...SettingsTypography.rowSubtitle,
     textAlign: 'center',
-    lineHeight: 18,
     paddingHorizontal: DesignTokens.spacing.lg,
     maxWidth: 320,
-  },
-  healthyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: DesignTokens.spacing.sm,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  healthyBadgeText: {
-    color: '#10B981',
-    fontSize: 11,
-    fontWeight: '600',
   },
 });

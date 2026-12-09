@@ -24,6 +24,9 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
       case 'transcribing':
       case 'interrupted':
       case 'wake_detected':
+      case 'attention':
+      case 'endpointing':
+      case 'follow_up':
         return 'listening';
       case 'thinking':
       case 'executing_tool':

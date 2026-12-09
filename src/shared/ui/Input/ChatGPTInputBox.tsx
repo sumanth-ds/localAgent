@@ -10,8 +10,9 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, DesignTokens } from '../../theme';
+import { useTheme, DesignTokens, FontFamily, FontSizes, LineHeights } from '../../theme';
 import { AppIcon } from '../Icon/AppIcon';
+import { triggerHaptic } from '../../utils/haptics';
 
 export interface ChatGPTInputBoxProps {
   value: string;
@@ -52,16 +53,14 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
   const hasContent = value.trim().length > 0;
   const isSendActive = canSend !== undefined ? canSend : hasContent && !isGenerating;
 
-  // ChatGPT-style dynamic theme colors
-  const inputBgColor = theme.isDark ? '#212328' : '#F1F3F5';
+  // Adaptive Glassmorphism composer tokens
+  const inputBgColor = theme.inputBg;
   const inputBorderColor = isListening
     ? theme.accentSecondary
-    : theme.isDark
-    ? '#31343C'
-    : '#E0E3E8';
-  const attachBtnBg = theme.isDark ? '#2C2E36' : '#E6E9EE';
-  const sendBtnBg = theme.isDark ? '#FFFFFF' : '#0D0E12';
-  const sendIconColor = theme.isDark ? '#0D0E12' : '#FFFFFF';
+    : theme.inputBorder;
+  const attachBtnBg = theme.isDark ? theme.glassBgSecondary : theme.background;
+  const sendBtnBg = theme.accentPrimary;
+  const sendIconColor = theme.primaryActionText;
 
   // Responsive bottom padding for tight alignment above the software keyboard
   const dynamicPaddingBottom = keyboardVisible
@@ -78,6 +77,8 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {
             backgroundColor: inputBgColor,
             borderColor: inputBorderColor,
+            shadowColor: theme.shadowColor,
+            shadowOpacity: theme.isDark ? 0.28 : 0.06,
           },
         ]}
       >
@@ -97,12 +98,16 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {/* Left Attachment Button */}
           {onAttach ? (
             <TouchableOpacity
-              onPress={onAttach}
+              onPress={() => {
+                triggerHaptic('light');
+                onAttach();
+              }}
               disabled={isAttaching || isGenerating}
               style={[styles.attachButton, { backgroundColor: attachBtnBg }]}
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Add attachment or document"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               {isAttaching ? (
                 <ActivityIndicator size="small" color={theme.accentPrimary} />
@@ -117,21 +122,29 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
           {/* Right Action Button (Stop, Send, or Voice) */}
           {isGenerating ? (
             <TouchableOpacity
-              onPress={onStopGenerating}
+              onPress={() => {
+                triggerHaptic('light');
+                onStopGenerating?.();
+              }}
               style={[styles.actionCircle, { backgroundColor: theme.accentWarning }]}
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel="Stop generating"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <AppIcon name="stop" size={13} color="#FFFFFF" strokeWidth={3} />
+              <AppIcon name="stop" size={13} color={theme.primaryActionText} strokeWidth={3} />
             </TouchableOpacity>
           ) : isSendActive ? (
             <TouchableOpacity
-              onPress={onSend}
+              onPress={() => {
+                triggerHaptic('medium');
+                onSend();
+              }}
               style={[styles.actionCircle, { backgroundColor: sendBtnBg }]}
               activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Send message"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <AppIcon
                 name="arrow-up"
@@ -150,11 +163,12 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel={isListening ? 'Stop listening' : 'Start voice input'}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <AppIcon
                 name="mic"
                 size={19}
-                color={isListening ? '#FFFFFF' : theme.textMuted}
+                color={isListening ? theme.primaryActionText : theme.textMuted}
                 strokeWidth={2.1}
               />
             </TouchableOpacity>
@@ -176,16 +190,16 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 6,
     paddingHorizontal: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 16,
+    elevation: 4,
   },
   textInput: {
     width: '100%',
-    fontSize: 16,
-    lineHeight: 22,
+    backgroundColor: 'transparent',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.lg,
+    lineHeight: LineHeights.lg,
     paddingTop: 4,
     paddingBottom: 6,
     paddingHorizontal: 8,
@@ -220,7 +234,7 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   activeMicPulse: {
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.2,
     shadowRadius: 3,

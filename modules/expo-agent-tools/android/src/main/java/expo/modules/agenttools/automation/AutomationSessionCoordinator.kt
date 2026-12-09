@@ -2,7 +2,8 @@ package expo.modules.agenttools.automation
 
 import android.content.Context
 import android.util.Log
-import expo.modules.agenttools.accessibility.AgentAccessibilityService
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
+import expo.modules.agenttools.accessibility.ForegroundContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -66,7 +67,10 @@ object AutomationSessionCoordinator {
     }
 
     fun getCurrentForegroundPackage(): String {
-        return AgentAccessibilityService.currentForegroundPackage
+        return when (val ctx = AccessibilityBridgeProvider.bridge.getForegroundContext()) {
+            is ForegroundContext.Available -> ctx.packageName
+            is ForegroundContext.Unavailable -> ""
+        }
     }
 
     fun getNavigationHistory(): List<String> = navigationHistory.toList()

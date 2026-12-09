@@ -9,6 +9,8 @@
  * - Offline event buffering and exportable security audit logging
  */
 
+import { Logger } from '../diagnostics/Logger';
+
 export type SecurityRiskClassification =
   | 'CRITICAL'
   | 'HIGH'
@@ -74,13 +76,18 @@ export interface StructuredSecurityEvent {
 
 function getNativeAgentTools(): { getSecurityReport?: () => string } | null {
   try {
-    if (typeof (globalThis as any).expo?.modules?.ExpoAgentTools !== 'undefined') {
-      return (globalThis as any).expo.modules.ExpoAgentTools;
+    const globalExpo = globalThis as unknown as { expo?: { modules?: { ExpoAgentTools?: { getSecurityReport?: () => string } } } };
+    if (typeof globalExpo.expo?.modules?.ExpoAgentTools !== 'undefined') {
+      return globalExpo.expo.modules.ExpoAgentTools;
     }
     // Dynamic import to avoid breaking node-based test environments without react-native transpiler
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('../../../modules/expo-agent-tools/src');
     return mod?.default || mod || null;
-  } catch {
+  } catch (e) {
+    Logger.debug('SecurityTelemetryManager', 'Native agent tools module unavailable', {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return null;
   }
 }
@@ -164,7 +171,10 @@ export class SecurityTelemetryManager {
           isHardwareBackedKeyStore: parsed.isHardwareBackedKeyStore,
         };
       }
-    } catch {
+    } catch (e) {
+      Logger.debug('SecurityTelemetryManager', 'getSecurityReport probe threw; using fallback device signals', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       // Fallback if native module unavailable
     }
 

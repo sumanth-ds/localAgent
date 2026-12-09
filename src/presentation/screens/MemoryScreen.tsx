@@ -14,8 +14,8 @@ import { SettingsRow, SettingsSection } from './settings/SettingsList';
 import { CustomPopupModal } from '../components/CustomPopupModal';
 import { useMemoryStore } from '../../state/useMemoryStore';
 import { useConversationStore } from '../../state/useConversationStore';
-import { useTheme } from '../../constants/DesignTokens';
-import type { MemoryRecord, MemoryScope } from '../../types/memory';
+import { useTheme } from '../../shared/theme';
+import type { MemoryScope } from '../../types/memory';
 import { CURRENT_PROJECT_ID } from '../../engine/memory/ContextManager';
 import { diagnosticsEnabled } from '../../config/featureFlags';
 
@@ -35,7 +35,7 @@ export const MemoryScreen: React.FC = () => {
     updateMemory,
   } = useMemoryStore();
   const conversationId = useConversationStore((state) => state.activeConversationId);
-  const [scope, setScope] = useState<MemoryScope>('global');
+  const [scope, setScope] = useState<'all' | MemoryScope>('all');
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -54,7 +54,7 @@ export const MemoryScreen: React.FC = () => {
     () =>
       memories.filter(
         (item) =>
-          item.scope === scope &&
+          (scope === 'all' || item.scope === scope) &&
           (scope !== 'project' || item.projectId === CURRENT_PROJECT_ID) &&
           `${item.factText} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase())
       ),
@@ -98,8 +98,8 @@ export const MemoryScreen: React.FC = () => {
               <Switch
                 value={memoryEnabled}
                 onValueChange={setMemoryEnabled}
-                thumbColor={memoryEnabled ? theme.accentPrimary : '#666'}
-                trackColor={{ false: '#333', true: theme.activeTabBg }}
+                thumbColor={memoryEnabled ? theme.accentPrimary : theme.cardBorder}
+                trackColor={{ false: theme.border, true: theme.activeTabBg }}
               />
             }
             last
@@ -154,6 +154,12 @@ export const MemoryScreen: React.FC = () => {
 
         {/* Scope Filter */}
         <SettingsSection title="Scope filter">
+          <SettingsRow
+            title="All Memories"
+            description="Show saved memories across global, project, and chat scopes"
+            value={scope === 'all' ? 'Selected' : undefined}
+            onPress={() => setScope('all')}
+          />
           <SettingsRow
             title="Global"
             description="Available across all conversations and skills"
@@ -242,12 +248,18 @@ export const MemoryScreen: React.FC = () => {
                               updateMemory(item.id, { factText: editText.trim() });
                               setEditingId(null);
                             }}
+                            accessibilityRole="button"
+                            accessibilityLabel="Save edited fact"
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
                             <Text style={[styles.smallBtnText, { color: theme.primaryActionText }]}>Save</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
                             style={[styles.smallBtn, { backgroundColor: theme.surfaceElevated }]}
                             onPress={() => setEditingId(null)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Cancel editing"
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
                             <Text style={[styles.smallBtnText, { color: theme.textSecondary }]}>Cancel</Text>
                           </TouchableOpacity>
@@ -260,6 +272,9 @@ export const MemoryScreen: React.FC = () => {
                             setEditingId(item.id);
                             setEditText(item.factText);
                           }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Edit memory fact"
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
                           <Text style={[styles.actionText, { color: theme.accentPrimary }]}>Edit</Text>
                         </TouchableOpacity>
@@ -272,6 +287,9 @@ export const MemoryScreen: React.FC = () => {
                               expiresAt: next === 'temporary' ? Date.now() + 7 * 24 * 60 * 60 * 1000 : undefined,
                             });
                           }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Change lifetime from ${item.lifetime}`}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
                           <Text style={[styles.actionText, { color: theme.textSecondary }]}>
                             Expiry ({item.lifetime})
@@ -279,12 +297,20 @@ export const MemoryScreen: React.FC = () => {
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => (item.isActive ? disableMemory(item.id) : enableMemory(item.id))}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${item.isActive ? 'Disable' : 'Enable'} memory fact`}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         >
                           <Text style={[styles.actionText, { color: theme.textSecondary }]}>
                             {item.isActive ? 'Disable' : 'Enable'}
                           </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => setDeleteTargetId(item.id)}>
+                        <TouchableOpacity
+                          onPress={() => setDeleteTargetId(item.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Delete memory fact"
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
                           <Text style={[styles.actionText, { color: theme.accentDanger }]}>Delete</Text>
                         </TouchableOpacity>
                       </View>

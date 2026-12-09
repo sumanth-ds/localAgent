@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -6,14 +6,17 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme, DesignTokens, Typography } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings, brandColors } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
-import type { AgentActionPayload } from '../../types/agentControl';
+import { ContactDisambiguationCard } from './ContactDisambiguationCard';
+import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
 
 interface AgentActionCardProps {
   action: AgentActionPayload;
   onConfirm?: () => void;
   onCancel?: () => void;
+  onSelectCandidate?: (candidate: ContactCandidate) => void;
+  onRetry?: () => void;
   compact?: boolean;
 }
 
@@ -21,28 +24,47 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   action,
   onConfirm,
   onCancel,
-  compact = false,
+  onSelectCandidate,
+  onRetry,
+  compact: _compact = false,
 }) => {
   const theme = useTheme();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setIsSubmitting(false);
+  }, [action.id, action.state]);
+
+  const handleConfirmPress = () => {
+    if (isSubmitting || action.state !== 'CONFIRMATION_REQUIRED') return;
+    setIsSubmitting(true);
+    onConfirm?.();
+  };
+
+  const handleCancelPress = () => {
+    if (isSubmitting || action.state !== 'CONFIRMATION_REQUIRED') return;
+    setIsSubmitting(true);
+    onCancel?.();
+  };
 
   const getAppTheme = (app: string) => {
     switch (app) {
       case 'youtube':
-        return { icon: 'youtube' as IconName, color: '#FF0000', label: 'YouTube' };
+        return { icon: 'youtube' as IconName, color: brandColors.youtube, label: 'YouTube' };
       case 'whatsapp':
-        return { icon: 'whatsapp' as IconName, color: '#25D366', label: 'WhatsApp' };
+        return { icon: 'whatsapp' as IconName, color: brandColors.whatsapp, label: 'WhatsApp' };
       case 'telegram':
-        return { icon: 'telegram' as IconName, color: '#229ED9', label: 'Telegram' };
+        return { icon: 'telegram' as IconName, color: brandColors.telegram, label: 'Telegram' };
       case 'google':
-        return { icon: 'search' as IconName, color: '#4285F4', label: 'Google Search' };
+        return { icon: 'search' as IconName, color: brandColors.google, label: 'Google Search' };
       case 'music':
-        return { icon: 'music' as IconName, color: '#A855F7', label: 'Music Player' };
+        return { icon: 'music' as IconName, color: brandColors.music, label: 'Music Player' };
       case 'maps':
-        return { icon: 'map-pin' as IconName, color: '#10B981', label: 'Google Maps' };
+        return { icon: 'map-pin' as IconName, color: brandColors.maps, label: 'Google Maps' };
       case 'phone':
-        return { icon: 'phone' as IconName, color: '#3B82F6', label: 'Phone' };
+        return { icon: 'phone' as IconName, color: brandColors.phone, label: 'Phone' };
       case 'sms':
-        return { icon: 'chat' as IconName, color: '#06B6D4', label: 'Messages' };
+        return { icon: 'chat' as IconName, color: brandColors.sms, label: 'Messages' };
       default:
         return { icon: 'apps' as IconName, color: theme.accentPrimary, label: 'System Action' };
     }
@@ -58,6 +80,18 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
 
   const renderStateBadge = () => {
     switch (action.state) {
+      case 'AWAITING_SELECTION':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>SELECT CONTACT</Text>
+          </View>
+        );
+      case 'AWAITING_PERMISSION':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>PERMISSION NEEDED</Text>
+          </View>
+        );
       case 'CONFIRMATION_REQUIRED':
         return (
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
@@ -65,17 +99,34 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         );
       case 'EXECUTING':
+      case 'ATTEMPTED':
         return (
           <View style={styles.executingRow}>
             <ActivityIndicator size="small" color={appMeta.color} />
-            <Text style={[styles.stateBadgeText, { color: theme.textSecondary, marginLeft: 6 }]}>Opening...</Text>
+            <Text style={[styles.stateBadgeText, { color: theme.textSecondary, marginLeft: 6 }]}>Working...</Text>
           </View>
         );
+      case 'HANDED_OFF':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: theme.activeTabBg, borderColor: theme.accentPrimary }]}>
+            <AppIcon name="external-link" size={12} color={theme.accentPrimary} />
+            <Text style={[styles.stateBadgeText, { color: theme.accentPrimary, marginLeft: 4 }]}>
+              {action.handedOffApp ? `Opened ${action.handedOffApp}` : 'Handed Off'}
+            </Text>
+          </View>
+        );
+      case 'COMPLETED':
       case 'SUCCESS':
         return (
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: theme.accentSecondary }]}>
             <AppIcon name="check" size={12} color={theme.accentSecondary} />
             <Text style={[styles.stateBadgeText, { color: theme.accentSecondary, marginLeft: 4 }]}>Done</Text>
+          </View>
+        );
+      case 'CANCELLED':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.textMuted }]}>Cancelled</Text>
           </View>
         );
       case 'FAILED':
@@ -91,13 +142,25 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     }
   };
 
+  if (action.state === 'AWAITING_SELECTION' && action.disambiguation?.candidates?.length) {
+    return (
+      <ContactDisambiguationCard
+        query={action.disambiguation.query || action.details.contact || ''}
+        candidates={action.disambiguation.candidates}
+        actionLabel={action.title}
+        onSelect={(candidate) => onSelectCandidate?.(candidate)}
+        onCancel={onCancel}
+      />
+    );
+  }
+
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: theme.surfaceElevated,
-          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.cardBorder,
+          backgroundColor: theme.glassBgElevated,
+          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorder,
         },
       ]}
     >
@@ -132,6 +195,33 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </View>
         ) : null}
 
+        {action.details.lastCalledAt ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Last called:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>
+              {new Date(action.details.lastCalledAt).toLocaleString()}
+            </Text>
+          </View>
+        ) : null}
+
+        {action.details.callStatus ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Status:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>{action.details.callStatus}</Text>
+          </View>
+        ) : null}
+
+        {action.details.callDurationSeconds !== undefined ? (
+          <View style={styles.detailRow}>
+            <Text style={[styles.detailKey, { color: theme.textMuted }]}>Duration:</Text>
+            <Text style={[styles.detailVal, { color: theme.textPrimary }]}>
+              {Math.floor(action.details.callDurationSeconds / 60) > 0
+                ? `${Math.floor(action.details.callDurationSeconds / 60)}m ${action.details.callDurationSeconds % 60}s`
+                : `${action.details.callDurationSeconds}s`}
+            </Text>
+          </View>
+        ) : null}
+
         {action.details.query ? (
           <View style={styles.queryBox}>
             <Text style={[styles.queryText, { color: theme.textPrimary }]}>"{action.details.query}"</Text>
@@ -159,23 +249,77 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
         ) : null}
       </View>
 
+      {/* Permission Required Actions */}
+      {action.state === 'AWAITING_PERMISSION' && (
+        <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
+          {onCancel ? (
+            <TouchableOpacity
+              style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
+              onPress={onCancel}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss permission prompt"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Dismiss</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: theme.accentPrimary }]}
+            onPress={() => {
+              void import('react-native').then(({ Linking }) => Linking.openSettings());
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open App Settings to grant permission"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Open Settings</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Retry on Failure */}
+      {action.state === 'FAILED' && onRetry && (
+        <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
+          <TouchableOpacity
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color }]}
+            onPress={onRetry}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Retry action"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Confirmation Actions */}
       {action.state === 'CONFIRMATION_REQUIRED' && (
         <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
           <TouchableOpacity
-            style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
-            onPress={onCancel}
+            style={[styles.btn, styles.cancelBtn, { borderColor: theme.border, opacity: isSubmitting ? 0.55 : 1 }]}
+            onPress={handleCancelPress}
+            disabled={isSubmitting}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel action"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color }]}
-            onPress={onConfirm}
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: appMeta.color, opacity: isSubmitting ? 0.55 : 1 }]}
+            onPress={handleConfirmPress}
+            disabled={isSubmitting}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`Confirm ${confirmLabel}`}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>{confirmLabel}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -189,7 +333,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: DesignTokens.spacing.md,
     marginVertical: DesignTokens.spacing.sm,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOpacity: 0.15,
     shadowRadius: 8,
     elevation: 3,
@@ -216,11 +360,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   appName: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.md,
+    fontWeight: FontWeights.bold,
+    lineHeight: LineHeights.md,
   },
   actionTitle: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
+    lineHeight: LineHeights.sm,
   },
   stateBadge: {
     flexDirection: 'row',
@@ -231,9 +379,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   stateBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.tiny,
+    fontWeight: FontWeights.bold,
+    letterSpacing: LetterSpacings.wider,
   },
   executingRow: {
     flexDirection: 'row',
@@ -249,19 +398,22 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   detailKey: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
   },
   detailVal: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.semibold,
   },
   queryBox: {
     paddingVertical: 4,
   },
   queryText: {
-    fontSize: 14,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.base,
     fontStyle: 'italic',
-    fontWeight: '500',
+    fontWeight: FontWeights.medium,
   },
   messageBox: {
     padding: DesignTokens.spacing.sm,
@@ -270,25 +422,30 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   messageText: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    lineHeight: LineHeights.sub,
   },
   errorText: {
-    fontSize: 12,
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sm,
     marginTop: 4,
   },
   actionFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: DesignTokens.spacing.md,
     paddingTop: DesignTokens.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   btn: {
+    minHeight: 48,
+    minWidth: 80,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: DesignTokens.borderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -297,15 +454,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cancelBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.semibold,
   },
   confirmBtn: {
-    minWidth: 100,
+    minWidth: 104,
   },
   confirmBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FontFamily.sans,
+    fontSize: FontSizes.sub,
+    fontWeight: FontWeights.bold,
   },
 });

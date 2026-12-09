@@ -2,24 +2,25 @@ package expo.modules.agenttools.executor
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import expo.modules.agenttools.accessibility.AgentAccessibilityService
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
 import org.json.JSONObject
 
 object PermissionController {
 
     fun checkDeviceAutomationPermissions(context: Context): JSONObject {
-        val a11yEnabled = AgentAccessibilityService.isServiceRunning
+        val bridge = AccessibilityBridgeProvider.bridge
+        val a11yEnabled = bridge.isAvailable()
         val canDrawOverlays = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(context)
         } else true
 
         return JSONObject().apply {
+            put("distributionProfile", bridge.getDistributionProfile())
             put("accessibilityServiceEnabled", a11yEnabled)
             put("canDrawOverlays", canDrawOverlays)
-            put("allEssentialGranted", a11yEnabled)
+            put("allEssentialGranted", if (bridge.getDistributionProfile() == "play") canDrawOverlays else a11yEnabled)
         }
     }
 
@@ -30,7 +31,7 @@ object PermissionController {
             }
             context.startActivity(intent)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }

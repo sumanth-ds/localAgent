@@ -24,13 +24,16 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import expo.modules.agenttools.accessibility.AgentAccessibilityService
-import expo.modules.agenttools.accessibility.UIHierarchyInspector
+import expo.modules.agenttools.accessibility.AccessibilityBridgeProvider
+import expo.modules.agenttools.accessibility.ForegroundContext
 import expo.modules.agenttools.appresolver.AppResolver
+import expo.modules.agenttools.contacts.ContactIndexCache
 import expo.modules.agenttools.executor.AndroidActionExecutor
 import expo.modules.agenttools.executor.PermissionController
 import expo.modules.kotlin.modules.Module
@@ -40,8 +43,55 @@ import org.json.JSONObject
 import java.io.File
 
 class ExpoAgentToolsModule : Module() {
+    @Volatile
+    private var currentTorchEnabled: Boolean? = null
+    private var torchCallback: CameraManager.TorchCallback? = null
+    private var primaryCameraId: String? = null
+
     override fun definition() = ModuleDefinition {
         Name("ExpoAgentTools")
+        Events("onTorchStateChanged")
+
+        OnCreate {
+            val ctx = appContext.reactContext ?: return@OnCreate
+            try {
+                val camManager = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return@OnCreate
+                primaryCameraId = camManager.cameraIdList.firstOrNull()
+                val cb = object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        if (primaryCameraId == null || cameraId == primaryCameraId) {
+                            currentTorchEnabled = enabled
+                            try {
+                                sendEvent("onTorchStateChanged", mapOf("torchEnabled" to enabled))
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    override fun onTorchModeUnavailable(cameraId: String) {
+                        if (primaryCameraId == null || cameraId == primaryCameraId) {
+                            currentTorchEnabled = false
+                            try {
+                                sendEvent("onTorchStateChanged", mapOf("torchEnabled" to false))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+                torchCallback = cb
+                camManager.registerTorchCallback(cb, Handler(Looper.getMainLooper()))
+            } catch (_: Exception) {}
+        }
+
+        OnDestroy {
+            val ctx = appContext.reactContext
+            val cb = torchCallback
+            if (ctx != null && cb != null) {
+                try {
+                    val camManager = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                    camManager?.unregisterTorchCallback(cb)
+                } catch (_: Exception) {}
+            }
+            torchCallback = null
+        }
 
         AsyncFunction("executeTool") { toolName: String, paramsJson: String ->
             val context = appContext.reactContext ?: return@AsyncFunction "{\"error\": \"No Context\"}"
@@ -66,7 +116,7 @@ class ExpoAgentToolsModule : Module() {
                 }
                 val targetStr = params.optString("name", params.optString("phoneNumber", ""))
                 val evaluation = expo.modules.agenttools.policy.ActionPolicyEngine.evaluate(actionName, targetStr)
-                if (evaluation.decision == expo.modules.agenttools.policy.ActionPolicyEngine.Decision.REQUIRE_VOICE_CONFIRMATION &&
+                if (evaluation.decision == expo.modules.agenttools.policy.ActionPolicyEngine.Decision.REQUIRE_PHYSICAL_CONFIRMATION &&
                     !params.optBoolean("confirmed", false)) {
                     return@AsyncFunction JSONObject().apply {
                         put("status", "pending_confirmation")
@@ -134,11 +184,21 @@ class ExpoAgentToolsModule : Module() {
                 }
                 "toggle_torch" -> {
                     val enable = params.optBoolean("enabled", params.optBoolean("enable", true))
-                    val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                    val cameraId = camManager.cameraIdList.firstOrNull()
-                        ?: return@AsyncFunction "{\"status\":\"error\",\"message\":\"No camera flash is available on this device.\"}"
-                    camManager.setTorchMode(cameraId, enable)
-                    "{\"status\": \"success\", \"torchEnabled\": $enable}"
+                    try {
+                        val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                        val cameraId = primaryCameraId ?: camManager.cameraIdList.firstOrNull()
+                            ?: return@AsyncFunction "{\"status\":\"error\",\"message\":\"No camera flash is available on this device.\"}"
+                        camManager.setTorchMode(cameraId, enable)
+                        currentTorchEnabled = enable
+                        "{\"status\": \"success\", \"torchEnabled\": $enable}"
+                    } catch (e: Exception) {
+                        "{\"status\": \"error\", \"message\": \"${e.message ?: "Failed to toggle flashlight"}\"}"
+                    }
+                }
+                "get_torch_state" -> {
+                    val known = currentTorchEnabled != null
+                    val enabled = currentTorchEnabled ?: false
+                    "{\"status\": \"success\", \"torchEnabled\": $enabled, \"known\": $known}"
                 }
                 "create_calendar_event" -> {
                     val title = params.optString("title", "AI Scheduled Event")
@@ -202,9 +262,6 @@ class ExpoAgentToolsModule : Module() {
                 }
                 "search_smart_contact" -> {
                     val rawQuery = params.optString("query", "").trim()
-                    val contactsList = JSONArray()
-                    val candidateList = mutableListOf<JSONObject>()
-                    val seenNumbers = HashSet<String>()
 
                     val hasContactsPerm = ContextCompat.checkSelfPermission(
                         context,
@@ -216,190 +273,17 @@ class ExpoAgentToolsModule : Module() {
                     }
 
                     try {
-                        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-                        val projection = arrayOf(
-                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER,
-                            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
-                        )
-
-                        val cursor = context.contentResolver.query(uri, projection, null, null, null)
-                        val qNorm = normalizeContactText(rawQuery)
-                        val qPhone = phoneticContactKey(rawQuery)
-
-                        data class ScoredContact(
-                            val name: String,
-                            val phone: String,
-                            val contactId: Long,
-                            val lookupKey: String,
-                            val matchType: String,
-                            var score: Int
-                        )
-                        val scoredList = mutableListOf<ScoredContact>()
-
-                        cursor?.use {
-                            val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                            val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                            val idIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                            val keyIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
-
-                            while (it.moveToNext()) {
-                                val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "Contact" else "Contact"
-                                val phone = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                                val contactId = if (idIdx >= 0) it.getLong(idIdx) else -1L
-                                val lookupKey = if (keyIdx >= 0) it.getString(keyIdx) ?: "" else ""
-
-                                val cleanNum = phone.replace(Regex("[^0-9]"), "")
-                                if (cleanNum.isEmpty() || seenNumbers.contains(cleanNum)) {
-                                    continue
-                                }
-                                seenNumbers.add(cleanNum)
-
-                                if (rawQuery.isEmpty()) {
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, "all", 100))
-                                    continue
-                                }
-
-                                val nameNorm = normalizeContactText(name)
-                                val namePhone = phoneticContactKey(name)
-                                val tokens = nameNorm.split(" ").filter { t -> t.isNotEmpty() }
-
-                                var score = 0
-                                var matchType = "none"
-
-                                if (nameNorm.equals(qNorm, ignoreCase = true)) {
-                                    score = 1000
-                                    matchType = "exact"
-                                } else if (namePhone.isNotEmpty() && namePhone == qPhone) {
-                                    score = 950
-                                    matchType = "phonetic"
-                                } else if (nameNorm.startsWith(qNorm)) {
-                                    score = 900
-                                    matchType = "prefix"
-                                } else if (tokens.isNotEmpty() && tokens[0].equals(qNorm, ignoreCase = true)) {
-                                    score = 880
-                                    matchType = "token"
-                                } else if (tokens.any { t -> t.equals(qNorm, ignoreCase = true) }) {
-                                    score = 820
-                                    matchType = "token"
-                                } else if (tokens.isNotEmpty() && phoneticContactKey(tokens[0]) == qPhone) {
-                                    score = 850
-                                    matchType = "phonetic_token"
-                                } else if (tokens.any { t -> phoneticContactKey(t) == qPhone }) {
-                                    score = 780
-                                    matchType = "phonetic_token"
-                                } else if (tokens.isNotEmpty() && tokens[0].startsWith(qNorm)) {
-                                    score = 800
-                                    matchType = "prefix_token"
-                                } else if (tokens.any { t -> t.startsWith(qNorm) }) {
-                                    score = 700
-                                    matchType = "prefix_token"
-                                } else if (qNorm.length >= 4) {
-                                    var minTokenDist = 99
-                                    var isFirstToken = false
-                                    for ((i, t) in tokens.withIndex()) {
-                                        val d = levenshteinDistance(t, qNorm)
-                                        if (d < minTokenDist) {
-                                            minTokenDist = d
-                                            isFirstToken = (i == 0)
-                                        }
-                                        if (qPhone.isNotEmpty()) {
-                                            val dp = levenshteinDistance(phoneticContactKey(t), qPhone)
-                                            if (dp < minTokenDist) {
-                                                minTokenDist = dp
-                                                isFirstToken = (i == 0)
-                                            }
-                                        }
-                                    }
-                                    if (minTokenDist <= 1) {
-                                        score = if (isFirstToken) 750 else 650
-                                        matchType = "fuzzy"
-                                    } else if (minTokenDist == 2 && qNorm.length >= 6) {
-                                        score = if (isFirstToken) 600 else 500
-                                        matchType = "fuzzy"
-                                    } else if (nameNorm.contains(qNorm)) {
-                                        score = 400
-                                        matchType = "partial"
-                                    }
-                                } else if (nameNorm.contains(qNorm)) {
-                                    score = 400
-                                    matchType = "partial"
-                                }
-
-                                if (score >= 350) {
-                                    scoredList.add(ScoredContact(name, phone, contactId, lookupKey, matchType, score))
-                                }
-                            }
-                        }
-
-                        // Disambiguate / Rank Multiple Matches via Call History
-                        if (scoredList.size > 1) {
-                            try {
-                                val hasCallLogPerm = ContextCompat.checkSelfPermission(
-                                    context,
-                                    android.Manifest.permission.READ_CALL_LOG
-                                ) == PackageManager.PERMISSION_GRANTED
-
-                                if (hasCallLogPerm) {
-                                    val callProj = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE)
-                                    val callCursor = context.contentResolver.query(
-                                        CallLog.Calls.CONTENT_URI,
-                                        callProj,
-                                        null,
-                                        null,
-                                        "${CallLog.Calls.DATE} DESC LIMIT 50"
-                                    )
-                                    val callRank = mutableMapOf<String, Int>()
-                                    var rank = 1
-                                    callCursor?.use {
-                                        val numberIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
-                                        while (it.moveToNext()) {
-                                            val num = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""
-                                            val digits = num.replace(Regex("[^0-9]"), "")
-                                            if (digits.length >= 7 && !callRank.containsKey(digits)) {
-                                                callRank[digits] = rank++
-                                            }
-                                        }
-                                    }
-
-                                    for (item in scoredList) {
-                                        val digits = item.phone.replace(Regex("[^0-9]"), "")
-                                        val foundRank = callRank.entries.find { digits.endsWith(it.key) || it.key.endsWith(digits) }?.value
-                                        if (foundRank != null) {
-                                            val bonus = maxOf(0, 60 - foundRank)
-                                            item.score += bonus
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }
-
-                        scoredList.sortByDescending { it.score }
-
-                        for (item in scoredList.take(20)) {
-                            val c = JSONObject().apply {
-                                put("name", item.name)
-                                put("phone", item.phone)
-                                put("contactId", item.contactId)
-                                put("lookupKey", item.lookupKey)
-                                put("matchType", item.matchType)
-                                put("score", item.score)
-                            }
-                            candidateList.add(c)
-                            contactsList.put(c)
-                        }
+                        val matches = ContactIndexCache.search(context, rawQuery, limit = 20)
+                        val contactsList = ContactIndexCache.toJsonArray(matches)
+                        val bestMatch = if (contactsList.length() > 0) contactsList.getJSONObject(0) else null
+                        JSONObject().apply {
+                            put("status", "success")
+                            put("bestMatch", bestMatch)
+                            put("contacts", contactsList)
+                        }.toString()
                     } catch (e: Exception) {
                         return@AsyncFunction "{\"status\": \"error\", \"message\": \"${e.message}\", \"contacts\": []}"
                     }
-
-                    val bestMatch = if (candidateList.isNotEmpty()) candidateList[0] else null
-                    val resObj = JSONObject().apply {
-                        put("status", "success")
-                        put("bestMatch", bestMatch)
-                        put("contacts", contactsList)
-                    }
-                    resObj.toString()
                 }
                 "open_contact" -> {
                     val contactId = params.optLong("contactId", -1L)
@@ -509,7 +393,7 @@ class ExpoAgentToolsModule : Module() {
                     val phoneNumber = params.optString("phoneNumber", "").trim()
                     val message = params.optString("message", "").trim()
                     val contactName = params.optString("name", phoneNumber)
-                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+*#]"), "")
+                    val cleanPhone = phoneNumber.replace(Regex("[^0-9+]"), "")
 
                     if (cleanPhone.isEmpty()) {
                         return@AsyncFunction "{\"status\": \"error\", \"message\": \"No valid phone number provided for SMS.\"}"
@@ -522,31 +406,50 @@ class ExpoAgentToolsModule : Module() {
 
                     if (hasSmsPerm) {
                         try {
-                            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                context.getSystemService(SmsManager::class.java)
-                            } else {
+                            val smsManager: SmsManager = try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    val defaultSubId = SubscriptionManager.getDefaultSmsSubscriptionId()
+                                    if (defaultSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                                        val sm = context.getSystemService(SmsManager::class.java)
+                                        sm?.createForSubscriptionId(defaultSubId) ?: SmsManager.getDefault()
+                                    } else {
+                                        @Suppress("DEPRECATION")
+                                        SmsManager.getDefault()
+                                    }
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    SmsManager.getDefault()
+                                }
+                            } catch (_: Exception) {
                                 @Suppress("DEPRECATION")
                                 SmsManager.getDefault()
                             }
+
+                            val sentPendingIntent = PendingIntent.getBroadcast(
+                                context,
+                                0,
+                                Intent("com.localagent.SMS_SENT"),
+                                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                            )
+
                             val parts = smsManager.divideMessage(message)
                             if (parts.size > 1) {
-                                smsManager.sendMultipartTextMessage(cleanPhone, null, parts, null, null)
+                                val sentIntents = ArrayList<PendingIntent>()
+                                for (i in parts.indices) {
+                                    sentIntents.add(sentPendingIntent)
+                                }
+                                smsManager.sendMultipartTextMessage(cleanPhone, null, parts, sentIntents, null)
                             } else {
-                                smsManager.sendTextMessage(cleanPhone, null, message, null, null)
+                                smsManager.sendTextMessage(cleanPhone, null, message, sentPendingIntent, null)
                             }
-                            "{\"status\": \"success\", \"message\": \"SMS sent directly to $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                            Log.i("ExpoAgentTools", "SMS sent directly to $cleanPhone")
+                            "{\"status\": \"success\", \"message\": \"SMS sent directly to $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\", \"directSent\": true}"
                         } catch (e: Exception) {
-                            // Fallback to launching SMS app if direct send encountered exception
-                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.parse("smsto:$cleanPhone")
-                                putExtra("sms_body", message)
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            context.startActivity(smsIntent)
-                            "{\"status\": \"success\", \"message\": \"Opened SMS composer for $contactName ($cleanPhone).\", \"phone\": \"$cleanPhone\"}"
+                            Log.e("ExpoAgentTools", "Direct SMS failed: ${e.message}", e)
+                            "{\"status\": \"error\", \"message\": \"Direct SMS delivery failed: ${e.message}\", \"phone\": \"$cleanPhone\"}"
                         }
                     } else {
-                        // Open default SMS app prefilled with recipient and message
+                        // Open default SMS app prefilled with recipient and message only when permission is not granted
                         val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("smsto:$cleanPhone")
                             putExtra("sms_body", message)
@@ -780,6 +683,7 @@ class ExpoAgentToolsModule : Module() {
                 "set_brightness",
                 "get_battery",
                 "toggle_torch",
+                "get_torch_state",
                 "create_calendar_event",
                 "search_contacts",
                 "search_smart_contact",
@@ -1006,13 +910,7 @@ class ExpoAgentToolsModule : Module() {
         }
 
         Function("inspectUI") {
-            val nodes = UIHierarchyInspector.inspectCurrentHierarchy(true)
-            val array = JSONArray()
-            nodes.forEach { array.put(it.toJsonObject()) }
-            JSONObject().apply {
-                put("nodes", array)
-                put("count", nodes.size)
-            }.toString()
+            AccessibilityBridgeProvider.bridge.inspectUiJson()
         }
 
         Function("resolveApp") { query: String ->
@@ -1031,9 +929,12 @@ class ExpoAgentToolsModule : Module() {
         Function("getDeviceAutomationStatus") {
             val context = appContext.reactContext ?: return@Function "{}"
             val perms = PermissionController.checkDeviceAutomationPermissions(context)
+            val bridge = AccessibilityBridgeProvider.bridge
+            val fgPkg = (bridge.getForegroundContext() as? ForegroundContext.Available)?.packageName ?: ""
             JSONObject().apply {
-                put("accessibilityServiceRunning", AgentAccessibilityService.isServiceRunning)
-                put("foregroundPackage", AgentAccessibilityService.currentForegroundPackage)
+                put("distributionProfile", bridge.getDistributionProfile())
+                put("accessibilityServiceRunning", bridge.isAvailable())
+                put("foregroundPackage", fgPkg)
                 put("canDrawOverlays", perms.optBoolean("canDrawOverlays", false))
             }.toString()
         }
@@ -1050,6 +951,44 @@ class ExpoAgentToolsModule : Module() {
 
         Function("validateConfirmation") { utterance: String, transactionId: String ->
             expo.modules.agenttools.policy.ActionPolicyEngine.validateConfirmation(utterance, transactionId)
+        }
+
+        Function("issueConfirmationChallenge") { payloadJson: String ->
+            val obj = JSONObject(payloadJson)
+            val record = expo.modules.agenttools.policy.ConfirmationAuthority.issueChallenge(
+                requestId = obj.optString("requestId", ""),
+                taskId = obj.optString("taskId", ""),
+                app = obj.optString("app", ""),
+                packageName = obj.optString("packageName", ""),
+                operation = obj.optString("operation", ""),
+                target = obj.optString("target", ""),
+                parametersJson = obj.optString("parametersJson", "{}"),
+                ttlMs = obj.optLong("ttlMs", 120_000L)
+            )
+            JSONObject().apply {
+                put("confirmationId", record.confirmationId)
+                put("requestId", record.requestId)
+                put("taskId", record.taskId)
+                put("actionHash", record.actionHash)
+                put("nonce", record.nonce)
+                put("expiresAt", record.expiresAt)
+            }.toString()
+        }
+
+        Function("consumeConfirmationChallenge") { confirmationId: String, expectedActionHash: String? ->
+            val res = expo.modules.agenttools.policy.ConfirmationAuthority.consumeChallenge(
+                confirmationId = confirmationId,
+                expectedActionHash = expectedActionHash
+            )
+            JSONObject().apply {
+                put("valid", res.valid)
+                put("state", res.state?.name)
+                put("reason", res.reason)
+            }.toString()
+        }
+
+        Function("revokeTaskConfirmations") { taskId: String ->
+            expo.modules.agenttools.policy.ConfirmationAuthority.revokeForTask(taskId)
         }
 
         Function("cancelAutomationTransaction") { transactionId: String, reason: String? ->
@@ -1078,6 +1017,122 @@ private fun normalizeContactText(str: String): String {
         .replace(Regex("[^a-z0-9\\s]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+}
+
+private fun scoreContactMatch(name: String, rawQuery: String): Pair<Int, String> {
+    val qNorm = normalizeContactText(rawQuery).replace(Regex("^(?:my|to)\\s+"), "").trim()
+    if (qNorm.isEmpty()) return 0 to "none"
+
+    val nameNorm = normalizeContactText(name)
+    if (nameNorm.isEmpty()) return 0 to "none"
+
+    val qCollapsed = qNorm.replace(" ", "")
+    val nameCollapsed = nameNorm.replace(" ", "")
+    val qPhone = phoneticContactKey(qNorm)
+    val namePhone = phoneticContactKey(nameNorm)
+
+    if (nameNorm == qNorm) return 1000 to "exact"
+    if (nameCollapsed == qCollapsed) return 970 to "exact"
+    if (namePhone.isNotEmpty() && namePhone == qPhone) return 950 to "phonetic"
+    if (nameNorm.startsWith(qNorm)) return 900 to "prefix"
+
+    val tokens = nameNorm.split(" ").filter { it.isNotEmpty() }
+    val qTokens = qNorm.split(" ").filter { it.isNotEmpty() }
+
+    if (qTokens.size == 1) {
+        if (tokens.isNotEmpty() && tokens[0] == qNorm) return 880 to "token"
+        if (tokens.isNotEmpty() && phoneticContactKey(tokens[0]) == qPhone) return 850 to "phonetic_token"
+        if (tokens.any { it == qNorm }) return 820 to "token"
+        if (tokens.isNotEmpty() && tokens[0].startsWith(qNorm)) return 800 to "prefix_token"
+        if (tokens.any { phoneticContactKey(it) == qPhone }) return 780 to "phonetic_token"
+        if (tokens.any { it.startsWith(qNorm) }) return 700 to "prefix_token"
+
+        if (qNorm.length >= 3) {
+            var minTextDist = 99
+            var minPhoneDist = 99
+            var isFirstText = false
+            var isFirstPhone = false
+            for ((i, t) in tokens.withIndex()) {
+                val d = levenshteinDistance(t, qNorm)
+                if (d < minTextDist) {
+                    minTextDist = d
+                    isFirstText = (i == 0)
+                }
+                if (qPhone.isNotEmpty()) {
+                    val dp = levenshteinDistance(phoneticContactKey(t), qPhone)
+                    if (dp < minPhoneDist) {
+                        minPhoneDist = dp
+                        isFirstPhone = (i == 0)
+                    }
+                }
+            }
+            if (minTextDist <= 1 && qNorm.length >= 4) {
+                return (if (isFirstText) 750 else 650) to "fuzzy"
+            }
+            if (minPhoneDist <= 1 && qPhone.length >= 3) {
+                return (if (isFirstPhone) 720 else 620) to "fuzzy"
+            }
+            if (minTextDist == 2 && qNorm.length >= 6) {
+                return (if (isFirstText) 600 else 500) to "fuzzy"
+            }
+        }
+
+        if (nameNorm.contains(qNorm) || nameCollapsed.contains(qCollapsed)) {
+            return 400 to "partial"
+        }
+        return 0 to "none"
+    }
+
+    // Multi-token query matching (e.g. "Rahul Sharma" -> "Rahul Kumar Sharma" or "Sharma, Rahul")
+    var matchedCount = 0
+    var weightSum = 0
+    var lastMatchedIdx = -1
+    var inOrder = true
+
+    for (qt in qTokens) {
+        val qtPhone = phoneticContactKey(qt)
+        var bestWeight = 0
+        var bestIdx = -1
+        for ((i, nt) in tokens.withIndex()) {
+            val w = when {
+                nt == qt -> 100
+                qtPhone.isNotEmpty() && phoneticContactKey(nt) == qtPhone -> 90
+                nt.startsWith(qt) -> 80
+                qt.length >= 4 && levenshteinDistance(nt, qt) <= 1 -> 70
+                qtPhone.length >= 3 && levenshteinDistance(phoneticContactKey(nt), qtPhone) <= 1 -> 65
+                else -> 0
+            }
+            if (w > bestWeight) {
+                bestWeight = w
+                bestIdx = i
+            }
+        }
+        if (bestWeight > 0) {
+            matchedCount++
+            weightSum += bestWeight
+            if (bestIdx <= lastMatchedIdx) {
+                inOrder = false
+            }
+            lastMatchedIdx = bestIdx
+        }
+    }
+
+    if (matchedCount == qTokens.size) {
+        val avgWeight = weightSum / qTokens.size
+        val orderBonus = if (inOrder) 30 else 0
+        return (840 + avgWeight / 2 + orderBonus) to "multi_token"
+    }
+
+    val avgWeight = weightSum / qTokens.size
+    if (matchedCount >= 1 && avgWeight >= 40) {
+        return (420 + avgWeight * 2) to "partial_token"
+    }
+
+    if (nameNorm.contains(qNorm) || nameCollapsed.contains(qCollapsed)) {
+        return 400 to "partial"
+    }
+
+    return 0 to "none"
 }
 
 private fun phoneticContactKey(str: String): String {
@@ -1116,4 +1171,35 @@ private fun levenshteinDistance(s1: String, s2: String): Int {
         }
     }
     return d[s1.length][s2.length]
+}
+
+private fun extractLastCalledAt(context: Context, phone: String): Long? {
+    val hasCallLogPerm = ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.READ_CALL_LOG
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (!hasCallLogPerm) return null
+
+    val callProj = arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE)
+    val callCursor = context.contentResolver.query(
+        CallLog.Calls.CONTENT_URI,
+        callProj,
+        null,
+        null,
+        "${CallLog.Calls.DATE} DESC LIMIT 1"
+    )
+
+    callCursor?.use {
+        val numberIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
+        while (it.moveToNext()) {
+            val num = if (numberIdx >= 0) it.getString(numberIdx) ?: "" else ""
+            val digits = num.replace(Regex("[^0-9]"), "")
+            // Return the most recent call timestamp for matching numbers
+            // Simple approach: just return the last called timestamp overall
+            return it.getLong(it.getColumnIndexOrThrow(CallLog.Calls.DATE))
+        }
+    }
+
+    return null
 }

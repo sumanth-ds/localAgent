@@ -5,7 +5,7 @@
  * model activation, and 100% custom UI dialogs.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -13,20 +13,35 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import { SettingsHeader } from '../../../presentation/screens/settings/SettingsHeader';
 import { SettingsRow, SettingsSection } from '../../../presentation/screens/settings/SettingsList';
 import { SettingsScrollView } from '../../../presentation/screens/settings/SettingsScrollView';
+import {
+  SettingsDownloadProgress,
+  SettingsStatusBadge,
+} from '../../../presentation/screens/settings/components';
+import { formatBytes } from '../../../presentation/screens/settings/themeHelpers';
 import { SpeechModelRepository, type ModelInstallState } from '../../../speech/models/SpeechModelRepository';
-import { SpeechModelDownloader } from '../../../speech/models/SpeechModelDownloader';
+import {
+  speechModelDownloader,
+  speechModelJobPrefix,
+  type DownloadProgress,
+} from '../../../speech/models/SpeechModelDownloader';
 import { SpeechModelInstaller } from '../../../speech/models/SpeechModelInstaller';
-import { ensureTempDir, getAvailableStorageMb } from '../../../speech/models/SpeechModelStorage';
+import {
+  ensureTempDir,
+  getAvailableStorageMb,
+} from '../../../speech/models/SpeechModelStorage';
 import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
+import { useDownloadStore } from '../../../state/useDownloadStore';
+import { isDownloadActive } from '../../../engine/downloads/downloadUtils';
+import type { DownloadProgressView } from '../../../engine/downloads/types';
 import {
   CustomPopupModal,
   type PopupAction,
 } from '../../../presentation/components/CustomPopupModal';
-import { AppIcon, type IconName } from '../../../presentation/components/AppIcon';
+import type { IconName } from '../../../presentation/components/AppIcon';
 import type { SpeechModelFile } from '../../../speech/models/SpeechModelCatalog';
 
 interface ModelManagerScreenProps {
@@ -152,17 +167,14 @@ const CATALOG_MODELS: ModelItem[] = [
   },
 ];
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1_000_000_000) {
-    return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
-  }
-  if (bytes >= 1_000_000) {
-    return `${Math.round(bytes / 1_000_000)} MB`;
-  }
-  if (bytes >= 1_000) {
-    return `${Math.round(bytes / 1_000)} KB`;
-  }
-  return `${bytes} B`;
+function toProgressView(progress: DownloadProgress): DownloadProgressView {
+  return {
+    status: progress.status,
+    bytesDownloaded: progress.bytesDownloaded,
+    totalBytes: progress.totalBytes,
+    speedBytesPerSecond: progress.speedBytesPerSecond,
+    error: progress.error,
+  };
 }
 
 export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }) => {
@@ -170,13 +182,15 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
   const { preferences, setPreferences } = useSpeechPreferencesStore();
 
   const [repository] = useState(() => new SpeechModelRepository());
-  const [downloader] = useState(() => new SpeechModelDownloader());
+  const downloader = speechModelDownloader;
   const [installer] = useState(() => new SpeechModelInstaller(repository));
 
   const [installStates, setInstallStates] = useState<Record<string, ModelInstallState>>({});
-  const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
+  const downloadJobs = useDownloadStore((state) => state.jobs);
   const [availableStorageMb, setAvailableStorageMb] = useState<number>(0);
   const [isInitializing, setIsInitializing] = useState(true);
+  const installLocks = useRef<Set<string>>(new Set());
+  const installedModels = useRef<Set<string>>(new Set());
 
   // Custom Popup Modal State
   const [modalState, setModalState] = useState<{
@@ -214,15 +228,106 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
     });
   };
 
+  const installCompletedModel = async (model: ModelItem, tempDir: string) => {
+    // A resume triggered from the UI can race a background recovery; install
+    // each model only once per download generation.
+    if (installLocks.current.has(model.id) || installedModels.current.has(model.id)) return;
+
+    installLocks.current.add(model.id);
+    try {
+      setInstallStates((prev) => ({ ...prev, [model.id]: 'INSTALLING' }));
+      await installer.install(model.id, model.version, tempDir, model.files);
+      await downloader.clearModelJobs(model.id);
+      installedModels.current.add(model.id);
+      setInstallStates((prev) => ({ ...prev, [model.id]: 'READY' }));
+
+      // Automatically activate if no model is currently active
+      if (!preferences.selectedModelId) {
+        setPreferences({
+          selectedModelId: model.id,
+          enginePreference: 'sherpa-onnx',
+        });
+      }
+    } finally {
+      installLocks.current.delete(model.id);
+    }
+  };
+
+  const finishTrackedDownload = async (model: ModelItem, message: string) => {
+    const tempDir = await ensureTempDir(model.id);
+    await installCompletedModel(model, tempDir);
+    showPopup('Model Installed', message, 'check', theme.accentSecondary);
+  };
+
+  const recoverTrackedDownload = async (model: ModelItem) => {
+    const jobs = downloader.getModelJobs(model.id);
+    if (jobs.length === 0) return;
+
+    if (jobs.every((job) => job.status === 'cancelled')) {
+      await downloader.clearModelJobs(model.id);
+      setInstallStates((prev) => ({ ...prev, [model.id]: 'NOT_INSTALLED' }));
+      return;
+    }
+    if (jobs.some((job) => job.status === 'failed')) {
+      setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOAD_FAILED' }));
+      return;
+    }
+
+    const allCompleted = jobs.every((job) => job.status === 'completed');
+    const hasActive = jobs.some((job) => isDownloadActive(job.status));
+
+    // Paused jobs wait for an explicit tap so a restart never overrides the
+    // user's choice. Completed or still-running transfers continue on their own.
+    if (!allCompleted && !hasActive) return;
+
+    setInstallStates((prev) => ({ ...prev, [model.id]: allCompleted ? 'INSTALLING' : 'DOWNLOADING' }));
+    try {
+      if (!allCompleted) {
+        await downloader.resume(model.id);
+      }
+
+      // A resume that the user paused again (or a legacy job without a stored
+      // manifest) must not install a half-downloaded model.
+      if (!(await downloader.hasCompletedAllFiles(model.id))) {
+        setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOADING' }));
+        return;
+      }
+
+      await finishTrackedDownload(
+        model,
+        `${model.displayName} finished downloading in the background and is ready.`
+      );
+    } catch (err: unknown) {
+      console.warn('[ModelManagerScreen] Could not finish interrupted install:', err);
+      setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOAD_FAILED' }));
+    }
+  };
+
   useEffect(() => {
     const initialize = async () => {
+      const nextStates: Record<string, ModelInstallState> = {};
       try {
+        await downloader.hydrate();
         await repository.hydrate();
-        const states: Record<string, ModelInstallState> = {};
+
         for (const m of CATALOG_MODELS) {
-          states[m.id] = repository.getState(m.id);
+          const stored = repository.getState(m.id);
+          const jobs = downloader.getModelJobs(m.id);
+          const allCompleted = jobs.length > 0 && jobs.every((job) => job.status === 'completed');
+          const tracked = jobs.some(
+            (job) => isDownloadActive(job.status) || job.status === 'paused'
+          );
+          nextStates[m.id] =
+            stored === 'READY'
+              ? 'READY'
+              : allCompleted
+              ? 'INSTALLING'
+              : tracked
+              ? 'DOWNLOADING'
+              : stored;
         }
-        setInstallStates(states);
+
+        setInstallStates(nextStates);
 
         const freeMb = await getAvailableStorageMb();
         setAvailableStorageMb(freeMb);
@@ -231,9 +336,17 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
       } finally {
         setIsInitializing(false);
       }
+
+      // Re-attach any transfer that was still running (or waiting to install)
+      // when the app was closed. Paused jobs simply keep waiting for a resume.
+      for (const m of CATALOG_MODELS) {
+        if (nextStates[m.id] !== 'READY' && downloader.getModelJobs(m.id).length > 0) {
+          void recoverTrackedDownload(m);
+        }
+      }
     };
     void initialize();
-  }, [repository]);
+  }, [repository, downloader]);
 
   const confirmDownload = (model: ModelItem) => {
     setModalState({
@@ -261,62 +374,68 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
   };
 
   const executeDownload = async (model: ModelItem) => {
+    installedModels.current.delete(model.id);
     setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOADING' }));
-    setDownloadProgress((prev) => ({ ...prev, [model.id]: 0 }));
 
     try {
       const tempDir = await ensureTempDir(model.id);
-
-      await downloader.download(
-        model.id,
-        model.files,
-        tempDir,
-        (progress) => {
-          setDownloadProgress((prev) => ({
-            ...prev,
-            [model.id]: Math.round(progress.percentage),
-          }));
-        }
+      await downloader.download(model.id, model.files, tempDir);
+      await finishTrackedDownload(
+        model,
+        `${model.displayName} is installed and ready for private, offline speech recognition!`
       );
-
-      setInstallStates((prev) => ({ ...prev, [model.id]: 'INSTALLING' }));
-
-      // Install & verify
-      await installer.install(model.id, model.version, tempDir, model.files);
-
-      setInstallStates((prev) => ({ ...prev, [model.id]: 'READY' }));
-      setDownloadProgress((prev) => ({ ...prev, [model.id]: 100 }));
-
-      // Automatically activate if no model is currently active
-      if (!preferences.selectedModelId) {
-        setPreferences({
-          selectedModelId: model.id,
-          enginePreference: 'sherpa-onnx',
-        });
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isCancelled = errMsg.toLowerCase().includes('cancel');
+      setInstallStates((prev) => ({
+        ...prev,
+        [model.id]: isCancelled ? 'NOT_INSTALLED' : 'DOWNLOAD_FAILED',
+      }));
+      if (!isCancelled) {
+        console.warn('[ModelManagerScreen] Download/Install failed:', err);
+        showPopup(
+          'Installation Failed',
+          errMsg || 'Could not download and verify speech model files.',
+          'alert',
+          theme.accentDanger
+        );
       }
+    }
+  };
 
-      showPopup(
-        'Model Installed',
-        `${model.displayName} is installed and ready for private, offline speech recognition!`,
-        'check',
-        theme.accentSecondary
+  const handlePauseDownload = async (model: ModelItem) => {
+    await downloader.pause(model.id);
+  };
+
+  const handleResumeDownload = async (model: ModelItem) => {
+    setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOADING' }));
+    try {
+      await downloader.resume(model.id);
+      await finishTrackedDownload(
+        model,
+        `${model.displayName} resumed and is ready for offline speech recognition.`
       );
-    } catch (err: any) {
-      console.warn('[ModelManagerScreen] Download/Install failed:', err);
-      setInstallStates((prev) => ({ ...prev, [model.id]: 'DOWNLOAD_FAILED' }));
-      showPopup(
-        'Installation Failed',
-        err?.message || 'Could not download and verify speech model files.',
-        'alert',
-        theme.accentDanger
-      );
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isCancelled = errMsg.toLowerCase().includes('cancel');
+      setInstallStates((prev) => ({
+        ...prev,
+        [model.id]: isCancelled ? 'NOT_INSTALLED' : 'DOWNLOAD_FAILED',
+      }));
+      if (!isCancelled) {
+        showPopup(
+          'Download Failed',
+          errMsg || 'Could not resume the speech model download.',
+          'alert',
+          theme.accentDanger
+        );
+      }
     }
   };
 
   const handleCancelDownload = async (model: ModelItem) => {
     await downloader.cancel(model.id);
     setInstallStates((prev) => ({ ...prev, [model.id]: 'NOT_INSTALLED' }));
-    setDownloadProgress((prev) => ({ ...prev, [model.id]: 0 }));
   };
 
   const confirmDelete = (model: ModelItem) => {
@@ -347,6 +466,7 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
   const executeDelete = async (model: ModelItem) => {
     try {
       await installer.uninstall(model.id, model.version);
+      installedModels.current.delete(model.id);
       setInstallStates((prev) => ({ ...prev, [model.id]: 'NOT_INSTALLED' }));
 
       if (preferences.selectedModelId === model.id) {
@@ -361,10 +481,10 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
         `${model.displayName} has been removed from on-device storage.`,
         'check'
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       showPopup(
         'Deletion Failed',
-        err?.message || 'Could not delete model directory.',
+        err instanceof Error ? err.message : 'Could not delete model directory.',
         'alert',
         theme.accentDanger
       );
@@ -416,9 +536,26 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
             CATALOG_MODELS.map((model, index) => {
               const state = installStates[model.id] ?? 'NOT_INSTALLED';
               const isInstalled = state === 'READY';
-              const isDownloading = state === 'DOWNLOADING' || state === 'INSTALLING';
+              const isInstalling = state === 'INSTALLING';
               const isActive = preferences.selectedModelId === model.id;
-              const progress = downloadProgress[model.id] || 0;
+              const hasTrackedJobs = Object.keys(downloadJobs).some((id) =>
+                id.startsWith(speechModelJobPrefix(model.id))
+              );
+              const progress = hasTrackedJobs ? downloader.getProgress(model.id) : null;
+              const isPaused = progress?.status === 'paused';
+              const isDownloading =
+                !!progress && (isDownloadActive(progress.status) || isPaused);
+              const displayJob: DownloadProgressView | null = isInstalling
+                ? {
+                    status: 'installing',
+                    bytesDownloaded: progress?.totalBytes ?? model.sizeBytes,
+                    totalBytes: progress?.totalBytes ?? model.sizeBytes,
+                  }
+                : progress
+                ? toProgressView(progress)
+                : state === 'DOWNLOADING'
+                ? { status: 'queued', bytesDownloaded: 0, totalBytes: model.sizeBytes }
+                : null;
 
               return (
                 <SettingsRow
@@ -427,8 +564,12 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                   title={model.displayName}
                   value={isActive ? 'Active' : isInstalled ? 'Installed' : undefined}
                   right={
-                    isDownloading ? (
+                    isInstalling ? (
                       <ActivityIndicator size="small" color={theme.accentPrimary} />
+                    ) : isPaused ? (
+                      <SettingsStatusBadge label="Paused" tone="neutral" showDot />
+                    ) : isDownloading ? (
+                      <SettingsStatusBadge label="Downloading" tone="neutral" showDot />
                     ) : !isInstalled ? (
                       <TouchableOpacity
                         style={styles.actionBtn}
@@ -446,6 +587,9 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                           <TouchableOpacity
                             style={styles.actionBtn}
                             onPress={() => handleSelectActive(model)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Set ${model.displayName} active`}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
                             <Text style={[styles.actionBtnText, { color: theme.accentPrimary }]}>
                               Set Active
@@ -466,38 +610,26 @@ export const ModelManagerScreen: React.FC<ModelManagerScreenProps> = ({ onBack }
                     )
                   }
                   footer={
-                    isDownloading ? (
-                      <View style={styles.progressContainer}>
-                        <View
-                          style={[
-                            styles.progressBarTrack,
-                            { backgroundColor: theme.surfaceElevated },
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.progressBarFill,
-                              {
-                                width: `${Math.max(5, progress)}%`,
-                                backgroundColor: theme.accentWarning,
-                              },
-                            ]}
-                          />
-                        </View>
-                        <View style={styles.progressLabelRow}>
-                          <Text style={[styles.progressLabel, { color: theme.textSecondary }]}>
-                            {state === 'INSTALLING' ? 'Verifying & Installing...' : `Downloading... ${progress}%`}
-                          </Text>
-                          <TouchableOpacity
-                            onPress={() => void handleCancelDownload(model)}
-                            style={styles.cancelDlBtn}
-                          >
-                            <Text style={{ color: theme.accentDanger, fontSize: 13, fontWeight: '600' }}>
-                              Cancel
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
+                    displayJob ? (
+                      <SettingsDownloadProgress
+                        job={displayJob}
+                        onPause={
+                          isDownloading && !isPaused
+                            ? () => void handlePauseDownload(model)
+                            : undefined
+                        }
+                        onResume={
+                          isPaused ? () => void handleResumeDownload(model) : undefined
+                        }
+                        onCancel={
+                          isDownloading ? () => void handleCancelDownload(model) : undefined
+                        }
+                        onRetry={
+                          progress?.status === 'failed'
+                            ? () => void executeDownload(model)
+                            : undefined
+                        }
+                      />
                     ) : undefined
                   }
                   last={index === CATALOG_MODELS.length - 1}
@@ -557,31 +689,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  progressContainer: {
-    paddingTop: 4,
-    paddingBottom: 8,
-  },
-  progressBarTrack: {
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  progressLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  progressLabel: {
-    fontSize: 12,
-  },
-  cancelDlBtn: {
-    paddingVertical: 2,
-    paddingHorizontal: 6,
   },
 });

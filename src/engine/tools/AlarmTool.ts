@@ -13,7 +13,7 @@ export const AlarmTool: AgentTool<z.infer<typeof AlarmSchema>> = {
   description: 'Sets an alarm on the device clock with specified hour and minutes.',
   securityTier: 2, // Reversible state change
   schema: AlarmSchema,
-  async execute(params, context: ToolContext) {
+  async execute(params, _context: ToolContext) {
     if (!ExpoAgentTools) {
       throw new Error('Alarm control is unavailable on this device. No alarm was set.');
     }

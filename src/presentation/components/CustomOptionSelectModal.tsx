@@ -13,7 +13,7 @@ import {
   View,
   ScrollView,
 } from 'react-native';
-import { useTheme } from '../../constants/DesignTokens';
+import { useTheme, DesignTokens } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 
 export interface SelectOptionItem {
@@ -84,7 +84,9 @@ export const CustomOptionSelectModal: React.FC<CustomOptionSelectModalProps> = (
                 <TouchableOpacity
                   onPress={onClose}
                   style={[styles.closeBtn, { backgroundColor: theme.surfaceElevated }]}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close selection dialog"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 >
                   <AppIcon name="stop" size={14} color={theme.textMuted} />
                 </TouchableOpacity>
@@ -111,6 +113,10 @@ export const CustomOptionSelectModal: React.FC<CustomOptionSelectModalProps> = (
                         onClose();
                       }}
                       activeOpacity={0.7}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      accessibilityLabel={`${item.label}${item.description ? ': ' + item.description : ''}`}
+                      hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                     >
                       <View style={styles.optionLeft}>
                         <View
@@ -177,6 +183,9 @@ export const CustomOptionSelectModal: React.FC<CustomOptionSelectModalProps> = (
                 ]}
                 onPress={onClose}
                 activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel selection"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[styles.cancelButtonText, { color: theme.textSecondary }]}>
                   Cancel
@@ -206,7 +215,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 20,
     elevation: 10,
-    shadowColor: '#000',
+    shadowColor: DesignTokens.colors.backgroundDark,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.4,
     shadowRadius: 18,
@@ -255,6 +264,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 14,
+    minHeight: 48,
     borderRadius: 14,
     borderWidth: 1,
   },
@@ -276,7 +286,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DesignTokens.colors.white,
   },
   optionTextContainer: {
     flex: 1,

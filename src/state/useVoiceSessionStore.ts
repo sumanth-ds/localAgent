@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { ConversationStatus, VoiceSessionState, WakeHealthState, WakeTelemetry } from '../types/voice';
 import type { ToolInvocationRecord } from '../types/tools';
 import { type VoiceState, type VoiceEvent, voiceReducer } from '../types/voiceSessionState';
+import { DatabaseClient } from '../engine/storage/DatabaseClient';
 
 interface VoiceSessionStore extends VoiceSessionState {
   voiceState: VoiceState;
@@ -31,6 +32,7 @@ const mapVoiceStateToStatus = (vs: VoiceState): ConversationStatus => {
       return 'IDLE';
     case 'attention':
     case 'listening':
+    case 'endpointing':
     case 'follow_up':
       return 'LISTENING';
     case 'thinking':
@@ -66,6 +68,15 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set, get) => ({
     let err = get().error;
 
     if (voiceState.status === 'listening') {
+      transcript = voiceState.transcript;
+      streaming = voiceState.transcript;
+      err = null;
+    } else if (voiceState.status === 'attention') {
+      // Fresh attention cue: clear the previous turn's transcript.
+      transcript = '';
+      streaming = '';
+      err = null;
+    } else if (voiceState.status === 'endpointing') {
       transcript = voiceState.transcript;
       streaming = voiceState.transcript;
       err = null;
@@ -192,8 +203,12 @@ export const useVoiceSessionStore = create<VoiceSessionStore>((set, get) => ({
   resetStreamingResponse: () => set({ streamingResponse: '', currentSpokenSentence: '' }),
   setCurrentSpokenSentence: (currentSpokenSentence) => set({ currentSpokenSentence }),
   setActiveTool: (activeToolName) => set({ activeToolName }),
-  addToolInvocation: (inv) =>
-    set((state) => ({ recentToolInvocations: [inv, ...state.recentToolInvocations] })),
+  addToolInvocation: (inv) => {
+    void DatabaseClient.getInstance().logToolExecution(inv).catch((err) => {
+      console.warn('[useVoiceSessionStore] Could not persist tool execution to database:', err);
+    });
+    set((state) => ({ recentToolInvocations: [inv, ...state.recentToolInvocations] }));
+  },
   setError: (error) => {
     if (error) {
       set({

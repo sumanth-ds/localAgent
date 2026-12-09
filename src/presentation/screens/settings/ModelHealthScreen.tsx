@@ -1,10 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { SettingsScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme, SettingsTypography } from '../../../shared/theme';
 
 interface ModelHealthScreenProps { onBack: () => void; }
 
@@ -32,4 +32,9 @@ export const ModelHealthScreen: React.FC<ModelHealthScreenProps> = ({ onBack }) 
   );
 };
 
-const styles = StyleSheet.create({ container: { flex: 1 }, action: { fontSize: 13, fontWeight: '700' } });
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  action: {
+    ...SettingsTypography.actionText,
+  },
+});

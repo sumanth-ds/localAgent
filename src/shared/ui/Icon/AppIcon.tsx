@@ -1,4 +1,5 @@
 import React from 'react';
+import { DesignTokens } from '../../theme/tokens';
 import {
   Mic,
   MicOff,
@@ -59,6 +60,10 @@ import {
   Paperclip,
   ChevronRight,
   Maximize2,
+  Download,
+  Copy,
+  ThumbsUp,
+  Image as ImageIcon,
 } from 'lucide-react-native';
 
 export type IconName =
@@ -128,7 +133,11 @@ export type IconName =
   | 'paperclip'
   | 'chevron-right'
   | 'maximize'
-  | 'maximize-2';
+  | 'maximize-2'
+  | 'download'
+  | 'copy'
+  | 'thumbs-up'
+  | 'image';
 
 interface AppIconProps {
   name: IconName;
@@ -140,7 +149,7 @@ interface AppIconProps {
 export const AppIcon: React.FC<AppIconProps> = ({
   name,
   size = 20,
-  color = '#FFFFFF',
+  color = DesignTokens.colors.white,
   strokeWidth = 2,
 }) => {
   switch (name) {
@@ -201,6 +210,8 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'clock':
     case 'history':
       return <Clock size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'image':
+      return <ImageIcon size={size} color={color} strokeWidth={strokeWidth} />;
     case 'battery':
       return <Battery size={size} color={color} strokeWidth={strokeWidth} />;
     case 'zap':
@@ -273,6 +284,12 @@ export const AppIcon: React.FC<AppIconProps> = ({
     case 'maximize':
     case 'maximize-2':
       return <Maximize2 size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'download':
+      return <Download size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'copy':
+      return <Copy size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'thumbs-up':
+      return <ThumbsUp size={size} color={color} strokeWidth={strokeWidth} />;
     default:
       return <Activity size={size} color={color} strokeWidth={strokeWidth} />;
   }

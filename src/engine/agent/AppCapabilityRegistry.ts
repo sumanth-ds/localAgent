@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import type { AppTarget, AppCapability } from '../../types/agentControl';
 import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
+import { Logger } from '../diagnostics/Logger';
 
 export class AppCapabilityRegistry {
   private static instance: AppCapabilityRegistry;
@@ -150,7 +151,11 @@ export class AppCapabilityRegistry {
       try {
         const canOpen = await Linking.canOpenURL(cap.urlSchemes[0]);
         if (canOpen) return true;
-      } catch {}
+      } catch (e) {
+        Logger.debug('AppCapabilityRegistry', 'Linking.canOpenURL check failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
 
     // Check package manager if native tools module is available
@@ -161,7 +166,11 @@ export class AppCapabilityRegistry {
         if (parsed.isInstalled !== undefined) {
           return !!parsed.isInstalled;
         }
-      } catch {}
+      } catch (e) {
+        Logger.debug('AppCapabilityRegistry', 'ExpoAgentTools is_app_installed check failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
 
     return !cap.requiresInstalledApp;

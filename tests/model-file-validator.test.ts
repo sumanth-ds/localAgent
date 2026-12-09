@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import CryptoJS from 'crypto-js';
 import { AvailableModels } from '../src/constants/ModelCatalog';
+import { LITERT_MODEL_CATALOG } from '../src/engine/ai/models/LitertModelCatalog';
+import { useModelStore } from '../src/state/useModelStore';
 import {
   createSha256Hasher,
   finishSha256,
@@ -20,7 +22,7 @@ test('model file validation accepts only the GGUF file signature', () => {
 });
 
 test('every downloadable model has a pinned SHA-256 checksum', () => {
-  assert.equal(AvailableModels.length, 20);
+  assert.equal(AvailableModels.length, 40);
   for (const model of AvailableModels) {
     assert.match(model.sha256, /^[a-f\d]{64}$/i, `${model.id} must have a trusted checksum`);
   }
@@ -57,4 +59,29 @@ test('incremental Base64 SHA-256 matches a known digest across chunk boundaries'
   assert.equal(updateSha256FromBase64(hasher, 'dGU='), 2);
   assert.equal(updateSha256FromBase64(hasher, 'c3Q='), 2);
   assert.equal(finishSha256(hasher), CryptoJS.SHA256('test').toString());
+});
+
+test('ModelCatalog and LITERT_MODEL_CATALOG share identical pinned SHA-256 checksums', () => {
+  for (const model of AvailableModels) {
+    const litertEntry = LITERT_MODEL_CATALOG.find((entry) => entry.id === model.id);
+    assert.ok(litertEntry, `${model.id} must exist in LITERT_MODEL_CATALOG`);
+    assert.equal(
+      litertEntry.sha256,
+      model.sha256,
+      `${model.id} SHA-256 mismatch between ModelCatalog and LITERT_MODEL_CATALOG`
+    );
+  }
+  const qwen25 = AvailableModels.find((m) => m.id === 'qwen2.5-1.5b-instruct-litertlm');
+  assert.equal(
+    qwen25?.sha256,
+    'c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e'
+  );
+});
+
+test('useModelStore defaults activeModelId to a valid catalog model', () => {
+  const activeId = useModelStore.getState().activeModelId;
+  assert.ok(
+    AvailableModels.some((m) => m.id === activeId),
+    `Default activeModelId "${activeId}" must exist in AvailableModels`
+  );
 });

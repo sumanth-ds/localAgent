@@ -213,9 +213,9 @@ export class IntentRouter {
         clarificationQuestion: 'What would you like to listen to?',
       };
     }
-    if (/^(message|send message to|text)\s+([a-z0-9]+)$/i.test(lower) && !lower.includes('whatsapp') && !lower.includes('telegram') && !lower.includes('sms')) {
-      const match = lower.match(/^(?:message|send message to|text)\s+([a-z0-9]+)$/i);
-      const contact = match ? match[1] : 'contact';
+    if (/^(message|send message to|text)\s+([a-z0-9.\s'-]+)$/i.test(lower) && !lower.includes('whatsapp') && !lower.includes('telegram') && !lower.includes('sms') && !/\b(?:saying|that|with\s+message)\b|[:,-]/i.test(lower)) {
+      const match = cleaned.match(/^(?:message|send message to|text)\s+([a-z0-9.\s'-]+)$/i);
+      const contact = match ? match[1].replace(/^(?:to|my)\s+/i, '').trim() : 'contact';
       return {
         clarificationQuestion: `Would you like to message ${contact} on WhatsApp or Telegram?`,
       };
@@ -393,7 +393,7 @@ export class IntentRouter {
         message = match3[2].trim();
       } else if (match2) {
         contact = match2[1].trim();
-        message = 'The meeting starts at 5.';
+        message = '';
       } else {
         contact = cleaned.replace(/.*telegram\s*(?:to\s*)?/i, '').trim();
       }
@@ -434,8 +434,10 @@ export class IntentRouter {
       let contact = '';
       let message = '';
 
-      const match1 = cleaned.match(/(?:send\s+(?:an?\s+)?sms\s+to|sms|send\s+(?:a\s+)?text\s+(?:message\s+)?to|text)\s+([a-zA-Z0-9_\s+]+?)\s+(?:saying|that|message|with)?\s*[:,-]?\s*(.*)/i);
-      const match2 = cleaned.match(/(?:message|send message to)\s+([a-zA-Z0-9_\s+]+?)\s+(?:on|via)\s+sms\s*[:,-]?\s*(.*)/i);
+      const smsPrefix = '(?:send\\s+(?:an?\\s+)?sms\\s+to|sms\\s+to|sms|send\\s+(?:a\\s+)?text\\s+(?:message\\s+)?to|text)';
+      const match1 = cleaned.match(new RegExp(`${smsPrefix}\\s+(.+?)\\s+(?:saying|that|with\\s+message|message)\\s*[:,-]?\\s*(.*)$`, 'i'))
+        || cleaned.match(new RegExp(`${smsPrefix}\\s+(.+?)\\s*[:,-]\\s*(.+)$`, 'i'));
+      const match2 = cleaned.match(/(?:message|send message to)\s+(.+?)\s+(?:on|via)\s+sms\s*[:,-]?\s*(.*)/i);
 
       if (match1) {
         contact = match1[1].trim();
@@ -446,6 +448,8 @@ export class IntentRouter {
       } else {
         contact = cleaned.replace(/.*(?:sms|text)\s*(?:to\s*)?/i, '').trim();
       }
+
+      contact = contact.replace(/^(?:to|my)\s+/i, '').trim();
 
       if (!message) {
         message = "Hello! I'll call you later.";
@@ -458,8 +462,8 @@ export class IntentRouter {
           'Messages · Send SMS',
           contact ? `To: ${contact}` : undefined,
           { contact, phone: contact, message },
-          'high',
-          true,
+          useSettingsStore.getState().appPermissions?.sms === 'CONFIRM' ? 'high' : 'low',
+          useSettingsStore.getState().appPermissions?.sms === 'CONFIRM',
           `Send SMS to ${contact || 'contact'}?`
         ),
       };
@@ -473,17 +477,27 @@ export class IntentRouter {
       lower.startsWith('make a call to ') ||
       lower.startsWith('make a phone call to ')
     ) {
-      const target = cleaned.replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '').trim();
+      const isSpeaker = /\b(?:on speaker|in speaker|on speakerphone|in speakerphone|speakerphone|speaker|loudspeaker)\b/i.test(cleaned);
+      const rawTarget = cleaned
+        .replace(/^(?:make a (?:phone )?call to|call|phone|dial)\s+/i, '')
+        .replace(/\b(?:on speaker|in speaker|on speakerphone|in speakerphone|speakerphone|speaker|loudspeaker)\b/gi, '')
+        .replace(/^(?:to|my)\s+/i, '')
+        .replace(/\s+(?:please|now)$/i, '')
+        .trim();
+      const typeHintMatch = rawTarget.match(/^(.*?)\s+(?:on\s+)?(mobile|work|home|office)(?:\s+number)?$/i);
+      const target = typeHintMatch && typeHintMatch[1].trim() ? typeHintMatch[1].trim() : rawTarget;
+      const phoneTypeHint =
+        typeHintMatch && typeHintMatch[1].trim() ? typeHintMatch[2].toLowerCase() : undefined;
       return {
         actionPayload: this.createPayload(
           'phone',
           'call',
-          'Phone · Direct Call',
+          isSpeaker ? 'Phone · Call on Speaker' : 'Phone · Direct Call',
           target,
-          { contact: target, phone: target },
+          { contact: target, phone: target, speaker: isSpeaker, phoneTypeHint },
           'high',
           true,
-          `Call ${target}?`
+          isSpeaker ? `Call ${target} on speaker?` : `Call ${target}?`
         ),
       };
     }
@@ -703,7 +717,13 @@ export class IntentRouter {
         message: `Action blocked: ${payload.app.toUpperCase()} is blocked in App Permissions settings.`,
       };
     }
-    const effectiveConfirmation = shouldRequireActionConfirmation(payload.riskLevel, payload.requiresConfirmation, userPerm);
+    const effectiveConfirmation = shouldRequireActionConfirmation(
+      payload.riskLevel,
+      payload.requiresConfirmation,
+      userPerm,
+      payload.securityTier,
+      payload.app
+    );
     if (effectiveConfirmation && !isConfirmedByUser) {
       return {
         success: false,
@@ -732,10 +752,10 @@ export class IntentRouter {
     try {
       const res = await handler.handle(payload.action, payload.details);
       return res;
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         success: false,
-        message: `Execution failed: ${err.message}`,
+        message: `Execution failed: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }
@@ -745,13 +765,19 @@ export class IntentRouter {
     action: string,
     title: string,
     subtitle?: string,
-    details: any = {},
+    details: Record<string, unknown> = {},
     riskLevel: RiskLevel = 'low',
     requiresConfirmation = false,
     confirmationPrompt?: string
   ): AgentActionPayload {
     const userPerm = useSettingsStore.getState().appPermissions?.[app] ?? 'FULL';
-    const effectiveConfirmation = shouldRequireActionConfirmation(riskLevel, requiresConfirmation, userPerm);
+    const effectiveConfirmation = shouldRequireActionConfirmation(
+      riskLevel,
+      requiresConfirmation,
+      userPerm,
+      undefined,
+      app
+    );
 
     return {
       id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,

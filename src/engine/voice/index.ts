@@ -27,6 +27,9 @@ export { SpeedAdaptiveSTT, type SpeechRateAnalysis, type STTSpeedConfig } from '
 // Phase 5: Context-Aware STT
 export { ContextAwareSTT, type ConversationContext, type LanguageModelBoost } from './ContextAwareSTT';
 
+// Modular Voice Architecture (Interruption, Response, AudioPlayback, Microphone)
+export * from './modular';
+
 // Utilities
 export { AudioPipeline } from './AudioPipeline';
 export { WakeWordEngine } from './WakeWordEngine';

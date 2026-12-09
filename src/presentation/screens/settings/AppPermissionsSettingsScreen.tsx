@@ -1,24 +1,26 @@
 import React from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-} from 'react-native';
-import { SettingsScrollView as ScrollView } from './SettingsScrollView';
-import { SettingsHeader } from './SettingsHeader';
-import { useSettingsStore, type AppPermissionLevel } from '../../../state/useSettingsStore';
-import { useTheme, Typography, DesignTokens } from '../../../constants/DesignTokens';
-import { AppIcon, type IconName } from '../../components/AppIcon';
+  useSettingsStore,
+  type AppPermissionLevel,
+  type ConfirmationCategory,
+  type CategoryConfirmationOverride,
+} from '../../../state/useSettingsStore';
+import { SettingsTypography } from '../../../constants/DesignTokens';
+import { type IconName } from '../../components/AppIcon';
 import type { AppTarget } from '../../../types/agentControl';
 import { SettingsRow, SettingsSection } from './SettingsList';
+import {
+  SettingsPageLayout,
+  SettingsSegmentedControl,
+  SettingsSwitch,
+  type SegmentedOption,
+} from './components';
 
 interface AppPermissionItem {
   id: AppTarget;
   title: string;
   description: string;
   icon: IconName;
-  iconBg: string;
 }
 
 const APPS: AppPermissionItem[] = [
@@ -27,65 +29,105 @@ const APPS: AppPermissionItem[] = [
     title: 'WhatsApp',
     description: 'Send messages and make voice calls',
     icon: 'whatsapp',
-    iconBg: '#25D366',
   },
   {
     id: 'phone',
     title: 'Phone Calls',
     description: 'Direct cellular voice calls with hands-free speakerphone',
     icon: 'phone',
-    iconBg: '#10B981',
   },
   {
     id: 'sms',
     title: 'Messages (SMS)',
     description: 'Direct SMS sending and text messaging',
     icon: 'message-circle',
-    iconBg: '#3B82F6',
   },
   {
     id: 'telegram',
     title: 'Telegram',
     description: 'Compose and dispatch Telegram messages',
     icon: 'telegram',
-    iconBg: '#229ED9',
   },
   {
     id: 'youtube',
     title: 'YouTube',
     description: 'Search videos, tutorials, and music tracks',
     icon: 'youtube',
-    iconBg: '#FF0000',
   },
   {
     id: 'google',
     title: 'Google & Web',
     description: 'Web queries, weather search, and Google lookup',
     icon: 'search',
-    iconBg: '#4285F4',
   },
   {
     id: 'maps',
     title: 'Google Maps',
     description: 'Turn-by-turn navigation and place search',
     icon: 'map-pin',
-    iconBg: '#EA4335',
   },
   {
     id: 'system',
     title: 'System & Device',
     description: 'Wi-Fi, Bluetooth, flashlight, battery, and settings',
     icon: 'settings',
-    iconBg: '#8B5CF6',
   },
   {
     id: 'music',
     title: 'Music Player',
     description: 'Playback control for local audio and music apps',
     icon: 'music',
-    iconBg: '#EC4899',
   },
 ];
+
+const PERMISSION_OPTIONS: readonly SegmentedOption<AppPermissionLevel>[] = [
+  { value: 'FULL', label: 'Full', tone: 'secondary' },
+  { value: 'CONFIRM', label: 'Ask', tone: 'warning' },
+  { value: 'BLOCKED', label: 'Block', tone: 'danger' },
+];
+
+const CONFIRMATION_OVERRIDE_OPTIONS: readonly SegmentedOption<CategoryConfirmationOverride>[] = [
+  { value: 'GLOBAL', label: 'Global', tone: 'primary' },
+  { value: 'ALWAYS_ASK', label: 'Ask', tone: 'warning' },
+  { value: 'AUTO_EXECUTE', label: 'Auto', tone: 'secondary' },
+];
+
+interface ConfirmationCategoryItem {
+  id: ConfirmationCategory;
+  title: string;
+  description: string;
+  icon: IconName;
+}
+
+const CONFIRMATION_CATEGORIES: ConfirmationCategoryItem[] = [
+  {
+    id: 'phone',
+    title: 'Phone Calls',
+    description: 'Outbound calls & contact dial actions',
+    icon: 'phone',
+  },
+  {
+    id: 'sms',
+    title: 'SMS Messages',
+    description: 'Text message composition & dispatch',
+    icon: 'message-circle',
+  },
+  {
+    id: 'whatsapp',
+    title: 'WhatsApp Messages',
+    description: 'WhatsApp chats & voice call actions',
+    icon: 'whatsapp',
+  },
+  {
+    id: 'other',
+    title: 'Other Actions & Tools',
+    description: 'External apps, system toggles & tool executions',
+    icon: 'apps',
+  },
+];
+
+// Keep SettingsTypography reference for presentation consistency
+void SettingsTypography;
 
 interface AppPermissionsSettingsScreenProps {
   onBack: () => void;
@@ -94,102 +136,69 @@ interface AppPermissionsSettingsScreenProps {
 export const AppPermissionsSettingsScreen: React.FC<AppPermissionsSettingsScreenProps> = ({
   onBack,
 }) => {
-  const theme = useTheme();
-  const { appPermissions, setAppPermission } = useSettingsStore();
-
-  const renderSegment = (appId: AppTarget, currentLevel: AppPermissionLevel) => {
-    const options: { level: AppPermissionLevel; label: string; activeColor: string }[] = [
-      { level: 'FULL', label: 'Full', activeColor: '#10B981' },
-      { level: 'CONFIRM', label: 'Ask', activeColor: '#F59E0B' },
-      { level: 'BLOCKED', label: 'Block', activeColor: '#EF4444' },
-    ];
-
-    return (
-      <View style={[styles.segmentedContainer, { backgroundColor: theme.surface }]}>
-        {options.map((opt) => {
-          const isSelected = currentLevel === opt.level;
-          return (
-            <TouchableOpacity
-              key={opt.level}
-              style={[
-                styles.segmentButton,
-                isSelected && {
-                  backgroundColor: opt.activeColor,
-                  shadowColor: opt.activeColor,
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 3,
-                  elevation: 2,
-                },
-              ]}
-              onPress={() => setAppPermission(appId, opt.level)}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.segmentLabel,
-                  {
-                    color: isSelected ? '#FFFFFF' : theme.textSecondary,
-                    fontWeight: isSelected ? '700' : '500',
-                  },
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
+  const {
+    appPermissions,
+    setAppPermission,
+    globalActionConfirmationEnabled,
+    setGlobalActionConfirmationEnabled,
+    actionConfirmationOverrides,
+    setActionConfirmationOverride,
+  } = useSettingsStore();
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SettingsHeader
-        title="Action permissions"
-        subtitle="Choose what the assistant may do"
-        onBack={onBack}
-      />
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SettingsSection>
-          {APPS.map((item, index) => (
-            <SettingsRow
-              key={item.id}
-              icon={item.icon}
-              title={item.title}
-              footer={renderSegment(item.id, appPermissions[item.id] ?? 'FULL')}
-              last={index === APPS.length - 1}
+    <SettingsPageLayout
+      title="Action permissions"
+      subtitle="Control confirmations and app access"
+      onBack={onBack}
+    >
+      <SettingsSection title="Global Action Confirmations">
+        <SettingsRow
+          icon="shield"
+          title="Require confirmation before actions"
+          description="Master toggle for calls, messages, and tool actions"
+          right={
+            <SettingsSwitch
+              value={globalActionConfirmationEnabled}
+              onValueChange={setGlobalActionConfirmationEnabled}
+              accessibilityLabel="Require confirmation before actions"
             />
-          ))}
-        </SettingsSection>
-      </ScrollView>
-    </View>
+          }
+        />
+        {CONFIRMATION_CATEGORIES.map((category, index) => (
+          <SettingsRow
+            key={category.id}
+            icon={category.icon}
+            title={category.title}
+            description={category.description}
+            footer={
+              <SettingsSegmentedControl
+                options={CONFIRMATION_OVERRIDE_OPTIONS}
+                value={actionConfirmationOverrides[category.id] ?? 'GLOBAL'}
+                onChange={(mode) => setActionConfirmationOverride(category.id, mode)}
+              />
+            }
+            last={index === CONFIRMATION_CATEGORIES.length - 1}
+          />
+        ))}
+      </SettingsSection>
+
+      <SettingsSection title="Per-App Access">
+        {APPS.map((item, index) => (
+          <SettingsRow
+            key={item.id}
+            icon={item.icon}
+            title={item.title}
+            footer={
+              <SettingsSegmentedControl
+                options={PERMISSION_OPTIONS}
+                value={appPermissions[item.id] ?? 'FULL'}
+                onChange={(level) => setAppPermission(item.id, level)}
+              />
+            }
+            last={index === APPS.length - 1}
+          />
+        ))}
+      </SettingsSection>
+    </SettingsPageLayout>
   );
 };
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: DesignTokens.spacing.md,
-  },
-  segmentedContainer: {
-    flexDirection: 'row',
-    borderRadius: DesignTokens.borderRadius.md,
-    padding: 3,
-    marginTop: 6,
-  },
-  segmentButton: {
-    flex: 1,
-    paddingVertical: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: DesignTokens.borderRadius.sm,
-  },
-  segmentLabel: {
-    ...Typography.smallMeta,
-    fontSize: 12,
-  },
-});

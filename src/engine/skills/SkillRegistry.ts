@@ -1,6 +1,5 @@
 import type { AgentSkill, SkillHealth, SkillId, SkillActionResult } from '../../types/skills';
 import { NotesSkill } from './NotesSkill';
-import { TasksSkill } from './TasksSkill';
 import { RemindersSkill } from './RemindersSkill';
 import { CalculatorSkill } from './CalculatorSkill';
 import { CalendarSkill } from './CalendarSkill';
@@ -9,7 +8,6 @@ import { FileSearchSkill } from './FileSearchSkill';
 import { DocumentSummarySkill } from './DocumentSummarySkill';
 import { TranslationSkill } from './TranslationSkill';
 import { WritingSkill } from './WritingSkill';
-import { MeetingNotesSkill } from './MeetingNotesSkill';
 import { MemorySkill } from './MemorySkill';
 import { DeviceCommandsSkill } from './DeviceCommandsSkill';
 import { NotificationSkill } from './NotificationSkill';
@@ -19,7 +17,11 @@ import { SMSSkill } from './SMSSkill';
 import { WhatsAppSkill } from './WhatsAppSkill';
 import { EmailSkill } from './EmailSkill';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
-import { requiresSkillActionConfirmation } from '../security/ConfirmationPolicy';
+import {
+  requiresSkillActionConfirmation,
+  resolveConfirmationRequirement,
+  mapTargetToConfirmationCategory,
+} from '../security/ConfirmationPolicy';
 import { useSettingsStore } from '../../state/useSettingsStore';
 import { ensureAndroidPermissions } from '../security/AndroidPermissionManager';
 
@@ -41,7 +43,6 @@ export class SkillRegistry {
   private registerAllSkills(): void {
     const list: AgentSkill[] = [
       new NotesSkill(),
-      new TasksSkill(),
       new RemindersSkill(),
       new CalculatorSkill(),
       new CalendarSkill(),
@@ -50,7 +51,6 @@ export class SkillRegistry {
       new DocumentSummarySkill(),
       new TranslationSkill(),
       new WritingSkill(),
-      new MeetingNotesSkill(),
       new MemorySkill(),
       new DeviceCommandsSkill(),
       new NotificationSkill(),
@@ -82,14 +82,15 @@ export class SkillRegistry {
   /**
    * Enhanced intent classification using new skill contracts.
    */
-  classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+  classifyIntent(utterance: string): { skillId: SkillId; action: string; params: Record<string, unknown> } | null {
     if (DialogueIntentClassifier.isInformationRequest(utterance) && !DialogueIntentClassifier.isDirectActionRequest(utterance)) {
       return null;
     }
     // First, try using new skill contracts with parseIntent
     for (const skill of this.getAllSkills()) {
-      if (typeof (skill as any).parseIntent === 'function') {
-        const intent = (skill as any).parseIntent(utterance);
+      const parsableSkill = skill as { parseIntent?: (u: string) => { skill: SkillId; action: string; params?: Record<string, unknown> } | null };
+      if (typeof parsableSkill.parseIntent === 'function') {
+        const intent = parsableSkill.parseIntent(utterance);
         if (intent) {
           return {
             skillId: intent.skill,
@@ -107,7 +108,7 @@ export class SkillRegistry {
   /**
    * Legacy deterministic intent classification for backward compatibility.
    */
-  private classifyIntentLegacy(rawUtterance: string): { skillId: SkillId; action: string; params: Record<string, any> } | null {
+  private classifyIntentLegacy(rawUtterance: string): { skillId: SkillId; action: string; params: Record<string, unknown> } | null {
     const attachment = rawUtterance.match(/\n\nExtracted text from [^:\n]+:\n([\s\S]*)$/);
     const utterance = attachment ? rawUtterance.slice(0, attachment.index).trim() : rawUtterance;
     const attachedContent = attachment?.[1]?.trim();
@@ -196,26 +197,8 @@ export class SkillRegistry {
       return { skillId: 'reminders', action: 'create', params: { title, dueTime } };
     }
 
-    // 5. Tasks
-    if (lower.includes('task') || lower.includes('todo') || lower.includes('to-do')) {
-      if (lower.includes('create') || lower.includes('add') || lower.includes('new') || lower.includes('save') || lower.includes('set')) {
-        const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
-        const cleanTitle = utterance.replace(/.*(?:create|add|new|save|set)\s*(?:a\s*)?(?:high-priority|urgent|low-priority|medium-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
-        return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
-      }
-      if (lower.includes('list') || lower.includes('show') || lower.includes('pending') || lower.includes('my tasks')) {
-        return { skillId: 'tasks', action: 'list', params: {} };
-      }
-      if (lower.includes('complete') || lower.includes('done') || lower.startsWith('finish') || lower.includes('mark done') || lower.includes('mark complete')) {
-        return { skillId: 'tasks', action: 'complete', params: {} };
-      }
-      const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
-      const cleanTitle = utterance.replace(/.*(?:create|add|new)\s*(?:high-priority|urgent|low-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
-      return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
-    }
-
-    // 6. Notes
-    if (lower.includes('note') && !lower.includes('meeting')) {
+    // 5. Notes
+    if (lower.includes('note')) {
       if (/^(?:please\s+)?(?:list|show|display|open)\s+(?:all\s+)?(?:my\s+)?notes?\b/i.test(utterance.trim())) {
         return { skillId: 'notes', action: 'list', params: {} };
       }
@@ -232,12 +215,6 @@ export class SkillRegistry {
       // Mentioning notes, asking about them, or talking about note creation is
       // not consent to write one. Let the conversational model answer instead.
       return null;
-    }
-
-    // 7. Meeting Notes
-    if (lower.includes('meeting note') || lower.includes('meeting transcript') || lower.includes('minutes of')) {
-      const raw = attachedContent || utterance.replace(/.*(?:turn|convert|summarize|extract)?\s*(?:this|the)?\s*(?:meeting|transcript)\s*(?:into|to|as)?\s*/i, '').trim();
-      return { skillId: 'meeting_notes', action: 'structure', params: { transcript: raw || utterance, title: 'Meeting Notes' } };
     }
 
     // 8. Translation
@@ -297,7 +274,7 @@ export class SkillRegistry {
     }
 
     // 11. Contacts
-    if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('find rahul') || lower.startsWith('call ')) {
+    if (lower.includes('contact') || lower.includes("phone number") || lower.includes("email of") || lower.startsWith('call ')) {
       const q = utterance
         .replace(/.*(?:find|get|show|search)\s*(?:for\s*)?(?:the\s*)?/i, '')
         .replace(/('s\s*(?:phone|number|email|contact).*)/i, '')
@@ -339,7 +316,7 @@ export class SkillRegistry {
     return null;
   }
 
-  async executeSkill(id: SkillId, action: string, params: any, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
+  async executeSkill(id: SkillId, action: string, params: unknown, context?: import('../../types/tools').ToolContext): Promise<SkillActionResult> {
     if (context?.signal?.aborted) {
       return { success: false, message: 'Action cancelled before it started.', error: 'CANCELLED' };
     }
@@ -371,8 +348,18 @@ export class SkillRegistry {
     }
 
     const isConfirmedByUser = context?.isConfirmedByUser ?? false;
-    if (requiresSkillActionConfirmation(id, action, skill.securityTier, isConfirmedByUser) ||
-        (appPermission === 'CONFIRM' && !isConfirmedByUser)) {
+    const needsConfirmation = resolveConfirmationRequirement({
+      category: mapTargetToConfirmationCategory(id),
+      isConfirmedByUser,
+      appPermission,
+      defaultRequiresConfirmation: requiresSkillActionConfirmation(
+        id,
+        action,
+        skill.securityTier,
+        isConfirmedByUser
+      ),
+    });
+    if (needsConfirmation) {
       return {
         success: false,
         message: `Explicit user confirmation is required before ${skill.name} can run. No action was performed.`,

@@ -1,3 +1,4 @@
+import { NativeModules, NativeEventEmitter } from 'react-native';
 import type {
   ConversationState,
   AudioEngineState,
@@ -5,16 +6,46 @@ import type {
   TriggerCapability,
   SpeechEngineInfo,
 } from '../../types/voiceSession';
+import { Logger } from '../diagnostics/Logger';
 
-let VoiceService: any = null;
-let eventEmitter: any = null;
+interface NativeVoiceModuleContract {
+  getTriggerCapabilities?: () => Promise<TriggerCapability[]>;
+  startSession?: (continuous?: boolean) => Promise<string | boolean>;
+  startNativeVoiceSession?: (continuous?: boolean, triggerSource?: string) => Promise<string | null>;
+  stopSession?: (reason?: string) => Promise<boolean>;
+  stopNativeVoiceSession?: (reason?: string) => Promise<boolean>;
+  interrupt?: () => Promise<boolean>;
+  muteInput?: (muted: boolean) => Promise<boolean>;
+  getNativeVoiceSessionSnapshot?: () => Promise<VoiceSessionSnapshot>;
+  setNativeWaitingForConfirmation?: (transactionId: string) => Promise<boolean>;
+  clearNativeConfirmation?: () => Promise<boolean>;
+  getAvailableSpeechEngines?: () => Promise<SpeechEngineInfo[]>;
+  getState?: () => Promise<unknown>;
+  [key: string]: unknown;
+}
+
+interface NativeEventEmitterContract {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addListener: (event: string, listener: (...args: any[]) => void) => { remove: () => void };
+}
+
+let VoiceService: NativeVoiceModuleContract | null = null;
+let eventEmitter: NativeEventEmitterContract | null = null;
 
 try {
-   
-  const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
-  VoiceService = ExpoVoiceModule.default;
-  eventEmitter = ExpoVoiceModule.eventEmitter;
-} catch {
+  if (NativeModules?.VoiceNativeModule) {
+    VoiceService = NativeModules.VoiceNativeModule;
+    eventEmitter = new NativeEventEmitter(NativeModules.VoiceNativeModule);
+  } else {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ExpoVoiceModule = require('../../../modules/expo-voice-service/src');
+    VoiceService = ExpoVoiceModule.default;
+    eventEmitter = ExpoVoiceModule.eventEmitter;
+  }
+} catch (e) {
+  Logger.debug('VoiceSessionBridge', 'Native voice module unavailable', {
+    error: e instanceof Error ? e.message : String(e),
+  });
   VoiceService = null;
   eventEmitter = null;
 }
@@ -47,31 +78,73 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.getTriggerCapabilities();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getTriggerCapabilities failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return [];
     }
   }
 
   async startNativeSession(continuous = true, triggerSource = 'MANUAL'): Promise<string | null> {
+    if (VoiceService?.startSession) {
+      try {
+        const res = await VoiceService.startSession(continuous);
+        return typeof res === 'string' ? res : (res ? 'session-' + Date.now() : null);
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.startSession threw; falling back', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
     if (!VoiceService?.startNativeVoiceSession) {
-      return 'mock-session-' + Date.now();
+      return 'session-' + Date.now();
     }
     try {
       return await VoiceService.startNativeVoiceSession(continuous, triggerSource);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'startNativeVoiceSession failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
 
   async stopNativeSession(reason = 'User requested stop'): Promise<boolean> {
+    if (VoiceService?.stopSession) {
+      try {
+        return await VoiceService.stopSession(reason);
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.stopSession threw; falling back', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
     if (!VoiceService?.stopNativeVoiceSession) {
       return true;
     }
     try {
       return await VoiceService.stopNativeVoiceSession(reason);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'stopNativeVoiceSession failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
+  }
+
+  async interrupt(): Promise<boolean> {
+    if (VoiceService?.interrupt) {
+      try {
+        return await VoiceService.interrupt();
+      } catch (e) {
+        Logger.debug('VoiceSessionBridge', 'VoiceService.interrupt failed', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+        return false;
+      }
+    }
+    return true;
   }
 
   async getSnapshot(): Promise<VoiceSessionSnapshot | null> {
@@ -80,7 +153,10 @@ export class VoiceSessionBridge {
     }
     try {
       return await VoiceService.getNativeVoiceSessionSnapshot();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getNativeVoiceSessionSnapshot failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return null;
     }
   }
@@ -89,7 +165,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.setNativeWaitingForConfirmation) return true;
     try {
       return await VoiceService.setNativeWaitingForConfirmation(transactionId);
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'setNativeWaitingForConfirmation failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -98,7 +177,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.clearNativeConfirmation) return true;
     try {
       return await VoiceService.clearNativeConfirmation();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'clearNativeConfirmation failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return false;
     }
   }
@@ -107,7 +189,10 @@ export class VoiceSessionBridge {
     if (!VoiceService?.getAvailableSpeechEngines) return [];
     try {
       return await VoiceService.getAvailableSpeechEngines();
-    } catch {
+    } catch (e) {
+      Logger.debug('VoiceSessionBridge', 'getAvailableSpeechEngines failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
       return [];
     }
   }

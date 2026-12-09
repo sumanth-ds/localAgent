@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
+import { useTheme, Typography, DesignTokens } from '../../shared/theme';
 
 interface PrivacyBadgeProps {
   label?: string;

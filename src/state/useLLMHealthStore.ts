@@ -5,6 +5,7 @@ import { RuntimeFactory } from '../engine/ai/RuntimeFactory';
 import { ModelDownloader } from '../engine/ai/ModelDownloader';
 import { AvailableModels } from '../constants/ModelCatalog';
 import { useInferenceTelemetryStore } from './useInferenceTelemetryStore';
+import { useModelStore } from './useModelStore';
 
 export type ModelAvailability = 'Installed' | 'Not Installed';
 export type ModelStatus = 'Ready' | 'Loading' | 'Unavailable' | 'Error';
@@ -43,7 +44,7 @@ interface LLMHealthStore {
   resetHealthCheck: () => void;
 }
 
-const orchestrator = new AIOrchestrator();
+const orchestrator = AIOrchestrator.getInstance();
 
 export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
   const initialProfile = DeviceCapabilityService.getHardwareProfile();
@@ -56,7 +57,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     inferenceStatus: 'Idle',
     runtimeInitialized: false,
     runtimeName: runtime.getRuntimeName(),
-    activeModelName: 'Qwen 2.5 0.5B Instruct (Q4_K_M)',
+    activeModelName: AvailableModels.find((m) => m.isDefault)?.name ?? 'Qwen 3 · 0.6B (INT4 Fast)',
     modelStorageBytes: 0,
     lastInferenceTimestamp: null,
     lastInferenceLatencyMs: null,
@@ -92,7 +93,9 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
       const startTime = Date.now();
       try {
         // Execute real local inference via AIOrchestrator
-        const response = await orchestrator.processUtterance(healthCheckPrompt);
+        const response = await orchestrator.processUtterance(healthCheckPrompt, false, false, undefined, {
+          turnSource: 'health_check',
+        });
         const telemetry = useInferenceTelemetryStore.getState();
         const measuredInference = telemetry.totalInferenceCount > inferenceCountBefore;
         const latency = measuredInference && telemetry.lastInferenceDurationMs !== null
@@ -104,10 +107,16 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
         const isValid = !isError && response.trim().length > 10;
 
         if (isValid) {
+          const activeModelId = useModelStore.getState().activeModelId;
+          const activeCatalogModel = AvailableModels.find((m) => m.id === activeModelId);
           set({
             isHealthChecking: false,
             inferenceStatus: 'Completed',
             modelStatus: 'Ready',
+            modelAvailability: 'Installed',
+            runtimeInitialized: runtime.isReady(),
+            runtimeName: runtime.getRuntimeName(),
+            activeModelName: activeCatalogModel?.name ?? get().activeModelName,
             healthCheckPassed: true,
             healthCheckResponse: response,
             lastInferenceTimestamp: Date.now(),
@@ -123,10 +132,12 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             isHealthChecking: false,
             inferenceStatus: 'Failed',
             modelStatus: 'Error',
+            runtimeInitialized: runtime.isReady(),
+            runtimeName: runtime.getRuntimeName(),
             healthCheckPassed: false,
             healthCheckResponse: response,
             lastError: isError ? response : 'Local inference test failed verification criteria.',
-            recoverySuggestion: 'Check GGUF weights integrity in Model Manager or re-download model.',
+            recoverySuggestion: 'Check model weights integrity in AI model settings or re-download the model.',
             healthCheckBackend: measuredInference ? telemetry.backendName : null,
             healthCheckLatencyMs: latency,
             healthCheckTimeToFirstTokenMs: measuredInference ? telemetry.lastTtftMs : null,
@@ -134,7 +145,8 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err || 'Health check execution failed.');
         set({
           isHealthChecking: false,
           inferenceStatus: 'Failed',
@@ -145,14 +157,17 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           healthCheckLatencyMs: null,
           healthCheckTimeToFirstTokenMs: null,
           healthCheckTokensPerSecond: null,
-          lastError: err.message || 'Health check execution failed.',
+          lastError: errMsg,
           recoverySuggestion: 'Ensure model is loaded and sufficient RAM is available (> 500 MB).',
         });
         return false;
       }
     },
 
-    loadModel: async (modelName = 'Qwen 2.5 · 0.5B', modelId = 'qwen2.5-0.5b-instruct-q4_k_m') => {
+    loadModel: async (
+      modelName = AvailableModels.find((m) => m.isDefault)?.name ?? 'Qwen 3 · 0.6B (INT4 Fast)',
+      modelId = AvailableModels.find((m) => m.isDefault)?.id ?? 'qwen3-0.6b-litertlm'
+    ) => {
       set({ modelStatus: 'Loading', inferenceStatus: 'Processing' });
       try {
         const downloader = new ModelDownloader();
@@ -177,6 +192,7 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
             activeModelName: modelName,
             modelStorageBytes: AvailableModels.find((model) => model.id === modelId)?.fileSizeBytes || 0,
             runtimeInitialized: true,
+            runtimeName: runtime.getRuntimeName(),
             lastError: null,
           });
           return true;
@@ -192,11 +208,11 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
           });
           return false;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         set({
           modelStatus: 'Error',
           inferenceStatus: 'Failed',
-          lastError: err?.message || 'Failed to initialize local model runtime.',
+          lastError: err instanceof Error ? err.message : String(err || 'Failed to initialize local model runtime.'),
           runtimeInitialized: false,
         });
         return false;
@@ -206,8 +222,9 @@ export const useLLMHealthStore = create<LLMHealthStore>((set, get) => {
     unloadModel: async () => {
       set({ modelStatus: 'Loading' });
       try {
-        if ('unload' in runtime && typeof (runtime as any).unload === 'function') {
-          await (runtime as any).unload();
+        const runtimeWithUnload = runtime as { unload?: () => Promise<void> };
+        if (typeof runtimeWithUnload.unload === 'function') {
+          await runtimeWithUnload.unload();
         }
       } catch (e) {
         console.warn('[useLLMHealthStore] Unload error:', e);

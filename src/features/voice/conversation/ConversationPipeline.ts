@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file ConversationPipeline.ts
  * @description Handles the LLM -> TTS -> Playback lifecycle.
  * Consumes strictly normalized SpeechResult events and does NOT interact
@@ -8,7 +8,14 @@
 import type { SpeechResult } from '../../../speech/contracts/SpeechResult';
 import { VoiceAgentOrchestrator } from '../../../engine/agent/VoiceAgentOrchestrator';
 import { LocalTTSEngine } from '../../../engine/voice/LocalTTSEngine';
+import { AudioSessionCoordinator } from '../../../engine/voice/modular/AudioSessionCoordinator';
+import { MicrophoneController } from '../../../engine/voice/modular/MicrophoneController';
 import { useVoiceSessionStore } from '../../../state/useVoiceSessionStore';
+
+export interface ConversationPipelineOptions {
+  /** Explicit audio coordinator owner, or null if caller already owns coordination. */
+  audioCoordinator: AudioSessionCoordinator | null;
+}
 
 export interface ConversationPipelineCallbacks {
   onThinking?: () => void;
@@ -22,13 +29,15 @@ export interface ConversationPipelineCallbacks {
 export class ConversationPipeline {
   private orchestrator = VoiceAgentOrchestrator.getInstance();
   // FIX ISSUE-002: Use the singleton instance, not `new LocalTTSEngine()`.
-  // Multiple instances cause overlapping audio when both ConversationPipeline
-  // and VoiceSessionController independently own TTS.
   private tts = LocalTTSEngine.getInstance();
-  // FIX ISSUE-006: Replace bare boolean with generation counter + AbortController
-  // so interruptions can cancel an in-flight turn instead of silently dropping it.
+  private audioCoordinator: AudioSessionCoordinator | null;
+  private microphoneController = MicrophoneController.getInstance();
   private activeGeneration = 0;
   private activeAbortController: AbortController | null = null;
+
+  constructor(options: ConversationPipelineOptions) {
+    this.audioCoordinator = options.audioCoordinator;
+  }
 
   /**
    * Consumes a normalized final transcript from the speech recognition layer.
@@ -74,25 +83,56 @@ export class ConversationPipeline {
       useVoiceSessionStore.getState().setStreamingResponse(reply);
       callbacks?.onResponseComplete?.(reply);
 
+      // Ensure half-duplex mic shutdown before TTS when this pipeline owns coordination
+      if (this.audioCoordinator) {
+        const { allowed } = await this.audioCoordinator.beginAssistantSpeaking((timeoutMs) =>
+          this.microphoneController.stopCaptureAndAwait(timeoutMs)
+        );
+        if (!allowed || abortController.signal.aborted || generation !== this.activeGeneration) {
+          return '';
+        }
+      }
+
       // Transition to SPEAKING
       useVoiceSessionStore.getState().setStatus('SPEAKING');
       callbacks?.onSpeakingStart?.();
 
       await new Promise<void>((resolve) => {
-        this.tts.beginStreamingSpeech(() => {
+        void this.tts.beginStreamingSpeech((outcome) => {
           if (!abortController.signal.aborted && generation === this.activeGeneration) {
             callbacks?.onSpeakingEnd?.();
           }
+          if (this.audioCoordinator) {
+            void this.audioCoordinator.finishSpeakingAndMaybeResume({
+              outcome,
+              continueConversation: false,
+              isSessionActive: () => false,
+              startMic: (token) => this.microphoneController.startCapture(undefined, token),
+            });
+          }
           resolve();
+        }).then(() => {
+          if (abortController.signal.aborted || generation !== this.activeGeneration) {
+            this.tts.cancelStreamingSpeech();
+            resolve();
+            return;
+          }
+          this.tts.enqueueStreamingSpeech(reply);
+          this.tts.finishStreamingSpeech();
         });
-        this.tts.enqueueStreamingSpeech(reply);
-        this.tts.finishStreamingSpeech();
       });
 
+      // Guaranteed fallback: never remain stuck in SPEAKING if callback did not transition
+      if (!abortController.signal.aborted && generation === this.activeGeneration) {
+        if (useVoiceSessionStore.getState().status === 'SPEAKING') {
+          useVoiceSessionStore.getState().setStatus('IDLE');
+        }
+      }
+
       return reply;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (abortController.signal.aborted) return '';
-      const errMsg = err?.message || 'Error processing speech turn.';
+      const errMsg = err instanceof Error ? err.message : String(err || 'Error processing speech turn.');
       callbacks?.onError?.(errMsg);
       useVoiceSessionStore.getState().setError(errMsg);
       return '';
@@ -112,5 +152,8 @@ export class ConversationPipeline {
     this.activeAbortController = null;
     this.tts.cancelStreamingSpeech();
     await this.tts.stop();
+    if (useVoiceSessionStore.getState().status === 'SPEAKING' || useVoiceSessionStore.getState().status === 'THINKING') {
+      useVoiceSessionStore.getState().setStatus('LISTENING');
+    }
   }
 }

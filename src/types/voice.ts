@@ -37,3 +37,16 @@ export interface VoiceSessionState {
   wakeHealth?: WakeHealthState;
   wakeTelemetry?: WakeTelemetry | null;
 }
+
+export type STTState = 'IDLE' | 'STARTING' | 'LISTENING' | 'RECORDING' | 'PROCESSING' | 'ERROR';
+
+export interface STTCallbacks {
+  onStateChange?: (state: STTState) => void;
+  onPartialResult?: (partialText: string, listeningSessionId?: string) => void;
+  onFinalResult?: (finalText: string, listeningSessionId?: string) => void;
+  onError?: (error: string, listeningSessionId?: string) => void;
+  onSpeechStarted?: (listeningSessionId?: string) => void;
+  onSpeechEnded?: (listeningSessionId?: string) => void;
+  onAssistantSpeaking?: () => void;
+  onAssistantSpeechEnded?: () => void;
+}

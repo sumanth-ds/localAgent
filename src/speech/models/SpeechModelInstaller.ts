@@ -9,12 +9,18 @@ import { verifyModel } from './SpeechModelVerifier';
 import { ensureModelDir, getModelDir, deleteModelDir, cleanTempDir } from './SpeechModelStorage';
 import { SpeechModelRepository } from './SpeechModelRepository';
 
+/** In-flight installations keyed by `modelId@version`. */
+const activeInstalls = new Map<string, Promise<string>>();
+
 export class SpeechModelInstaller {
   constructor(private repository = new SpeechModelRepository()) {}
 
   /**
    * Installs a model from a temporary staging directory into its versioned target directory.
    * Performs SHA-256 verification before moving files.
+   *
+   * Concurrent callers (for example a background resume racing the screen that
+   * started the download) share a single installation pass.
    *
    * @param modelId Unique model identifier.
    * @param version Version string (e.g. '1.0.0').
@@ -28,6 +34,32 @@ export class SpeechModelInstaller {
     tempDir: string,
     files: { name: string; sha256: string }[]
   ): Promise<string> {
+    const key = `${modelId}@${version}`;
+    const active = activeInstalls.get(key);
+    if (active) return active;
+
+    const run = this.runInstall(modelId, version, tempDir, files).finally(() => {
+      if (activeInstalls.get(key) === run) {
+        activeInstalls.delete(key);
+      }
+    });
+    activeInstalls.set(key, run);
+    return run;
+  }
+
+  private async runInstall(
+    modelId: string,
+    version: string,
+    tempDir: string,
+    files: { name: string; sha256: string }[]
+  ): Promise<string> {
+    // A resumed pipeline can reach this point after another caller already
+    // installed the same version. Treat that as success instead of failing the
+    // checksum of an already-cleaned staging directory.
+    if (this.repository.getState(modelId) === 'READY') {
+      return getModelDir(modelId, version);
+    }
+
     this.repository.setState(modelId, 'VERIFYING');
 
     // 1. Verify all checksums in temp directory
@@ -69,7 +101,7 @@ export class SpeechModelInstaller {
       await this.repository.persist();
 
       return targetDir;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.repository.setState(modelId, 'INSTALL_FAILED');
       await cleanTempDir(modelId);
       throw err;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../../../constants/DesignTokens';
+import { useTheme } from '../../../shared/theme';
 import type { ConversationStatus } from '../../../types/voice';
 import { ListeningIndicator } from './ListeningIndicator';
 
@@ -46,9 +46,9 @@ export const VoiceStatusView: React.FC<VoiceStatusViewProps> = ({
     status === 'ERROR'
       ? theme.accentDanger
       : status === 'LISTENING'
-      ? '#22c55e'
+      ? theme.accentSecondary
       : status === 'SPEAKING'
-      ? '#3b82f6'
+      ? theme.accentPrimary
       : status === 'THINKING' || status === 'TRANSCRIBING'
       ? theme.accentWarning
       : theme.textSecondary;

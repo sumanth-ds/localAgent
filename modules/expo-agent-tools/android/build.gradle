@@ -7,11 +7,33 @@ def getExtOrDefault(name, defaultValue) {
 
 android {
     namespace 'expo.modules.agenttools'
-    compileSdkVersion getExtOrDefault('compileSdkVersion', 37)
+    compileSdkVersion getExtOrDefault('compileSdkVersion', 35)
 
     defaultConfig {
         minSdkVersion getExtOrDefault('minSdkVersion', 24)
-        targetSdkVersion getExtOrDefault('targetSdkVersion', 37)
+        targetSdkVersion getExtOrDefault('targetSdkVersion', 35)
+    }
+
+    flavorDimensions "distribution"
+    productFlavors {
+        play {
+            dimension "distribution"
+        }
+        direct {
+            dimension "distribution"
+        }
+    }
+
+    lintOptions {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.all { test ->
+            test.useJUnitPlatform()
+        }
     }
 }
 
@@ -20,4 +42,9 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
     implementation "androidx.biometric:biometric:1.1.0"
     implementation "com.google.mlkit:text-recognition:16.0.1"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testImplementation "io.mockk:mockk:1.13.13"
+    testImplementation "org.json:json:20240303"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 }

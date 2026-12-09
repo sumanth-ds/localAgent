@@ -1,49 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CalculatorSkill } from '../src/engine/skills/CalculatorSkill';
 
 // ─── 1. CALCULATOR EVALUATOR ───────────────────────────────────────────────
-function evaluateCalculatorExpression(rawExpr) {
-  let cleaned = rawExpr.trim();
-  const pctOfMatch = cleaned.match(/([\d.]+)\s*%\s*of\s*([\d.]+)/i);
-  if (pctOfMatch) {
-    const rate = parseFloat(pctOfMatch[1]);
-    const total = parseFloat(pctOfMatch[2]);
-    return rate * total / 100;
-  }
-  cleaned = cleaned.replace(/([\d.]+)\s*%/g, '($1/100)');
-  cleaned = cleaned.replace(/\^/g, '**');
+test('Skill 4: Calculator evaluates percentages, brackets, powers safely', async () => {
+  const calc = new CalculatorSkill();
 
-  if (/[^0-9+\-*/().\s*]/.test(cleaned)) {
-    throw new Error('Expression contains invalid characters or code injection attempt.');
-  }
-
-  const result = Function(`'use strict'; return (${cleaned})`)();
-  if (typeof result !== 'number' || isNaN(result)) {
-    throw new Error('Could not evaluate a valid number.');
-  }
-  return result;
-}
-
-test('Skill 4: Calculator evaluates percentages, brackets, powers safely', () => {
   // Test percentage e.g. "18% of 4,500"
-  assert.equal(evaluateCalculatorExpression('18% of 4500'), 810);
-  assert.equal(evaluateCalculatorExpression('50% of 200'), 100);
-  assert.equal(evaluateCalculatorExpression('10% of 50'), 5);
+  const r1 = await calc.execute('calculate', { expression: '18% of 4500' });
+  assert.equal(r1.success, true);
+  assert.equal(r1.data.result, 810);
+
+  const r2 = await calc.execute('calculate', { expression: '50% of 200' });
+  assert.equal(r2.success, true);
+  assert.equal(r2.data.result, 100);
+
+  const r3 = await calc.execute('calculate', { expression: '10% of 50' });
+  assert.equal(r3.success, true);
+  assert.equal(r3.data.result, 5);
 
   // Test brackets and arithmetic
-  assert.equal(evaluateCalculatorExpression('(25 + 75) * 4'), 400);
+  const r4 = await calc.execute('calculate', { expression: '(25 + 75) * 4' });
+  assert.equal(r4.success, true);
+  assert.equal(r4.data.result, 400);
 
   // Test powers
-  assert.equal(evaluateCalculatorExpression('2^8'), 256);
-  assert.equal(evaluateCalculatorExpression('3^3'), 27);
+  const r5 = await calc.execute('calculate', { expression: '2^8' });
+  assert.equal(r5.success, true);
+  assert.equal(r5.data.result, 256);
+
+  const r6 = await calc.execute('calculate', { expression: '3^3' });
+  assert.equal(r6.success, true);
+  assert.equal(r6.data.result, 27);
+
+  // Test multiplication variants (x, ×)
+  const rMult1 = await calc.execute('calculate', { expression: '12 x 5' });
+  assert.equal(rMult1.success, true);
+  assert.equal(rMult1.data.result, 60);
+
+  const rMult2 = await calc.execute('calculate', { expression: '12 × 5' });
+  assert.equal(rMult2.success, true);
+  assert.equal(rMult2.data.result, 60);
 
   // Test injection prevention
-  assert.throws(() => {
-    evaluateCalculatorExpression('process.exit()');
-  }, /invalid characters/);
-  assert.throws(() => {
-    evaluateCalculatorExpression('alert(1)');
-  }, /invalid characters/);
+  const rBad1 = await calc.execute('calculate', { expression: 'process.exit()' });
+  assert.equal(rBad1.success, false);
+
+  const rBad2 = await calc.execute('calculate', { expression: 'alert(1)' });
+  assert.equal(rBad2.success, false);
 });
 
 // ─── 2. NOTES SKILL ────────────────────────────────────────────────────────
@@ -416,9 +420,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     if (/(save|create|add|take|write)\s+(a\s+)?note/i.test(u)) {
       return { skillId: 'notes', action: 'create_note' };
     }
-    if (/(create|add|set)\s+(a\s+)?(task|todo)/i.test(u) || /task to /i.test(u)) {
-      return { skillId: 'tasks', action: 'create_task' };
-    }
     if (/(remind me|set a reminder|create a reminder)/i.test(u)) {
       return { skillId: 'reminders', action: 'create_reminder' };
     }
@@ -440,9 +441,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     if (/(rewrite|proofread|make it professional|draft an email)/i.test(u)) {
       return { skillId: 'writing_assistant', action: 'rewrite' };
     }
-    if (/(meeting notes|meeting transcript|minutes of meeting)/i.test(u)) {
-      return { skillId: 'meeting_notes', action: 'process_transcript' };
-    }
     if (/(remember that|remember my|recall|what is my)/i.test(u)) {
       return { skillId: 'personal_memory', action: 'remember' };
     }
@@ -456,7 +454,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
   // Verify routing for user requests
   assert.equal(classifyIntent('What is 18% of 4,500?').skillId, 'calculator');
   assert.equal(classifyIntent('Save a note that my project deadline is Friday').skillId, 'notes');
-  assert.equal(classifyIntent('Create a high-priority task to finish the Android UI tomorrow').skillId, 'tasks');
   assert.equal(classifyIntent('Remind me to take my laptop at 8 AM tomorrow').skillId, 'reminders');
   assert.equal(classifyIntent('Schedule a project meeting for tomorrow at 3 PM').skillId, 'calendar');
   assert.equal(classifyIntent("Find Rahul's phone number").skillId, 'contacts');
@@ -464,7 +461,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
   assert.equal(classifyIntent('Summarize this document and extract action items').skillId, 'document_summary');
   assert.equal(classifyIntent('Translate hello to Hindi').skillId, 'translation');
   assert.equal(classifyIntent('Rewrite this email to make it professional').skillId, 'writing_assistant');
-  assert.equal(classifyIntent('Turn this meeting transcript into structured notes').skillId, 'meeting_notes');
   assert.equal(classifyIntent('Remember that my favorite programming language is TypeScript').skillId, 'personal_memory');
   assert.equal(classifyIntent('Turn on the flashlight').skillId, 'device_commands');
 
@@ -478,9 +474,9 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     }));
   }
 
-  const multi = parseMultiStep("Summarize this document, create a task to review it, and remind me to call Rahul tomorrow");
+  const multi = parseMultiStep("Summarize this document, save a note to review it, and remind me to call Rahul tomorrow");
   assert.equal(multi.length, 3);
   assert.equal(multi[0].classification.skillId, 'document_summary');
-  assert.equal(multi[1].classification.skillId, 'tasks');
+  assert.equal(multi[1].classification.skillId, 'notes');
   assert.equal(multi[2].classification.skillId, 'reminders');
 });

@@ -1,5 +1,3 @@
-import * as Crypto from 'expo-crypto';
-
 /**
  * Model Integrity Verification & Authenticity Validator (Subsystem 3 & Security).
  *

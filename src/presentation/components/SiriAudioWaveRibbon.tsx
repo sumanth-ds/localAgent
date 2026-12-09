@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
+import { DesignTokens } from '../../shared/theme';
 import type { ConversationStatus } from '../../types/voice';
 
 interface SiriAudioWaveRibbonProps {
@@ -19,7 +29,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
 
   const statusUpper = (status || '').toUpperCase();
   const isSpeaking = statusUpper === 'SPEAKING';
-  const isListening = statusUpper === 'LISTENING' || statusUpper === 'ATTENTION';
+  const isListening = statusUpper === 'LISTENING' || statusUpper === 'ATTENTION' || statusUpper === 'INTERRUPTED';
   const isThinking = statusUpper === 'THINKING';
   const isEndpointing = statusUpper === 'ENDPOINTING';
   const isFollowUp = statusUpper === 'FOLLOW_UP';
@@ -40,12 +50,61 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
     targetAmp = 14;
   }
 
+  const rmsScale = useSharedValue(1);
+  const pulseOpacity = useSharedValue(0.85);
+
   useEffect(() => {
-    let animId: number;
-    const speed = isThinking ? 0.12 : isEndpointing ? 0.06 : isActive ? 0.08 : 0.035;
-    const animate = () => {
-      phaseRef.current += speed;
-      setTick((t) => (t + 1) % 1000);
+    if (!isActive) {
+      cancelAnimation(pulseOpacity);
+      rmsScale.value = withTiming(1, { duration: 180 });
+      pulseOpacity.value = withTiming(0.75, { duration: 180 });
+      return;
+    }
+
+    const clampedRms = Math.max(0, Math.min(1, storeRms / 30));
+    rmsScale.value = withSpring(1 + clampedRms * 0.14, {
+      damping: 14,
+      stiffness: 240,
+      mass: 0.6,
+    });
+  }, [isActive, pulseOpacity, rmsScale, storeRms]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    pulseOpacity.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 900 }),
+        withTiming(0.82, { duration: 900 })
+      ),
+      -1,
+      false
+    );
+    return () => cancelAnimation(pulseOpacity);
+  }, [isActive, pulseOpacity]);
+
+  const ribbonAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: rmsScale.value }],
+    opacity: pulseOpacity.value,
+  }));
+
+  useEffect(() => {
+    // Do not burn the JS thread redrawing an invisible ribbon. When the voice
+    // session is idle (or the user is on another tab) this component stays
+    // static, and active animation is capped at ~30 fps to leave headroom for
+    // speech recognition and local inference.
+    if (!isActive) return;
+
+    let animId = 0;
+    let lastFrameAt = 0;
+    const frameIntervalMs = 1000 / 30;
+    const speed = isThinking ? 0.12 : isEndpointing ? 0.06 : 0.08;
+
+    const animate = (now: number) => {
+      if (now - lastFrameAt >= frameIntervalMs) {
+        lastFrameAt = now;
+        phaseRef.current += speed;
+        setTick((t) => (t + 1) % 1000);
+      }
       animId = requestAnimationFrame(animate);
     };
     animId = requestAnimationFrame(animate);
@@ -60,7 +119,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   ) => {
     const centerY = height / 2 + centerOffsetY;
     const points: string[] = [];
-    const steps = 40;
+    const steps = 28;
     const stepSize = width / steps;
 
     for (let i = 0; i <= steps; i++) {
@@ -99,31 +158,31 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
   const path3 = generateWavePath(3.2, 12, targetAmp * 0.95, 0);
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, ribbonAnimatedStyle]}>
       <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#00E5FF" stopOpacity="0" />
-            <Stop offset="25%" stopColor="#00E5FF" stopOpacity="0.85" />
-            <Stop offset="60%" stopColor="#3B82F6" stopOpacity="0.9" />
-            <Stop offset="85%" stopColor="#818CF8" stopOpacity="0.8" />
-            <Stop offset="100%" stopColor="#818CF8" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.cyan} stopOpacity="0" />
+            <Stop offset="25%" stopColor={DesignTokens.waveform.cyan} stopOpacity="0.85" />
+            <Stop offset="60%" stopColor={DesignTokens.waveform.blue} stopOpacity="0.9" />
+            <Stop offset="85%" stopColor={DesignTokens.waveform.indigo} stopOpacity="0.8" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.indigo} stopOpacity="0" />
           </LinearGradient>
 
           <LinearGradient id="magentaPink" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#EC4899" stopOpacity="0" />
-            <Stop offset="20%" stopColor="#F43F5E" stopOpacity="0.8" />
-            <Stop offset="50%" stopColor="#EC4899" stopOpacity="0.95" />
-            <Stop offset="80%" stopColor="#D946EF" stopOpacity="0.85" />
-            <Stop offset="100%" stopColor="#D946EF" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.pink} stopOpacity="0" />
+            <Stop offset="20%" stopColor={DesignTokens.waveform.rose} stopOpacity="0.8" />
+            <Stop offset="50%" stopColor={DesignTokens.waveform.pink} stopOpacity="0.95" />
+            <Stop offset="80%" stopColor={DesignTokens.waveform.fuchsia} stopOpacity="0.85" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.fuchsia} stopOpacity="0" />
           </LinearGradient>
 
           <LinearGradient id="violetTeal" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0" />
-            <Stop offset="30%" stopColor="#A855F7" stopOpacity="0.85" />
-            <Stop offset="65%" stopColor="#6366F1" stopOpacity="0.9" />
-            <Stop offset="85%" stopColor="#38BDF8" stopOpacity="0.8" />
-            <Stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            <Stop offset="0%" stopColor={DesignTokens.waveform.cyanMuted} stopOpacity="0" />
+            <Stop offset="30%" stopColor={DesignTokens.waveform.violet} stopOpacity="0.85" />
+            <Stop offset="65%" stopColor={DesignTokens.waveform.purple} stopOpacity="0.9" />
+            <Stop offset="85%" stopColor={DesignTokens.waveform.sky} stopOpacity="0.8" />
+            <Stop offset="100%" stopColor={DesignTokens.waveform.sky} stopOpacity="0" />
           </LinearGradient>
         </Defs>
 
@@ -136,7 +195,7 @@ export const SiriAudioWaveRibbon: React.FC<SiriAudioWaveRibbonProps> = ({ status
         {/* Layer 3: Violet/Teal wave */}
         <Path d={path3} fill="url(#violetTeal)" opacity={0.85} />
       </Svg>
-    </View>
+    </Animated.View>
   );
 };
 

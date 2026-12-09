@@ -17,37 +17,46 @@
       "package": "com.localagent",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0D0E12"
+        "backgroundColor": "#FFFFFF"
       },
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.WAKE_LOCK",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "com.android.alarm.permission.SET_ALARM",
         "android.permission.CAMERA",
         "android.permission.READ_CALENDAR",
-        "android.permission.WRITE_CALENDAR"
+        "android.permission.WRITE_CALENDAR",
+        "android.permission.KILL_BACKGROUND_PROCESSES",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.localagent.kvoice",
+      "supportsTablet": true,
+      "entitlements": {
+        "com.apple.developer.kernel.increased-memory-limit": true
+      },
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "K Voice needs microphone access for offline speech recognition and voice commands.",
+        "NSSpeechRecognitionUsageDescription": "K Voice uses speech recognition for hands-free voice interactions.",
+        "NSCameraUsageDescription": "K Voice needs camera access for visual queries and multimodal assistance.",
+        "NSPhotoLibraryUsageDescription": "K Voice needs photo library access to analyze images you select.",
+        "NSContactsUsageDescription": "K Voice uses contacts locally to resolve names for calls and messages.",
+        "NSCalendarsFullAccessUsageDescription": "K Voice needs full calendar access to read and create events on your behalf.",
+        "NSCalendarsUsageDescription": "K Voice needs calendar access to read and create events on your behalf.",
+        "UIBackgroundModes": ["audio"]
+      }
     },
     "plugins": [
       "expo-dev-client",
-      [
-        "./plugins/withVoiceAgentService",
-        {
-          "foregroundServiceType": "microphone",
-          "enableWakeLock": true
-        }
-      ],
-      [
-        "llama.rn",
-        {
-          "enableOpenCLAndHexagon": true
-        }
-      ],
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-status-bar"
     ]
   }
 }

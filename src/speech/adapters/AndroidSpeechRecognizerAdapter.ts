@@ -3,6 +3,7 @@ import type { SpeechConfig } from '../contracts/SpeechConfig';
 import type { SpeechEngineAdapter } from '../contracts/SpeechEngine';
 import type { SpeechError } from '../contracts/SpeechError';
 import type { SpeechResult } from '../contracts/SpeechResult';
+import { Logger } from '../../engine/diagnostics/Logger';
 
 /**
  * Wraps the Expo-based Android Speech Recognizer behind the `SpeechEngineAdapter`
@@ -76,13 +77,17 @@ export class AndroidSpeechRecognizerAdapter implements SpeechEngineAdapter {
     if (!ExpoVoiceService) return;
     try {
       await ExpoVoiceService.stopSpeechRecognition();
-    } catch (_) {
-      // best-effort
+    } catch (e) {
+      Logger.debug('AndroidSpeechRecognizerAdapter', 'stopSpeechRecognition error', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
     try {
       await ExpoVoiceService.stopVoiceCapture?.();
-    } catch (_) {
-      // best-effort
+    } catch (e) {
+      Logger.debug('AndroidSpeechRecognizerAdapter', 'stopVoiceCapture error', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 
@@ -94,13 +99,17 @@ export class AndroidSpeechRecognizerAdapter implements SpeechEngineAdapter {
     if (!ExpoVoiceService) return;
     try {
       await ExpoVoiceService.cancelSpeechRecognition?.();
-    } catch (_) {
-      // best-effort
+    } catch (e) {
+      Logger.debug('AndroidSpeechRecognizerAdapter', 'cancelSpeechRecognition error', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
     try {
       await ExpoVoiceService.stopVoiceCapture?.();
-    } catch (_) {
-      // best-effort
+    } catch (e) {
+      Logger.debug('AndroidSpeechRecognizerAdapter', 'stopVoiceCapture on cancel error', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 
@@ -231,8 +240,10 @@ export class AndroidSpeechRecognizerAdapter implements SpeechEngineAdapter {
     for (const sub of this.subscriptions) {
       try {
         sub.remove();
-      } catch (_) {
-        // best-effort
+      } catch (e) {
+        Logger.debug('AndroidSpeechRecognizerAdapter', 'sub.remove error', {
+          error: e instanceof Error ? e.message : String(e),
+        });
       }
     }
     this.subscriptions = [];

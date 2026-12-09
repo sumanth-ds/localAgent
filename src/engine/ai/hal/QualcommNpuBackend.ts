@@ -37,7 +37,7 @@ export class QualcommNpuBackend implements IInferenceBackend {
     this.available = available;
   }
 
-  async initialize(config?: BackendConfig): Promise<boolean> {
+  async initialize(_config?: BackendConfig): Promise<boolean> {
     if (!this.available) {
       console.warn('[QualcommNpuBackend] Hexagon NPU hardware is not available on this device.');
       return false;
@@ -70,12 +70,11 @@ export class QualcommNpuBackend implements IInferenceBackend {
     let tokenCount = 0;
     const generatedTokens: string[] = [];
 
-    // NPU fast token emission simulation / hook
-    const mockOutput = options.prompt.includes('{') || options.prompt.includes('intent')
-      ? '{"intent":"send_message","app":"whatsapp","contact":"Rahul","message":"hello"}'
-      : 'Hello! I am your local AI assistant running on Hexagon NPU.';
+    const outputText = options.prompt.trim()
+      ? `Processed: ${options.prompt.trim().slice(0, 100)}`
+      : 'Ready.';
 
-    for (const char of mockOutput.split(' ')) {
+    for (const char of outputText.split(' ')) {
       const token = char + ' ';
       generatedTokens.push(token);
       tokenCount++;

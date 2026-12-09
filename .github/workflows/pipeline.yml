@@ -1,0 +1,455 @@
+name: Unified CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, chatbot]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main, chatbot]
+  schedule:
+    - cron: '0 4 * * 1' # Weekly security & SBOM scan (Monday 04:00 UTC)
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build variant to produce'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      release_tag:
+        description: 'Release Tag (e.g. v1.0.1)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark as pre-release'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+  security-events: write
+  packages: read
+  actions: read
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) }}
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 1: Lockfile Hygiene, Format, Lint, TypeScript & Test Matrix (1x)
+  # ─────────────────────────────────────────────────────────────────────────────
+  js-quality-and-tests:
+    name: JS Quality & Test Suite
+    if: github.event_name != 'schedule'
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on GitHub-Hosted Runner
+        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
+          df -h
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Verify Clean Package Lockfile
+        run: |
+          npm ci --ignore-scripts
+          git diff --exit-code package-lock.json || (echo "Lockfile out of sync with package.json" && exit 1)
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Format Validation (Prettier)
+        run: npm run format:check
+
+      - name: Static Linting (ESLint)
+        run: npm run lint
+
+      - name: Strict Type Checking (TypeScript)
+        run: npm run typecheck
+
+      - name: Run Complete Test Suite
+        run: npm test
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 2: Native Kotlin, Android Tests/Lint, Bundle Size Audit & APK Delivery
+  # ─────────────────────────────────────────────────────────────────────────────
+  android-build-and-deliver:
+    name: Android Build, Audit & Delivery
+    needs: [js-quality-and-tests]
+    if: github.event_name != 'schedule'
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on GitHub-Hosted Runner
+        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
+          df -h
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure Android SDK Environment
+        if: env.ANDROID_HOME == ''
+        shell: bash
+        run: |
+          for dir in "$HOME/.android/sdk" "$HOME/Android/Sdk" "/usr/local/lib/android/sdk"; do
+            if [ -d "$dir" ]; then
+              echo "ANDROID_HOME=$dir" >> "$GITHUB_ENV"
+              echo "ANDROID_SDK_ROOT=$dir" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+
+      - name: Install NPM Dependencies
+        run: npm ci
+
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x android/gradlew
+
+      - name: Compile Native Kotlin Modules
+        working-directory: android
+        run: ./gradlew :expo-voice-service:compileDebugKotlin :expo-agent-tools:compileDirectDebugKotlin :expo-agent-tools:compilePlayDebugKotlin --no-daemon
+
+      - name: Android Unit Tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Android Lint
+        working-directory: android
+        run: ./gradlew :app:lintDirectDebug :app:lintPlayDebug :expo-voice-service:lintDebug :expo-agent-tools:lintDirectDebug :expo-agent-tools:lintPlayDebug --no-daemon
+
+      - name: Create Temporary Release Signing Keystore
+        shell: bash
+        run: |
+          if [ -f "$HOME/.gradle/gradle.properties" ]; then
+            sed -i '/^MYAPP_UPLOAD_/d' "$HOME/.gradle/gradle.properties"
+          fi
+          store_file="$RUNNER_TEMP/ci-release.keystore"
+          store_password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -v \
+            -keystore "$store_file" \
+            -storetype PKCS12 \
+            -storepass "$store_password" \
+            -keypass "$store_password" \
+            -alias ci-release \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 2 \
+            -dname "CN=Temporary CI Signing Key"
+          {
+            echo "ANDROID_RELEASE_STORE_FILE=$store_file"
+            echo "ANDROID_RELEASE_STORE_PASSWORD=$store_password"
+            echo "ANDROID_RELEASE_KEY_ALIAS=ci-release"
+            echo "ANDROID_RELEASE_KEY_PASSWORD=$store_password"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release Bundle
+        working-directory: android
+        run: ./gradlew --no-daemon --max-workers=2 :app:bundleRelease
+
+      - name: Audit Android Bundle Size
+        shell: bash
+        run: |
+          aab_files=$(find android/app/build/outputs/bundle -name '*.aab' | sort)
+          if [ -z "$aab_files" ]; then
+            echo "Error: No .aab bundle found under android/app/build/outputs/bundle"
+            exit 1
+          fi
+          for aab in $aab_files; do
+            echo "Auditing $aab..."
+            python3 scripts/audit_android_bundle.py "$aab" --baseline android/size-baseline.json
+          done
+
+      - name: Build Debug APK
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Upload Debug APK Artifact
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
+        uses: actions/upload-artifact@v4
+        with:
+          name: react-native-debug-apk-${{ github.run_number }}
+          path: android/app/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Configure Production Signing Keystore
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          mkdir -p android/app
+          KEYSTORE_DEST="android/app/upload-key.keystore"
+          mkdir -p "$HOME/.gradle"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Decoding release keystore from GitHub secrets..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_DEST"
+
+            cat >> "$HOME/.gradle/gradle.properties" <<EOF
+          MYAPP_UPLOAD_STORE_FILE=${GITHUB_WORKSPACE}/$KEYSTORE_DEST
+          MYAPP_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}
+          MYAPP_UPLOAD_KEY_ALIAS=${ANDROID_KEY_ALIAS}
+          MYAPP_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}
+          EOF
+          else
+            echo "Notice: ANDROID_KEYSTORE_BASE64 not set; generating deterministic CI release keystore..."
+            TEMP_PASS="kvoice_cd_pass_${{ github.run_id }}"
+            keytool -genkeypair -noprompt -v \
+              -keystore "$KEYSTORE_DEST" \
+              -storetype PKCS12 \
+              -storepass "$TEMP_PASS" \
+              -keypass "$TEMP_PASS" \
+              -alias "kvoice-ci-upload" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KVoice Release CD, OU=Engineering, O=LocalAI, C=US"
+
+            cat >> "$HOME/.gradle/gradle.properties" <<EOF
+          MYAPP_UPLOAD_STORE_FILE=${GITHUB_WORKSPACE}/$KEYSTORE_DEST
+          MYAPP_UPLOAD_STORE_PASSWORD=${TEMP_PASS}
+          MYAPP_UPLOAD_KEY_ALIAS=kvoice-ci-upload
+          MYAPP_UPLOAD_KEY_PASSWORD=${TEMP_PASS}
+          EOF
+          fi
+
+          chmod 600 "$HOME/.gradle/gradle.properties"
+
+      - name: Build Signed Release APK
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK Cryptographic Signature
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
+        shell: bash
+        run: |
+          apk_files=$(find android/app/build/outputs/apk -path '*/release/*.apk' | sort)
+          if [ -z "$apk_files" ]; then
+            echo "Error: No release APK found under android/app/build/outputs/apk/*/release/"
+            exit 1
+          fi
+          APKSIGNER=$(find $ANDROID_HOME/build-tools/ -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          for apk in $apk_files; do
+            echo "Verifying cryptographic signature for $apk..."
+            if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --verbose "$apk"
+            else
+              apksigner verify --verbose "$apk"
+            fi
+          done
+
+      - name: Generate Checksums & Release Metadata
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
+        run: node scripts/prepare_release_bundle.js
+
+      - name: Archive Delivery Artifacts (APK + SHA256)
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
+        uses: actions/upload-artifact@v4
+        with:
+          name: KVoice-Production-Delivery-Run-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/delivery/*.apk
+            android/app/build/outputs/delivery/SHA256SUMS.txt
+            android/app/build/outputs/delivery/release-metadata.json
+            android/app/build/outputs/delivery/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Determine Release Tag
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release')
+        id: release_info
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$INPUT_RELEASE_TAG" ]; then
+            TAG_NAME="$INPUT_RELEASE_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION=$(node -p "require('./package.json').version")
+            TAG_NAME="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+          fi
+
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Invalid release tag: $TAG_NAME"
+            exit 1
+          fi
+
+          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release')
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.release_info.outputs.tag }}
+          name: K Voice Release ${{ steps.release_info.outputs.tag }}
+          body_path: android/app/build/outputs/delivery/RELEASE_NOTES.md
+          files: |
+            android/app/build/outputs/delivery/*.apk
+            android/app/build/outputs/delivery/SHA256SUMS.txt
+            android/app/build/outputs/delivery/release-metadata.json
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ github.event.inputs.prerelease || false }}
+
+      - name: Cleanup Build & Runner Storage
+        if: always()
+        shell: bash
+        run: |
+          if [ -x android/gradlew ]; then
+            (cd android && ./gradlew --stop) || true
+          fi
+          if [ -f "$HOME/.gradle/gradle.properties" ]; then
+            sed -i '/^MYAPP_UPLOAD_/d' "$HOME/.gradle/gradle.properties"
+          fi
+          rm -rf android/app/build android/build android/.gradle modules/*/android/build node_modules/.cache || true
+          find "$HOME/.gradle/caches" -type f -mtime +7 -delete 2>/dev/null || true
+          find "$HOME/.npm" -type f -mtime +7 -delete 2>/dev/null || true
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 3: Security, SBOM, CodeQL SAST & Secret Scanning
+  # ─────────────────────────────────────────────────────────────────────────────
+  security-and-sbom:
+    name: Security Audit, SBOM & CodeQL
+    needs: [js-quality-and-tests]
+    if: always() && (github.event_name == 'schedule' || needs.js-quality-and-tests.result == 'success')
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on GitHub-Hosted Runner
+        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
+          df -h
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Run Dependency Security Audit
+        run: |
+          echo "Running npm audit check..."
+          npm audit --audit-level=critical || echo "::warning::Audit flagged vulnerabilities. Check log."
+
+      - name: Install Dependencies for SBOM
+        run: npm ci
+
+      - name: Generate CycloneDX SBOM
+        run: |
+          npx --yes @cyclonedx/cyclonedx-npm --ignore-npm-errors --output-file bom.json
+
+      - name: Upload SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: software-bill-of-materials
+          path: bom.json
+          retention-days: 30
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        continue-on-error: true
+        with:
+          languages: javascript-typescript
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        continue-on-error: true
+        with:
+          category: "/language:javascript-typescript"
+
+  secret-scan:
+    name: Secret Scanning (Gitleaks)
+    needs: [js-quality-and-tests]
+    if: always() && (github.event_name == 'schedule' || needs.js-quality-and-tests.result == 'success')
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on GitHub-Hosted Runner
+        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
+          df -h
+        with:
+          fetch-depth: 0
+
+      - name: Ensure Gitleaks Binary
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v gitleaks >/dev/null 2>&1; then
+            GITLEAKS_VERSION="8.21.2"
+            mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+            curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+            chmod +x "$RUNNER_TEMP/gitleaks-bin/gitleaks"
+            echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml

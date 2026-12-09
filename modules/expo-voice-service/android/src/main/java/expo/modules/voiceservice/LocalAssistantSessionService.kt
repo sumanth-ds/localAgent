@@ -412,6 +412,12 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
     }
 
     private fun speakAndDismiss(replyText: String, delayDismissMs: Long = 2500L) {
+        // Half-duplex: cancel & release local recognizer before TTS speaks
+        try {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        } catch (_: Exception) {}
+        recognizer = null
         showStatus(replyText)
         val utteranceId = "inplace_${System.currentTimeMillis()}"
         try {
@@ -463,17 +469,9 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
         recognizer = null
     }
 
-    /** Return to the explicitly armed hotword mode after an assistant turn. */
+    /** Wake-word re-arming is permanently retired. */
     private fun rearmWakePhrase() {
-        val stillEnabled = context.getSharedPreferences(VoiceForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(VoiceForegroundService.PREF_WAKE_ENABLED, false)
-        if (!stillEnabled) return
-        try {
-            androidx.core.content.ContextCompat.startForegroundService(
-                context,
-                Intent(context, VoiceForegroundService::class.java).setAction(VoiceForegroundService.ACTION_START_WAKE),
-            )
-        } catch (_: Exception) {}
+        // No-op: voice capture is exclusively tap-activated.
     }
 
     override fun onHide() {
@@ -483,7 +481,6 @@ private class LocalAssistantSession(context: Context) : VoiceInteractionSession(
         } catch (_: Exception) {}
         releaseRecognizer()
         orbView?.setStage(AssistantOrbView.STAGE_IDLE)
-        rearmWakePhrase()
         super.onHide()
     }
 

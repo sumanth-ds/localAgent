@@ -20,7 +20,7 @@ const NotesParamsSchema = z.object({
 export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
   id = 'notes' as const;
   name = 'Notes';
-  description = 'Create, view, edit, search, pin, and delete personal notes stored securely on-device.';
+  description = 'On-device Notes: create, view, edit, search, pin, and delete.';
   category = 'productivity' as const;
   supportedActions = ['create', 'view', 'edit', 'search', 'pin', 'delete', 'list', 'rewrite', 'summarize'];
   requiredPermissions = [];
@@ -78,8 +78,10 @@ export class NotesSkill extends BaseSkill<z.infer<typeof NotesParamsSchema>> {
     switch (action) {
       case 'create': {
         const content = params.content?.trim() || '';
-        if (!content) return { success: false, message: 'What should the note say? Nothing was saved.' };
-        const title = params.title || 'Note';
+        const title = params.title?.trim() || 'Note';
+        if (!content) {
+          return { success: false, message: 'What should the note say? Nothing was saved.' };
+        }
         const note = store.addNote(title, content, params.tags);
         return {
           success: true,

@@ -50,7 +50,7 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
 
           const fileItems = parsed.files.slice(0, 10);
           const listText = fileItems
-            .map((f: any) => `• 📄 **${f.name}** (${formatFileSize(f.sizeBytes)})\n  \`${f.path}\``)
+            .map((f: { name?: string; sizeBytes?: number; path?: string }) => `• 📄 **${f.name}** (${formatFileSize(f.sizeBytes ?? 0)})\n  \`${f.path}\``)
             .join('\n');
 
           return {
@@ -59,7 +59,7 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
             data: parsed.files,
           };
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.warn('Native file search error:', e);
       }
     }
@@ -87,8 +87,8 @@ export class FileSearchSkill extends BaseSkill<z.infer<typeof FileSearchParamsSc
             : `No files matched "${query || fileType || 'your search'}" in the selected folder.`,
           data: matches.slice(0, 10),
         };
-      } catch (error: any) {
-        return { success: false, message: `Could not search that folder: ${error?.message || 'access unavailable'}`, error: 'FILE_SEARCH_FAILED' };
+      } catch (error: unknown) {
+        return { success: false, message: `Could not search that folder: ${error instanceof Error ? error.message : 'access unavailable'}`, error: 'FILE_SEARCH_FAILED' };
       }
     }
 

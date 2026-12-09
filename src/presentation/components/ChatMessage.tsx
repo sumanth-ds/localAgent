@@ -1,46 +1,147 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, ActivityIndicator, Modal } from 'react-native';
-import { useTheme, Typography, DesignTokens } from '../../constants/DesignTokens';
-import type { ChatMessageItem } from '../../state/useConversationStore';
-import type { AgentActionPayload } from '../../types/agentControl';
+import { useRecyclingState } from '@shopify/flash-list';
+import { useTheme, Typography, ChatTypography, DesignTokens, FontFamily, FontSizes, FontWeights } from '../../shared/theme';
+import { useConversationStore, type ChatMessageItem } from '../../state/useConversationStore';
+import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
+import type { ToolDisplayAction } from '../../types/tools';
 import { ToolExecutionCard } from './ToolExecutionCard';
 import { AgentActionCard } from './AgentActionCard';
+import { PrivacyBadge } from './PrivacyBadge';
 import { AppIcon } from './AppIcon';
+import { ClipboardService } from '../../shared/services/ClipboardService';
+import { AudioPlaybackCoordinator } from '../../engine/voice/AudioPlaybackCoordinator';
+import { StreamingTokenBuffer } from '../../engine/conversation/StreamingTokenBuffer';
+import { parseThinkingResponse, stripThinkingForSpeech } from '../../engine/ai/ThinkingTraceParser';
 import { formatAttachmentSize } from '../../engine/documents/AttachmentMetadata';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import type { ChatAttachment } from '../../types/attachments';
 
 interface ChatMessageProps {
   message: ChatMessageItem;
+  isGenerating?: boolean;
   onRetry?: (retryPrompt: string) => void;
   onConfirmAction?: (messageId: string, action: AgentActionPayload) => Promise<void>;
   onCancelAction?: (messageId: string, action: AgentActionPayload) => void;
+  onSelectCandidate?: (messageId: string, action: AgentActionPayload, candidate: ContactCandidate) => Promise<void>;
+  onToolAction?: (action: ToolDisplayAction) => void;
 }
 
 const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   message,
+  isGenerating = false,
   onRetry,
   onConfirmAction,
   onCancelAction,
+  onSelectCandidate,
+  onToolAction,
 }) => {
   const theme = useTheme();
   const isUser = message.sender === 'user';
-  const [expanded, setExpanded] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<ChatAttachment | null>(null);
-  const messageColor = message.isError ? theme.accentDanger : isUser ? theme.isDark ? '#FFFFFF' : '#25234A' : theme.textPrimary;
-  const canCollapse = !isUser && !message.isStreaming && message.text.length > 700;
-  const visibleText = canCollapse && !expanded ? makePreview(message.text) : message.text;
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [isSpeakingThisMessage, setIsSpeakingThisMessage] = useState(false);
+  const [streamedText, setStreamedText] = useState<string>(message.text);
+  const [thinkingExpanded, setThinkingExpanded] = useRecyclingState<boolean>(false, [message.id]);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toggleMessageLike = useConversationStore((s) => s.toggleMessageLike);
+
+  useEffect(() => {
+    if (!message.isStreaming) {
+      setStreamedText(message.text);
+      return;
+    }
+    return StreamingTokenBuffer.getInstance().subscribe(message.id, (nextText) => {
+      setStreamedText(nextText || message.text);
+    });
+  }, [message.id, message.isStreaming, message.text]);
+
+  const effectiveText = message.isStreaming ? streamedText : message.text;
+  const parsedResponse = useMemo(
+    () =>
+      isUser
+        ? { thought: '', answer: effectiveText, isThinkingInProgress: false, format: 'none' as const }
+        : parseThinkingResponse(effectiveText, { isStreaming: message.isStreaming }),
+    [effectiveText, isUser, message.isStreaming]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isUser) return;
+    const coordinator = AudioPlaybackCoordinator.getInstance();
+    return coordinator.subscribe((snapshot) => {
+      setIsSpeakingThisMessage(
+        snapshot.isSpeaking &&
+          snapshot.owner === 'chat' &&
+          snapshot.activeMessageId === message.id
+      );
+    });
+  }, [isUser, message.id]);
+
+  const handleCopy = async () => {
+    triggerHaptic('light');
+    const result = await ClipboardService.copyText(message.text);
+    setCopyState(result.copied ? 'copied' : 'error');
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopyState('idle');
+    }, 1500);
+  };
+
+  const handleSpeakToggle = () => {
+    triggerHaptic('light');
+    const speakableText = stripThinkingForSpeech(message.text);
+    if (!speakableText) return;
+    void AudioPlaybackCoordinator.getInstance().speakMessage(message.id, speakableText);
+  };
+
+  const handleRegenerate = () => {
+    if (isGenerating || !onRetry) return;
+    triggerHaptic('light');
+    const messages = useConversationStore.getState().activeMessages;
+    const linkedPrompt = message.replyToMessageId
+      ? messages.find((m) => m.id === message.replyToMessageId)?.text
+      : undefined;
+    const promptToRetry = linkedPrompt || message.retryPrompt;
+    if (promptToRetry) {
+      onRetry(promptToRetry);
+    }
+  };
+
+  const showOnDeviceBadge =
+    !message.isError && message.inferenceSource === 'on-device';
+  const showActionBar =
+    !isUser &&
+    !message.isStreaming &&
+    !message.isError &&
+    message.text.trim().length > 0;
+  const canRegenerate = Boolean(
+    onRetry && (message.replyToMessageId || message.retryPrompt)
+  );
+  const messageColor = message.isError
+    ? theme.accentDanger
+    : isUser
+      ? (theme.isDark ? theme.textPrimary : theme.textPrimary)
+      : theme.textPrimary;
 
   return (
     <>
       <View style={[styles.wrapper, isUser ? styles.userWrapper : styles.assistantWrapper]}>
         <View style={[styles.container, isUser ? styles.userContainer : styles.assistantContainer]}>
-          {!isUser && (message.text.trim().length > 0 || message.isStreaming) ? (
+          {!isUser && (effectiveText.trim().length > 0 || message.isStreaming) ? (
             <View style={styles.assistantMetaRow}>
-              <View style={[styles.assistantAvatar, { backgroundColor: theme.activeTabBg }]}><AppIcon name="sparkles" size={13} color={theme.accentPrimary} /></View>
-              <Text style={[styles.assistantLabel, { color: theme.textSecondary }]}>Assistant</Text>
-              {message.inferenceBackend ? (
-                <Text style={[styles.inferenceBackend, { color: theme.textMuted }]}>LLM · {message.inferenceBackend}</Text>
-              ) : null}
+              <AppIcon name="sparkles" size={14} color={theme.accentPrimary} />
+              <Text style={[styles.assistantLabel, { color: theme.textPrimary }]}>Kyvanta</Text>
+              {showOnDeviceBadge ? <PrivacyBadge label="On-Device" /> : null}
               {!message.isStreaming && message.timestamp ? (
                 <Text style={[styles.timestamp, { color: theme.textMuted }]}>{message.timestamp}</Text>
               ) : null}
@@ -51,7 +152,10 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <View style={styles.inlineToolGroup}>
               {message.toolInvocations.map((inv, idx) => (
                 <View key={inv.id || idx} style={styles.inlineToolItem}>
-                  <ToolExecutionCard record={inv} />
+                  <ToolExecutionCard
+                    record={inv}
+                    onToolAction={(action) => onToolAction?.(action)}
+                  />
                 </View>
               ))}
             </View>
@@ -64,6 +168,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 action={message.actionPayload}
                 onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
                 onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
+                onSelectCandidate={onSelectCandidate ? (candidate) => onSelectCandidate(message.id, message.actionPayload!, candidate) : undefined}
               />
             </View>
           )}
@@ -72,9 +177,12 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <TouchableOpacity
               key={attachment.id}
               style={[styles.attachmentCard, {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
+                backgroundColor: theme.glassBgSecondary,
+                borderColor: theme.glassBorder,
               }]}
+              accessibilityRole="button"
+              accessibilityLabel={`View attachment: ${attachment.originalName || 'file'}`}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               onPress={() => {
                 if (attachment.type === 'image' || attachment.type === 'pdf' || attachment.type === 'document') {
                   setPreviewAttachment(attachment);
@@ -104,51 +212,208 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
           ))}
 
           {/* 3. Message Text Bubble */}
-          {(message.text.trim().length > 0 || message.isStreaming) && (
+          {(effectiveText.trim().length > 0 || message.isStreaming) && (
             <View
+              accessibilityLiveRegion={!isUser && message.isStreaming ? 'polite' : undefined}
               style={[
-                styles.bubble,
                 isUser
                   ? [
-                      styles.userBubble,
+                    styles.bubble,
+                    styles.userBubble,
+                    {
+                      backgroundColor: theme.isDark ? theme.glassBgElevated : theme.accentSoft,
+                      borderColor: theme.glassBorder,
+                    },
+                  ]
+                  : message.isError
+                    ? [
+                      styles.bubble,
+                      styles.assistantErrorBubble,
                       {
-                        backgroundColor: theme.isDark ? '#20232B' : '#EEF2FF',
-                        borderColor: theme.isDark ? '#343943' : '#C7D2FE',
+                        backgroundColor: theme.dangerSoft,
+                        borderColor: theme.accentDanger,
                       },
                     ]
-                  : [
-                      styles.assistantBubble,
-                      {
-                        backgroundColor: message.isError
-                          ? (theme.isDark ? 'rgba(239,68,68,0.10)' : '#FEF2F2')
-                          : (theme.isDark ? '#141824' : '#EEF4FB'),
-                        borderColor: message.isError
-                          ? (theme.isDark ? 'rgba(239,68,68,0.28)' : '#FECACA')
-                          : (theme.isDark ? '#232A3B' : '#DBEAFE'),
-                      },
-                    ],
+                    : styles.assistantPlainContent,
               ]}
             >
               {isUser ? (
                 <Text style={[styles.userMessageText, { color: messageColor }]}>
-                  {message.text}
+                  {effectiveText}
                 </Text>
-              ) : message.isStreaming && !message.text.trim() ? (
+              ) : message.isStreaming && !effectiveText.trim() ? (
                 <View style={styles.thinkingContainer}>
                   <ActivityIndicator size="small" color={theme.accentPrimary} style={{ marginRight: 8 }} />
                   <Text style={[styles.thinkingText, { color: theme.textSecondary }]}>Thinking…</Text>
                 </View>
               ) : (
                 <>
-                  <FormattedMessage text={visibleText} color={messageColor} theme={theme} />
+                  {parsedResponse.thought.length > 0 && (
+                    <View
+                      style={[
+                        styles.thinkingAccordion,
+                        {
+                          backgroundColor: theme.glassBgSecondary,
+                          borderColor: theme.glassBorder,
+                        },
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={styles.thinkingAccordionHeader}
+                        onPress={() => setThinkingExpanded((prev) => !prev)}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          thinkingExpanded ? 'Collapse reasoning trace' : 'Expand reasoning trace'
+                        }
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <View style={styles.thinkingHeaderLeft}>
+                          <AppIcon name="sparkles" size={13} color={theme.accentPrimary} />
+                          <Text style={[styles.thinkingHeaderTitle, { color: theme.textSecondary }]}>
+                            {parsedResponse.isThinkingInProgress ? 'Thinking…' : 'Thought process'}
+                          </Text>
+                        </View>
+                        <AppIcon
+                          name={thinkingExpanded ? 'arrow-up' : 'chevron-right'}
+                          size={14}
+                          color={theme.textMuted}
+                        />
+                      </TouchableOpacity>
+                      {thinkingExpanded && (
+                        <Text style={[styles.thinkingBodyText, { color: theme.textSecondary }]}>
+                          {parsedResponse.thought}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                  {parsedResponse.answer.length > 0 && (
+                    <FormattedMessage text={parsedResponse.answer} color={messageColor} theme={theme} />
+                  )}
                   {message.isStreaming ? <Text style={[styles.streamingCursor, { color: theme.accentPrimary }]}>▋</Text> : null}
                 </>
               )}
             </View>
           )}
-          {canCollapse ? <TouchableOpacity onPress={() => setExpanded((value) => !value)} style={styles.expandButton} accessibilityRole="button"><Text style={[styles.expandText, { color: theme.accentPrimary }]}>{expanded ? 'Show less' : 'Show more'}</Text></TouchableOpacity> : null}
+          {isUser && message.timestamp ? (
+            <Text style={[styles.userTimestamp, { color: theme.textMuted }]}>
+              {message.timestamp}
+            </Text>
+          ) : null}
+          {showActionBar && (
+            <View style={styles.actionBarRow}>
+              <TouchableOpacity
+                onPress={() => void handleCopy()}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: theme.glassBgSecondary,
+                    borderColor: copyState === 'error' ? theme.accentDanger : theme.glassBorder,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  copyState === 'copied'
+                    ? 'Copied to clipboard'
+                    : copyState === 'error'
+                      ? 'Clipboard unavailable'
+                      : 'Copy response'
+                }
+              >
+                <AppIcon
+                  name={copyState === 'copied' ? 'check' : copyState === 'error' ? 'alert' : 'copy'}
+                  size={15}
+                  color={
+                    copyState === 'copied'
+                      ? theme.accentSecondary
+                      : copyState === 'error'
+                        ? theme.accentDanger
+                        : theme.textSecondary
+                  }
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleSpeakToggle}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: isSpeakingThisMessage ? theme.activeTabBg : theme.glassBgSecondary,
+                    borderColor: isSpeakingThisMessage ? theme.accentPrimary : theme.glassBorder,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={isSpeakingThisMessage ? 'Stop reading aloud' : 'Read response aloud'}
+                accessibilityState={{ selected: isSpeakingThisMessage }}
+              >
+                <AppIcon
+                  name={isSpeakingThisMessage ? 'stop' : 'volume'}
+                  size={15}
+                  color={isSpeakingThisMessage ? theme.accentPrimary : theme.textSecondary}
+                />
+              </TouchableOpacity>
+
+              {canRegenerate && (
+                <TouchableOpacity
+                  onPress={handleRegenerate}
+                  disabled={isGenerating}
+                  style={[
+                    styles.messageActionBtn,
+                    {
+                      backgroundColor: theme.glassBgSecondary,
+                      borderColor: theme.glassBorder,
+                      opacity: isGenerating ? 0.45 : 1,
+                    },
+                  ]}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Regenerate response"
+                  accessibilityState={{ disabled: isGenerating }}
+                >
+                  <AppIcon name="refresh" size={15} color={theme.textSecondary} />
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={() => {
+                  triggerHaptic('selection');
+                  toggleMessageLike(message.id);
+                }}
+                style={[
+                  styles.messageActionBtn,
+                  {
+                    backgroundColor: message.liked ? theme.activeTabBg : theme.glassBgSecondary,
+                    borderColor: message.liked ? theme.accentPrimary : theme.glassBorder,
+                  },
+                ]}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={message.liked ? 'Unlike response' : 'Like response'}
+                accessibilityState={{ selected: Boolean(message.liked) }}
+              >
+                <AppIcon
+                  name="thumbs-up"
+                  size={15}
+                  color={message.liked ? theme.accentPrimary : theme.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+          )}
           {message.isError && message.retryPrompt && onRetry && (
-            <TouchableOpacity onPress={() => onRetry(message.retryPrompt!)} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Retry response">
+            <TouchableOpacity
+              onPress={() => {
+                triggerHaptic('light');
+                onRetry(message.retryPrompt!);
+              }}
+              style={styles.retryButton}
+              accessibilityRole="button"
+              accessibilityLabel="Retry response"
+            >
               <AppIcon name="refresh" size={15} color={theme.textSecondary} />
               <Text style={[styles.retryText, { color: theme.textSecondary }]}>Try again</Text>
             </TouchableOpacity>
@@ -169,9 +434,12 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               style={styles.previewModalClose}
               onPress={() => setPreviewAttachment(null)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Close attachment preview"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <View style={[styles.previewCloseButton, { backgroundColor: 'rgba(0,0,0,0.6)' }]}>
-                <AppIcon name="x" size={24} color="#FFFFFF" strokeWidth={2.5} />
+                <AppIcon name="x" size={24} color={DesignTokens.colors.white} strokeWidth={2.5} />
               </View>
             </TouchableOpacity>
 
@@ -231,17 +499,6 @@ const ImageAttachmentPreview: React.FC<{ uri: string; name: string }> = ({ uri, 
   );
 };
 
-function makePreview(text: string): string {
-  const limit = 560;
-  const sample = text.slice(0, limit);
-  const paragraphBreak = sample.lastIndexOf('\n\n');
-  const sentenceBreak = Math.max(sample.lastIndexOf('. '), sample.lastIndexOf('! '), sample.lastIndexOf('? '));
-  const boundary = paragraphBreak > 360 ? paragraphBreak : sentenceBreak > 360 ? sentenceBreak + 1 : sample.lastIndexOf(' ');
-  let preview = sample.slice(0, boundary > 0 ? boundary : limit).trim();
-  if ((preview.match(/```/g) || []).length % 2 !== 0) preview = preview.replace(/```[\s\S]*$/, '').trim();
-  return `${preview}…`;
-}
-
 type MessageTheme = ReturnType<typeof useTheme>;
 
 const FormattedMessage: React.FC<{ text: string; color: string; theme: MessageTheme }> = ({ text, color, theme }) => {
@@ -286,7 +543,7 @@ const FormattedMessage: React.FC<{ text: string; color: string; theme: MessageTh
   return <View style={styles.formattedContent}>
     {blocks.map((block, index) => {
       if (block.type === 'spacer') return <View key={`s${index}`} style={styles.blockSpacer} />;
-      if (block.type === 'code') return <View key={`c${index}`} style={[styles.codeBlock, { backgroundColor: theme.isDark ? '#11131B' : '#F0F2F7', borderColor: theme.border }]}><Text selectable style={[styles.codeText, { color }]}>{block.text}</Text></View>;
+      if (block.type === 'code') return <View key={`c${index}`} style={[styles.codeBlock, { backgroundColor: theme.inputBg, borderColor: theme.border }]}><Text selectable style={[styles.codeText, { color }]}>{block.text}</Text></View>;
       if (block.type === 'bullet' || block.type === 'number') return <View key={`l${index}`} style={styles.listRow}><Text style={[styles.listMarker, { color: theme.accentPrimary }]}>{block.type === 'bullet' ? '•' : block.marker}</Text><Text selectable style={[styles.messageText, styles.listText, { color }]}>{renderInline(block.text, color, theme)}</Text></View>;
       if (block.type === 'quote') return <View key={`q${index}`} style={[styles.quoteBlock, { borderLeftColor: theme.accentPrimary }]}><Text selectable style={[styles.messageText, { color: theme.textSecondary, fontStyle: 'italic' }]}>{renderInline(block.text, color, theme)}</Text></View>;
       if (block.type === 'heading') return <Text key={`h${index}`} selectable style={[styles.heading, { color, fontSize: block.level === 1 ? 20 : block.level === 2 ? 18 : 16 }]}>{renderInline(block.text, color, theme)}</Text>;
@@ -317,20 +574,21 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   container: {
-    maxWidth: '85%',
   },
   userContainer: {
+    maxWidth: '85%',
     alignItems: 'flex-end',
   },
   assistantContainer: {
     width: '100%',
+    maxWidth: '100%',
     alignItems: 'flex-start',
   },
   assistantMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   assistantAvatar: { width: 20, height: 20, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center' },
-  assistantLabel: { fontSize: 11, fontWeight: '700' },
-  inferenceBackend: { fontSize: 10, fontWeight: '600' },
-  timestamp: { fontSize: 10, marginLeft: 3 },
+  assistantLabel: { ...ChatTypography.assistantLabel },
+  inferenceBackend: { fontSize: FontSizes.tiny, fontWeight: FontWeights.semibold, fontFamily: FontFamily.sans },
+  timestamp: { fontSize: FontSizes.tiny, fontFamily: FontFamily.sans, marginLeft: 3 },
   inlineToolGroup: {
     width: '100%',
     marginBottom: 6,
@@ -352,27 +610,45 @@ const styles = StyleSheet.create({
     borderRadius: DesignTokens.borderRadius.md,
     borderWidth: 1,
   },
-  attachmentImage: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, backgroundColor: '#17191F' },
+  attachmentImage: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, backgroundColor: DesignTokens.colors.surfaceDark },
   attachmentImageFallback: { width: 88, height: 70, borderRadius: DesignTokens.borderRadius.sm, alignItems: 'center', justifyContent: 'center', gap: 4 },
   attachmentFileIcon: { width: 40, height: 40, borderRadius: DesignTokens.borderRadius.sm + 2, alignItems: 'center', justifyContent: 'center' },
   attachmentDetails: { flex: 1, minWidth: 0 },
-  attachmentName: { fontSize: 12, fontWeight: '600' },
-  attachmentMeta: { fontSize: 10, marginTop: 3 },
+  attachmentName: { fontSize: FontSizes.sm, fontWeight: FontWeights.semibold, fontFamily: FontFamily.sans },
+  attachmentMeta: { fontSize: FontSizes.tiny, fontFamily: FontFamily.sans, marginTop: 3 },
   bubble: {
     borderWidth: 1,
   },
   userBubble: {
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm + 2,
-    borderRadius: DesignTokens.borderRadius.md,
-    borderBottomRightRadius: 4,
+    borderRadius: 18,
+    borderBottomRightRadius: 6,
   },
-  assistantBubble: {
-    maxWidth: '100%',
+  assistantPlainContent: {
+    width: '100%',
+    paddingVertical: DesignTokens.spacing.xs,
+  },
+  assistantErrorBubble: {
+    width: '100%',
     paddingHorizontal: DesignTokens.spacing.md,
     paddingVertical: DesignTokens.spacing.sm + 3,
-    borderRadius: DesignTokens.borderRadius.md,
+    borderRadius: 18,
     borderTopLeftRadius: 6,
+  },
+  actionBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm,
+    marginTop: DesignTokens.spacing.sm,
+  },
+  messageActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: DesignTokens.borderRadius.sm + 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   thinkingContainer: {
     flexDirection: 'row',
@@ -381,38 +657,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   thinkingText: {
-    fontSize: 13,
-    fontWeight: '500',
+    ...ChatTypography.thinking,
   },
   formattedContent: { maxWidth: '100%' },
   messageText: {
-    ...Typography.body,
-    letterSpacing: 0,
+    ...ChatTypography.assistantBubble,
   },
-  heading: { fontSize: 18, fontWeight: '700', lineHeight: 25, marginTop: 5, marginBottom: 3 },
+  heading: { ...ChatTypography.heading, marginTop: 5, marginBottom: 3 },
   blockSpacer: { height: 7 },
   listRow: { flexDirection: 'row', alignItems: 'flex-start', paddingLeft: 3, paddingRight: 2, marginVertical: 2 },
-  listMarker: { width: 18, fontSize: 15, lineHeight: 22, fontWeight: '700' },
+  listMarker: { width: 18, ...ChatTypography.listMarker },
   listText: { flex: 1 },
   quoteBlock: { borderLeftWidth: 3, paddingLeft: 10, marginVertical: 4 },
   codeBlock: { width: '100%', padding: DesignTokens.spacing.sm + 3, borderRadius: DesignTokens.borderRadius.sm, borderWidth: 1, marginVertical: 5 },
-  codeText: { fontSize: 13, lineHeight: 18, fontFamily: 'monospace' },
-  streamingCursor: { fontSize: 16, marginTop: 2 },
+  codeText: { ...ChatTypography.codeBlock },
+  streamingCursor: { fontSize: FontSizes.lg, marginTop: 2 },
   userMessageText: {
-    ...Typography.body,
-    letterSpacing: 0,
-    fontSize: 15,
-    lineHeight: 21,
+    ...ChatTypography.userBubble,
   },
   userTimestamp: {
     alignSelf: 'flex-end',
     marginTop: 4,
-    fontSize: 10,
+    fontSize: FontSizes.tiny,
+    fontFamily: FontFamily.sans,
   },
-  expandButton: { minHeight: 38, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 12 },
-  expandText: { fontSize: 13, fontWeight: '700' },
-  retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 4 },
-  retryText: { ...Typography.secondary, fontWeight: '500' },
+  retryButton: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: 8, alignSelf: 'flex-start', paddingHorizontal: 8 },
+  retryText: { ...Typography.secondary, fontWeight: FontWeights.medium },
   // Preview Modal
   previewModalOverlay: {
     flex: 1,
@@ -427,9 +697,9 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   previewCloseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -464,5 +734,32 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     textAlign: 'center',
     marginTop: DesignTokens.spacing.sm,
+  },
+  thinkingAccordion: {
+    borderWidth: 1,
+    borderRadius: DesignTokens.borderRadius.md,
+    paddingHorizontal: DesignTokens.spacing.sm + 2,
+    paddingVertical: DesignTokens.spacing.xs + 2,
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  thinkingAccordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 32,
+  },
+  thinkingHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.xs + 2,
+  },
+  thinkingHeaderTitle: {
+    ...Typography.caption,
+    fontWeight: '600',
+  },
+  thinkingBodyText: {
+    ...Typography.secondary,
+    marginTop: DesignTokens.spacing.xs,
+    lineHeight: 18,
   },
 });

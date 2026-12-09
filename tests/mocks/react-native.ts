@@ -28,6 +28,18 @@ export const PermissionsAndroid = {
   check: async () => true,
   request: async () => 'granted',
   requestMultiple: async () => ({}),
+  RESULTS: {
+    GRANTED: 'granted',
+    DENIED: 'denied',
+    NEVER_ASK_AGAIN: 'never_ask_again',
+  },
+};
+
+export const Linking = {
+  openURL: async (_url: string) => true,
+  canOpenURL: async (_url: string) => true,
+  addEventListener: () => ({ remove() {} }),
+  getInitialURL: async () => null,
 };
 
 export const NativeModules = {
@@ -40,6 +52,37 @@ export const NativeModules = {
 
 export const TurboModuleRegistry = {
   get: () => null,
+};
+
+type DeviceEventListener = (...args: any[]) => void;
+const deviceEmitterListeners = new Map<string, Set<DeviceEventListener>>();
+
+export const DeviceEventEmitter = {
+  addListener: (event: string, callback: DeviceEventListener) => {
+    if (!deviceEmitterListeners.has(event)) {
+      deviceEmitterListeners.set(event, new Set());
+    }
+    deviceEmitterListeners.get(event)!.add(callback);
+    return {
+      remove() {
+        deviceEmitterListeners.get(event)?.delete(callback);
+      },
+    };
+  },
+  emit: (event: string, ...args: any[]) => {
+    deviceEmitterListeners.get(event)?.forEach((cb) => {
+      try {
+        cb(...args);
+      } catch {}
+    });
+  },
+  removeAllListeners: (event?: string) => {
+    if (event) {
+      deviceEmitterListeners.delete(event);
+    } else {
+      deviceEmitterListeners.clear();
+    }
+  },
 };
 
 export const NativeEventEmitter = class {
@@ -56,7 +99,9 @@ export default {
   BackHandler,
   AppRegistry,
   PermissionsAndroid,
+  Linking,
   NativeModules,
   TurboModuleRegistry,
   NativeEventEmitter,
+  DeviceEventEmitter,
 };

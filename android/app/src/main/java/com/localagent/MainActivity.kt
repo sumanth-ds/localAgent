@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Bundle
 import android.content.Intent
 import android.view.View
+import android.view.WindowManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -28,6 +29,10 @@ class MainActivity : ReactActivity() {
     // This is required for expo-splash-screen.
     setTheme(R.style.AppTheme)
     super.onCreate(null)
+    window.setFlags(
+      WindowManager.LayoutParams.FLAG_SECURE,
+      WindowManager.LayoutParams.FLAG_SECURE
+    )
     if (intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_VOICE_COMMAND || intent?.getBooleanExtra("com.localagent.extra.ASSISTANT_INVOCATION", false) == true) {
       expo.modules.voiceservice.ExpoVoiceServiceModule.dispatchAssistantInvocation()
     }

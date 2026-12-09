@@ -1,15 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
+  Pressable,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
-import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
+import { AppIcon, type IconName } from '../../../shared/ui/Icon/AppIcon';
 import { ChatGPTInputBox } from '../../../shared/ui/Input/ChatGPTInputBox';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import type { SelectedDocumentState } from '../hooks/useChatAttachments';
 import { formatAttachmentSize } from '../../../engine/documents/AttachmentMetadata';
 import type { STTState } from '../../../engine/voice/NativeSpeechEngine';
@@ -18,10 +22,13 @@ export interface ChatInputToolbarProps {
   inputText: string;
   onInputTextChange: (text: string) => void;
   onSend: () => void;
+  onStopGenerating?: () => void;
   isGenerating: boolean;
   selectedDocument: SelectedDocumentState | null;
   onRemoveDocument: () => void;
-  onChooseDocument: () => void;
+  onChooseImage: () => void;
+  onChooseFile: () => void;
+  onExploreSkills: () => void;
   isReadingDocument: boolean;
   sttState: STTState;
   onToggleMic: () => void;
@@ -32,17 +39,29 @@ export interface ChatInputToolbarProps {
   keyboardVisible?: boolean;
 }
 
+interface AttachMenuOption {
+  key: string;
+  label: string;
+  description: string;
+  icon: IconName;
+  accessibilityLabel: string;
+  onPress: () => void;
+}
+
 export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   inputText,
   onInputTextChange,
   onSend,
+  onStopGenerating,
   isGenerating,
   selectedDocument,
   onRemoveDocument,
-  onChooseDocument,
+  onChooseImage,
+  onChooseFile,
+  onExploreSkills,
   isReadingDocument,
-  sttState,
-  onToggleMic,
+  sttState: _sttState,
+  onToggleMic: _onToggleMic,
   slashSkills,
   showSlashSuggestions,
   onSelectSlashSkill,
@@ -50,9 +69,39 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   keyboardVisible = false,
 }) => {
   const theme = useTheme();
-  const isMicActive = sttState === 'LISTENING' || sttState === 'RECORDING';
+  const insets = useSafeAreaInsets();
+  const [attachMenuVisible, setAttachMenuVisible] = useState(false);
+
   const hasTextOrDoc = inputText.trim().length > 0 || Boolean(selectedDocument);
   const canSend = hasTextOrDoc && !isGenerating;
+
+  const quickTiles: AttachMenuOption[] = [
+    {
+      key: 'image',
+      label: 'Images',
+      description: 'Gallery',
+      icon: 'image',
+      accessibilityLabel: 'Select an image from gallery',
+      onPress: onChooseImage,
+    },
+    {
+      key: 'file',
+      label: 'Files',
+      description: 'Docs & PDFs',
+      icon: 'file-text',
+      accessibilityLabel: 'Select a file',
+      onPress: onChooseFile,
+    },
+  ];
+
+  const skillOption: AttachMenuOption = {
+    key: 'skills',
+    label: 'Explore Skills',
+    description: 'Browse on-device tools and automations',
+    icon: 'sparkles',
+    accessibilityLabel: 'Explore assistant skills',
+    onPress: onExploreSkills,
+  };
 
   return (
     <View style={styles.container}>
@@ -62,8 +111,8 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
           style={[
             styles.slashSkillsContainer,
             {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
+              backgroundColor: theme.glassBgElevated,
+              borderColor: theme.glassBorder,
             },
           ]}
         >
@@ -71,7 +120,12 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
             <Text style={[styles.slashSkillsTitle, { color: theme.textSecondary }]}>
               Built-in Offline Skills
             </Text>
-            <TouchableOpacity onPress={onCloseSlashSuggestions} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity
+              onPress={onCloseSlashSuggestions}
+              accessibilityRole="button"
+              accessibilityLabel="Close offline skills suggestions"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
               <AppIcon name="close" size={16} color={theme.textMuted} />
             </TouchableOpacity>
           </View>
@@ -107,7 +161,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
       {/* 2. Draft Document Chip */}
       {selectedDocument && (
         <View style={styles.documentChipWrapper}>
-          <View style={[styles.documentChip, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+          <View style={[styles.documentChip, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
             {selectedDocument.attachment.type === 'image' ? (
               <Image
                 source={{ uri: selectedDocument.attachment.localUri }}
@@ -131,7 +185,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
                     : `${formatAttachmentSize(selectedDocument.attachment.size)} · ready`}
               </Text>
             </View>
-            <TouchableOpacity onPress={onRemoveDocument} accessibilityLabel="Remove selected document">
+            <TouchableOpacity onPress={onRemoveDocument} accessibilityRole="button" accessibilityLabel="Remove selected document" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <AppIcon name="close" size={18} color={theme.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -143,15 +197,111 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
         value={inputText}
         onChangeText={onInputTextChange}
         onSend={onSend}
+        onStopGenerating={onStopGenerating}
         canSend={canSend}
         isGenerating={isGenerating}
-        onAttach={onChooseDocument}
+        onAttach={() => setAttachMenuVisible(true)}
         isAttaching={isReadingDocument}
-        isListening={isMicActive}
-        onToggleMic={onToggleMic}
         keyboardVisible={keyboardVisible}
         placeholder="Message Kyvanta…"
       />
+
+      {/* 4. Plus (+) ChatGPT / Gemini Style Bottom Sheet */}
+      <Modal
+        visible={attachMenuVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAttachMenuVisible(false)}
+      >
+        <View style={styles.attachMenuOverlay}>
+          <Pressable
+            style={styles.attachMenuBackdrop}
+            onPress={() => setAttachMenuVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close attachment options"
+          />
+          <View
+            style={[
+              styles.attachMenuSheet,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.cardBorder,
+                paddingBottom: Math.max(insets.bottom, DesignTokens.spacing.lg),
+              },
+            ]}
+          >
+            {/* Drag Handle */}
+            <View style={styles.sheetHandleRow}>
+              <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />
+            </View>
+
+            {/* Quick Tiles Grid: Images (Gallery) & Files */}
+            <View style={styles.quickTilesRow}>
+              {quickTiles.map((tile) => (
+                <TouchableOpacity
+                  key={tile.key}
+                  style={[
+                    styles.quickTileCard,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                  onPress={() => {
+                    triggerHaptic('light');
+                    setAttachMenuVisible(false);
+                    tile.onPress();
+                  }}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={tile.accessibilityLabel}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+                >
+                  <View style={[styles.quickTileIconBox, { backgroundColor: theme.accentSoft }]}>
+                    <AppIcon name={tile.icon} size={22} color={theme.accentPrimary} />
+                  </View>
+                  <Text style={[styles.quickTileLabel, { color: theme.textPrimary }]}>
+                    {tile.label}
+                  </Text>
+                  <Text style={[styles.quickTileDesc, { color: theme.textSecondary }]}>
+                    {tile.description}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Hairline Divider */}
+            <View style={[styles.sheetDivider, { backgroundColor: theme.border }]} />
+
+            {/* Explore Skills Row */}
+            <TouchableOpacity
+              style={styles.attachMenuRow}
+              onPress={() => {
+                triggerHaptic('light');
+                setAttachMenuVisible(false);
+                skillOption.onPress();
+              }}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={skillOption.accessibilityLabel}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+            >
+              <View style={[styles.attachMenuIconBox, { backgroundColor: theme.accentSoft }]}>
+                <AppIcon name={skillOption.icon} size={20} color={theme.accentPrimary} />
+              </View>
+              <View style={styles.attachMenuText}>
+                <Text style={[styles.attachMenuLabel, { color: theme.textPrimary }]}>
+                  {skillOption.label}
+                </Text>
+                <Text style={[styles.attachMenuDesc, { color: theme.textSecondary }]}>
+                  {skillOption.description}
+                </Text>
+              </View>
+              <AppIcon name="chevron-right" size={18} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -239,5 +389,96 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     padding: DesignTokens.spacing.md,
     textAlign: 'center',
+  },
+  attachMenuOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  attachMenuBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  attachMenuSheet: {
+    borderTopLeftRadius: DesignTokens.borderRadius.xl,
+    borderTopRightRadius: DesignTokens.borderRadius.xl,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: DesignTokens.spacing.md,
+    paddingTop: DesignTokens.spacing.sm,
+    elevation: 16,
+    shadowColor: DesignTokens.colors.backgroundDark,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+  },
+  sheetHandleRow: {
+    alignItems: 'center',
+    paddingBottom: DesignTokens.spacing.md,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+  },
+  quickTilesRow: {
+    flexDirection: 'row',
+    gap: DesignTokens.spacing.sm,
+    marginBottom: DesignTokens.spacing.md,
+  },
+  quickTileCard: {
+    flex: 1,
+    minHeight: 96,
+    borderRadius: DesignTokens.borderRadius.lg,
+    borderWidth: 1,
+    padding: DesignTokens.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: DesignTokens.spacing.xs,
+  },
+  quickTileIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: DesignTokens.borderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  quickTileLabel: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
+  },
+  quickTileDesc: {
+    ...Typography.caption,
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginBottom: DesignTokens.spacing.sm,
+  },
+  attachMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: DesignTokens.spacing.xs,
+    paddingVertical: DesignTokens.spacing.sm,
+    gap: DesignTokens.spacing.md,
+  },
+  attachMenuIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: DesignTokens.borderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachMenuText: {
+    flex: 1,
+  },
+  attachMenuLabel: {
+    ...Typography.bodyMedium,
+    fontWeight: '600',
+  },
+  attachMenuDesc: {
+    ...Typography.caption,
+    marginTop: 2,
   },
 });
