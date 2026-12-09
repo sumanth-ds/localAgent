@@ -144,11 +144,14 @@ jobs:
 
       - name: Android Lint
         working-directory: android
-        run: ./gradlew :app:lintDebug :expo-voice-service:lintDebug :expo-agent-tools:lintDebug --no-daemon
+        run: ./gradlew :app:lintDirectDebug :app:lintPlayDebug :expo-voice-service:lintDebug :expo-agent-tools:lintDirectDebug :expo-agent-tools:lintPlayDebug --no-daemon
 
       - name: Create Temporary Release Signing Keystore
         shell: bash
         run: |
+          if [ -f "$HOME/.gradle/gradle.properties" ]; then
+            sed -i '/^MYAPP_UPLOAD_/d' "$HOME/.gradle/gradle.properties"
+          fi
           store_file="$RUNNER_TEMP/ci-release.keystore"
           store_password="$(openssl rand -hex 24)"
           keytool -genkeypair -noprompt -v \
@@ -173,8 +176,17 @@ jobs:
         run: ./gradlew --no-daemon --max-workers=2 :app:bundleRelease
 
       - name: Audit Android Bundle Size
+        shell: bash
         run: |
-          python3 scripts/audit_android_bundle.py android/app/build/outputs/bundle/release/app-release.aab --baseline android/size-baseline.json
+          aab_files=$(find android/app/build/outputs/bundle -name '*.aab' | sort)
+          if [ -z "$aab_files" ]; then
+            echo "Error: No .aab bundle found under android/app/build/outputs/bundle"
+            exit 1
+          fi
+          for aab in $aab_files; do
+            echo "Auditing $aab..."
+            python3 scripts/audit_android_bundle.py "$aab" --baseline android/size-baseline.json
+          done
 
       - name: Build Debug APK
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
@@ -186,7 +198,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: react-native-debug-apk-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/**/debug/*.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -246,18 +258,20 @@ jobs:
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
         shell: bash
         run: |
-          APK_RAW="android/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_RAW" ]; then
-            echo "Error: Release APK was not found at $APK_RAW"
+          apk_files=$(find android/app/build/outputs/apk -path '*/release/*.apk' | sort)
+          if [ -z "$apk_files" ]; then
+            echo "Error: No release APK found under android/app/build/outputs/apk/*/release/"
             exit 1
           fi
-          echo "Verifying cryptographic signature with apksigner..."
           APKSIGNER=$(find $ANDROID_HOME/build-tools/ -name apksigner 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose "$APK_RAW"
-          else
-            apksigner verify --verbose "$APK_RAW"
-          fi
+          for apk in $apk_files; do
+            echo "Verifying cryptographic signature for $apk..."
+            if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --verbose "$apk"
+            else
+              apksigner verify --verbose "$apk"
+            fi
+          done
 
       - name: Generate Checksums & Release Metadata
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
@@ -320,6 +334,9 @@ jobs:
         run: |
           if [ -x android/gradlew ]; then
             (cd android && ./gradlew --stop) || true
+          fi
+          if [ -f "$HOME/.gradle/gradle.properties" ]; then
+            sed -i '/^MYAPP_UPLOAD_/d' "$HOME/.gradle/gradle.properties"
           fi
           rm -rf android/app/build android/build android/.gradle modules/*/android/build node_modules/.cache || true
           find "$HOME/.gradle/caches" -type f -mtime +7 -delete 2>/dev/null || true

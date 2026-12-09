@@ -15,54 +15,83 @@ function computeSha256(filePath) {
   return hashSum.digest('hex');
 }
 
-function run() {
-  const rootDir = path.resolve(__dirname, '..');
-  const apkReleasePath = path.join(
-    rootDir,
-    'android',
-    'app',
-    'build',
-    'outputs',
-    'apk',
-    'release',
-    'app-release.apk'
-  );
-
-  if (!fs.existsSync(apkReleasePath)) {
-    console.error(`[CD] Error: Release APK not found at ${apkReleasePath}`);
-    process.exit(1);
+function findReleaseApks(rootDir, version) {
+  const apkRoot = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk');
+  const unflavored = path.join(apkRoot, 'release', 'app-release.apk');
+  if (fs.existsSync(unflavored)) {
+    return [{ flavor: 'universal', srcPath: unflavored, deliveryName: `KVoice-v${version}.apk` }];
   }
 
+  const found = [];
+  if (fs.existsSync(apkRoot)) {
+    for (const entry of fs.readdirSync(apkRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'release') continue;
+      const releaseDir = path.join(apkRoot, entry.name, 'release');
+      if (!fs.existsSync(releaseDir)) continue;
+      for (const file of fs.readdirSync(releaseDir)) {
+        if (file.endsWith('.apk')) {
+          found.push({
+            flavor: entry.name,
+            srcPath: path.join(releaseDir, file),
+            deliveryName: `KVoice-v${version}-${entry.name}.apk`,
+          });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function run() {
+  const rootDir = path.resolve(__dirname, '..');
   const pkgJsonPath = path.join(rootDir, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
   const version = pkg.version || '1.0.0';
 
-  const stats = fs.statSync(apkReleasePath);
-  const fileSizeMb = (stats.size / (1024 * 1024)).toFixed(2);
-  const sha256 = computeSha256(apkReleasePath);
+  const apks = findReleaseApks(rootDir, version);
+  if (apks.length === 0) {
+    console.error(`[CD] Error: No release APK found under android/app/build/outputs/apk`);
+    process.exit(1);
+  }
 
   const deliveryDir = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'delivery');
   if (!fs.existsSync(deliveryDir)) {
     fs.mkdirSync(deliveryDir, { recursive: true });
   }
 
-  const deliveryApkName = `KVoice-v${version}.apk`;
-  const deliveryApkPath = path.join(deliveryDir, deliveryApkName);
-  fs.copyFileSync(apkReleasePath, deliveryApkPath);
+  const artifacts = [];
+  const checksumLines = [];
 
-  // Checksum file
-  const checksumContent = `${sha256}  ${deliveryApkName}\n`;
+  for (const apk of apks) {
+    const stats = fs.statSync(apk.srcPath);
+    const fileSizeMb = (stats.size / (1024 * 1024)).toFixed(2);
+    const sha256 = computeSha256(apk.srcPath);
+    const deliveryApkPath = path.join(deliveryDir, apk.deliveryName);
+    fs.copyFileSync(apk.srcPath, deliveryApkPath);
+
+    checksumLines.push(`${sha256}  ${apk.deliveryName}`);
+    artifacts.push({
+      flavor: apk.flavor,
+      fileName: apk.deliveryName,
+      fileSizeMb: `${fileSizeMb} MB`,
+      sizeBytes: stats.size,
+      sha256,
+      deliveryPath: deliveryApkPath,
+    });
+  }
+
   const checksumPath = path.join(deliveryDir, 'SHA256SUMS.txt');
-  fs.writeFileSync(checksumPath, checksumContent, 'utf8');
+  fs.writeFileSync(checksumPath, checksumLines.join('\n') + '\n', 'utf8');
 
-  // Metadata JSON
+  const primary = artifacts[0];
   const metadata = {
     appName: 'K Voice (Local Private AI Voice Agent)',
     packageName: 'com.localagent',
     version,
-    fileSizeMb: `${fileSizeMb} MB`,
-    sizeBytes: stats.size,
-    sha256,
+    fileSizeMb: primary.fileSizeMb,
+    sizeBytes: primary.sizeBytes,
+    sha256: primary.sha256,
+    artifacts,
     builtAt: new Date().toISOString(),
     supportedAbis: ['arm64-v8a'],
     minSdk: 24,
@@ -72,13 +101,17 @@ function run() {
   const metadataPath = path.join(deliveryDir, 'release-metadata.json');
   fs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2), 'utf8');
 
-  // Release notes markdown
+  const artifactBullets = artifacts
+    .map(
+      (a) =>
+        `- **${a.flavor}:** \`${a.fileName}\` — ${a.fileSizeMb} (${a.sizeBytes.toLocaleString()} bytes) | SHA-256: \`${a.sha256}\``
+    )
+    .join('\n');
+
   const releaseNotes = `## K Voice v${version} Production Release
 
 ### Package Artifacts
-- **File:** \`${deliveryApkName}\`
-- **Size:** ${fileSizeMb} MB (${stats.size.toLocaleString()} bytes)
-- **SHA-256:** \`${sha256}\`
+${artifactBullets}
 - **Architecture:** \`arm64-v8a\` (Offline-first / Qualcomm Snapdragon / MediaTek optimized)
 
 ### Verification
@@ -87,21 +120,23 @@ function run() {
 sha256sum -c SHA256SUMS.txt
 
 # Verify cryptographic signature
-apksigner verify --verbose ${deliveryApkName}
+apksigner verify --verbose ${primary.fileName}
 \`\`\`
 
 ### Installation
 \`\`\`bash
-adb install -r ${deliveryApkName}
+adb install -r ${primary.fileName}
 \`\`\`
 `;
 
   const notesPath = path.join(deliveryDir, 'RELEASE_NOTES.md');
   fs.writeFileSync(notesPath, releaseNotes, 'utf8');
 
-  console.log(`[CD] Successfully prepared delivery bundle:`);
-  console.log(`  - Artifact: ${deliveryApkPath} (${fileSizeMb} MB)`);
-  console.log(`  - SHA-256:  ${sha256}`);
+  console.log(`[CD] Successfully prepared delivery bundle (${artifacts.length} APK(s)):`);
+  for (const a of artifacts) {
+    console.log(`  - Artifact: ${a.deliveryPath} (${a.fileSizeMb})`);
+    console.log(`  - SHA-256:  ${a.sha256}`);
+  }
   console.log(`  - Checksums: ${checksumPath}`);
   console.log(`  - Notes:     ${notesPath}`);
 }
