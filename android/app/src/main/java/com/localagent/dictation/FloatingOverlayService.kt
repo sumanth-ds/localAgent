@@ -49,6 +49,7 @@ class FloatingOverlayService private constructor(
         private const val BUBBLE_MARGIN_DP = 24
         private const val PREFS_NAME = "kyvanta_dictation"
         private const val KEY_AUTO_SHOW = "auto_show_on_input"
+        private const val KEY_ALWAYS_SHOW = "always_show_floating_mic"
 
         @Volatile
         private var instance: FloatingOverlayService? = null
@@ -108,12 +109,35 @@ class FloatingOverlayService private constructor(
         }
     }
 
+    fun isAlwaysShowEnabled(): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ALWAYS_SHOW, false)
+
+    fun setAlwaysShowEnabled(enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ALWAYS_SHOW, enabled)
+            .apply()
+        if (enabled) {
+            show()
+        } else if (!isInputFieldActive) {
+            val state = DictationSessionManager.getInstance(context) {}.getCurrentState()
+            if (!state.isActive() && state != DictationState.STARTING) {
+                hide()
+            }
+        }
+    }
+
     /**
      * Called by AccessibilityService / InputMethodService when an editable text field
      * gains or loses focus. Auto-shows the floating mic only when an input field is active.
      */
     fun onInputFieldFocusChanged(hasEditableFocus: Boolean) {
         isInputFieldActive = hasEditableFocus
+        if (isAlwaysShowEnabled()) {
+            show()
+            return
+        }
         if (!isAutoShowEnabled()) return
 
         if (hasEditableFocus) {

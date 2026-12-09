@@ -66,10 +66,17 @@ class TextInsertionController private constructor(
     private var lastInsertedEndOffset: Int = -1
     @Volatile
     private var lastTargetPackage: String? = null
+    private val clipboardSessionBuffer = StringBuilder()
+    @Volatile
+    private var usedClipboardFallback: Boolean = false
 
     fun resetInsertionCursor() {
         lastInsertedEndOffset = -1
         lastTargetPackage = null
+        synchronized(clipboardSessionBuffer) {
+            clipboardSessionBuffer.clear()
+        }
+        usedClipboardFallback = false
     }
 
     // ─── Registration API ──────────────────────────────────────────────────────
@@ -268,16 +275,29 @@ class TextInsertionController private constructor(
 
     private fun insertViaClipboard(text: String) {
         try {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("Kyvanta Dictation", text)
-            clipboard.setPrimaryClip(clip)
-            Log.i(TAG, "Text copied to clipboard as fallback")
-            // Toast must run on main thread
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Toast.makeText(context, "Dictated text copied — long-press to paste", Toast.LENGTH_LONG).show()
+            val fullText = synchronized(clipboardSessionBuffer) {
+                clipboardSessionBuffer.append(text)
+                clipboardSessionBuffer.toString()
             }
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("Kyvanta Dictation", fullText)
+            clipboard.setPrimaryClip(clip)
+            usedClipboardFallback = true
+            Log.i(TAG, "Accumulated dictated text copied to clipboard (${fullText.length} chars)")
         } catch (e: Exception) {
             Log.e(TAG, "Clipboard fallback failed", e)
+        }
+    }
+
+    /**
+     * Shows a single toast once when a dictation session completes using clipboard fallback.
+     */
+    fun notifyClipboardSessionComplete() {
+        if (!usedClipboardFallback) return
+        val hasText = synchronized(clipboardSessionBuffer) { clipboardSessionBuffer.isNotEmpty() }
+        if (!hasText) return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            Toast.makeText(context, "Dictated text copied — tap paste", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -59,6 +59,8 @@ export interface DictationNativeModuleInterface {
   showFloatingBubble(): Promise<boolean>;
   hideFloatingBubble(): Promise<boolean>;
   setAutoShowOnInputFocus(enabled: boolean): Promise<boolean>;
+  setAlwaysShowFloatingMic(enabled: boolean): Promise<boolean>;
+  isAlwaysShowFloatingMic(): Promise<boolean>;
   disableForBankingApps(): Promise<BankingModeResult>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;

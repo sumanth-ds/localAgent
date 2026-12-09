@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { NativeModules, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -45,6 +46,18 @@ export default function App() {
     // finalized, then load the selected model if its file exists.
     settingsHydration
       .then(async () => {
+        if (Platform.OS === 'android') {
+          const dictationMod = NativeModules.DictationNativeModule as
+            | {
+                isAlwaysShowFloatingMic?: () => Promise<boolean>;
+                showFloatingBubble?: () => Promise<boolean>;
+              }
+            | undefined;
+          const alwaysShow = await dictationMod?.isAlwaysShowFloatingMic?.().catch(() => false);
+          if (alwaysShow) {
+            await dictationMod?.showFloatingBubble?.().catch(() => false);
+          }
+        }
         await downloadManager.hydrate();
         await modelDownloader.recoverPendingDownloads();
         return useModelStore.getState().hydrateActiveModel();
