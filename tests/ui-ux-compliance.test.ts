@@ -803,10 +803,10 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
         'src/presentation/screens/skills/components/SkillCardRow.tsx',
         'src/presentation/screens/skills/components/SkillDetailModal.tsx',
         'src/presentation/screens/skills/views/NotesSkillView.tsx',
-        'src/presentation/screens/skills/views/TasksSkillView.tsx',
         'src/presentation/screens/skills/views/RemindersSkillView.tsx',
         'src/presentation/screens/skills/views/MemorySkillView.tsx',
         'src/presentation/screens/skills/views/CalculatorSkillView.tsx',
+        'src/presentation/screens/skills/views/TranslationSkillView.tsx',
       ];
 
       for (const filePath of filesWithHaptics) {

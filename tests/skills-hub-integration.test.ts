@@ -2,7 +2,6 @@ import test, { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SkillRegistry } from '../src/engine/skills/SkillRegistry';
-import { MeetingNotesSkill } from '../src/engine/skills/MeetingNotesSkill';
 import { CalendarSkill } from '../src/engine/skills/CalendarSkill';
 import { PhoneSkill } from '../src/engine/skills/PhoneSkill';
 import { SMSSkill } from '../src/engine/skills/SMSSkill';
@@ -10,8 +9,7 @@ import { NotificationSkill } from '../src/engine/skills/NotificationSkill';
 import { AgentOrchestratorSkill } from '../src/engine/skills/AgentOrchestratorSkill';
 import { DeviceCommandsSkill } from '../src/engine/skills/DeviceCommandsSkill';
 import { CalculatorSkill } from '../src/engine/skills/CalculatorSkill';
-import { useNotesStore } from '../src/state/useNotesStore';
-import { useTasksStore } from '../src/state/useTasksStore';
+import { detectLanguageOffline } from '../src/engine/skills/languageDetector';
 import { SKILL_CATEGORY_META, type SkillSubGroupId } from '../src/presentation/screens/skills/types';
 
 describe('Skills Hub Integration & Fixed Skills Execution', () => {
@@ -20,26 +18,6 @@ describe('Skills Hub Integration & Fixed Skills Execution', () => {
     timestamp: Date.now(),
     isConfirmedByUser: true,
   };
-
-  it('1. Meeting Notes: successfully structures transcripts and extracts action items', async () => {
-    const skill = new MeetingNotesSkill();
-    const result = await skill.execute(
-      'structure',
-      {
-        title: 'Project Kickoff',
-        transcript: 'We discussed architecture.\nDecision: use local models.\nAction item: create database schema\nAction item: design visualizer',
-        autoCreateTasks: true,
-      },
-      confirmedContext
-    );
-
-    assert.equal(result.success, true);
-    assert.match(result.message, /Project Kickoff/i);
-    assert.ok(result.data.tasks.length > 0);
-
-    const savedNotes = useNotesStore.getState().notes;
-    assert.ok(savedNotes.some((n) => n.title === 'Project Kickoff'));
-  });
 
   it('2. Calendar: prepares event with flexible time and date parameters', async () => {
     const skill = new CalendarSkill();
@@ -170,10 +148,10 @@ describe('Skills Hub Integration & Fixed Skills Execution', () => {
     assert.equal(powRes.data.result, 256);
   });
 
-  it('9. Skill Registry: all 19 registered skills have valid category mappings', () => {
+  it('9. Skill Registry: all 17 registered skills have valid category mappings', () => {
     const registry = SkillRegistry.getInstance();
     const skills = registry.getAllSkills();
-    assert.equal(skills.length, 19);
+    assert.equal(skills.length, 17);
 
     const validCategories: SkillSubGroupId[] = [
       'productivity',
@@ -191,5 +169,14 @@ describe('Skills Hub Integration & Fixed Skills Execution', () => {
       );
       assert.ok(SKILL_CATEGORY_META[s.category as SkillSubGroupId]);
     }
+  });
+
+  it('10. Offline language detector: identifies script and common European languages', () => {
+    assert.equal(detectLanguageOffline(''), null);
+    assert.equal(detectLanguageOffline('Hello, how are you?'), 'English');
+    assert.equal(detectLanguageOffline('नमस्ते दुनिया'), 'Hindi');
+    assert.equal(detectLanguageOffline('வணக்கம்'), 'Tamil');
+    assert.equal(detectLanguageOffline('Hola, gracias por tu ayuda'), 'Spanish');
+    assert.equal(detectLanguageOffline('Bonjour, merci beaucoup'), 'French');
   });
 });

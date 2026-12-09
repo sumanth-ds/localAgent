@@ -22,7 +22,7 @@ test('model file validation accepts only the GGUF file signature', () => {
 });
 
 test('every downloadable model has a pinned SHA-256 checksum', () => {
-  assert.equal(AvailableModels.length, 3);
+  assert.equal(AvailableModels.length, 40);
   for (const model of AvailableModels) {
     assert.match(model.sha256, /^[a-f\d]{64}$/i, `${model.id} must have a trusted checksum`);
   }

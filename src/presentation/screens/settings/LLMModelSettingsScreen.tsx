@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -26,8 +26,10 @@ import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
 import { useInferenceTelemetryStore } from '../../../state/useInferenceTelemetryStore';
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography, DesignTokens } from '../../../shared/theme';
+import { triggerHaptic } from '../../../shared/utils/haptics';
 import {
   AvailableModels,
+  type ModelInfo,
 } from '../../../constants/ModelCatalog';
 import { MODEL_STORAGE_LIMIT } from '../../../engine/ai/ModelDownloader';
 import { RuntimeFactory } from '../../../engine/ai/RuntimeFactory';
@@ -77,6 +79,8 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
     replaceTargetModel,
     setReplaceTargetModel,
   } = useLLMModelManagement();
+
+  const [detailModel, setDetailModel] = useState<ModelInfo | null>(null);
 
   const activeModel =
     AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
@@ -321,7 +325,11 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 key={model.id}
                 icon="cpu"
                 title={model.name}
-                description={`${model.formattedSize} · ${model.hardwareTag} · ${model.parameterCount}`}
+                description={`${model.formattedSize} · ${model.parameterCount}`}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setDetailModel(model);
+                }}
                 value={
                   isCurrent
                     ? 'Primary ✓'
@@ -525,6 +533,122 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
           />
         </SettingsSection>
       </ScrollView>
+
+      {/* Model Details Popup */}
+      <CustomPopupModal
+        visible={!!detailModel}
+        title={detailModel?.name ?? ''}
+        message={detailModel?.description}
+        icon="cpu"
+        iconColor={theme.accentPrimary}
+        onDismiss={() => setDetailModel(null)}
+        actions={(() => {
+          if (!detailModel) return [];
+          const isInstalled = !!installedModels[detailModel.id];
+          const isCurrent = detailModel.id === activeModelId;
+          const job = getDownloadJob(detailModel.id);
+          const jobActive = job ? isDownloadActive(job.status) || job.status === 'paused' : false;
+          const actions: Array<{
+            text: string;
+            onPress: () => void;
+            style?: 'default' | 'cancel' | 'destructive' | 'primary';
+          }> = [
+            {
+              text: 'Close',
+              style: 'cancel',
+              onPress: () => setDetailModel(null),
+            },
+          ];
+
+          if (isInstalled && !isCurrent) {
+            actions.push({
+              text: 'Set Primary',
+              style: 'primary',
+              onPress: () => {
+                const target = detailModel;
+                setDetailModel(null);
+                void handleSelectPrimary(target);
+              },
+            });
+          } else if (!isInstalled && !jobActive) {
+            actions.push({
+              text: `Download (${detailModel.formattedSize})`,
+              style: 'primary',
+              onPress: () => {
+                const target = detailModel;
+                setDetailModel(null);
+                void handleDownloadWithLimit(target);
+              },
+            });
+          }
+          return actions;
+        })()}
+      >
+        {detailModel ? (
+          <View style={styles.detailContent}>
+            <View
+              style={[
+                styles.bestForBox,
+                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              ]}
+            >
+              <Text style={[styles.bestForLabel, { color: theme.accentPrimary }]}>
+                Best works for
+              </Text>
+              <Text style={[styles.bestForText, { color: theme.textPrimary }]}>
+                {detailModel.bestFor}
+              </Text>
+            </View>
+
+            <View style={styles.specGrid}>
+              <View
+                style={[
+                  styles.specChip,
+                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                ]}
+              >
+                <Text style={[styles.specLabel, { color: theme.textMuted }]}>Size</Text>
+                <Text style={[styles.specValue, { color: theme.textPrimary }]}>
+                  {detailModel.formattedSize}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.specChip,
+                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                ]}
+              >
+                <Text style={[styles.specLabel, { color: theme.textMuted }]}>Parameters</Text>
+                <Text style={[styles.specValue, { color: theme.textPrimary }]}>
+                  {detailModel.parameterCount}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.specChip,
+                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                ]}
+              >
+                <Text style={[styles.specLabel, { color: theme.textMuted }]}>Min RAM</Text>
+                <Text style={[styles.specValue, { color: theme.textPrimary }]}>
+                  {(detailModel.minRamRequirementMb / 1000).toFixed(1)} GB
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.specChip,
+                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                ]}
+              >
+                <Text style={[styles.specLabel, { color: theme.textMuted }]}>Context</Text>
+                <Text style={[styles.specValue, { color: theme.textPrimary }]}>
+                  {detailModel.contextWindow}
+                </Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </CustomPopupModal>
 
       {/* Popups and Modals */}
       <CustomPopupModal
@@ -804,5 +928,46 @@ const styles = StyleSheet.create({
   replaceBtn: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  detailContent: {
+    gap: 12,
+    marginBottom: 14,
+  },
+  bestForBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  bestForLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  bestForText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  specGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  specChip: {
+    width: '48%',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  specLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  specValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 2,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Pressable, Modal, StyleSheet } from 'react-native';
 import { useTheme, DesignTokens, Typography } from '../../../shared/theme';
 import { AppIcon } from '../../../shared/ui/Icon/AppIcon';
@@ -23,8 +23,30 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
 }) => {
   const theme = useTheme();
   const [menuVisible, setMenuVisible] = useState(false);
+  const [menuTop, setMenuTop] = useState(topInset + 64);
+  const brandButtonRef = useRef<View>(null);
 
   const hasQuickNav = Boolean(onOpenHub || onOpenVoice || onOpenSettings);
+
+  const openMenu = () => {
+    if (!hasQuickNav) return;
+    triggerHaptic('selection');
+    if (menuVisible) {
+      setMenuVisible(false);
+      return;
+    }
+    if (brandButtonRef.current?.measureInWindow) {
+      brandButtonRef.current.measureInWindow((_x, y, _width, height) => {
+        if (height > 0) {
+          setMenuTop(y + height + DesignTokens.spacing.xs);
+        }
+        setMenuVisible(true);
+      });
+    } else {
+      setMenuTop(topInset + 64);
+      setMenuVisible(true);
+    }
+  };
 
   const handleNavigate = (callback?: () => void) => {
     triggerHaptic('selection');
@@ -35,44 +57,48 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
   return (
     <View style={[styles.topHeaderBar, { paddingTop: topInset }]}>
       {/* Independently centered brand identity */}
-      <View style={styles.centerTitleOverlay} pointerEvents="box-none">
-        <TouchableOpacity
-          onPress={() => {
-            if (hasQuickNav) {
-              triggerHaptic('selection');
-              setMenuVisible((prev) => !prev);
-            }
-          }}
-          disabled={!hasQuickNav}
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel="Kyvanta quick navigation"
-          accessibilityHint="Opens quick shortcuts to Voice Assistant and Settings"
-          hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}
-          style={[
-            styles.brandRow,
-            {
-              backgroundColor: theme.inputBg,
-              borderColor: menuVisible ? theme.accentPrimary : theme.border,
-              shadowColor: theme.shadowColor,
-            },
-          ]}
-        >
-          <AppIcon name="sparkles" size={16} color={theme.accentPrimary} strokeWidth={2.1} />
-          <Text
-            style={[styles.topBarTitle, { color: theme.textPrimary }]}
-            numberOfLines={1}
-            accessibilityRole="header"
+      <View
+        style={[
+          styles.centerTitleOverlay,
+          { paddingTop: topInset, paddingBottom: DesignTokens.spacing.xs },
+        ]}
+        pointerEvents="box-none"
+      >
+        <View ref={brandButtonRef} collapsable={false}>
+          <TouchableOpacity
+            onPress={openMenu}
+            disabled={!hasQuickNav}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Kyvanta quick navigation"
+            accessibilityHint="Opens quick shortcuts to Voice Assistant and Settings"
+            hitSlop={{ top: 6, bottom: 6, left: 10, right: 10 }}
+            style={[
+              styles.brandRow,
+              {
+                backgroundColor: theme.inputBg,
+                borderColor: menuVisible ? theme.accentPrimary : theme.border,
+                shadowColor: theme.shadowColor,
+              },
+            ]}
           >
-            Kyvanta
-          </Text>
-        </TouchableOpacity>
+            <AppIcon name="sparkles" size={16} color={theme.accentPrimary} strokeWidth={2.1} />
+            <Text
+              style={[styles.topBarTitle, { color: theme.textPrimary }]}
+              numberOfLines={1}
+              accessibilityRole="header"
+            >
+              Kyvanta
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Quick Navigation Glass Tooltip */}
       <Modal
         visible={menuVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setMenuVisible(false)}
       >
@@ -86,7 +112,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
             style={[
               styles.tooltipCard,
               {
-                top: topInset + 56,
+                top: menuTop,
                 backgroundColor: theme.glassBgElevated,
                 borderColor: theme.glassBorder,
                 shadowColor: theme.shadowColor,

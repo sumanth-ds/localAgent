@@ -12,7 +12,6 @@ export const CONTENT_REFINEMENT_POLICIES: readonly ContentRefinementPolicy[] = [
   { skillId: 'notes', operation: 'summarize', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
   { skillId: 'document_summary', operation: 'summarize', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
   { skillId: 'document_summary', operation: 'rewrite', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
-  { skillId: 'meeting_notes', operation: 'structure', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
   { skillId: 'translation', operation: 'translate', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
   { skillId: 'writing_assistant', operation: 'rewrite', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
   { skillId: 'writing_assistant', operation: 'proofread', defaultMode: 'REQUIRED', allowUserOverride: true, preserveOriginal: true },
@@ -121,10 +120,6 @@ export function isExplicitContentRefinementRequest(
   }
   if (action === 'translate') return /\btranslate\b/i.test(text);
   if (action === 'summarize') return /\b(?:summarize|summary)\b/i.test(text);
-  if (action === 'structure' && skillId === 'meeting_notes') {
-    return /\b(?:summarize|structure|organize|convert|turn)\b/i.test(text) &&
-      /\b(?:meeting|transcript|minutes)\b/i.test(text);
-  }
   if (action === 'draft') return /\b(?:draft|write|compose|create)\b/i.test(text);
   if (['rewrite', 'proofread'].includes(action)) return explicitTransformation;
   return false;

@@ -94,7 +94,6 @@ export function requiresExplicitConfirmation(
 
 const DESTRUCTIVE_SKILL_ACTIONS: Partial<Record<SkillId, string[]>> = {
   notes: ['delete'],
-  tasks: ['delete'],
   reminders: ['cancel'],
   personal_memory: ['delete', 'clear_all'],
   calendar: ['delete'],

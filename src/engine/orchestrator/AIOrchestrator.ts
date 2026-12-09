@@ -1389,7 +1389,7 @@ export class AIOrchestrator {
           return cleanRetry;
         }
         const message =
-          'I can help you with notes, tasks, reminders, calculator, calendar, contacts, device automation, and offline private AI conversation.';
+          'I can help you with notes, reminders, calculator, calendar, contacts, device automation, and offline private AI conversation.';
         session.resetStreamingResponse();
         session.appendStreamingResponse(message);
         this.speakIfVoice(message, isVoiceInput, session);

@@ -216,4 +216,25 @@ describe('LitertModelManager & InferenceService Lifecycle', () => {
       orchestrator.processUtterance = origProcess;
     }
   });
+
+  test('InferenceService coalesces concurrent prepareModel calls instead of failing with LOADING', async () => {
+    const runtime = new MockInferenceRuntime();
+    const origInit = runtime.initialize.bind(runtime);
+    runtime.initialize = async (cfg: RuntimeConfig) => {
+      await new Promise((r) => setTimeout(r, 30));
+      return origInit(cfg);
+    };
+
+    const manager = new LitertModelManager('/data/files', '/data/cache');
+    const service = new InferenceService(runtime, manager);
+
+    const [r1, r2] = await Promise.all([
+      service.prepareModel(LITERT_MODEL_CATALOG[0], '/data/files/models/qwen3-0.6b-litertlm/Qwen3-0.6B.litertlm'),
+      service.prepareModel(LITERT_MODEL_CATALOG[0], '/data/files/models/qwen3-0.6b-litertlm/Qwen3-0.6B.litertlm'),
+    ]);
+
+    assert.equal(r1.success, true);
+    assert.equal(r2.success, true);
+    assert.equal(runtime.initCalls.length, 1);
+  });
 });

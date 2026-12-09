@@ -13,7 +13,6 @@ import { SettingsHeader } from '../settings/SettingsHeader';
 import { SettingsScrollView } from '../settings/SettingsScrollView';
 import { SkillRegistry } from '../../../engine/skills/SkillRegistry';
 import { useNotesStore } from '../../../state/useNotesStore';
-import { useTasksStore } from '../../../state/useTasksStore';
 import { useRemindersStore } from '../../../state/useRemindersStore';
 import { useCalendarStore } from '../../../state/useCalendarStore';
 import { useMemoryStore } from '../../../state/useMemoryStore';
@@ -30,10 +29,10 @@ import { SkillCardRow } from './components/SkillCardRow';
 import { SkillCategoryGroup } from './components/SkillCategoryGroup';
 import { SkillDetailModal } from './components/SkillDetailModal';
 import { NotesSkillView } from './views/NotesSkillView';
-import { TasksSkillView } from './views/TasksSkillView';
 import { RemindersSkillView } from './views/RemindersSkillView';
 import { CalendarSkillView } from './views/CalendarSkillView';
 import { CalculatorSkillView } from './views/CalculatorSkillView';
+import { TranslationSkillView } from './views/TranslationSkillView';
 import { MemorySkillView } from './views/MemorySkillView';
 
 interface SkillsHubScreenProps {
@@ -57,7 +56,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
 
   // Store telemetry badges
   const notes = useNotesStore((s) => s.notes);
-  const tasks = useTasksStore((s) => s.tasks);
   const reminders = useRemindersStore((s) => s.reminders);
   const calendarEvents = useCalendarStore((s) => s.events);
   const memories = useMemoryStore((s) => s.memories);
@@ -98,14 +96,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
     switch (id) {
       case 'notes':
         return notes.length > 0 ? `${notes.length} saved` : 'Ready';
-      case 'meeting_notes': {
-        const meetingsCount = notes.filter((n) => n.category === 'meeting').length;
-        return meetingsCount > 0 ? `${meetingsCount} saved` : 'Ready';
-      }
-      case 'tasks': {
-        const pending = tasks.filter((t) => !t.isCompleted).length;
-        return pending > 0 ? `${pending} pending` : 'Ready';
-      }
       case 'reminders':
         return reminders.length > 0 ? `${reminders.length} scheduled` : 'Ready';
       case 'calendar':
@@ -147,12 +137,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
       case 'notes':
         navigateToSubView('notes');
         break;
-      case 'meeting_notes':
-        navigateToSubView('meeting_notes');
-        break;
-      case 'tasks':
-        navigateToSubView('tasks');
-        break;
       case 'reminders':
         navigateToSubView('reminders');
         break;
@@ -161,6 +145,9 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         break;
       case 'calculator':
         navigateToSubView('calculator');
+        break;
+      case 'translation':
+        navigateToSubView('translation');
         break;
       case 'personal_memory':
         navigateToSubView('memory');
@@ -179,12 +166,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
       case 'notes':
         navigateToSubView('notes');
         break;
-      case 'meeting_notes':
-        navigateToSubView('meeting_notes');
-        break;
-      case 'tasks':
-        navigateToSubView('tasks');
-        break;
       case 'reminders':
         navigateToSubView('reminders');
         break;
@@ -193,6 +174,9 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         break;
       case 'calculator':
         navigateToSubView('calculator');
+        break;
+      case 'translation':
+        navigateToSubView('translation');
         break;
       case 'personal_memory':
         navigateToSubView('memory');
@@ -255,27 +239,6 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
           />
         )}
 
-        {activeSubView === 'meeting_notes' && (
-          <NotesSkillView
-            initialCategory="meeting"
-            onBack={() => navigateToSubView('hub')}
-            onOpenDetails={() => {
-              const skill = registry.getSkill('meeting_notes');
-              if (skill) setSelectedSkillForModal(skill);
-            }}
-          />
-        )}
-
-        {activeSubView === 'tasks' && (
-          <TasksSkillView
-            onBack={() => navigateToSubView('hub')}
-            onOpenDetails={() => {
-              const skill = registry.getSkill('tasks');
-              if (skill) setSelectedSkillForModal(skill);
-            }}
-          />
-        )}
-
         {activeSubView === 'reminders' && (
           <RemindersSkillView
             onBack={() => navigateToSubView('hub')}
@@ -301,6 +264,16 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
             onBack={() => navigateToSubView('hub')}
             onOpenDetails={() => {
               const skill = registry.getSkill('calculator');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'translation' && (
+          <TranslationSkillView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('translation');
               if (skill) setSelectedSkillForModal(skill);
             }}
           />

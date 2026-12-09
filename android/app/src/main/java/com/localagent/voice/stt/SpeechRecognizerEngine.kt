@@ -26,6 +26,13 @@ class SpeechRecognizerEngine(
 
     override val engineName: String = "Android-SpeechRecognizer"
 
+    /**
+     * When true, empty recognition results still notify [onFinalResult] so continuous
+     * dictation can restart the recognizer across user pauses until stopped manually.
+     */
+    @Volatile
+    var continuousDictationMode: Boolean = false
+
     private val initialized = AtomicBoolean(false)
     private val recognizing = AtomicBoolean(false)
 
@@ -174,6 +181,8 @@ class SpeechRecognizerEngine(
         Log.i(TAG, "onResults: '$text'")
         if (text.isNotEmpty()) {
             externalListener?.onFinalResult(text, 1.0f)
+        } else if (continuousDictationMode) {
+            externalListener?.onFinalResult("", 0.0f)
         }
     }
 

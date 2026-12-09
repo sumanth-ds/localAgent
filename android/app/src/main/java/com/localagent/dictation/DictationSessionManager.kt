@@ -63,8 +63,8 @@ class DictationSessionManager private constructor(
                 Log.d(TAG, "VAD: speech onset")
             }
             override fun onSpeechEndpoint() {
-                Log.d(TAG, "VAD: silence endpoint — triggering auto-stop")
-                handleSilenceEndpoint()
+                Log.d(TAG, "VAD: silence gap detected — flushing segment, keeping mic active")
+                handleSilenceGap()
             }
             override fun onSpeechProbability(probability: Float, isSpeech: Boolean) {
                 // Available for audio visualizer if needed
@@ -80,6 +80,8 @@ class DictationSessionManager private constructor(
     private val sessionMutex = Mutex()
     private val currentState = AtomicReference(DictationState.IDLE)
     private var sessionId: String? = null
+    @Volatile
+    private var isUserStopping = false
 
     private var sessionScope: CoroutineScope? = null
     private var inferenceJob: Job? = null
@@ -124,6 +126,7 @@ class DictationSessionManager private constructor(
             return
         }
         Log.i(TAG, "stopDictation requested from state=$state")
+        isUserStopping = true
         sessionScope?.launch {
             doStopSession(reason = "user_stop")
         }
@@ -137,6 +140,7 @@ class DictationSessionManager private constructor(
     private suspend fun doStartSession() {
         transitionTo(DictationState.STARTING)
         sessionId = UUID.randomUUID().toString()
+        isUserStopping = false
 
         transcriptionController.reset()
         TextInsertionController.getInstance(context).resetInsertionCursor()
@@ -158,6 +162,7 @@ class DictationSessionManager private constructor(
             Log.i(TAG, "Using SpeechRecognizerEngine fallback (no local ONNX model in filesDir)")
             usingSystemRecognizer = true
             SpeechRecognizerEngine(context).also { sr ->
+                sr.continuousDictationMode = true
                 if (!sr.initialize(null, lang)) {
                     throw IllegalStateException("No offline ONNX model and SpeechRecognizer unavailable")
                 }
@@ -170,12 +175,36 @@ class DictationSessionManager private constructor(
                 handlePartialResult(text)
             }
             override fun onFinalResult(text: String, confidence: Float) {
-                handleFinalResult(text)
-                if (usingSystemRecognizer && isSessionActive()) {
-                    sessionScope?.launch { doStopSession(reason = "sr_final") }
+                if (text.isNotEmpty()) {
+                    handleFinalResult(text)
+                }
+                if (usingSystemRecognizer && isSessionActive() && !isUserStopping) {
+                    Log.d(TAG, "SpeechRecognizer segment finished — restarting mic for continuous dictation")
+                    sessionScope?.launch(Dispatchers.Main) {
+                        delay(100)
+                        if (isSessionActive() && !isUserStopping) {
+                            sttEngine?.startRecognition()
+                        }
+                    }
                 }
             }
             override fun onError(errorCode: String, message: String) {
+                if (usingSystemRecognizer && isSessionActive() && !isUserStopping &&
+                    (errorCode == "SR_ERROR_6" || errorCode == "SR_ERROR_7")
+                ) {
+                    Log.d(TAG, "SpeechRecognizer pause/gap ($errorCode) — flushing segment & restarting mic")
+                    val flushed = transcriptionController.commitSegment()
+                    if (flushed.isNotEmpty()) {
+                        broadcastCommit(flushed)
+                    }
+                    sessionScope?.launch(Dispatchers.Main) {
+                        delay(150)
+                        if (isSessionActive() && !isUserStopping) {
+                            sttEngine?.startRecognition()
+                        }
+                    }
+                    return
+                }
                 Log.e(TAG, "STT error: $errorCode — $message")
                 transitionTo(DictationState.ERROR, errorCode = errorCode, errorMessage = message)
                 sessionScope?.launch {
@@ -226,6 +255,11 @@ class DictationSessionManager private constructor(
                         val text = sherpa.transcribeChunk(chunk)
                         if (text.isNotEmpty()) {
                             handlePartialResult(text)
+                        } else {
+                            val flushed = transcriptionController.commitSegment()
+                            if (flushed.isNotEmpty()) {
+                                broadcastCommit(flushed)
+                            }
                         }
                     }.onFailure { e ->
                         Log.e(TAG, "Inference error on chunk", e)
@@ -245,6 +279,7 @@ class DictationSessionManager private constructor(
         val state = currentState.get()
         if (state == DictationState.IDLE || state == DictationState.COMPLETED) return
 
+        isUserStopping = true
         Log.i(TAG, "Stopping dictation session ($reason) from state=$state")
         transitionTo(DictationState.FINALIZING)
 
@@ -287,12 +322,14 @@ class DictationSessionManager private constructor(
         transitionTo(DictationState.IDLE)
     }
 
-    private fun handleSilenceEndpoint() {
+    private fun handleSilenceGap() {
         if (currentState.get() == DictationState.RECORDING) {
-            Log.i(TAG, "Auto-stop triggered by VAD silence endpoint")
-            sessionScope?.launch {
-                doStopSession(reason = "vad_silence")
+            Log.d(TAG, "VAD silence gap — flushing current segment and keeping mic active")
+            val flushed = transcriptionController.commitSegment()
+            if (flushed.isNotEmpty()) {
+                broadcastCommit(flushed)
             }
+            vadEngine.reset()
         }
     }
 
@@ -315,6 +352,10 @@ class DictationSessionManager private constructor(
         val delta = transcriptionController.onInferenceResult(text)
         if (delta?.newlyCommittedWords?.isNotEmpty() == true) {
             broadcastCommit(delta.newlyCommittedWords)
+        }
+        val flushed = transcriptionController.commitSegment()
+        if (flushed.isNotEmpty()) {
+            broadcastCommit(flushed)
         }
     }
 

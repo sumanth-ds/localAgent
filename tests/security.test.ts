@@ -50,7 +50,7 @@ test('confirmation replies only match clear standalone approvals or cancellation
 test('destructive skill actions require confirmation even on lower-risk skills', () => {
   assert.equal(requiresSkillActionConfirmation('notes', 'delete', 2, false), true);
   assert.equal(requiresSkillActionConfirmation('personal_memory', 'clear_all', 2, false), true);
-  assert.equal(requiresSkillActionConfirmation('tasks', 'delete', 2, false), true);
+  assert.equal(requiresSkillActionConfirmation('calendar', 'delete', 2, false), true);
   assert.equal(requiresSkillActionConfirmation('notes', 'search', 2, false), false);
   assert.equal(requiresSkillActionConfirmation('notes', 'delete', 2, true), false);
 });

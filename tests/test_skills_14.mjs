@@ -420,9 +420,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     if (/(save|create|add|take|write)\s+(a\s+)?note/i.test(u)) {
       return { skillId: 'notes', action: 'create_note' };
     }
-    if (/(create|add|set)\s+(a\s+)?(task|todo)/i.test(u) || /task to /i.test(u)) {
-      return { skillId: 'tasks', action: 'create_task' };
-    }
     if (/(remind me|set a reminder|create a reminder)/i.test(u)) {
       return { skillId: 'reminders', action: 'create_reminder' };
     }
@@ -444,9 +441,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     if (/(rewrite|proofread|make it professional|draft an email)/i.test(u)) {
       return { skillId: 'writing_assistant', action: 'rewrite' };
     }
-    if (/(meeting notes|meeting transcript|minutes of meeting)/i.test(u)) {
-      return { skillId: 'meeting_notes', action: 'process_transcript' };
-    }
     if (/(remember that|remember my|recall|what is my)/i.test(u)) {
       return { skillId: 'personal_memory', action: 'remember' };
     }
@@ -460,7 +454,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
   // Verify routing for user requests
   assert.equal(classifyIntent('What is 18% of 4,500?').skillId, 'calculator');
   assert.equal(classifyIntent('Save a note that my project deadline is Friday').skillId, 'notes');
-  assert.equal(classifyIntent('Create a high-priority task to finish the Android UI tomorrow').skillId, 'tasks');
   assert.equal(classifyIntent('Remind me to take my laptop at 8 AM tomorrow').skillId, 'reminders');
   assert.equal(classifyIntent('Schedule a project meeting for tomorrow at 3 PM').skillId, 'calendar');
   assert.equal(classifyIntent("Find Rahul's phone number").skillId, 'contacts');
@@ -468,7 +461,6 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
   assert.equal(classifyIntent('Summarize this document and extract action items').skillId, 'document_summary');
   assert.equal(classifyIntent('Translate hello to Hindi').skillId, 'translation');
   assert.equal(classifyIntent('Rewrite this email to make it professional').skillId, 'writing_assistant');
-  assert.equal(classifyIntent('Turn this meeting transcript into structured notes').skillId, 'meeting_notes');
   assert.equal(classifyIntent('Remember that my favorite programming language is TypeScript').skillId, 'personal_memory');
   assert.equal(classifyIntent('Turn on the flashlight').skillId, 'device_commands');
 
@@ -482,9 +474,9 @@ test('Skill 14: Agent Orchestrator - deterministic intent classification and mul
     }));
   }
 
-  const multi = parseMultiStep("Summarize this document, create a task to review it, and remind me to call Rahul tomorrow");
+  const multi = parseMultiStep("Summarize this document, save a note to review it, and remind me to call Rahul tomorrow");
   assert.equal(multi.length, 3);
   assert.equal(multi[0].classification.skillId, 'document_summary');
-  assert.equal(multi[1].classification.skillId, 'tasks');
+  assert.equal(multi[1].classification.skillId, 'notes');
   assert.equal(multi[2].classification.skillId, 'reminders');
 });

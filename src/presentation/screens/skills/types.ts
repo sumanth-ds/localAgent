@@ -20,11 +20,10 @@ export interface SkillSubGroup {
 export type SkillsActiveView =
   | 'hub'
   | 'notes'
-  | 'tasks'
-  | 'meeting_notes'
   | 'reminders'
   | 'calendar'
   | 'calculator'
+  | 'translation'
   | 'memory';
 
 export interface SkillCategoryMeta {
@@ -37,7 +36,7 @@ export interface SkillCategoryMeta {
 export const SKILL_CATEGORY_META: Record<SkillSubGroupId, SkillCategoryMeta> = {
   productivity: {
     title: 'Productivity & Notes',
-    subtitle: 'Capture notes, organize to-dos, and track meeting action items',
+    subtitle: 'Capture, search, pin, and organize on-device notes',
     icon: 'file-text',
   },
   organization: {
@@ -71,8 +70,6 @@ export function getSkillIcon(id: SkillId): IconName {
   switch (id) {
     case 'notes':
       return 'file-text';
-    case 'tasks':
-      return 'check-square';
     case 'reminders':
       return 'clock';
     case 'calculator':
@@ -89,8 +86,6 @@ export function getSkillIcon(id: SkillId): IconName {
       return 'globe';
     case 'writing_assistant':
       return 'edit-3';
-    case 'meeting_notes':
-      return 'clipboard';
     case 'personal_memory':
       return 'brain';
     case 'device_commands':

@@ -38,6 +38,12 @@ export interface DictationStatus {
 /** Supported dictation languages. */
 export type DictationLanguage = 'auto' | 'en-US' | 'hi-IN' | 'ta-IN';
 
+export interface BankingModeResult {
+  disabledDictationA11y: boolean;
+  disabledAgentA11y: boolean;
+  overlaysHidden: boolean;
+}
+
 /**
  * Native module interface — matches DictationNativeModule.kt exactly.
  * Access via: NativeModules.DictationNativeModule
@@ -53,6 +59,7 @@ export interface DictationNativeModuleInterface {
   showFloatingBubble(): Promise<boolean>;
   hideFloatingBubble(): Promise<boolean>;
   setAutoShowOnInputFocus(enabled: boolean): Promise<boolean>;
+  disableForBankingApps(): Promise<BankingModeResult>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;
 }

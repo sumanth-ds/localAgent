@@ -80,7 +80,7 @@ export async function fetchLatestRelease(options: FetchOptions = {}): Promise<La
 
   if (response.status === 404) {
     throw new UpdateCheckError(
-      'No published release was found. The maintainer has not published an APK yet.',
+      'You are on the latest available version. No newer update was found.',
       'not_found'
     );
   }
@@ -112,7 +112,7 @@ export async function fetchLatestRelease(options: FetchOptions = {}): Promise<La
   const release = toLatestRelease(payload);
   if (!release) {
     throw new UpdateCheckError(
-      'The latest release does not contain a signed app-release.apk file.',
+      'No installable APK update is available for this release yet.',
       'no_apk'
     );
   }

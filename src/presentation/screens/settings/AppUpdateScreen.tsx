@@ -39,6 +39,7 @@ export const AppUpdateScreen: React.FC<AppUpdateScreenProps> = ({ onBack }) => {
     release,
     updateAvailable,
     checking,
+    lastCheckedAt,
     error,
     notice,
     job,
@@ -160,9 +161,18 @@ export const AppUpdateScreen: React.FC<AppUpdateScreenProps> = ({ onBack }) => {
                 </View>
               ) : (
                 <View style={styles.upToDateBlock}>
-                  <AppIcon name="info" size={20} color={theme.textMuted} />
+                  <AppIcon name="check-circle" size={20} color={lastCheckedAt ? theme.accentSecondary : theme.textMuted} />
+                  <Text style={[styles.releaseTitle, { color: theme.textPrimary }]}>
+                    {lastCheckedAt ? "You're up to date" : 'Check for updates'}
+                  </Text>
                   <Text style={[styles.releaseMeta, { color: theme.textSecondary }]}>
-                    Check GitHub Releases for a newer signed APK.
+                    {lastCheckedAt
+                      ? `Updated as of ${new Date(lastCheckedAt).toLocaleDateString(undefined, {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}`
+                      : 'Check GitHub Releases for a newer signed APK.'}
                   </Text>
                 </View>
               )

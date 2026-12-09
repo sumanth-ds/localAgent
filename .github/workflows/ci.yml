@@ -21,7 +21,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   validate-repo:
     name: Repository Validation
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout Code
@@ -43,7 +43,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   frontend-quality:
     name: Static Quality (ESLint, Prettier & TSC)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - name: Checkout Code
@@ -72,7 +72,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   unit-and-integration-tests:
     name: Automated Test Suite (155+ Tests)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Checkout Code
@@ -95,7 +95,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   native-android-quality:
     name: Native Kotlin & Android Verification
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout Code
@@ -176,7 +176,7 @@ jobs:
   ci-gate:
     name: Production Release Gate
     needs: [validate-repo, frontend-quality, unit-and-integration-tests, native-android-quality]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 5
     if: always()
     steps:

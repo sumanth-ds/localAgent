@@ -27,6 +27,9 @@ class DictationInputMethodService : InputMethodService() {
         private const val TAG = "DictationIME"
     }
 
+    @Volatile
+    private var isInputActive: Boolean = false
+
     override fun onCreate() {
         super.onCreate()
         // Register with TextInsertionController so it can reach us
@@ -56,12 +59,15 @@ class DictationInputMethodService : InputMethodService() {
             (attribute.inputType and InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD) != 0 ||
             (attribute.inputType and InputType.TYPE_NUMBER_VARIATION_PASSWORD) != 0
         )
-        TextInsertionController.getInstance(this).notifyImeInputState(isEditable && !isPassword)
+        val usableInput = isEditable && !isPassword
+        isInputActive = usableInput
+        TextInsertionController.getInstance(this).notifyImeInputState(usableInput)
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
         Log.d(TAG, "onFinishInput")
+        isInputActive = false
         TextInsertionController.getInstance(this).notifyImeInputState(false)
     }
 
@@ -69,9 +75,11 @@ class DictationInputMethodService : InputMethodService() {
 
     /**
      * Returns true when this IME has an active, writable InputConnection.
+     * Note: [onCreateInputView] returns null (invisible dictation IME), so we track
+     * [isInputActive] from [onStartInput]/[onFinishInput] instead of [isInputViewShown].
      */
     fun hasActiveInputConnection(): Boolean {
-        return currentInputConnection != null && isInputViewShown
+        return currentInputConnection != null && isInputActive
     }
 
     /**

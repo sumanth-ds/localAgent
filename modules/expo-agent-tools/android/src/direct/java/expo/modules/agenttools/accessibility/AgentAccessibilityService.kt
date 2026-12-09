@@ -152,4 +152,19 @@ class AgentAccessibilityService : AccessibilityService() {
             }
         }, null)
     }
+
+    /**
+     * Programmatically disables this AccessibilityService (Android 7.0+ / API 24+)
+     * so banking/UPI apps (e.g. UPI Lite) do not flag an active AccessibilityService.
+     */
+    fun disableService(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            disableSelf()
+            instance = null
+            Log.i(TAG, "AgentAccessibilityService disabled via disableSelf()")
+            true
+        } else {
+            false
+        }
+    }
 }

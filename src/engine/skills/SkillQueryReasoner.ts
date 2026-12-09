@@ -45,9 +45,7 @@ const ACTION_ALIASES: Record<string, string> = {
 };
 
 const SKILL_PARAM_HINTS: Partial<Record<SkillId, string>> = {
-  notes: 'title, content, category("note"|"task"|"meeting"), priority("low"|"medium"|"high"), dueDate, tags, query, checklist',
-  tasks: 'title, priority("low"|"medium"|"high"), dueDate, query, id',
-  meeting_notes: 'transcript, title, autoCreateTasks',
+  notes: 'title, content, tags, query',
   reminders: 'title, dueTime, recurrence("none"|"daily"|"weekdays"|"weekly"|"monthly"), leadTimeMinutes, minutes, query',
   calendar: 'title, startTime, endTime, durationMinutes, location, recurrence, leadTimeMinutes, query',
   calculator: 'expression',
@@ -65,7 +63,7 @@ const SKILL_PARAM_HINTS: Partial<Record<SkillId, string>> = {
 };
 
 const POTENTIAL_SKILL_PATTERN =
-  /\b(note|notes|jot|write down|task|tasks|todo|to-do|meeting|standup|remind|reminder|reminders|calendar|schedule|event|appointment|agenda|reschedule|cancel|snooze|calculate|compute|email|mail|call|dial|text|sms|whatsapp|message|contact|file|document|summarize|summary|translate|rewrite|proofread|remember|memory|forget|torch|flashlight|wifi|bluetooth|brightness|volume|notification|notifications)\b/i;
+  /\b(note|notes|jot|write down|remind|reminder|reminders|calendar|schedule|event|appointment|agenda|reschedule|cancel|snooze|calculate|compute|email|mail|call|dial|text|sms|whatsapp|message|contact|file|document|summarize|summary|translate|rewrite|proofread|remember|memory|forget|torch|flashlight|wifi|bluetooth|brightness|volume|notification|notifications)\b/i;
 
 /**
  * Uses the active on-device LLM runtime to semantically understand a user's
@@ -197,7 +195,7 @@ export class SkillQueryReasoner {
       'Rules:',
       '1. Use {"matched":false,"skillId":null,"action":null,"params":{},"confidence":0.9} for general chat/questions that do not invoke a skill.',
       '2. Only pick skillId and action from the registered skills list.',
-      '3. For notes/tasks/meeting notes, use skillId "notes" with category "note", "task", or "meeting".',
+      '3. For notes, use skillId "notes".',
       '4. Resolve relative dates/times using Current Local Time.',
       `Current Local Time: ${now.toISOString()} (${now.toString()})`,
       'Registered Skills:',
