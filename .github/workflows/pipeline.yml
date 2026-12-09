@@ -31,6 +31,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
   security-events: write
   packages: read
   actions: read
@@ -325,6 +326,7 @@ jobs:
             android/app/build/outputs/delivery/*.apk
             android/app/build/outputs/delivery/SHA256SUMS.txt
             android/app/build/outputs/delivery/release-metadata.json
+          generate_release_notes: true
           draft: false
           prerelease: ${{ github.event.inputs.prerelease || false }}
 
