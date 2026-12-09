@@ -150,7 +150,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :expo-voice-service:compileDebugKotlin :expo-agent-tools:compileDebugKotlin --no-daemon
+          ./gradlew :expo-voice-service:compileDebugKotlin :expo-agent-tools:compileDirectDebugKotlin :expo-agent-tools:compilePlayDebugKotlin --no-daemon
 
       - name: Create Temporary Release Signing Keystore
         shell: bash

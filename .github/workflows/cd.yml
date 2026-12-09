@@ -109,7 +109,7 @@ jobs:
 
       - name: Compile Native Kotlin Extension Modules
         working-directory: android
-        run: ./gradlew :expo-voice-service:compileDebugKotlin :expo-agent-tools:compileDebugKotlin --no-daemon
+        run: ./gradlew :expo-voice-service:compileDebugKotlin :expo-agent-tools:compileDirectDebugKotlin :expo-agent-tools:compilePlayDebugKotlin --no-daemon
 
       # ─────────────────────────────────────────────────────────────
       # 5. RELEASE SIGNING CONFIGURATION
