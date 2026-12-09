@@ -9,7 +9,7 @@ import { LocalErrorBoundary } from './src/presentation/components/LocalErrorBoun
 import { AvailableModels } from './src/constants/ModelCatalog';
 import { useModelStore } from './src/state/useModelStore';
 import { useLLMHealthStore } from './src/state/useLLMHealthStore';
-import { settingsHydration } from './src/state/useSettingsStore';
+import { settingsHydration, useSettingsStore } from './src/state/useSettingsStore';
 import { useTheme } from './src/shared/theme';
 import { initializeNetworkActivityTracking } from './src/engine/ai/NetworkActivityTracker';
 import { downloadManager } from './src/engine/downloads/DownloadManager';
@@ -51,8 +51,13 @@ export default function App() {
             | {
                 isAlwaysShowFloatingMic?: () => Promise<boolean>;
                 showFloatingBubble?: () => Promise<boolean>;
+                setLanguage?: (lang: string) => Promise<boolean>;
               }
             | undefined;
+          const savedLang = useSettingsStore.getState().config.speechRecognitionLanguage;
+          if (savedLang) {
+            await dictationMod?.setLanguage?.(savedLang).catch(() => false);
+          }
           const alwaysShow = await dictationMod?.isAlwaysShowFloatingMic?.().catch(() => false);
           if (alwaysShow) {
             await dictationMod?.showFloatingBubble?.().catch(() => false);

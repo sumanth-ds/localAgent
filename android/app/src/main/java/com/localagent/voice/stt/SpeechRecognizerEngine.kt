@@ -78,7 +78,14 @@ class SpeechRecognizerEngine(
                 muteSystemBeepBriefly()
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLanguage)
+                    val resolvedLang = currentLanguage.trim()
+                    if (resolvedLang.isNotEmpty() && !resolvedLang.equals("auto", ignoreCase = true)) {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLang)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, resolvedLang)
+                    } else {
+                        val defaultTag = java.util.Locale.getDefault().toLanguageTag()
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, defaultTag)
+                    }
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 }
                 speechRecognizer?.startListening(intent)

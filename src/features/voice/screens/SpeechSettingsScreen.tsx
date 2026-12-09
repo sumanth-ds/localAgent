@@ -724,6 +724,12 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         onSelect={(key) => {
           setPreferences({ language: key });
           useSettingsStore.getState().updateConfig({ speechRecognitionLanguage: key });
+          if (Platform.OS === 'android') {
+            const dictationMod = NativeModules.DictationNativeModule as
+              | { setLanguage?: (lang: string) => Promise<boolean> }
+              | undefined;
+            void dictationMod?.setLanguage?.(key).catch(() => false);
+          }
         }}
         onClose={() => setActivePicker(null)}
       />
