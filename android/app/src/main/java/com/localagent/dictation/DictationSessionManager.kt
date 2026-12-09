@@ -314,6 +314,7 @@ class DictationSessionManager private constructor(
         if (finalText.isNotEmpty()) {
             broadcastCommit(finalText)
         }
+        TextInsertionController.getInstance(context).notifyClipboardSessionComplete()
 
         transitionTo(DictationState.COMPLETED)
 

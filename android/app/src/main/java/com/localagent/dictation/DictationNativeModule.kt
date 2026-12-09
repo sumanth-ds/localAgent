@@ -217,6 +217,29 @@ class DictationNativeModule(
     }
 
     @ReactMethod
+    fun setAlwaysShowFloatingMic(enabled: Boolean, promise: Promise) {
+        try {
+            if (enabled && !Settings.canDrawOverlays(reactContext)) {
+                promise.resolve(false)
+                return
+            }
+            floatingOverlay.setAlwaysShowEnabled(enabled)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SET_ALWAYS_SHOW_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun isAlwaysShowFloatingMic(promise: Promise) {
+        try {
+            promise.resolve(floatingOverlay.isAlwaysShowEnabled())
+        } catch (e: Exception) {
+            promise.reject("IS_ALWAYS_SHOW_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun getSetupStatus(promise: Promise) {
         try {
             val micGranted = ContextCompat.checkSelfPermission(

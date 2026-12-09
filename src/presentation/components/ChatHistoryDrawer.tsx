@@ -594,12 +594,14 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               { backgroundColor: theme.surface, borderColor: theme.cardBorder },
             ]}
           >
-            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentPrimary + '20' }]}>
-              <AppIcon name="edit-3" size={20} color={theme.accentPrimary} />
+            <View style={styles.confirmationHeader}>
+              <View style={[styles.confirmationIcon, { backgroundColor: theme.accentPrimary + '20' }]}>
+                <AppIcon name="edit-3" size={18} color={theme.accentPrimary} />
+              </View>
+              <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+                Rename Conversation
+              </Text>
             </View>
-            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
-              Rename Conversation
-            </Text>
             <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
               Enter a new title for this conversation.
             </Text>
@@ -664,12 +666,14 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             ]}
             accessibilityRole="alert"
           >
-            <View style={[styles.confirmationIcon, { backgroundColor: theme.accentDanger + '20' }]}>
-              <AppIcon name="trash" size={20} color={theme.accentDanger} />
+            <View style={styles.confirmationHeader}>
+              <View style={[styles.confirmationIcon, { backgroundColor: theme.accentDanger + '20' }]}>
+                <AppIcon name="trash" size={18} color={theme.accentDanger} />
+              </View>
+              <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
+                {pendingConfirmation.type === 'delete' ? 'Delete this conversation?' : 'Clear all conversations?'}
+              </Text>
             </View>
-            <Text style={[styles.confirmationTitle, { color: theme.textPrimary }]}>
-              {pendingConfirmation.type === 'delete' ? 'Delete this conversation?' : 'Clear all conversations?'}
-            </Text>
             <Text style={[styles.confirmationDescription, { color: theme.textSecondary }]}>
               {pendingConfirmation.type === 'delete'
                 ? `“${pendingConfirmation.title}” and its messages will be permanently removed from this device.`
@@ -948,17 +952,22 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 20,
   },
+  confirmationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DesignTokens.spacing.sm + 2,
+    marginBottom: DesignTokens.spacing.sm,
+  },
   confirmationIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: DesignTokens.spacing.sm + 4,
   },
   confirmationTitle: {
     ...HistoryTypography.dialogTitle,
-    marginBottom: DesignTokens.spacing.xs,
+    flex: 1,
   },
   confirmationDescription: {
     ...HistoryTypography.dialogDescription,

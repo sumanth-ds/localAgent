@@ -39,6 +39,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   const [recordAudioGranted, setRecordAudioGranted] = React.useState(false);
   const [distributionProfile, setDistributionProfile] = React.useState<'play' | 'direct'>('play');
   const [accessibilityRunning, setAccessibilityRunning] = React.useState(false);
+  const [alwaysShowFloatingMic, setAlwaysShowFloatingMic] = React.useState(false);
 
   const syncPolicy = () => {
     void AudioFeedbackManager.getInstance().syncNativePolicy();
@@ -81,6 +82,17 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
             setDistributionProfile(parsed.distributionProfile === 'direct' ? 'direct' : 'play');
             setAccessibilityRunning(Boolean(parsed.accessibilityServiceRunning));
           }
+        }
+      } catch {
+        // Ignore if native module unavailable
+      }
+      try {
+        const dictationMod = NativeModules.DictationNativeModule as
+          | { isAlwaysShowFloatingMic?: () => Promise<boolean> }
+          | undefined;
+        const alwaysShow = await dictationMod?.isAlwaysShowFloatingMic?.();
+        if (typeof alwaysShow === 'boolean' && (!isMountedCheck || isMountedCheck())) {
+          setAlwaysShowFloatingMic(alwaysShow);
         }
       } catch {
         // Ignore if native module unavailable
@@ -132,6 +144,38 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
 
     setGlobalOrbEnabled(true);
     await dictationMod?.setGlobalOrbEnabled?.(true);
+  };
+
+  const handleToggleAlwaysShowFloatingMic = async (enabled: boolean) => {
+    const dictationMod = NativeModules.DictationNativeModule as
+      | { setAlwaysShowFloatingMic?: (value: boolean) => Promise<boolean> }
+      | undefined;
+
+    if (!enabled) {
+      setAlwaysShowFloatingMic(false);
+      await dictationMod?.setAlwaysShowFloatingMic?.(false);
+      return;
+    }
+
+    if (!overlayPermissionGranted) {
+      Alert.alert(
+        'Display Over Other Apps Required',
+        'Kyvanta needs overlay permission to keep the dictation mic bubble visible across apps.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Open Settings',
+            onPress: () => {
+              void VoiceCapabilityService.getInstance().requestOverlayPermission();
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    setAlwaysShowFloatingMic(true);
+    await dictationMod?.setAlwaysShowFloatingMic?.(true);
   };
 
   const handleRequestMicPermission = async () => {
@@ -208,6 +252,19 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
                 value={globalOrbEnabled}
                 onValueChange={(val) => {
                   void handleToggleGlobalOrb(val);
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            icon="mic"
+            title="Always show floating mic"
+            description="Keep the dictation mic visible without Accessibility (copies to clipboard for 1-tap paste)"
+            right={
+              <SettingsSwitch
+                value={alwaysShowFloatingMic}
+                onValueChange={(val) => {
+                  void handleToggleAlwaysShowFloatingMic(val);
                 }}
               />
             }
