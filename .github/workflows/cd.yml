@@ -246,3 +246,14 @@ jobs:
             android/app/build/outputs/delivery/release-metadata.json
           draft: false
           prerelease: ${{ github.event.inputs.prerelease || false }}
+
+      - name: Cleanup Build & Runner Storage
+        if: always()
+        shell: bash
+        run: |
+          if [ -x android/gradlew ]; then
+            (cd android && ./gradlew --stop) || true
+          fi
+          rm -rf android/app/build android/build android/.gradle modules/*/android/build node_modules/.cache || true
+          find "$HOME/.gradle/caches" -type f -mtime +7 -delete 2>/dev/null || true
+          find "$HOME/.npm" -type f -mtime +7 -delete 2>/dev/null || true

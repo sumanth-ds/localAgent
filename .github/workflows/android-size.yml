@@ -86,3 +86,13 @@ jobs:
           python scripts/audit_android_bundle.py \
             android/app/build/outputs/bundle/release/app-release.aab \
             --baseline android/size-baseline.json
+      - name: Cleanup Build & Runner Storage
+        if: always()
+        shell: bash
+        run: |
+          if [ -x android/gradlew ]; then
+            (cd android && ./gradlew --stop) || true
+          fi
+          rm -rf android/app/build android/build android/.gradle modules/*/android/build node_modules/.cache || true
+          find "$HOME/.gradle/caches" -type f -mtime +7 -delete 2>/dev/null || true
+          find "$HOME/.npm" -type f -mtime +7 -delete 2>/dev/null || true
