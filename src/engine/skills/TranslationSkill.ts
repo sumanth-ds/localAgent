@@ -27,6 +27,10 @@ export class TranslationSkill extends BaseSkill<z.infer<typeof TranslationParams
   ): Promise<SkillActionResult> {
     const input = params.text || '';
     const target = params.targetLanguage || 'Hindi';
+    const sourceHint =
+      params.sourceLanguage && params.sourceLanguage.toLowerCase() !== 'auto'
+        ? ` from ${params.sourceLanguage}`
+        : '';
 
     if (!input) {
       return {
@@ -41,7 +45,7 @@ export class TranslationSkill extends BaseSkill<z.infer<typeof TranslationParams
       action,
       operation: 'TRANSLATE',
       content: input,
-      instruction: `Translate the supplied content into ${target}, preserving its meaning and formatting.`,
+      instruction: `Translate the supplied content${sourceHint} into ${target}, preserving its meaning and formatting.`,
       userRequested: context?.contentRefinementAllowed ?? true,
     }, RuntimeFactory.getRuntime(), context?.signal);
     if (!result.decision.required) {

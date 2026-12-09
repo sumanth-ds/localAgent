@@ -36,6 +36,9 @@ class TranscriptionController {
     /** All text that has been committed (inserted) this session. Immutable once committed. */
     private val committedWords = mutableListOf<String>()
 
+    /** Index in [committedWords] where the current utterance segment begins. */
+    private var segmentStartWordIndex: Int = 0
+
     /** Text not yet committed — the volatile trailing portion of the last hypothesis. */
     private var provisionalText: String = ""
 
@@ -68,15 +71,15 @@ class TranscriptionController {
 
         val newWords = tokenize(trimmed)
 
-        // Find how many committed words align with the beginning of the new hypothesis
-        // (the hypothesis must always start with what we have already committed)
-        val committedCount = committedWords.size
-        val alignedFromCommitted = alignWithCommitted(newWords, committedCount)
+        // Find how many words committed in the CURRENT segment align with the beginning
+        // of the new hypothesis (the hypothesis must start with this segment's committed words)
+        val segmentCommittedCount = committedWords.size - segmentStartWordIndex
+        val alignedFromCommitted = alignWithCommitted(newWords, segmentCommittedCount)
 
         if (!alignedFromCommitted) {
             // Hypothesis diverged from committed text — safety: do not revert committed text
             // Keep provisional as the entire hypothesis beyond the committed portion
-            val hypothesisAfterCommitted = newWords.drop(committedCount)
+            val hypothesisAfterCommitted = newWords.drop(segmentCommittedCount)
             provisionalText = hypothesisAfterCommitted.joinToString(" ")
             previousHypothesis = trimmed
             Log.w(TAG, "Hypothesis diverged from committed words. Provisional updated.")
@@ -86,8 +89,8 @@ class TranscriptionController {
             )
         }
 
-        // Words in hypothesis beyond what is already committed
-        val candidateWords = newWords.drop(committedCount)
+        // Words in hypothesis beyond what is already committed in this segment
+        val candidateWords = newWords.drop(segmentCommittedCount)
 
         // Update stability tracking
         updateStabilityTracking(candidateWords)
@@ -126,6 +129,30 @@ class TranscriptionController {
     }
 
     /**
+     * Commit any remaining provisional text and start a fresh utterance segment
+     * without clearing the session's [committedWords].
+     * Used when the user pauses / takes a gap while the mic remains active.
+     *
+     * @return The newly committed text (with leading space if appending), or empty string.
+     */
+    @Synchronized
+    fun commitSegment(): String {
+        val remaining = provisionalText.trim()
+        val remainingWords = if (remaining.isNotEmpty()) tokenize(remaining) else emptyList()
+        if (remainingWords.isNotEmpty()) {
+            committedWords.addAll(remainingWords)
+            Log.i(TAG, "Committed segment provisional: '$remaining'")
+        }
+        val prefix = if (committedWords.size > remainingWords.size && remainingWords.isNotEmpty()) " " else ""
+        provisionalText = ""
+        wordStabilityCounts.clear()
+        previousWords.clear()
+        previousHypothesis = ""
+        segmentStartWordIndex = committedWords.size
+        return if (remaining.isNotEmpty()) "$prefix$remaining" else ""
+    }
+
+    /**
      * Flush remaining provisional text as committed when recording stops.
      * Call this after the last Whisper inference to finalize the session.
      *
@@ -133,17 +160,9 @@ class TranscriptionController {
      */
     @Synchronized
     fun finalize(): String {
-        val remaining = provisionalText.trim()
-        if (remaining.isNotEmpty()) {
-            committedWords.addAll(tokenize(remaining))
-            Log.i(TAG, "Finalized provisional: '$remaining'")
-        }
-        val prefix = if (committedWords.size > tokenize(remaining).size && remaining.isNotEmpty()) " " else ""
-        provisionalText = ""
-        wordStabilityCounts.clear()
-        previousWords.clear()
-        previousHypothesis = ""
-        return if (remaining.isNotEmpty()) "$prefix$remaining" else ""
+        val result = commitSegment()
+        segmentStartWordIndex = 0
+        return result
     }
 
     /**
@@ -164,6 +183,7 @@ class TranscriptionController {
     @Synchronized
     fun reset() {
         committedWords.clear()
+        segmentStartWordIndex = 0
         provisionalText = ""
         previousHypothesis = ""
         wordStabilityCounts.clear()
@@ -180,16 +200,16 @@ class TranscriptionController {
      * Verify the new hypothesis starts with (or is compatible with) already-committed words.
      * Returns false if committed text cannot be found as a prefix.
      */
-    private fun alignWithCommitted(newWords: List<String>, committedCount: Int): Boolean {
-        if (committedCount == 0) return true
-        if (newWords.size < committedCount) return false
+    private fun alignWithCommitted(newWords: List<String>, segmentCommittedCount: Int): Boolean {
+        if (segmentCommittedCount == 0) return true
+        if (newWords.size < segmentCommittedCount) return false
 
         // Case-insensitive word-level comparison with punctuation tolerance
-        for (i in 0 until committedCount) {
-            val committed = committedWords[i].lowercase().trimEnd('.', ',', '!', '?', ';', ':')
+        for (i in 0 until segmentCommittedCount) {
+            val committed = committedWords[segmentStartWordIndex + i].lowercase().trimEnd('.', ',', '!', '?', ';', ':')
             val candidate = newWords[i].lowercase().trimEnd('.', ',', '!', '?', ';', ':')
             if (committed != candidate) {
-                Log.w(TAG, "Alignment mismatch at index $i: committed='${committedWords[i]}' vs new='${newWords[i]}'")
+                Log.w(TAG, "Alignment mismatch at index $i: committed='${committedWords[segmentStartWordIndex + i]}' vs new='${newWords[i]}'")
                 return false
             }
         }

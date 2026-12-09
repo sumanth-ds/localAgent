@@ -1,6 +1,5 @@
 import type { AgentSkill, SkillHealth, SkillId, SkillActionResult } from '../../types/skills';
 import { NotesSkill } from './NotesSkill';
-import { TasksSkill } from './TasksSkill';
 import { RemindersSkill } from './RemindersSkill';
 import { CalculatorSkill } from './CalculatorSkill';
 import { CalendarSkill } from './CalendarSkill';
@@ -9,7 +8,6 @@ import { FileSearchSkill } from './FileSearchSkill';
 import { DocumentSummarySkill } from './DocumentSummarySkill';
 import { TranslationSkill } from './TranslationSkill';
 import { WritingSkill } from './WritingSkill';
-import { MeetingNotesSkill } from './MeetingNotesSkill';
 import { MemorySkill } from './MemorySkill';
 import { DeviceCommandsSkill } from './DeviceCommandsSkill';
 import { NotificationSkill } from './NotificationSkill';
@@ -45,7 +43,6 @@ export class SkillRegistry {
   private registerAllSkills(): void {
     const list: AgentSkill[] = [
       new NotesSkill(),
-      new TasksSkill(),
       new RemindersSkill(),
       new CalculatorSkill(),
       new CalendarSkill(),
@@ -54,7 +51,6 @@ export class SkillRegistry {
       new DocumentSummarySkill(),
       new TranslationSkill(),
       new WritingSkill(),
-      new MeetingNotesSkill(),
       new MemorySkill(),
       new DeviceCommandsSkill(),
       new NotificationSkill(),
@@ -201,26 +197,8 @@ export class SkillRegistry {
       return { skillId: 'reminders', action: 'create', params: { title, dueTime } };
     }
 
-    // 5. Tasks
-    if (lower.includes('task') || lower.includes('todo') || lower.includes('to-do')) {
-      if (lower.includes('create') || lower.includes('add') || lower.includes('new') || lower.includes('save') || lower.includes('set')) {
-        const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
-        const cleanTitle = utterance.replace(/.*(?:create|add|new|save|set)\s*(?:a\s*)?(?:high-priority|urgent|low-priority|medium-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
-        return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
-      }
-      if (lower.includes('list') || lower.includes('show') || lower.includes('pending') || lower.includes('my tasks')) {
-        return { skillId: 'tasks', action: 'list', params: {} };
-      }
-      if (lower.includes('complete') || lower.includes('done') || lower.startsWith('finish') || lower.includes('mark done') || lower.includes('mark complete')) {
-        return { skillId: 'tasks', action: 'complete', params: {} };
-      }
-      const priority = lower.includes('urgent') ? 'urgent' : lower.includes('high') ? 'high' : lower.includes('low') ? 'low' : 'medium';
-      const cleanTitle = utterance.replace(/.*(?:create|add|new)\s*(?:high-priority|urgent|low-priority)?\s*task\s*(?:to|for)?\s*/i, '').trim();
-      return { skillId: 'tasks', action: 'create', params: { title: cleanTitle || utterance, priority } };
-    }
-
-    // 6. Notes
-    if (lower.includes('note') && !lower.includes('meeting')) {
+    // 5. Notes
+    if (lower.includes('note')) {
       if (/^(?:please\s+)?(?:list|show|display|open)\s+(?:all\s+)?(?:my\s+)?notes?\b/i.test(utterance.trim())) {
         return { skillId: 'notes', action: 'list', params: {} };
       }
@@ -237,12 +215,6 @@ export class SkillRegistry {
       // Mentioning notes, asking about them, or talking about note creation is
       // not consent to write one. Let the conversational model answer instead.
       return null;
-    }
-
-    // 7. Meeting Notes
-    if (lower.includes('meeting note') || lower.includes('meeting transcript') || lower.includes('minutes of')) {
-      const raw = attachedContent || utterance.replace(/.*(?:turn|convert|summarize|extract)?\s*(?:this|the)?\s*(?:meeting|transcript)\s*(?:into|to|as)?\s*/i, '').trim();
-      return { skillId: 'meeting_notes', action: 'structure', params: { transcript: raw || utterance, title: 'Meeting Notes' } };
     }
 
     // 8. Translation

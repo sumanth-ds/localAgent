@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, Modal } from 'react-native';
+import { View, Text, StyleSheet, Modal, ScrollView } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -7,9 +7,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useTheme } from '../../theme';
+import { useTheme, DesignTokens } from '../../theme';
 import type { ToolCallPayload } from '../../../types/tools';
 import { AppButton } from '../Button/AppButton';
+import { AppIcon } from '../Icon/AppIcon';
 import { triggerHaptic } from '../../utils/haptics';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 
@@ -74,7 +75,13 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   if (!toolCall) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={onCancel}
+    >
       <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
         <Animated.View
           style={[
@@ -88,22 +95,52 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           ]}
         >
           <View style={styles.header}>
-            <Text style={styles.warningIcon}>⚠️</Text>
+            <View
+              style={[
+                styles.iconBox,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <AppIcon name="alert" size={20} color={theme.accentWarning} strokeWidth={2} />
+            </View>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Confirm action</Text>
+            <View
+              style={[
+                styles.timerBadge,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.countdown, { color: theme.accentWarning }]}>
+                {countdown}s
+              </Text>
+            </View>
           </View>
 
           <Text style={[styles.description, { color: theme.textSecondary }]}>
             Review what the assistant is about to do:
           </Text>
 
-          <View style={[styles.payloadBox, { backgroundColor: theme.glassBgSecondary, borderColor: theme.glassBorder }]}>
-            <Text style={[styles.toolName, { color: theme.textPrimary }]}>Action: {toolCall.tool}</Text>
-            <Text style={[styles.params, { color: theme.textSecondary }]}>{JSON.stringify(toolCall.params, null, 2)}</Text>
+          <View
+            style={[
+              styles.payloadBox,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.toolName, { color: theme.textPrimary }]}>
+              {toolCall.tool.replace(/_/g, ' ')}
+            </Text>
+            <ScrollView style={styles.paramsScroll} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.params, { color: theme.textSecondary }]}>
+                {JSON.stringify(toolCall.params, null, 2)}
+              </Text>
+            </ScrollView>
           </View>
-
-          <Text style={[styles.timerText, { color: theme.textSecondary }]}>
-            Closes in <Text style={[styles.countdown, { color: theme.accentWarning }]}>{countdown}s</Text>
-          </Text>
 
           <View style={styles.buttonRow}>
             <AppButton
@@ -146,49 +183,65 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
-    gap: 8,
+    marginBottom: 12,
+    gap: 10,
   },
-  warningIcon: {
-    fontSize: 22,
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: DesignTokens.borderRadius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
-    fontSize: 16,
-    fontWeight: '800',
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  timerBadge: {
+    paddingHorizontal: DesignTokens.spacing.sm,
+    paddingVertical: DesignTokens.spacing.xs,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
   },
   description: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 20,
     marginBottom: 14,
   },
   payloadBox: {
     padding: 12,
-    borderRadius: 8,
+    borderRadius: DesignTokens.borderRadius.lg,
     borderWidth: 1,
-    marginBottom: 14,
+    marginBottom: 18,
   },
   toolName: {
     fontWeight: '700',
     fontSize: 13,
+    textTransform: 'capitalize',
     marginBottom: 6,
+  },
+  paramsScroll: {
+    maxHeight: 140,
   },
   params: {
     fontFamily: 'monospace',
     fontSize: 11,
-  },
-  timerText: {
-    fontSize: 12,
-    textAlign: 'right',
-    marginBottom: 16,
+    lineHeight: 16,
   },
   countdown: {
+    fontSize: 12,
     fontWeight: '700',
   },
   buttonRow: {
     flexDirection: 'row',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
   },
   button: {
     flex: 1,
+    minWidth: 110,
   },
 });

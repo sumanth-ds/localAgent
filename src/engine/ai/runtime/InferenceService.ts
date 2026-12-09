@@ -35,6 +35,10 @@ export interface InferenceServiceStatus {
 export class InferenceService {
   private activeBackend: AcceleratorBackend | null = null;
   private lastProfile: DeviceProfile | null = null;
+  private inFlightPrepare: {
+    modelId: string;
+    promise: Promise<RuntimeInitializationResult>;
+  } | null = null;
 
   constructor(
     private readonly runtime: InferenceRuntime,
@@ -54,6 +58,36 @@ export class InferenceService {
   }
 
   async prepareModel(
+    model: LitertModelInfo,
+    modelPath: string,
+    userContextLength?: number
+  ): Promise<RuntimeInitializationResult> {
+    if (this.modelManager.isModelLoaded(model.id) && this.runtime.isReady()) {
+      return {
+        success: true,
+        runtimeId: this.runtime.capabilities().runtimeId,
+        backend: this.activeBackend ?? 'CPU',
+        loadTimeMs: 0,
+      };
+    }
+
+    if (this.inFlightPrepare) {
+      if (this.inFlightPrepare.modelId === model.id) {
+        return this.inFlightPrepare.promise;
+      }
+      await this.inFlightPrepare.promise.catch(() => undefined);
+    }
+
+    const promise = this.doPrepareModel(model, modelPath, userContextLength).finally(() => {
+      if (this.inFlightPrepare?.promise === promise) {
+        this.inFlightPrepare = null;
+      }
+    });
+    this.inFlightPrepare = { modelId: model.id, promise };
+    return promise;
+  }
+
+  private async doPrepareModel(
     model: LitertModelInfo,
     modelPath: string,
     userContextLength?: number

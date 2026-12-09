@@ -59,6 +59,19 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
   storageError: null,
 
   createConversation: (initialTitle = 'New Conversation') => {
+    const { activeConversationId, conversations } = get();
+    const existingEmpty =
+      conversations.find((c) => c.id === activeConversationId && c.messages.length === 0) ??
+      conversations.find((c) => c.messages.length === 0);
+
+    if (existingEmpty) {
+      set({
+        activeConversationId: existingEmpty.id,
+        activeMessages: [],
+      });
+      return existingEmpty.id;
+    }
+
     const id = `conv_${Date.now()}`;
     const newConv: Conversation = {
       id,

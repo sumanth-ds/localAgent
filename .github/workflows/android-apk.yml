@@ -33,7 +33,7 @@ concurrency:
 jobs:
   android-build:
     name: Android CI and APK Build
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 60
 
     steps:

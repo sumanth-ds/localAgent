@@ -222,7 +222,11 @@ class TextInsertionController private constructor(
             val success = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
 
             if (!success) {
-                Log.w(TAG, "ACTION_SET_TEXT failed, falling back to clipboard")
+                Log.w(TAG, "ACTION_SET_TEXT failed, trying ACTION_PASTE")
+                if (tryAccessibilityPaste(node, text)) {
+                    return
+                }
+                Log.w(TAG, "ACTION_PASTE failed, falling back to clipboard")
                 insertViaClipboard(text)
                 return
             }
@@ -242,6 +246,21 @@ class TextInsertionController private constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Accessibility insertion error", e)
             insertViaClipboard(text)
+        }
+    }
+
+    private fun tryAccessibilityPaste(node: AccessibilityNodeInfo, text: String): Boolean {
+        return try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Kyvanta Dictation", text))
+            val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (pasted) {
+                Log.d(TAG, "ACTION_PASTE succeeded")
+            }
+            pasted
+        } catch (e: Exception) {
+            Log.w(TAG, "ACTION_PASTE error", e)
+            false
         }
     }
 

@@ -14,6 +14,7 @@ export interface AppUpdateState {
   release: LatestRelease | null;
   updateAvailable: boolean;
   checking: boolean;
+  lastCheckedAt: number | null;
   error: string | null;
   notice: string | null;
   job: ApkDownloadJob | null;
@@ -31,6 +32,7 @@ export function useAppUpdate(): AppUpdateState {
   const job = useApkUpdateStore((state) => state.job);
   const [release, setRelease] = useState<LatestRelease | null>(null);
   const [checking, setChecking] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const currentVersion = useMemo(() => getCurrentAppVersion(), []);
@@ -39,19 +41,33 @@ export function useAppUpdate(): AppUpdateState {
   const checkForUpdates = useCallback(async (force = false) => {
     setChecking(true);
     setError(null);
+    setNotice(null);
     try {
       const latest = await fetchLatestRelease({ force });
       setRelease(latest);
+      setLastCheckedAt(Date.now());
     } catch (caught) {
-      const message =
-        caught instanceof UpdateCheckError
-          ? caught.message
-          : 'Could not check for updates right now. Try again later.';
-      setError(message);
+      if (caught instanceof UpdateCheckError && (caught.code === 'not_found' || caught.code === 'no_apk')) {
+        const checkedAt = Date.now();
+        setRelease(null);
+        setLastCheckedAt(checkedAt);
+        const dateLabel = new Date(checkedAt).toLocaleDateString(undefined, {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        });
+        setNotice(`You're up to date (v${currentVersion}). Last checked ${dateLabel}.`);
+      } else {
+        const message =
+          caught instanceof UpdateCheckError
+            ? caught.message
+            : 'Could not check for updates right now. Try again later.';
+        setError(message);
+      }
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [currentVersion]);
 
   useEffect(() => {
     void ApkDownloadManager.hydrate();
@@ -157,6 +173,7 @@ export function useAppUpdate(): AppUpdateState {
     release,
     updateAvailable: Boolean(release && isNewerVersion(release.version, currentVersion)),
     checking,
+    lastCheckedAt,
     error,
     notice,
     job,

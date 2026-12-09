@@ -52,9 +52,9 @@ export const SkillDetailModal: React.FC<SkillDetailModalProps> = ({
 
   const hasDedicatedWorkspace = [
     'notes',
-    'tasks',
     'reminders',
     'calculator',
+    'translation',
     'personal_memory',
   ].includes(skill.id);
 
@@ -380,12 +380,8 @@ function getDefaultParamForSkill(skillId: string, action: string): string {
       return JSON.stringify({ title: 'Pick up groceries', dueTime: 'in 2 hours' }, null, 2);
     case 'notes':
       return JSON.stringify({ title: 'Quick Idea', content: 'Explore local vector embeddings.' }, null, 2);
-    case 'tasks':
-      return JSON.stringify({ title: 'Review pull request', priority: 'high' }, null, 2);
     case 'personal_memory':
       return JSON.stringify({ factText: 'Preferred language is English', category: 'PREFERENCE' }, null, 2);
-    case 'meeting_notes':
-      return JSON.stringify({ title: 'Sprint Retrospective', transcript: 'Discussed speed enhancements and offline models.\nAction item: Implement real calculator.\nAction item: Run integration tests.' }, null, 2);
     case 'device_commands':
       return JSON.stringify({ action: 'torch', enabled: true }, null, 2);
     case 'notifications':
@@ -445,8 +441,6 @@ function buildParamFallback(skillId: string, action: string, rawText: string): R
       return { title: rawText };
     case 'notes':
       return { title: rawText, content: '' };
-    case 'tasks':
-      return { title: rawText, priority: 'medium' };
     case 'personal_memory':
       return { factText: rawText };
     default:

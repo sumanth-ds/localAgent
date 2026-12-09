@@ -4,7 +4,6 @@ import { canonicalToolId, getNativeToolManifest, getToolActionManifest } from '.
 
 const TOOL_DISCOVERY_TERMS: Partial<Record<SkillId, string[]>> = {
   notes: ['note', 'notes', 'memo', 'notepad'],
-  tasks: ['task', 'tasks', 'todo', 'to do', 'to-do'],
   reminders: ['reminder', 'reminders', 'remind', 'alert'],
   calculator: ['calculate', 'calculator', 'calculation', 'math', 'compute', 'arithmetic'],
   calendar: ['calendar', 'event', 'appointment', 'schedule'],
@@ -15,7 +14,6 @@ const TOOL_DISCOVERY_TERMS: Partial<Record<SkillId, string[]>> = {
   writing_assistant: ['rewrite', 'write', 'draft', 'compose', 'proofread', 'writing'],
   email: ['email', 'e-mail', 'send email', 'compose email', 'email draft'],
   agent_orchestrator: ['workflow', 'multi-step', 'multiple actions', 'sequence', 'then'],
-  meeting_notes: ['meeting notes', 'meeting transcript', 'meeting summary', 'action items', 'transcript'],
   personal_memory: ['remember', 'memory', 'forget', 'what do you know about me'],
   device_commands: ['device', 'flashlight', 'torch', 'battery', 'volume', 'wifi', 'bluetooth', 'alarm', 'settings'],
   notifications: ['notification', 'notifications'],

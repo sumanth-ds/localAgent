@@ -16,6 +16,7 @@ const STABILITY_THRESHOLD = 2;
 
 class TranscriptionControllerSim {
   private committedWords: string[] = [];
+  private segmentStartWordIndex = 0;
   private provisionalText = '';
   private previousHypothesis = '';
   private wordStabilityCounts: number[] = [];
@@ -29,23 +30,25 @@ class TranscriptionControllerSim {
     if (!trimmed || trimmed === this.previousHypothesis) return null;
 
     const newWords = trimmed.split(/\s+/).filter(Boolean);
-    const committedCount = this.committedWords.length;
+    const segmentCommittedCount = this.committedWords.length - this.segmentStartWordIndex;
 
-    // Align with committed
-    if (committedCount > 0) {
-      for (let i = 0; i < committedCount; i++) {
-        const c = (this.committedWords[i] ?? '').toLowerCase().replace(/[.,!?;:]$/, '');
+    // Align with current segment's committed words
+    if (segmentCommittedCount > 0) {
+      for (let i = 0; i < segmentCommittedCount; i++) {
+        const c = (this.committedWords[this.segmentStartWordIndex + i] ?? '')
+          .toLowerCase()
+          .replace(/[.,!?;:]$/, '');
         const n = (newWords[i] ?? '').toLowerCase().replace(/[.,!?;:]$/, '');
         if (c !== n) {
           // Diverged — update provisional only
-          this.provisionalText = newWords.slice(committedCount).join(' ');
+          this.provisionalText = newWords.slice(segmentCommittedCount).join(' ');
           this.previousHypothesis = trimmed;
           return { newlyCommittedWords: '', updatedProvisional: this.provisionalText };
         }
       }
     }
 
-    const candidateWords = newWords.slice(committedCount);
+    const candidateWords = newWords.slice(segmentCommittedCount);
 
     // Resize stability tracking
     while (this.wordStabilityCounts.length < candidateWords.length) {
@@ -94,15 +97,26 @@ class TranscriptionControllerSim {
     };
   }
 
-  finalize(): string {
+  commitSegment(): string {
     const remaining = this.provisionalText.trim();
-    if (remaining) this.committedWords.push(...remaining.split(/\s+/).filter(Boolean));
+    const remainingWords = remaining ? remaining.split(/\s+/).filter(Boolean) : [];
+    if (remainingWords.length > 0) {
+      this.committedWords.push(...remainingWords);
+    }
     const prefix =
-      this.committedWords.length > remaining.split(/\s+/).filter(Boolean).length && remaining
-        ? ' '
-        : '';
+      this.committedWords.length > remainingWords.length && remainingWords.length > 0 ? ' ' : '';
     this.provisionalText = '';
+    this.wordStabilityCounts = [];
+    this.previousWords = [];
+    this.previousHypothesis = '';
+    this.segmentStartWordIndex = this.committedWords.length;
     return remaining ? `${prefix}${remaining}` : '';
+  }
+
+  finalize(): string {
+    const result = this.commitSegment();
+    this.segmentStartWordIndex = 0;
+    return result;
   }
 
   getCommittedText(): string {
@@ -111,6 +125,7 @@ class TranscriptionControllerSim {
 
   reset(): void {
     this.committedWords = [];
+    this.segmentStartWordIndex = 0;
     this.provisionalText = '';
     this.previousHypothesis = '';
     this.wordStabilityCounts = [];
@@ -240,6 +255,28 @@ describe('TranscriptionController — core deduplication', () => {
 
       const result = allCommitted.join(' ').replace(/\s+/g, ' ').trim();
       assert.equal(result, 'The quick brown fox jumps over the lazy dog');
+    });
+
+    it('preserves committed text and transcribes cleanly across silence gaps via commitSegment()', () => {
+      // Segment 1 before pause
+      controller.onInferenceResult('Hello world');
+      const gap1 = controller.commitSegment();
+      assert.equal(gap1, 'Hello world');
+      assert.equal(controller.getCommittedText(), 'Hello world');
+
+      // Segment 2 after user takes a gap
+      const r2 = controller.onInferenceResult('how are');
+      assert.equal(r2?.newlyCommittedWords, '');
+      assert.equal(r2?.updatedProvisional, 'how are');
+
+      const r3 = controller.onInferenceResult('how are you');
+      assert.equal(r3?.newlyCommittedWords, ' how are');
+      assert.equal(r3?.updatedProvisional, 'you');
+
+      // User taps stop
+      const finalText = controller.finalize();
+      assert.equal(finalText, ' you');
+      assert.equal(controller.getCommittedText(), 'Hello world how are you');
     });
   });
 });

@@ -582,7 +582,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       {editingConv && (
         <View style={styles.confirmationOverlay}>
           <TouchableOpacity
-            style={styles.confirmationBackdrop}
+            style={[styles.confirmationBackdrop, { backgroundColor: theme.glassOverlay }]}
             activeOpacity={1}
             onPress={() => setEditingConv(null)}
             accessibilityRole="button"
@@ -651,7 +651,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       {pendingConfirmation && (
         <View style={styles.confirmationOverlay}>
           <TouchableOpacity
-            style={styles.confirmationBackdrop}
+            style={[styles.confirmationBackdrop, { backgroundColor: theme.glassOverlay }]}
             activeOpacity={1}
             onPress={() => setPendingConfirmation(null)}
             accessibilityRole="button"
@@ -926,7 +926,7 @@ const styles = StyleSheet.create({
     left: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: DesignTokens.spacing.xl,
+    padding: DesignTokens.spacing.lg,
     zIndex: 10,
   },
   confirmationBackdrop: {
@@ -935,27 +935,26 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   confirmationDialog: {
     width: '100%',
-    maxWidth: 380,
-    padding: DesignTokens.spacing.xl,
+    maxWidth: 360,
+    padding: DesignTokens.spacing.lg,
     borderRadius: DesignTokens.borderRadius.xl,
     borderWidth: 1,
-    elevation: 14,
+    elevation: 10,
     shadowColor: DesignTokens.colors.backgroundDark,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
   },
   confirmationIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.sm + 4,
   },
   confirmationTitle: {
     ...HistoryTypography.dialogTitle,
@@ -964,7 +963,7 @@ const styles = StyleSheet.create({
   confirmationDescription: {
     ...HistoryTypography.dialogDescription,
     lineHeight: LineHeights.md,
-    marginBottom: DesignTokens.spacing.md,
+    marginBottom: DesignTokens.spacing.lg,
   },
   renameInput: {
     borderWidth: 1,
@@ -977,11 +976,12 @@ const styles = StyleSheet.create({
   },
   confirmationActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: DesignTokens.spacing.sm,
+    flexWrap: 'wrap',
+    gap: DesignTokens.spacing.sm + 2,
   },
   confirmationButton: {
-    minWidth: 96,
+    flex: 1,
+    minWidth: 110,
     minHeight: 48,
     paddingHorizontal: DesignTokens.spacing.md,
     borderRadius: DesignTokens.borderRadius.md,

@@ -393,6 +393,48 @@ class DictationNativeModule(
         }
     }
 
+    /**
+     * 1-tap UPI / Banking Mode:
+     * Programmatically disables any active Kyvanta AccessibilityServices via disableSelf()
+     * and hides floating overlays so UPI Lite and banking apps do not block access.
+     */
+    @ReactMethod
+    fun disableForBankingApps(promise: Promise) {
+        try {
+            val disabledDictation = DictationAccessibilityService.activeInstance?.disableService() ?: false
+            val disabledAgent = runCatching {
+                val clazz = Class.forName("expo.modules.agenttools.accessibility.AgentAccessibilityService")
+                val companion = clazz.getField("Companion").get(null)
+                val instance = companion?.javaClass?.getMethod("getInstance")?.invoke(companion)
+                if (instance != null) {
+                    (clazz.getMethod("disableService").invoke(instance) as? Boolean) ?: false
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+
+            floatingOverlay.hide()
+            GlobalAssistantOverlayService.getInstance(reactContext).hide()
+            reactContext.getSharedPreferences("kyvanta_dictation", 0)
+                .edit()
+                .putBoolean("global_orb_enabled", false)
+                .apply()
+            val stopIntent = Intent(reactContext, GlobalAssistantForegroundService::class.java).apply {
+                action = GlobalAssistantForegroundService.ACTION_STOP
+            }
+            runCatching { reactContext.startService(stopIntent) }
+
+            val result = Arguments.createMap().apply {
+                putBoolean("disabledDictationA11y", disabledDictation)
+                putBoolean("disabledAgentA11y", disabledAgent)
+                putBoolean("overlaysHidden", true)
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("BANKING_MODE_ERROR", e.message, e)
+        }
+    }
+
     // Required for React Native NativeEventEmitter
     @ReactMethod
     fun addListener(eventName: String) {}

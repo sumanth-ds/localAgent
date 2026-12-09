@@ -155,6 +155,23 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
     }
   };
 
+  const handleDisableForBankingApps = async () => {
+    const dictationMod = NativeModules.DictationNativeModule as
+      | { disableForBankingApps?: () => Promise<unknown> }
+      | undefined;
+    try {
+      await dictationMod?.disableForBankingApps?.();
+      setGlobalOrbEnabled(false);
+      await refreshCapabilities(() => true);
+      Alert.alert(
+        'UPI / Banking Mode Enabled',
+        'Kyvanta Accessibility services and floating overlays have been disabled so UPI Lite and banking apps work without warnings. You can re-enable Accessibility in Android Settings anytime.'
+      );
+    } catch {
+      Alert.alert('Unable to Update', 'Please disable Accessibility manually in Android Settings.');
+    }
+  };
+
   const chooseSystemAssistant = async () => {
     const roleBridge = AssistantRoleBridge.getInstance();
     if (isDefaultAssistant) {
@@ -283,9 +300,28 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
                   </Text>
                 </TouchableOpacity>
               }
-              last
             />
           ) : null}
+          <SettingsRow
+            icon="shield"
+            title="Pause for UPI / Banking"
+            description="Disable Accessibility & overlays so UPI Lite and banking apps work cleanly"
+            right={
+              <TouchableOpacity
+                onPress={() => {
+                  void handleDisableForBankingApps();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Disable accessibility and overlays for UPI and banking apps"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
+                  Disable Now
+                </Text>
+              </TouchableOpacity>
+            }
+            last
+          />
         </SettingsSection>
       ) : null}
 

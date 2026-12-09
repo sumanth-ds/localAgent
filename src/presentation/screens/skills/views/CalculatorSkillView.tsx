@@ -345,7 +345,7 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
                 btnBg = theme.accentPrimary;
                 btnTextColor = theme.primaryActionText;
               } else if (isOperator) {
-                btnBg = theme.activeTabBg;
+                btnBg = theme.chipBg;
                 btnTextColor = theme.accentPrimary;
               } else if (isFunc) {
                 btnBg = theme.chipBg;
@@ -359,7 +359,11 @@ export const CalculatorSkillView: React.FC<CalculatorSkillViewProps> = ({
                     styles.keyBtn,
                     {
                       backgroundColor: btnBg,
-                      borderColor: isEquals ? theme.accentPrimary : theme.border,
+                      borderColor: isEquals
+                        ? theme.accentPrimary
+                        : isOperator || isFunc
+                          ? theme.chipBorder
+                          : theme.border,
                     },
                   ]}
                   onPress={() => handleKeyPress(k)}
@@ -472,7 +476,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Platform.select({
       ios: { shadowColor: DesignTokens.colors.backgroundDark, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4 },
-      android: { elevation: 1 },
+      android: { elevation: 0 },
     }),
   },
   keyText: {

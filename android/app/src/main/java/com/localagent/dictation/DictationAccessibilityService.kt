@@ -2,6 +2,7 @@ package com.localagent.dictation
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
@@ -82,6 +83,23 @@ class DictationAccessibilityService : AccessibilityService() {
         TextInsertionController.getInstance(this).updateFocusedNode(null)
         GlobalAssistantOverlayService.getInstance(this).hide()
         return super.onUnbind(intent)
+    }
+
+    /**
+     * Programmatically disables this AccessibilityService (Android 7.0+ / API 24+)
+     * so banking/UPI apps (e.g. UPI Lite) do not flag an active AccessibilityService.
+     */
+    fun disableService(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            mainHandler.removeCallbacks(delayedFocusCheck)
+            TextInsertionController.getInstance(this).updateFocusedNode(null)
+            disableSelf()
+            activeInstance = null
+            Log.i(TAG, "DictationAccessibilityService disabled via disableSelf()")
+            true
+        } else {
+            false
+        }
     }
 
     /**

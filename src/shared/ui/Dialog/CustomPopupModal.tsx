@@ -68,7 +68,13 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={onDismiss}
+    >
       <View style={[styles.overlay, { backgroundColor: theme.glassOverlay }]}>
         <Animated.View
           style={[
@@ -88,8 +94,8 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
                 style={[
                   styles.iconBox,
                   {
-                    backgroundColor: theme.glassBgSecondary,
-                    borderColor: theme.glassBorder,
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.border,
                     borderWidth: 1,
                   },
                 ]}
@@ -214,12 +220,14 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: 10,
     marginTop: 6,
   },
   button: {
     flex: 1,
+    minWidth: 110,
     minHeight: 48,
     paddingVertical: 11,
     paddingHorizontal: 14,

@@ -7,6 +7,7 @@ import { NativeEventEmitter, NativeModules } from 'react-native';
 
 import {
   DICTATION_STATE_CHANGE_EVENT,
+  type BankingModeResult,
   DictationLanguage,
   DictationState,
   DictationStateChangeEvent,
@@ -42,6 +43,7 @@ export interface UseDictationResult {
   hideBubble: () => Promise<void>;
   setAutoShowOnInputFocus: (enabled: boolean) => Promise<void>;
   getDictationStatus: () => Promise<DictationStatus>;
+  disableForBankingApps: () => Promise<BankingModeResult>;
 }
 
 // ─── Hook implementation ──────────────────────────────────────────────────────
@@ -134,6 +136,10 @@ export function useDictation(): UseDictationResult {
     return DictationModule.getDictationStatus();
   }, []);
 
+  const disableForBankingApps = useCallback(async () => {
+    return DictationModule.disableForBankingApps();
+  }, []);
+
   return {
     state,
     provisional,
@@ -150,5 +156,6 @@ export function useDictation(): UseDictationResult {
     hideBubble,
     setAutoShowOnInputFocus,
     getDictationStatus,
+    disableForBankingApps,
   };
 }

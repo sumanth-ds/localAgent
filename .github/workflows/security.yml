@@ -24,7 +24,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   secret-scan:
     name: Secret Scanning (Gitleaks)
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout Code
@@ -43,7 +43,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   dependency-audit:
     name: Dependency Audit
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout Code
@@ -65,7 +65,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   codeql-sast:
     name: CodeQL SAST Analysis
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 25
     continue-on-error: true
     steps:
@@ -89,7 +89,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   sbom-generation:
     name: SBOM Generation
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.ref_name == 'chatbot' || github.base_ref == 'chatbot' || github.event.workflow_run.head_branch == 'chatbot') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout Code

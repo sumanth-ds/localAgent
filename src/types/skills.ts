@@ -3,7 +3,6 @@ import type { SecurityTier, ToolContext } from './tools';
 
 export type SkillId =
   | 'notes'
-  | 'tasks'
   | 'reminders'
   | 'calculator'
   | 'calendar'
@@ -12,7 +11,6 @@ export type SkillId =
   | 'document_summary'
   | 'translation'
   | 'writing_assistant'
-  | 'meeting_notes'
   | 'personal_memory'
   | 'device_commands'
   | 'notifications'
