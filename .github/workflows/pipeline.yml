@@ -53,13 +53,6 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Free Disk Space on GitHub-Hosted Runner
-        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
-        shell: bash
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
-          df -h
-
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -100,11 +93,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Free Disk Space on GitHub-Hosted Runner
-        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
-          df -h
+          if [ -n "${ImageOS:-}" ] || [[ "${RUNNER_NAME:-}" == "GitHub Actions"* ]]; then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
+            df -h
+          fi
 
       - name: Setup Java 17
         uses: actions/setup-java@v5
@@ -370,13 +365,6 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
-
-      - name: Free Disk Space on GitHub-Hosted Runner
-        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
-        shell: bash
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
-          df -h
         with:
           fetch-depth: 0
 
@@ -426,13 +414,6 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
-
-      - name: Free Disk Space on GitHub-Hosted Runner
-        if: runner.os == 'Linux' && startsWith(runner.name, 'GitHub Actions')
-        shell: bash
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images || true
-          df -h
         with:
           fetch-depth: 0
 
