@@ -426,8 +426,7 @@ class DictationSessionManager private constructor(
         // 3. Legacy models dir: filesDir/models
         val candidates = listOf(
             context.filesDir.resolve("whisper"),
-            context.filesDir.resolve("speech-models"),
-            context.filesDir.resolve("models")
+            context.filesDir.resolve("speech-models")
         )
         for (root in candidates) {
             if (!root.exists()) continue

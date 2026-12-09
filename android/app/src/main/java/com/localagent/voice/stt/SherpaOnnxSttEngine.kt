@@ -67,9 +67,14 @@ class SherpaOnnxSttEngine(
             return false
         }
 
-        // Verify sherpa-onnx classes are packaged in the APK
+        // Verify sherpa-onnx classes are packaged in the APK and an offlineRecognizer instance exists
         return try {
             Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer")
+            if (offlineRecognizer == null) {
+                Log.w(TAG, "Sherpa-ONNX OfflineRecognizer instance not constructed; falling back to SpeechRecognizer")
+                initialized.set(false)
+                return false
+            }
             Log.i(TAG, "Sherpa-ONNX model verified at $modelDirectory (lang=$currentLanguage)")
             initialized.set(true)
             true
