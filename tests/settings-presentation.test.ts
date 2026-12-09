@@ -12,7 +12,7 @@ import {
   VoiceTypography,
   HistoryTypography,
   Typography,
-} from '../src/constants/typography';
+} from '../src/constants/Typography';
 
 describe('Presentation & Configuration Integrity', () => {
   it('app.json has white background configured for adaptiveIcon', () => {
