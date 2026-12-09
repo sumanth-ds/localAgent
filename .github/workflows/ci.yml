@@ -118,9 +118,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Setup Android SDK
+      - name: Configure Android SDK Environment
         if: env.ANDROID_HOME == ''
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          for dir in "$HOME/.android/sdk" "$HOME/Android/Sdk" "/usr/local/lib/android/sdk"; do
+            if [ -d "$dir" ]; then
+              echo "ANDROID_HOME=$dir" >> "$GITHUB_ENV"
+              echo "ANDROID_SDK_ROOT=$dir" >> "$GITHUB_ENV"
+              break
+            fi
+          done
 
       - name: Setup Gradle Cache
         uses: actions/cache@v4
