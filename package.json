@@ -1,6 +1,6 @@
 {
   "name": "local-private-ai-voice-agent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local-first, offline-default private AI voice assistant for Android with Expo SDK 58",
   "main": "index.js",
   "scripts": {

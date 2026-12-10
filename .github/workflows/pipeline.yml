@@ -183,7 +183,9 @@ jobs:
 
       - name: Build Release Bundle
         working-directory: android
-        run: ./gradlew --no-daemon --max-workers=2 :app:bundleRelease
+        run: |
+          APP_VERSION=$(node -p "require('../app.json').expo.version")
+          ./gradlew --no-daemon --max-workers=2 :app:bundleRelease -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME="${APP_VERSION}"
 
       - name: Audit Android Bundle Size
         shell: bash
@@ -262,7 +264,9 @@ jobs:
       - name: Build Signed Release APK
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          APP_VERSION=$(node -p "require('../app.json').expo.version")
+          ./gradlew assembleRelease --no-daemon -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME="${APP_VERSION}"
 
       - name: Verify APK Cryptographic Signature
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release')
@@ -312,7 +316,7 @@ jobs:
           elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           else
-            VERSION=$(node -p "require('./package.json').version")
+            VERSION=$(node -p "require('./app.json').expo.version")
             TAG_NAME="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
           fi
 

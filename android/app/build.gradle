@@ -115,8 +115,8 @@ android {
         applicationId 'com.localagent'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.0.1"
+        versionCode (findProperty('VERSION_CODE') ? findProperty('VERSION_CODE').toString().toInteger() : 2)
+        versionName (findProperty('VERSION_NAME') ? findProperty('VERSION_NAME').toString() : "1.0.1")
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
