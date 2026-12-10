@@ -160,7 +160,6 @@ const LiquidWaterMesh: React.FC<LiquidMeshProps> = ({
       uDeepColor: { value: new THREE.Color(deepColor) },
       uRimColor: { value: new THREE.Color(rimColor) },
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
