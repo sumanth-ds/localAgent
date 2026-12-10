@@ -150,7 +150,7 @@ export const ChatTopNavBar: React.FC<ChatTopNavBarProps> = ({
                 accessibilityLabel="Go to Voice Assistant"
               >
                 <View style={[styles.tooltipIconWrap, { backgroundColor: theme.accentSoft }]}>
-                  <AppIcon name="mic" size={17} color={theme.accentPrimary} strokeWidth={2} />
+                  <AppIcon name="graphic-eq-m3" size={18} color={theme.accentPrimary} />
                 </View>
                 <Text style={[styles.tooltipLabel, { color: theme.textPrimary }]}>
                   Voice

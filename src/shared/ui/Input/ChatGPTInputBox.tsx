@@ -157,19 +157,22 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
             <TouchableOpacity
               onPress={onToggleMic}
               style={[
-                styles.actionCircle,
-                isListening && [styles.activeMicPulse, { backgroundColor: theme.accentSecondary }],
+                styles.m3VoiceButton,
+                {
+                  backgroundColor: isListening ? theme.accentSecondary : theme.accentSoft,
+                  borderRadius: isListening ? 14 : 20,
+                },
+                isListening && styles.activeMicPulse,
               ]}
-              activeOpacity={0.75}
+              activeOpacity={0.78}
               accessibilityRole="button"
               accessibilityLabel={isListening ? 'Stop listening' : 'Start voice input'}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             >
               <AppIcon
-                name="mic"
-                size={19}
-                color={isListening ? theme.primaryActionText : theme.textMuted}
-                strokeWidth={2.1}
+                name={isListening ? 'graphic-eq-m3' : 'mic-m3'}
+                size={20}
+                color={isListening ? theme.primaryActionText : theme.accentPrimary}
               />
             </TouchableOpacity>
           ) : null}
@@ -229,6 +232,13 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 2,
+  },
+  m3VoiceButton: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 2,

@@ -1,8 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
-  Image,
   Platform,
 } from 'react-native';
 import Animated, {
@@ -22,6 +21,7 @@ import Animated, {
 import Svg, {
   Circle,
   Defs,
+  Ellipse,
   RadialGradient,
   LinearGradient,
   Stop,
@@ -30,7 +30,31 @@ import Svg, {
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AppIcon } from './AppIcon';
 import { DesignTokens } from '../../shared/theme';
+import { WaterOrb3D } from './WaterOrb3D';
 
+class WaterOrbErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Gracefully fall back to 2D SVG water orb if WebGL/expo-gl is unavailable
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+// Retained for asset integrity and legacy reference compatibility
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 export const ASSISTANT_ICON_IMG = require('../../../assets/assistant-icon.png');
 
@@ -57,27 +81,53 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 }) => {
   const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
   const audioLevel = propAudioLevel !== undefined ? propAudioLevel : storeRms;
+  const [use3DWater] = useState(() => !isStatic && Platform.OS !== 'web');
 
   // ─── UI-Thread Reanimated Shared Values ──────────────────────────────────
   const breathAnim = useSharedValue(1);
+  const floatAnim = useSharedValue(0);
+  const liquidSquish = useSharedValue(0);
+  const blinkAnim = useSharedValue(1);
   const audioScale = useSharedValue(1);
   const orbitalAnim = useSharedValue(0);
   const ring1 = useSharedValue(0);
   const ring2 = useSharedValue(0);
   const ring3 = useSharedValue(0);
 
-  // ─── 1. Idle Subtle Breathing (UI Thread) ────────────────────────────────
+  // ─── 1. Gentle Floating Bob & Breathing (UI Thread) ──────────────────────
   useEffect(() => {
     if (isStatic) {
       cancelAnimation(breathAnim);
+      cancelAnimation(floatAnim);
+      cancelAnimation(liquidSquish);
       breathAnim.value = 1;
+      floatAnim.value = 0;
+      liquidSquish.value = 0;
       return;
     }
 
     breathAnim.value = withRepeat(
       withSequence(
-        withTiming(1.025, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.ease) })
+        withTiming(1.03, { duration: 2600, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.985, { duration: 2600, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+
+    floatAnim.value = withRepeat(
+      withSequence(
+        withTiming(-1, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
+        withTiming(1, { duration: 2200, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
+    );
+
+    liquidSquish.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1900, easing: Easing.inOut(Easing.sin) }),
+        withTiming(-1, { duration: 1900, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       false
@@ -85,11 +135,38 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
     return () => {
       cancelAnimation(breathAnim);
+      cancelAnimation(floatAnim);
+      cancelAnimation(liquidSquish);
       breathAnim.value = 1;
+      floatAnim.value = 0;
+      liquidSquish.value = 0;
     };
-  }, [breathAnim, isStatic]);
+  }, [breathAnim, floatAnim, liquidSquish, isStatic]);
 
-  // ─── 1b. Always-On Orbital Spin (UI Thread) ──────────────────────────────
+  // ─── 1b. Natural Periodic Blink (UI Thread) ──────────────────────────────
+  useEffect(() => {
+    if (isStatic || state === 'speaking') {
+      cancelAnimation(blinkAnim);
+      blinkAnim.value = 1;
+      return;
+    }
+
+    blinkAnim.value = withRepeat(
+      withSequence(
+        withDelay(3200, withTiming(0.12, { duration: 90, easing: Easing.out(Easing.quad) })),
+        withTiming(1, { duration: 130, easing: Easing.in(Easing.quad) })
+      ),
+      -1,
+      false
+    );
+
+    return () => {
+      cancelAnimation(blinkAnim);
+      blinkAnim.value = 1;
+    };
+  }, [blinkAnim, isStatic, state]);
+
+  // ─── 1c. Swirling Water Current Spin (UI Thread) ─────────────────────────
   useEffect(() => {
     if (isStatic) {
       cancelAnimation(orbitalAnim);
@@ -100,7 +177,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     orbitalAnim.value = 0;
     orbitalAnim.value = withRepeat(
       withTiming(1, {
-        duration: state === 'processing' ? 1200 : 4000,
+        duration: state === 'processing' ? 1400 : state === 'speaking' ? 2400 : 4800,
         easing: Easing.linear,
       }),
       -1,
@@ -112,9 +189,9 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     };
   }, [orbitalAnim, isStatic, state]);
 
-  // ─── 2. Listening Expanding Rings (UI Thread) ────────────────────────────
+  // ─── 2. Listening / Speaking Water Ripples (UI Thread) ───────────────────
   useEffect(() => {
-    if (isStatic || state !== 'listening') {
+    if (isStatic || (state !== 'listening' && state !== 'speaking')) {
       cancelAnimation(ring1);
       cancelAnimation(ring2);
       cancelAnimation(ring3);
@@ -124,13 +201,16 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
       return;
     }
 
+    const cycleDuration = state === 'speaking' ? 1400 : 1800;
+    const stepDelay = Math.round(cycleDuration / 3);
+
     const startRing = (sv: SharedValue<number>, delayMs: number) => {
       sv.value = 0;
       sv.value = withDelay(
         delayMs,
         withRepeat(
           withSequence(
-            withTiming(1, { duration: 1800, easing: Easing.out(Easing.ease) }),
+            withTiming(1, { duration: cycleDuration, easing: Easing.out(Easing.ease) }),
             withTiming(0, { duration: 0 })
           ),
           -1,
@@ -140,8 +220,8 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     };
 
     startRing(ring1, 0);
-    startRing(ring2, 600);
-    startRing(ring3, 1200);
+    startRing(ring2, stepDelay);
+    startRing(ring3, stepDelay * 2);
 
     return () => {
       cancelAnimation(ring1);
@@ -150,7 +230,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     };
   }, [state, isStatic, ring1, ring2, ring3]);
 
-  // ─── 3. Audio-Reactive Scale Boost (UI-Thread Spring) ────────────────────
+  // ─── 3. Audio-Reactive Liquid Scale Boost (UI-Thread Spring) ─────────────
   useEffect(() => {
     if (isStatic) {
       audioScale.value = 1;
@@ -159,14 +239,14 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 
     if (state === 'listening' || state === 'speaking') {
       const clamped = Math.max(0, Math.min(1, audioLevel));
-      const targetScale = 1 + clamped * 0.12;
+      const targetScale = 1 + clamped * 0.14;
       audioScale.value = withSpring(targetScale, {
-        damping: 12,
+        damping: 10,
         stiffness: 240,
-        mass: 0.6,
+        mass: 0.55,
       });
     } else {
-      audioScale.value = withTiming(1, { duration: 200 });
+      audioScale.value = withTiming(1, { duration: 220 });
     }
   }, [audioLevel, state, audioScale, isStatic]);
 
@@ -174,10 +254,23 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     transform: [{ rotate: `${orbitalAnim.value * 360}deg` }],
   }));
 
-  const orbBodyAnimatedStyle = useAnimatedStyle(() => ({
-    transform: isStatic
-      ? []
-      : [{ scale: breathAnim.value * audioScale.value }],
+  const orbBodyAnimatedStyle = useAnimatedStyle(() => {
+    if (isStatic) return {};
+    const stretchX = 1 + liquidSquish.value * 0.028;
+    const stretchY = 1 - liquidSquish.value * 0.028;
+    const tiltDeg = state === 'listening' ? liquidSquish.value * 3.5 : liquidSquish.value * 1.2;
+    return {
+      transform: [
+        { translateY: floatAnim.value * 4 },
+        { rotate: `${tiltDeg}deg` },
+        { scaleX: breathAnim.value * audioScale.value * stretchX },
+        { scaleY: breathAnim.value * audioScale.value * stretchY },
+      ],
+    };
+  });
+
+  const faceBlinkStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: blinkAnim.value }],
   }));
 
   const ring1Style = useAnimatedStyle(() => ({
@@ -195,7 +288,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
     opacity: interpolate(ring3.value, [0, 0.25, 0.75, 1], [0.75, 0.55, 0.2, 0], Extrapolation.CLAMP),
   }));
 
-  // Halo Aura Color by State (Matching Blender Guide & DesignTokens.orb)
+  // Halo & Water Core Palette by State (DesignTokens.orb)
   const getHaloColors = () => {
     switch (state) {
       case 'success':
@@ -203,43 +296,43 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           glow: DesignTokens.orb.success.glow,
           stop1: DesignTokens.orb.success.stop1,
           stop2: DesignTokens.orb.success.stop2,
-          opacity: 0.65,
+          opacity: 0.7,
         };
       case 'error':
         return {
           glow: DesignTokens.orb.error.glow,
           stop1: DesignTokens.orb.error.stop1,
           stop2: DesignTokens.orb.error.stop2,
-          opacity: 0.7,
+          opacity: 0.75,
         };
       case 'listening':
         return {
-          glow: DesignTokens.orb.listening.glow,
+          glow: DesignTokens.orb.palette.cyan,
           stop1: DesignTokens.orb.listening.stop1,
           stop2: DesignTokens.orb.listening.stop2,
-          opacity: 0.5,
+          opacity: 0.6,
         };
       case 'processing':
         return {
           glow: DesignTokens.orb.thinking.glow,
           stop1: DesignTokens.orb.thinking.stop1,
           stop2: DesignTokens.orb.thinking.stop2,
-          opacity: 0.45,
+          opacity: 0.55,
         };
       default:
         return {
           glow: DesignTokens.orb.speaking.glow,
           stop1: DesignTokens.orb.speaking.stop1,
           stop2: DesignTokens.orb.speaking.stop2,
-          opacity: 0.35,
+          opacity: 0.45,
         };
     }
   };
 
   const halo = getHaloColors();
 
-  // Helper for Listening Concentric Expanding Rings
-  const renderListeningRing = (animatedStyle: ReturnType<typeof useAnimatedStyle>, key: number) => (
+  // Helper for Expanding Water Ripple Rings
+  const renderRippleRing = (animatedStyle: ReturnType<typeof useAnimatedStyle>, key: number) => (
     <Animated.View
       key={key}
       style={[
@@ -248,16 +341,114 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           width: size,
           height: size,
           borderRadius: size / 2,
-          borderColor: DesignTokens.orb.palette.blueMid,
+          borderColor: DesignTokens.orb.palette.cyan,
         },
         animatedStyle,
       ]}
     />
   );
 
+  // Expressive Eyes & Mouth inside the Water Orb
+  const renderWaterFace = () => {
+    const eyeColor = DesignTokens.colors.white;
+    const eyeGlow = DesignTokens.orb.palette.bluePale;
+
+    if (state === 'speaking') {
+      // Joyful curved squinting eyes + happy open smile
+      return (
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+          <Path
+            d="M 34 55 Q 42 46 50 55"
+            stroke={eyeColor}
+            strokeWidth="4.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path
+            d="M 70 55 Q 78 46 86 55"
+            stroke={eyeColor}
+            strokeWidth="4.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path
+            d="M 48 68 Q 60 80 72 68 Z"
+            fill={eyeColor}
+            opacity="0.92"
+          />
+        </Svg>
+      );
+    }
+
+    if (state === 'processing') {
+      // Thoughtful upward-glancing eyes + subtle curve mouth
+      return (
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+          <Ellipse cx="44" cy="50" rx="6.5" ry="7.5" fill={eyeGlow} opacity="0.35" />
+          <Ellipse cx="44" cy="49" rx="5.2" ry="6.2" fill={eyeColor} />
+          <Ellipse cx="78" cy="50" rx="6.5" ry="7.5" fill={eyeGlow} opacity="0.35" />
+          <Ellipse cx="78" cy="49" rx="5.2" ry="6.2" fill={eyeColor} />
+          <Path
+            d="M 52 70 Q 60 68 68 71"
+            stroke={eyeColor}
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+      );
+    }
+
+    if (state === 'listening') {
+      // Wide attentive glowing eyes + small 'o' mouth
+      return (
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+          <Ellipse cx="42" cy="53" rx="8" ry="9" fill={eyeGlow} opacity="0.38" />
+          <Ellipse cx="42" cy="53" rx="6.2" ry="7.2" fill={eyeColor} />
+          <Ellipse cx="78" cy="53" rx="8" ry="9" fill={eyeGlow} opacity="0.38" />
+          <Ellipse cx="78" cy="53" rx="6.2" ry="7.2" fill={eyeColor} />
+          <Ellipse cx="60" cy="72" rx="4.2" ry="5.2" fill={eyeColor} opacity="0.92" />
+        </Svg>
+      );
+    }
+
+    if (state === 'error') {
+      // Concerned eyes + wavy mouth
+      return (
+        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+          <Ellipse cx="42" cy="54" rx="5.5" ry="6.5" fill={eyeColor} />
+          <Ellipse cx="78" cy="54" rx="5.5" ry="6.5" fill={eyeColor} />
+          <Path
+            d="M 49 73 Q 55 68 60 73 Q 65 78 71 73"
+            stroke={eyeColor}
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+      );
+    }
+
+    // Idle / Success: Calm luminous eyes + gentle smile
+    return (
+      <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+        <Ellipse cx="42" cy="54" rx="7.5" ry="8.5" fill={eyeGlow} opacity="0.34" />
+        <Ellipse cx="42" cy="54" rx="5.8" ry="6.8" fill={eyeColor} />
+        <Ellipse cx="78" cy="54" rx="7.5" ry="8.5" fill={eyeGlow} opacity="0.34" />
+        <Ellipse cx="78" cy="54" rx="5.8" ry="6.8" fill={eyeColor} />
+        <Path
+          d="M 50 70 Q 60 77 70 70"
+          stroke={eyeColor}
+          strokeWidth="3.4"
+          strokeLinecap="round"
+          fill="none"
+        />
+      </Svg>
+    );
+  };
+
   return (
     <View style={[styles.root, { width: size * 1.45, height: size * 1.45 }]}>
-
       {/* ── BACKGROUND AURA: Soft radial glow blending with UI ── */}
       <View
         style={[
@@ -280,7 +471,7 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         pointerEvents="none"
       />
 
-      {/* ── CONCENTRIC BACKGROUND RINGS (delicate atmospheric halo) ── */}
+      {/* ── CONCENTRIC ATMOSPHERIC WATER RINGS ── */}
       <View style={styles.centerAbsolute} pointerEvents="none">
         {[1.38, 1.18].map((scale, i) => (
           <View
@@ -298,45 +489,46 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
         ))}
       </View>
 
-      {/* ── 2. Listening State: Concentric Radiating Rings ── */}
-      {!isStatic && state === 'listening' && (
+      {/* ── LISTENING / SPEAKING: Concentric Expanding Water Ripples ── */}
+      {!isStatic && (state === 'listening' || state === 'speaking') && (
         <View style={styles.centerAbsolute} pointerEvents="none">
-          {renderListeningRing(ring1Style, 1)}
-          {renderListeningRing(ring2Style, 2)}
-          {renderListeningRing(ring3Style, 3)}
+          {renderRippleRing(ring1Style, 1)}
+          {renderRippleRing(ring2Style, 2)}
+          {renderRippleRing(ring3Style, 3)}
         </View>
       )}
 
-      {/* ── 3. Always-On Subtle Orbital Rim ── */}
+      {/* ── SWIRLING ORBITAL WATER DROPLETS & RIM ── */}
       {!isStatic && (
         <Animated.View
-          style={[
-            styles.centerAbsolute,
-            orbitalAnimatedStyle,
-          ]}
+          style={[styles.centerAbsolute, orbitalAnimatedStyle]}
           pointerEvents="none"
         >
-          <Svg width={size * 1.24} height={size * 1.24} viewBox="0 0 160 160">
+          <Svg width={size * 1.28} height={size * 1.28} viewBox="0 0 160 160">
             <Defs>
-              <LinearGradient id="orbitalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.8" />
-                <Stop offset="35%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.6" />
-                <Stop offset="70%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.2" />
+              <LinearGradient id="orbitalWaterGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.85" />
+                <Stop offset="40%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0.65" />
+                <Stop offset="80%" stopColor={DesignTokens.orb.palette.blueDeep} stopOpacity="0.18" />
                 <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyDeep} stopOpacity="0" />
               </LinearGradient>
             </Defs>
             <Path
               d="M 80 12 A 68 68 0 0 1 148 80"
-              stroke="url(#orbitalGrad)"
-              strokeWidth={state === 'processing' ? 2.8 : 1.6}
+              stroke="url(#orbitalWaterGrad)"
+              strokeWidth={state === 'processing' ? 3 : 1.8}
               strokeLinecap="round"
               fill="none"
             />
+            {/* Floating micro water droplets */}
+            <Circle cx="24" cy="46" r="2.6" fill={DesignTokens.orb.palette.blueIce} opacity="0.75" />
+            <Circle cx="136" cy="112" r="2" fill={DesignTokens.orb.palette.cyan} opacity="0.8" />
+            <Circle cx="122" cy="28" r="1.6" fill={DesignTokens.colors.white} opacity="0.65" />
           </Svg>
         </Animated.View>
       )}
 
-      {/* ── 4. Central Blended Orb Icon (replaces static 'K' vector) ── */}
+      {/* ── CENTRAL LIVING WATER ORB & EXPRESSIVE FACE ── */}
       <Animated.View
         style={[
           styles.sphereWrapper,
@@ -348,36 +540,113 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
           orbBodyAnimatedStyle,
         ]}
       >
-        {/* Outer State-Sensitive Halo Ring */}
-        <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
-          <Defs>
-            <RadialGradient id="haloGrad" cx="50%" cy="50%" r="50%">
-              <Stop offset="70%" stopColor={halo.glow} stopOpacity="0" />
-              <Stop offset="88%" stopColor={halo.stop1} stopOpacity={halo.opacity * 0.7} />
-              <Stop offset="100%" stopColor={halo.stop2} stopOpacity={halo.opacity} />
-            </RadialGradient>
-          </Defs>
-          <Circle cx="60" cy="60" r="59" fill="url(#haloGrad)" />
-        </Svg>
+        {/* 2D SVG Water Fallback (used when isStatic or WebGL is unavailable) */}
+        {(() => {
+          const svgWaterFallback = (
+            <>
+              <Svg width={size} height={size} viewBox="0 0 120 120" style={styles.centerAbsolute}>
+                <Defs>
+                  <RadialGradient id="waterCoreGrad" cx="42%" cy="38%" r="58%">
+                    <Stop offset="0%" stopColor={DesignTokens.orb.palette.blueIce} stopOpacity="0.92" />
+                    <Stop offset="42%" stopColor={halo.glow} stopOpacity="0.82" />
+                    <Stop offset="78%" stopColor={halo.stop2} stopOpacity="0.88" />
+                    <Stop offset="100%" stopColor={DesignTokens.orb.palette.navyMidnight} stopOpacity="0.95" />
+                  </RadialGradient>
+                  <LinearGradient id="waterGlossGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <Stop offset="0%" stopColor={DesignTokens.colors.white} stopOpacity="0.65" />
+                    <Stop offset="100%" stopColor={DesignTokens.orb.palette.cyan} stopOpacity="0" />
+                  </LinearGradient>
+                </Defs>
 
-        {/* Circular Transparent Orb Image centered cleanly inside the halo */}
-        <Image
-          source={ASSISTANT_ICON_IMG}
-          style={{
-            width: size * 0.92,
-            height: size * 0.92,
-          }}
-          resizeMode="contain"
-        />
+                <Circle cx="60" cy="60" r="54" fill="url(#waterCoreGrad)" />
+                <Circle
+                  cx="60"
+                  cy="60"
+                  r="53.5"
+                  stroke={DesignTokens.orb.palette.blueLight}
+                  strokeWidth="1.5"
+                  strokeOpacity="0.6"
+                  fill="none"
+                />
+                <Ellipse
+                  cx="43"
+                  cy="31"
+                  rx="21"
+                  ry="10.5"
+                  transform="rotate(-24 43 31)"
+                  fill="url(#waterGlossGrad)"
+                />
+                <Circle cx="28" cy="40" r="3.2" fill={DesignTokens.colors.white} opacity="0.6" />
+                <Path
+                  d="M 34 94 Q 60 105 86 94"
+                  stroke={DesignTokens.orb.palette.cyan}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeOpacity="0.55"
+                  fill="none"
+                />
+              </Svg>
 
-        {/* ── 5. Success State: Green Check Badge ── */}
+              {!isStatic && (
+                <Animated.View
+                  style={[styles.centerAbsolute, orbitalAnimatedStyle]}
+                  pointerEvents="none"
+                >
+                  <Svg width={size} height={size} viewBox="0 0 120 120">
+                    <Path
+                      d="M 24 60 A 36 36 0 0 1 82 32"
+                      stroke={DesignTokens.colors.white}
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeOpacity="0.28"
+                      fill="none"
+                    />
+                    <Path
+                      d="M 96 62 A 36 36 0 0 1 42 90"
+                      stroke={DesignTokens.orb.palette.blueIce}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeOpacity="0.26"
+                      fill="none"
+                    />
+                  </Svg>
+                </Animated.View>
+              )}
+            </>
+          );
+
+          if (!use3DWater) {
+            return svgWaterFallback;
+          }
+
+          return (
+            <WaterOrbErrorBoundary fallback={svgWaterFallback}>
+              <WaterOrb3D
+                size={size}
+                state={state}
+                audioLevel={audioLevel}
+                coreColor={halo.glow}
+                deepColor={halo.stop2}
+                rimColor={DesignTokens.orb.palette.blueLight}
+                dropletColor={DesignTokens.orb.palette.blueIce}
+              />
+            </WaterOrbErrorBoundary>
+          );
+        })()}
+
+        {/* Expressive Luminous Face with Natural Blink */}
+        <Animated.View style={[styles.centerAbsolute, faceBlinkStyle]} pointerEvents="none">
+          {renderWaterFace()}
+        </Animated.View>
+
+        {/* ── Success State: Green Check Badge ── */}
         {!isStatic && state === 'success' && (
           <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentSecondary }]}>
             <AppIcon name="check" size={12} color={DesignTokens.colors.textPrimary} />
           </View>
         )}
 
-        {/* ── 6. Error State: Red Warning Badge ── */}
+        {/* ── Error State: Red Warning Badge ── */}
         {!isStatic && state === 'error' && (
           <View style={[styles.badgeContainer, { backgroundColor: DesignTokens.colors.accentDanger }]}>
             <AppIcon name="alert" size={12} color={DesignTokens.colors.textPrimary} />
@@ -413,10 +682,6 @@ const styles = StyleSheet.create({
       },
     }),
   },
-  kLogoImage: {
-    position: 'absolute',
-    alignSelf: 'center',
-  },
   listeningRing: {
     position: 'absolute',
     borderWidth: 2,
@@ -444,16 +709,5 @@ const styles = StyleSheet.create({
         elevation: 3,
       },
     }),
-  },
-  flankingWaveform: {
-    position: 'absolute',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  waveformBar: {
-    width: 4,
-    borderRadius: 3,
-    minHeight: 4,
   },
 });

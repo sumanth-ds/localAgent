@@ -1,4 +1,5 @@
 import React from 'react';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { DesignTokens } from '../../theme/tokens';
 import {
   Mic,
@@ -68,6 +69,8 @@ import {
 
 export type IconName =
   | 'mic'
+  | 'mic-m3'
+  | 'graphic-eq-m3'
   | 'mic-off'
   | 'send'
   | 'chat'
@@ -155,6 +158,34 @@ export const AppIcon: React.FC<AppIconProps> = ({
   switch (name) {
     case 'mic':
       return <Mic size={size} color={color} strokeWidth={strokeWidth} />;
+    case 'mic-m3':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Rect x={9} y={2.5} width={6} height={11} rx={3} fill={color} />
+          <Path
+            d="M5.5 11.5C5.5 15.09 8.41 18 12 18C15.59 18 18.5 15.09 18.5 11.5"
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+          <Path
+            d="M12 18V21.5M9 21.5H15"
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+        </Svg>
+      );
+    case 'graphic-eq-m3':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Rect x={3} y={9.5} width={2.4} height={5} rx={1.2} fill={color} />
+          <Rect x={7} y={5.5} width={2.4} height={13} rx={1.2} fill={color} />
+          <Rect x={10.8} y={3} width={2.4} height={18} rx={1.2} fill={color} />
+          <Rect x={14.6} y={6.5} width={2.4} height={11} rx={1.2} fill={color} />
+          <Rect x={18.6} y={9.5} width={2.4} height={5} rx={1.2} fill={color} />
+        </Svg>
+      );
     case 'mic-off':
       return <MicOff size={size} color={color} strokeWidth={strokeWidth} />;
     case 'send':
