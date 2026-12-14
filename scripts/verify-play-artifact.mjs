@@ -52,10 +52,14 @@ function fail(message) {
   process.exit(1);
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function inspectManifestXml(xmlText, sourceLabel) {
   for (const perm of PROHIBITED_PERMISSIONS) {
     const permRegex = new RegExp(
-      `<(?:uses-permission|uses-permission-sdk-23)[^>]*android:name=["']${perm.replace(/\./g, '\\.')}["']`,
+      `<(?:uses-permission|uses-permission-sdk-23)[^>]*android:name=["']${escapeRegExp(perm)}["']`,
       'i'
     );
     if (permRegex.test(xmlText)) {

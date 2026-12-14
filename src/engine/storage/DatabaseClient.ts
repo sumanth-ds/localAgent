@@ -5,6 +5,7 @@ import type { AgentTask } from '../agent/contracts/AgentTask';
 import type { PersistentTaskContext } from '../agent/contracts/TaskContext';
 import { DatabaseSchema } from './DatabaseSchema';
 import { Logger } from '../diagnostics/Logger';
+import { LocalSearchIndex } from './LocalSearchIndex';
 
 export interface DatabaseSessionRecord {
   sessionId: string;
@@ -103,6 +104,16 @@ export class DatabaseClient {
   // Staged mutations for in-flight transactions
   private stagedOperations: WalEntry[] = [];
   private writeQueue: Promise<void> = Promise.resolve();
+
+  // Inverted full-text search indexes for >10k record scaling
+  private messageSearchIndex = new LocalSearchIndex<DatabaseMessageRecord & { id: string }>(
+    (m) => m.content
+  );
+  private memorySearchIndex = new LocalSearchIndex<MemoryRecord>(
+    (m) => `${m.category} ${m.factText}`
+  );
+  private indexedMessageCount = -1;
+  private indexedMemoryCount = -1;
 
   static getInstance(): DatabaseClient {
     if (!this.instance) {
@@ -676,6 +687,21 @@ export class DatabaseClient {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
+  /**
+   * Fast inverted-index full-text search across persisted messages (>10k records).
+   */
+  async searchMessages(query: string, limit = 25): Promise<DatabaseMessageRecord[]> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    if (this.indexedMessageCount !== this.messages.size) {
+      this.messageSearchIndex.clear();
+      for (const msg of this.messages.values()) {
+        this.messageSearchIndex.upsert({ ...msg, id: msg.messageId });
+      }
+      this.indexedMessageCount = this.messages.size;
+    }
+    return this.messageSearchIndex.search(query, limit);
+  }
+
   async logToolExecution(record: ToolInvocationRecord): Promise<void> {
     if (!this.isInitialized) await this.initializeDatabase();
     this.stageOrExecute({
@@ -772,6 +798,23 @@ export class DatabaseClient {
         m.isActive &&
         (m.factText.toLowerCase().includes(lower) || m.category.toLowerCase().includes(lower))
     );
+  }
+
+  /**
+   * Fast inverted-index full-text search across active memories (>10k records).
+   */
+  async searchMemoriesFast(query: string, limit = 25): Promise<MemoryRecord[]> {
+    if (!this.isInitialized) await this.initializeDatabase();
+    if (this.indexedMemoryCount !== this.memoryItems.size) {
+      this.memorySearchIndex.clear();
+      for (const mem of this.memoryItems.values()) {
+        if (mem.isActive) {
+          this.memorySearchIndex.upsert(mem);
+        }
+      }
+      this.indexedMemoryCount = this.memoryItems.size;
+    }
+    return this.memorySearchIndex.search(query, limit);
   }
 
   async deleteMemory(id: string): Promise<boolean> {

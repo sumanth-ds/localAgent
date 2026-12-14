@@ -1,7 +1,9 @@
 import * as FileSystemLegacy from 'expo-file-system/legacy';
 import { File, Directory } from 'expo-file-system';
+import CryptoJS from 'crypto-js';
 import { logBackendDownload } from '../privacy/InternalNetworkActivityLogger';
 import { Logger } from '../diagnostics/Logger';
+import { extractTarGzEntries } from './TarExtractor';
 
 export type BackendType = 'GPU' | 'NPU' | 'CPU';
 
@@ -253,6 +255,19 @@ export class BackendDownloadManager {
         throw new Error("Downloaded package is empty for " + backendType + " backend.");
       }
 
+      const bytes = new Uint8Array(downloadedBuffer);
+
+      // Verify SHA-256 checksum when a real 64-char hex digest is configured
+      if (/^[a-fA-F0-9]{64}$/.test(pkg.sha256)) {
+        const wordArray = CryptoJS.lib.WordArray.create(bytes as unknown as number[]);
+        const computedHash = CryptoJS.SHA256(wordArray).toString(CryptoJS.enc.Hex).toLowerCase();
+        if (computedHash !== pkg.sha256.toLowerCase()) {
+          throw new Error(
+            `Checksum verification failed for ${backendType} backend (expected ${pkg.sha256.slice(0, 12)}..., got ${computedHash.slice(0, 12)}...).`
+          );
+        }
+      }
+
       onProgress?.({
         backend: backendType,
         progress: 55,
@@ -263,24 +278,46 @@ export class BackendDownloadManager {
 
       // Write verified download package file
       const file = new File(downloadFilePath);
-      await file.write(new Uint8Array(downloadedBuffer));
+      await file.write(bytes);
 
       // Log network activity so network history records the consumed data
-      logBackendDownload(backendType, pkg.sizeBytes);
+      logBackendDownload(backendType, bytes.byteLength || pkg.sizeBytes);
 
       onProgress?.({
         backend: backendType,
-        progress: 100,
-        downloaded: pkg.sizeBytes,
+        progress: 75,
+        downloaded: bytes.byteLength || pkg.sizeBytes,
         total: pkg.sizeBytes,
         status: 'extracting',
       });
 
-      // Step 3: Extract the package
+      // Step 3: Extract the package (.tar.gz / .tar) with Zip-Slip sanitization
       console.log(`[BackendDownloadManager] Extracting ${backendType} backend...`);
       const extractDir = new Directory(extractPath);
       if (!extractDir.exists) {
         await extractDir.create();
+      }
+
+      const entries = extractTarGzEntries(bytes);
+      let extractedFileCount = 0;
+      for (const entry of entries) {
+        if (entry.type === 'directory') {
+          const subDir = new Directory(`${extractPath}${entry.path}/`);
+          if (!subDir.exists) {
+            await subDir.create();
+          }
+        } else {
+          const parentSlash = entry.path.lastIndexOf('/');
+          if (parentSlash > 0) {
+            const parentDir = new Directory(`${extractPath}${entry.path.slice(0, parentSlash + 1)}`);
+            if (!parentDir.exists) {
+              await parentDir.create();
+            }
+          }
+          const targetFile = new File(`${extractPath}${entry.path}`);
+          await targetFile.write(entry.data);
+          extractedFileCount += 1;
+        }
       }
 
       // Write readiness marker and manifest
@@ -294,7 +331,8 @@ export class BackendDownloadManager {
         backend: backendType,
         version: pkg.version,
         installedAt: new Date().toISOString(),
-        sizeBytes: pkg.sizeBytes,
+        sizeBytes: bytes.byteLength || pkg.sizeBytes,
+        extractedFiles: extractedFileCount,
       }));
 
       onProgress?.({

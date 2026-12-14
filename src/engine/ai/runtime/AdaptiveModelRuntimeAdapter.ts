@@ -13,6 +13,7 @@ import {
 import { LitertModelManager } from '../models/LitertModelManager';
 import { InferenceService } from './InferenceService';
 import { LiteRtLmRuntime } from './LiteRtLmRuntime';
+import { getRuntimeWorkloadLimits } from '../RuntimeWorkloadPolicy';
 
 export interface ParsedChatMlPrompt {
   systemPrompt?: string;
@@ -109,12 +110,39 @@ export class AdaptiveModelRuntimeAdapter implements IModelRuntime {
     let decodeTps = 0;
     let totalTokens = 0;
 
+    const profile = this.service.getStatus().deviceProfile;
+    const workloadLimits = profile
+      ? getRuntimeWorkloadLimits(
+          {
+            thermalStatus: profile.thermal.status,
+            batteryPercent: profile.battery.levelPercent,
+            isCharging: profile.battery.isCharging,
+            isPowerSaveMode: profile.battery.isPowerSaveMode,
+          },
+          {
+            threads: 4,
+            contextTokens: useSettingsStore.getState().contextLength,
+            generationTokens: options.maxTokens ?? 512,
+          }
+        )
+      : null;
+
+    if (workloadLimits && !workloadLimits.allowNewInference) {
+      throw new Error(
+        `Inference paused due to critical device thermal state (${profile?.thermal.status}).`
+      );
+    }
+
+    const effectiveMaxTokens = workloadLimits
+      ? Math.min(options.maxTokens ?? 512, workloadLimits.maxGenerationTokens)
+      : options.maxTokens;
+
     try {
       for await (const event of this.service.generate({
         requestId,
         prompt: userPrompt,
         systemPrompt,
-        maxTokens: options.maxTokens,
+        maxTokens: effectiveMaxTokens,
         temperature: options.temperature,
         topP: options.topP,
         signal: options.signal,

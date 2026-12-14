@@ -23,8 +23,13 @@ import { DeviceToggleCard } from '../../../presentation/components/DeviceToggleC
 import { ChatHistoryDrawer } from '../../../presentation/components/ChatHistoryDrawer';
 import { SkillsHubScreen } from '../../../presentation/screens/skills/SkillsHubScreen';
 import { AIHubScreen } from '../../hub/screens/AIHubScreen';
+import { AskImageScreen } from '../../hub/screens/AskImageScreen';
+import { AudioScribeScreen } from '../../hub/screens/AudioScribeScreen';
+import { RoutinesScreen } from '../../hub/screens/RoutinesScreen';
+import { DailyBriefingScreen } from '../../hub/screens/DailyBriefingScreen';
 import { PromptLabScreen } from '../../lab/screens/PromptLabScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
+import { generateSecureId } from '../../../shared/utils/secureId';
 import type { ToolDisplayAction } from '../../../types/tools';
 import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
 import type { SkillId } from '../../../types/skills';
@@ -57,6 +62,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [skillsHubVisible, setSkillsHubVisible] = useState(false);
   const [aiHubVisible, setAiHubVisible] = useState(false);
   const [promptLabVisible, setPromptLabVisible] = useState(false);
+  const [askImageVisible, setAskImageVisible] = useState(false);
+  const [audioScribeVisible, setAudioScribeVisible] = useState(false);
+  const [routinesVisible, setRoutinesVisible] = useState(false);
+  const [briefingVisible, setBriefingVisible] = useState(false);
 
   // Tool action handler - routes tappable actions from tool cards through centralized confirmation policy
   const handleToolAction = useCallback(async (action: ToolDisplayAction) => {
@@ -103,7 +112,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           };
 
     const target = contactName || phoneNumber || action.message || 'this action';
-    const actionId = `tool-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const actionId = generateSecureId('tool-card');
     const payload: AgentActionPayload = {
       id: actionId,
       app: selected.appTarget,
@@ -447,6 +456,22 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               setAiHubVisible(false);
               onTabChange?.('settings');
             }}
+            onOpenAskImage={() => {
+              setAiHubVisible(false);
+              setAskImageVisible(true);
+            }}
+            onOpenAudioScribe={() => {
+              setAiHubVisible(false);
+              setAudioScribeVisible(true);
+            }}
+            onOpenRoutines={() => {
+              setAiHubVisible(false);
+              setRoutinesVisible(true);
+            }}
+            onOpenBriefing={() => {
+              setAiHubVisible(false);
+              setBriefingVisible(true);
+            }}
           />
         </SafeAreaView>
       </AnimatedOverlay>
@@ -458,6 +483,68 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           edges={['bottom', 'left', 'right']}
         >
           <PromptLabScreen onBack={() => setPromptLabVisible(false)} />
+        </SafeAreaView>
+      </AnimatedOverlay>
+
+      {/* 7. Ask Image Overlay */}
+      <AnimatedOverlay visible={askImageVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <AskImageScreen
+            onBack={() => setAskImageVisible(false)}
+            onSendToChat={(prompt) => {
+              setAskImageVisible(false);
+              void handleSend(prompt);
+            }}
+          />
+        </SafeAreaView>
+      </AnimatedOverlay>
+
+      {/* 8. Audio Scribe Overlay */}
+      <AnimatedOverlay visible={audioScribeVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <AudioScribeScreen
+            onBack={() => setAudioScribeVisible(false)}
+            onOpenLiveVoice={() => {
+              setAudioScribeVisible(false);
+              onTabChange?.('voice');
+            }}
+            onSendToChat={(prompt) => {
+              setAudioScribeVisible(false);
+              void handleSend(prompt);
+            }}
+          />
+        </SafeAreaView>
+      </AnimatedOverlay>
+
+      {/* 9. Voice Routines Overlay */}
+      <AnimatedOverlay visible={routinesVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <RoutinesScreen onBack={() => setRoutinesVisible(false)} />
+        </SafeAreaView>
+      </AnimatedOverlay>
+
+      {/* 10. Daily Briefing Overlay */}
+      <AnimatedOverlay visible={briefingVisible} variant="slide-up">
+        <SafeAreaView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          edges={['bottom', 'left', 'right']}
+        >
+          <DailyBriefingScreen
+            onBack={() => setBriefingVisible(false)}
+            onAskInChat={(prompt) => {
+              setBriefingVisible(false);
+              void handleSend(prompt);
+            }}
+          />
         </SafeAreaView>
       </AnimatedOverlay>
     </View>
