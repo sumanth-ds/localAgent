@@ -56,12 +56,7 @@ async function deriveKeyHex(passphrase: string, saltHex: string): Promise<string
     ).join('');
   }
 
-  // Fallback for runtimes without WebCrypto SubtleCrypto
-  return CryptoJS.PBKDF2(passphrase, CryptoJS.enc.Hex.parse(saltHex), {
-    keySize: 512 / 32,
-    iterations: PBKDF2_ITERATIONS,
-    hasher: CryptoJS.algo.SHA256,
-  }).toString(CryptoJS.enc.Hex);
+  throw new Error('PBKDF2 WebCrypto (SubtleCrypto) is required for vault key derivation.');
 }
 
 async function getSecureRandomBytes(length: number): Promise<Uint8Array> {
