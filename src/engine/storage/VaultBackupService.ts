@@ -1,11 +1,5 @@
-import CryptoJS from 'crypto-js';
 import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
-import {
-  encryptVaultPayload,
-  decryptVaultPayload,
-  type EncryptedVaultPayload,
-} from '../memory/MemoryVaultCipher';
 import type { MemoryRecord } from '../../types/memory';
 import type { VoiceRoutine } from '../../state/useRoutinesStore';
 
@@ -19,10 +13,15 @@ export interface VaultBackupBundle {
 export interface EncryptedVaultFile {
   format: 'kyvanta-vault-v1';
   salt: string;
-  payload: EncryptedVaultPayload;
+  iv: string;
+  ciphertext: string;
 }
 
 const PBKDF2_ITERATIONS = 100_000;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 function hexToBytes(hex: string): Uint8Array {
   const bytes = new Uint8Array(hex.length / 2);
@@ -32,31 +31,21 @@ function hexToBytes(hex: string): Uint8Array {
   return bytes;
 }
 
-async function deriveKeyHex(passphrase: string, saltHex: string): Promise<string> {
-  if (typeof globalThis.crypto?.subtle?.importKey === 'function') {
-    const keyMaterial = await globalThis.crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode(passphrase),
-      'PBKDF2',
-      false,
-      ['deriveBits']
-    );
-    const derivedBits = await globalThis.crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: hexToBytes(saltHex) as unknown as BufferSource,
-        iterations: PBKDF2_ITERATIONS,
-        hash: 'SHA-256',
-      },
-      keyMaterial,
-      512
-    );
-    return Array.from(new Uint8Array(derivedBits), (b) =>
-      b.toString(16).padStart(2, '0')
-    ).join('');
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
   }
+  return globalThis.btoa(binary);
+}
 
-  throw new Error('PBKDF2 WebCrypto (SubtleCrypto) is required for vault key derivation.');
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = globalThis.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 async function getSecureRandomBytes(length: number): Promise<Uint8Array> {
@@ -68,13 +57,33 @@ async function getSecureRandomBytes(length: number): Promise<Uint8Array> {
       globalThis.crypto.getRandomValues(buf);
       return buf;
     }
-    const wordArray = CryptoJS.lib.WordArray.random(length);
-    const bytes = new Uint8Array(length);
-    for (let i = 0; i < length; i += 1) {
-      bytes[i] = (wordArray.words[i >>> 2] >>> (24 - (i % 4) * 8)) & 0xff;
-    }
-    return bytes;
+    throw new Error('Secure random byte generator is unavailable.');
   }
+}
+
+async function deriveAesGcmKey(secretInput: string, saltHex: string) {
+  if (typeof globalThis.crypto?.subtle?.importKey !== 'function') {
+    throw new Error('WebCrypto SubtleCrypto is required for encrypted vault backups.');
+  }
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secretInput),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return globalThis.crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: hexToBytes(saltHex) as unknown as BufferSource,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
 }
 
 export async function createEncryptedVaultBackup(
@@ -86,9 +95,9 @@ export async function createEncryptedVaultBackup(
   }
 
   const saltBytes = await getSecureRandomBytes(16);
-  const ivBytes = await getSecureRandomBytes(16);
-  const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  const keyHex = await deriveKeyHex(passphrase, saltHex);
+  const ivBytes = await getSecureRandomBytes(12);
+  const saltHex = bytesToHex(saltBytes);
+  const aesKey = await deriveAesGcmKey(passphrase, saltHex);
 
   const plaintext = JSON.stringify({
     version: 1,
@@ -97,11 +106,17 @@ export async function createEncryptedVaultBackup(
     routines: bundle.routines,
   } satisfies VaultBackupBundle);
 
-  const payload = encryptVaultPayload(plaintext, keyHex, ivBytes);
+  const encryptedBuf = await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: ivBytes as unknown as BufferSource },
+    aesKey,
+    new TextEncoder().encode(plaintext)
+  );
+
   return {
     format: 'kyvanta-vault-v1',
     salt: saltHex,
-    payload,
+    iv: bytesToBase64(ivBytes),
+    ciphertext: bytesToBase64(new Uint8Array(encryptedBuf)),
   };
 }
 
@@ -112,8 +127,17 @@ export async function restoreEncryptedVaultBackup(
   if (vaultFile.format !== 'kyvanta-vault-v1') {
     throw new Error('Unsupported backup file format.');
   }
-  const keyHex = await deriveKeyHex(passphrase, vaultFile.salt);
-  const plaintext = decryptVaultPayload(vaultFile.payload, keyHex);
+  const aesKey = await deriveAesGcmKey(passphrase, vaultFile.salt);
+  const ivBytes = base64ToBytes(vaultFile.iv);
+  const cipherBytes = base64ToBytes(vaultFile.ciphertext);
+
+  const decryptedBuf = await globalThis.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: ivBytes as unknown as BufferSource },
+    aesKey,
+    cipherBytes as unknown as BufferSource
+  );
+
+  const plaintext = new TextDecoder().decode(decryptedBuf);
   const parsed = JSON.parse(plaintext) as VaultBackupBundle;
   if (parsed.version !== 1 || !Array.isArray(parsed.memories)) {
     throw new Error('Corrupted vault backup contents.');
