@@ -22,11 +22,44 @@ export interface EncryptedVaultFile {
   payload: EncryptedVaultPayload;
 }
 
-function deriveKeyHex(passphrase: string, saltHex: string): string {
-  // 512-bit derived key (64 hex chars AES-256 + 64 hex chars HMAC-SHA256)
+const PBKDF2_ITERATIONS = 100_000;
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function deriveKeyHex(passphrase: string, saltHex: string): Promise<string> {
+  if (typeof globalThis.crypto?.subtle?.importKey === 'function') {
+    const keyMaterial = await globalThis.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(passphrase),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derivedBits = await globalThis.crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: hexToBytes(saltHex) as unknown as BufferSource,
+        iterations: PBKDF2_ITERATIONS,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      512
+    );
+    return Array.from(new Uint8Array(derivedBits), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('');
+  }
+
+  // Fallback for runtimes without WebCrypto SubtleCrypto
   return CryptoJS.PBKDF2(passphrase, CryptoJS.enc.Hex.parse(saltHex), {
     keySize: 512 / 32,
-    iterations: 10000,
+    iterations: PBKDF2_ITERATIONS,
     hasher: CryptoJS.algo.SHA256,
   }).toString(CryptoJS.enc.Hex);
 }
@@ -60,7 +93,7 @@ export async function createEncryptedVaultBackup(
   const saltBytes = await getSecureRandomBytes(16);
   const ivBytes = await getSecureRandomBytes(16);
   const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  const keyHex = deriveKeyHex(passphrase, saltHex);
+  const keyHex = await deriveKeyHex(passphrase, saltHex);
 
   const plaintext = JSON.stringify({
     version: 1,
@@ -77,14 +110,14 @@ export async function createEncryptedVaultBackup(
   };
 }
 
-export function restoreEncryptedVaultBackup(
+export async function restoreEncryptedVaultBackup(
   vaultFile: EncryptedVaultFile,
   passphrase: string
-): VaultBackupBundle {
+): Promise<VaultBackupBundle> {
   if (vaultFile.format !== 'kyvanta-vault-v1') {
     throw new Error('Unsupported backup file format.');
   }
-  const keyHex = deriveKeyHex(passphrase, vaultFile.salt);
+  const keyHex = await deriveKeyHex(passphrase, vaultFile.salt);
   const plaintext = decryptVaultPayload(vaultFile.payload, keyHex);
   const parsed = JSON.parse(plaintext) as VaultBackupBundle;
   if (parsed.version !== 1 || !Array.isArray(parsed.memories)) {

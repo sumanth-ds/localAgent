@@ -65,7 +65,7 @@ export const StorageSettingsScreen: React.FC<StorageSettingsScreenProps> = ({
         const path = await writeVaultBackupToDocuments(passphrase, { memories, routines });
         setBackupStatus(`Encrypted backup saved locally: ${path.split('/').pop()}`);
       } else if (modalMode === 'import' && pendingImportJson) {
-        const restored = restoreEncryptedVaultBackup(pendingImportJson, passphrase);
+        const restored = await restoreEncryptedVaultBackup(pendingImportJson, passphrase);
         let importedCount = 0;
         for (const mem of restored.memories) {
           await addMemory(mem.factText, mem.category, { scope: mem.scope, kind: mem.kind });
