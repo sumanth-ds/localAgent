@@ -21,6 +21,11 @@ test('version comparison handles release tags and pre-releases', () => {
   assert.equal(compareVersions('1.10.0', '1.9.9'), 1);
   assert.equal(isNewerVersion('v1.0.2', '1.0.1'), true);
   assert.equal(isNewerVersion('1.0.1', '1.0.1'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1-build.39'), true);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1-build.9'), true);
+  assert.equal(isNewerVersion('v1.0.1-build.39', '1.0.1-build.39'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.39', '1.0.1-build.42'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1'), true);
   assert.equal(normalizeVersion(' V2.0.0+build.4 '), '2.0.0');
 });
 

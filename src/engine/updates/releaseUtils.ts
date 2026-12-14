@@ -53,19 +53,37 @@ export function normalizeVersion(value: string): string {
 interface ParsedVersion {
   numbers: number[];
   prerelease: string | null;
+  buildNumber: number | null;
 }
 
 function parseVersion(value: string): ParsedVersion {
   const normalized = normalizeVersion(value || '0.0.0');
   const dashIndex = normalized.indexOf('-');
   const core = dashIndex >= 0 ? normalized.slice(0, dashIndex) : normalized;
-  const prerelease = dashIndex >= 0 ? normalized.slice(dashIndex + 1) : null;
+  const suffix = dashIndex >= 0 ? normalized.slice(dashIndex + 1) : null;
+
+  let prerelease: string | null = suffix;
+  let buildNumber: number | null = null;
+  if (suffix) {
+    const buildMatch = suffix.match(/^build\.(\d+)$/i);
+    if (buildMatch) {
+      buildNumber = Number.parseInt(buildMatch[1], 10);
+      prerelease = null;
+    } else {
+      const trailingBuild = suffix.match(/^(.*)-build\.(\d+)$/i);
+      if (trailingBuild) {
+        prerelease = trailingBuild[1] || null;
+        buildNumber = Number.parseInt(trailingBuild[2], 10);
+      }
+    }
+  }
+
   const numbers = core.split('.').map((part) => {
     const match = part.match(/\d+/);
     return match ? Number.parseInt(match[0], 10) : 0;
   });
   while (numbers.length < 3) numbers.push(0);
-  return { numbers, prerelease };
+  return { numbers, prerelease, buildNumber };
 }
 
 /** Returns -1, 0 or 1 for a < b, a === b, a > b. */
@@ -80,10 +98,19 @@ export function compareVersions(a: string, b: string): number {
     if (l !== r) return l > r ? 1 : -1;
   }
 
-  if (left.prerelease === right.prerelease) return 0;
-  if (left.prerelease === null) return 1;
-  if (right.prerelease === null) return -1;
-  return left.prerelease > right.prerelease ? 1 : -1;
+  if (left.prerelease !== right.prerelease) {
+    if (left.prerelease === null) return 1;
+    if (right.prerelease === null) return -1;
+    return left.prerelease > right.prerelease ? 1 : -1;
+  }
+
+  if (left.buildNumber !== right.buildNumber) {
+    if (left.buildNumber === null) return -1;
+    if (right.buildNumber === null) return 1;
+    return left.buildNumber > right.buildNumber ? 1 : -1;
+  }
+
+  return 0;
 }
 
 export function isNewerVersion(latest: string, current: string): boolean {
