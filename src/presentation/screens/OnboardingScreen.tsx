@@ -23,8 +23,9 @@ import { SpeechModelCatalog } from '../../speech/models/SpeechModelCatalog';
 import { speechModelDownloader } from '../../speech/models/SpeechModelDownloader';
 import { SpeechModelInstaller } from '../../speech/models/SpeechModelInstaller';
 import { ensureTempDir } from '../../speech/models/SpeechModelStorage';
+import { OnboardingModelStep } from '../components/OnboardingModelStep';
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 function statusBadgeLabel(status: CapabilityStatus): string {
   switch (status) {
@@ -71,6 +72,7 @@ export const OnboardingScreen: React.FC = () => {
   const [downloadPct, setDownloadPct] = useState(0);
   const [downloadState, setDownloadState] = useState<'idle' | 'downloading' | 'verifying' | 'ready' | 'error'>('idle');
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [llmModelReady, setLlmModelReady] = useState(false);
 
   const recommendedModel = useMemo(() => {
     const catalog = new SpeechModelCatalog();
@@ -186,6 +188,7 @@ export const OnboardingScreen: React.FC = () => {
   }, [recommendedModel]);
 
   const essentialsReady = readiness.floatingAssistant && readiness.voiceRecording;
+  const isContinueBlocked = step === 4 && !llmModelReady;
 
   return (
     <SafeAreaView
@@ -193,7 +196,7 @@ export const OnboardingScreen: React.FC = () => {
       edges={['top', 'bottom', 'left', 'right']}
     >
       <View style={styles.progressBar}>
-        {[1, 2, 3, 4, 5].map((s) => (
+        {[1, 2, 3, 4, 5, 6].map((s) => (
           <View
             key={s}
             style={[
@@ -208,7 +211,7 @@ export const OnboardingScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.content}>
         {step === 1 && (
           <View style={styles.stepContainer}>
-            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 1 OF 5</Text>
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 1 OF 6</Text>
             <View style={styles.orbWrap}>
               <KVoiceOrb state="idle" size={112} audioLevel={0} />
             </View>
@@ -237,7 +240,7 @@ export const OnboardingScreen: React.FC = () => {
 
         {step === 2 && (
           <View style={styles.stepContainer}>
-            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 2 OF 5</Text>
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 2 OF 6</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>How Kyvanta Works</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Tap the floating orb in any app, speak naturally, and let Kyvanta handle the rest.
@@ -280,7 +283,7 @@ export const OnboardingScreen: React.FC = () => {
 
         {step === 3 && (
           <View style={styles.stepContainer}>
-            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 3 OF 5</Text>
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 3 OF 6</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Initial Setup Checklist</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Grant only the capabilities you want to use. Optional permissions can be skipped and enabled later in Settings.
@@ -407,9 +410,11 @@ export const OnboardingScreen: React.FC = () => {
           </View>
         )}
 
-        {step === 4 && (
+        {step === 4 && <OnboardingModelStep onReadyChange={setLlmModelReady} />}
+
+        {step === 5 && (
           <View style={styles.stepContainer}>
-            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 4 OF 5</Text>
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 5 OF 6</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>Offline Speech Model</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>
               Download an on-device speech model once for fully offline transcription. Internet is only needed for this initial download.
@@ -466,9 +471,9 @@ export const OnboardingScreen: React.FC = () => {
           </View>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <View style={styles.stepContainer}>
-            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 5 OF 5</Text>
+            <Text style={[styles.badge, { color: theme.accentPrimary }]}>STEP 6 OF 6</Text>
             <Text style={[styles.title, { color: theme.textPrimary }]}>
               {essentialsReady ? 'Kyvanta is ready!' : 'Setup Summary'}
             </Text>
@@ -479,6 +484,9 @@ export const OnboardingScreen: React.FC = () => {
             </Text>
 
             <View style={[styles.card, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
+              <Text style={[styles.cardItem, { color: theme.textPrimary }]}>
+                • On-Device AI Model: {llmModelReady ? 'Ready' : 'Download required'}
+              </Text>
               <Text style={[styles.cardItem, { color: theme.textPrimary }]}>
                 • Floating Assistant: {readiness.floatingAssistant ? 'Ready' : 'Not enabled'}
               </Text>
@@ -525,6 +533,11 @@ export const OnboardingScreen: React.FC = () => {
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
+        {isContinueBlocked ? (
+          <Text style={[styles.mandatoryHint, { color: theme.accentWarning }]}>
+            Download at least one AI model above to continue.
+          </Text>
+        ) : null}
         <View style={styles.footerRow}>
           {step > 1 ? (
             <TouchableOpacity
@@ -538,7 +551,14 @@ export const OnboardingScreen: React.FC = () => {
           ) : null}
 
           <TouchableOpacity
-            style={[styles.button, { backgroundColor: theme.accentPrimary, flex: 1 }]}
+            style={[
+              styles.button,
+              {
+                backgroundColor: isContinueBlocked ? theme.surfaceElevated : theme.accentPrimary,
+                flex: 1,
+              },
+            ]}
+            disabled={isContinueBlocked}
             onPress={() => {
               if (step < TOTAL_STEPS) {
                 goToStep(step + 1);
@@ -550,20 +570,25 @@ export const OnboardingScreen: React.FC = () => {
             accessibilityLabel={
               step === 1
                 ? 'Get Started'
-                : step === 4 && downloadState !== 'ready'
+                : step === 5 && downloadState !== 'ready'
                   ? 'Later'
-                  : step === 5
+                  : step === TOTAL_STEPS
                     ? 'Finish Setup'
                     : 'Continue setup'
             }
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={[styles.buttonText, { color: theme.primaryActionText }]}>
+            <Text
+              style={[
+                styles.buttonText,
+                { color: isContinueBlocked ? theme.textMuted : theme.primaryActionText },
+              ]}
+            >
               {step === 1
                 ? 'Get Started'
-                : step === 4 && downloadState !== 'ready'
+                : step === 5 && downloadState !== 'ready'
                   ? 'Skip for Now'
-                  : step === 5
+                  : step === TOTAL_STEPS
                     ? 'Finish Setup'
                     : 'Continue'}
             </Text>
@@ -721,6 +746,12 @@ const styles = StyleSheet.create({
   footer: {
     padding: 20,
     borderTopWidth: 1,
+    gap: 10,
+  },
+  mandatoryHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   footerRow: {
     flexDirection: 'row',

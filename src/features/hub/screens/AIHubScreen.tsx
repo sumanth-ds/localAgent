@@ -15,6 +15,10 @@ export interface AIHubScreenProps {
   onOpenPromptLab: () => void;
   onOpenSkills: () => void;
   onOpenSettings: () => void;
+  onOpenAskImage?: () => void;
+  onOpenAudioScribe?: () => void;
+  onOpenRoutines?: () => void;
+  onOpenBriefing?: () => void;
 }
 
 interface HubTile {
@@ -31,9 +35,15 @@ export const AIHubScreen: React.FC<AIHubScreenProps> = ({
   onOpenPromptLab,
   onOpenSkills,
   onOpenSettings,
+  onOpenAskImage,
+  onOpenAudioScribe,
+  onOpenRoutines,
+  onOpenBriefing,
 }) => {
   const theme = useTheme();
-  const caps = getPlatformCapabilities();
+  const caps = getPlatformCapabilities({
+    multimodalReady: { vision: true, audioScribe: true },
+  });
   const activeModelId = useModelStore((s) => s.activeModelId);
   const lastTtftMs = useInferenceTelemetryStore((s) => s.lastTtftMs);
   const lastTokensPerSecond = useInferenceTelemetryStore((s) => s.lastTokensPerSecond);
@@ -76,15 +86,28 @@ export const AIHubScreen: React.FC<AIHubScreenProps> = ({
       icon: 'sparkles',
       onPress: onOpenSkills,
     },
-    // Ask Image & Audio Scribe remain hidden until Phase 5 engine parity is verified
+    {
+      id: 'routines',
+      title: 'Voice Routines',
+      subtitle: 'Multi-step offline automations',
+      icon: 'zap' as IconName,
+      onPress: onOpenRoutines ?? onOpenSkills,
+    },
+    {
+      id: 'daily-briefing',
+      title: 'Daily Briefing',
+      subtitle: 'Offline agenda & notification digest',
+      icon: 'clock' as IconName,
+      onPress: onOpenBriefing ?? onBack,
+    },
     ...(caps.multimodalVision
       ? [
           {
             id: 'ask-image',
             title: 'Ask Image',
-            subtitle: 'Offline visual Q&A',
+            subtitle: 'Offline visual OCR & Q&A',
             icon: 'maximize' as IconName,
-            onPress: onBack,
+            onPress: onOpenAskImage ?? onBack,
           },
         ]
       : []),
@@ -93,9 +116,9 @@ export const AIHubScreen: React.FC<AIHubScreenProps> = ({
           {
             id: 'audio-scribe',
             title: 'Audio Scribe',
-            subtitle: 'Offline transcription & translation',
+            subtitle: 'Offline transcription & notes',
             icon: 'volume' as IconName,
-            onPress: onOpenVoice,
+            onPress: onOpenAudioScribe ?? onOpenVoice,
           },
         ]
       : []),

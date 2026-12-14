@@ -114,6 +114,25 @@ export const PrivacySecuritySettingsScreen: React.FC<PrivacySecuritySettingsScre
       />
 
       <ScrollView contentContainerStyle={styles.content}>
+        <View
+          style={[
+            styles.zeroEgressBanner,
+            { backgroundColor: theme.accentSoft, borderColor: theme.accentPrimary },
+          ]}
+        >
+          <AppIcon name="shield" size={18} color={theme.accentPrimary} />
+          <View style={styles.zeroEgressTextWrap}>
+            <Text style={[styles.zeroEgressTitle, { color: theme.textPrimary }]}>
+              {totalBytesEgress === 0
+                ? 'Zero-Egress Verified • 0 B Uploaded'
+                : `Egress Monitored • ${formatBytesToMB(totalBytesEgress)}`}
+            </Text>
+            <Text style={[styles.zeroEgressSubtitle, { color: theme.textSecondary }]}>
+              Prompts, voice audio, and memories stay 100% on-device.
+            </Text>
+          </View>
+        </View>
+
         <SettingsSection>
           <SettingsRow
             icon="shield"
@@ -302,6 +321,26 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 100,
+  },
+  zeroEgressBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  zeroEgressTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  zeroEgressTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  zeroEgressSubtitle: {
+    fontSize: 12,
   },
   modalContainer: {
     flex: 1,
