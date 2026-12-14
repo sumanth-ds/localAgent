@@ -29,6 +29,7 @@ import { RoutinesScreen } from '../../hub/screens/RoutinesScreen';
 import { DailyBriefingScreen } from '../../hub/screens/DailyBriefingScreen';
 import { PromptLabScreen } from '../../lab/screens/PromptLabScreen';
 import { Logger } from '../../../engine/diagnostics/Logger';
+import { generateSecureId } from '../../../shared/utils/secureId';
 import type { ToolDisplayAction } from '../../../types/tools';
 import type { AgentActionPayload, ContactCandidate } from '../../../types/agentControl';
 import type { SkillId } from '../../../types/skills';
@@ -111,7 +112,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           };
 
     const target = contactName || phoneNumber || action.message || 'this action';
-    const actionId = `tool-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const actionId = generateSecureId('tool-card');
     const payload: AgentActionPayload = {
       id: actionId,
       app: selected.appTarget,

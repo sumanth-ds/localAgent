@@ -8,17 +8,13 @@ import { resolveEngine, resolveSpeechModel } from './SpeechCapabilityResolver';
 import { validateSpeechPreferences, validateResolvedConfig } from './SpeechConfigValidator';
 import { createAdapter } from './SpeechEngineFactory';
 import { Logger } from '../../engine/diagnostics/Logger';
+import { generateSecureId } from '../../shared/utils/secureId';
 
 /**
  * Generates a unique session identifier.
- * Uses `crypto.randomUUID()` when available, falling back to a timestamp +
- * random-number string that is unique enough for session tracking purposes.
  */
 function generateSessionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  return generateSecureId();
 }
 
 /**

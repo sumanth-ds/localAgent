@@ -18,6 +18,7 @@ import { AudioSessionCoordinator } from '../voice/modular/AudioSessionCoordinato
 import { MicrophoneController } from '../voice/modular/MicrophoneController';
 import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
+import { generateSecureId } from '../../shared/utils/secureId';
 import { SkillQueryReasoner } from '../skills/SkillQueryReasoner';
 import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
@@ -957,7 +958,7 @@ export class AIOrchestrator {
           ? 'SUCCESS'
           : 'HANDED_OFF';
       const devPayload: AgentActionPayload = {
-        id: `native-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id: generateSecureId('native'),
         app: 'system',
         action: devResult.action.toLowerCase(),
         title: `Device · ${devResult.action.replace(/_/g, ' ')}`,
@@ -1108,7 +1109,7 @@ export class AIOrchestrator {
                 ? `Open an email draft to ${emailTo || 'the requested recipient'}${emailSubject ? ` with subject "${emailSubject}"` : ''}? Review it in your email app before sending; nothing will be sent now.`
                 : res.message;
         const actionPayload: AgentActionPayload = {
-          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: generateSecureId('skill'),
           app,
           action: intent.action,
           title: `${actionTitle} · ${intent.action}`,
@@ -1148,7 +1149,7 @@ export class AIOrchestrator {
           ('fallbackUsed' in res.data || 'settingOpened' in res.data)
         );
         const skillPayload: AgentActionPayload = {
-          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: generateSecureId('skill'),
           app:
             intent.skillId === 'phone'
               ? 'phone'
@@ -1810,7 +1811,7 @@ export class AIOrchestrator {
     const resolvedSecurityTier = skill?.securityTier ?? nativeTool?.securityTier ?? 3;
 
     return {
-      id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: generateSecureId('tool'),
       app,
       action: typeof params.action === 'string' ? params.action : toolCall.tool,
       title: `${title} · ${typeof params.action === 'string' ? params.action : toolCall.tool.replace(/_/g, ' ')}`,
@@ -1833,7 +1834,7 @@ export class AIOrchestrator {
     succeeded: boolean,
     handedOff = false
   ): void {
-    const recordId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const recordId = generateSecureId('inv');
     const status: ToolInvocationRecord['status'] = succeeded ? 'success' : 'failed';
     const display = buildToolDisplayMetadata(
       {
