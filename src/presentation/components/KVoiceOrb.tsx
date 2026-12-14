@@ -30,7 +30,9 @@ import Svg, {
 import { useAudioVisualizerStore } from '../../state/useAudioVisualizerStore';
 import { AppIcon } from './AppIcon';
 import { DesignTokens } from '../../shared/theme';
-import { WaterOrb3D } from './WaterOrb3D';
+import type { WaterOrb3DProps } from './WaterOrb3D';
+
+type WaterOrb3DComponent = React.ComponentType<WaterOrb3DProps>;
 
 class WaterOrbErrorBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
@@ -81,7 +83,24 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
 }) => {
   const storeRms = useAudioVisualizerStore((s) => s.rmsLevel);
   const audioLevel = propAudioLevel !== undefined ? propAudioLevel : storeRms;
-  const [use3DWater] = useState(() => !isStatic && Platform.OS !== 'web');
+  const [WaterOrb3DComp, setWaterOrb3DComp] = useState<WaterOrb3DComponent | null>(null);
+
+  useEffect(() => {
+    if (isStatic || Platform.OS === 'web') {
+      setWaterOrb3DComp(null);
+      return;
+    }
+    try {
+      // Lazy-load after runtime mount so WebGL/expo-gl never runs during startup bundle evaluation
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./WaterOrb3D') as { WaterOrb3D?: WaterOrb3DComponent };
+      if (mod?.WaterOrb3D) {
+        setWaterOrb3DComp(() => mod.WaterOrb3D ?? null);
+      }
+    } catch {
+      setWaterOrb3DComp(null);
+    }
+  }, [isStatic]);
 
   // ─── UI-Thread Reanimated Shared Values ──────────────────────────────────
   const breathAnim = useSharedValue(1);
@@ -615,13 +634,13 @@ export const KVoiceOrb: React.FC<KVoiceOrbProps> = ({
             </>
           );
 
-          if (!use3DWater) {
+          if (!WaterOrb3DComp) {
             return svgWaterFallback;
           }
 
           return (
             <WaterOrbErrorBoundary fallback={svgWaterFallback}>
-              <WaterOrb3D
+              <WaterOrb3DComp
                 size={size}
                 state={state}
                 audioLevel={audioLevel}
