@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
-  Linking,
   NativeModules,
-  PermissionsAndroid,
   Platform,
   StyleSheet,
   Text,
@@ -40,8 +38,7 @@ import {
 } from '../../../presentation/components/CustomPopupModal';
 import { AppIcon, type IconName } from '../../../presentation/components/AppIcon';
 import { useSettingsStore } from '../../../state/useSettingsStore';
-import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
-import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
+import { AudioFeedbackManager } from '../../../engine/voice/AudioFeedbackManager';
 import { SpeechModelCatalog } from '../../../speech/models/SpeechModelCatalog';
 import { SpeechModelRepository } from '../../../speech/models/SpeechModelRepository';
 import { SpeechModelDownloader, type DownloadProgress } from '../../../speech/models/SpeechModelDownloader';
@@ -116,19 +113,32 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
 }) => {
   const theme = useTheme();
   const { preferences, setPreferences } = useSpeechPreferencesStore();
-  const { audioFeedbackEnabled, setAudioFeedback } = useSettingsStore();
+  const {
+    audioFeedbackEnabled,
+    setAudioFeedback,
+    silentMicrophoneMode,
+    micStartSoundEnabled,
+    micStopSoundEnabled,
+    recordingNotificationSoundEnabled,
+    generalNotificationSoundEnabled,
+    setSilentMicrophoneMode,
+    setMicStartSoundEnabled,
+    setMicStopSoundEnabled,
+    setRecordingNotificationSoundEnabled,
+    setGeneralNotificationSoundEnabled,
+  } = useSettingsStore();
+
+  const syncPolicy = () => {
+    void AudioFeedbackManager.getInstance().syncNativePolicy();
+  };
 
   const [languageSupport, setLanguageSupport] =
     useState<SpeechRecognitionLanguageSupport | null>(null);
-  const [, setDownloadStates] = useState<
+  const [downloadStates, setDownloadStates] = useState<
     Record<string, { status: string; progress?: number }>
   >({});
+  const [installedModels, setInstalledModels] = useState<Set<string>>(new Set());
   const [activePicker, setActivePicker] = useState<'performance' | 'language' | null>(null);
-  const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false);
-  const [overlayVisible, setOverlayVisible] = useState(false);
-  const [recordAudioGranted, setRecordAudioGranted] = useState(false);
-  const [distributionProfile, setDistributionProfile] = useState<'play' | 'direct'>('play');
-  const [accessibilityRunning, setAccessibilityRunning] = useState(false);
 
   const [popupModal, setPopupModal] = useState<{
     visible: boolean;
@@ -178,41 +188,25 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     }
   }, []);
 
-  const refreshFloatingCapabilities = useCallback(async () => {
-    if (Platform.OS !== 'android') return;
+  const refreshInstalledModels = useCallback(async () => {
     try {
-      const diag = await VoiceCapabilityService.getInstance().getDiagnostics();
-      setOverlayPermissionGranted(diag.overlayPermissionGranted);
-      setOverlayVisible(diag.overlayVisible);
-      setRecordAudioGranted(diag.recordAudioGranted);
-    } catch {
-      // Ignore outside native Android runtime
-    }
-
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const mod = require('../../../../modules/expo-agent-tools/src');
-      const agentTools = mod.default || mod;
-      if (agentTools?.getDeviceAutomationStatus) {
-        const parsed = JSON.parse(agentTools.getDeviceAutomationStatus()) as {
-          distributionProfile?: string;
-          accessibilityServiceRunning?: boolean;
-        };
-        setDistributionProfile(parsed.distributionProfile === 'direct' ? 'direct' : 'play');
-        setAccessibilityRunning(Boolean(parsed.accessibilityServiceRunning));
-      }
-    } catch {
-      // Ignore outside native Android runtime
+      const repo = new SpeechModelRepository();
+      await repo.hydrate();
+      setInstalledModels(new Set(repo.getInstalledModels()));
+    } catch (e) {
+      Logger.debug('SpeechSettingsScreen', 'SpeechModelRepository hydrate failed', {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }, []);
 
   useEffect(() => {
     void refreshLanguages();
-    void refreshFloatingCapabilities();
+    void refreshInstalledModels();
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void refreshLanguages();
-        void refreshFloatingCapabilities();
+        void refreshInstalledModels();
       }
     });
     const downloadSub = ExpoVoiceService?.addListener?.(
@@ -238,7 +232,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
       appStateSub.remove();
       downloadSub?.remove();
     };
-  }, [refreshLanguages]);
+  }, [refreshLanguages, refreshInstalledModels]);
 
   const performanceOptions: SelectOptionItem[] = [
     {
@@ -328,6 +322,7 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         );
         repo.setState(manifest.id, 'READY');
         await repo.persist();
+        setInstalledModels((prev) => new Set(prev).add(manifest.id));
         setDownloadStates((prev) => ({
           ...prev,
           [modelId]: { status: 'installed', progress: 100 },
@@ -359,72 +354,13 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
     );
   };
 
-  const handleToggleFloatingIcon = async (enabled: boolean) => {
-    if (!enabled) {
-      await GlobalAgentOverlay.getInstance().hide();
-      setOverlayVisible(false);
-      return;
-    }
-
-    if (!overlayPermissionGranted) {
-      setPopupModal({
-        visible: true,
-        title: 'Display Over Other Apps Required',
-        message:
-          'Kyvanta needs permission to show the floating voice icon over other apps. Voice audio is processed locally and only starts when you tap the icon.',
-        icon: 'shield',
-        iconColor: theme.accentPrimary,
-        actions: [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-            onPress: () => setPopupModal((prev) => ({ ...prev, visible: false })),
-          },
-          {
-            text: 'Open Settings',
-            style: 'primary',
-            onPress: () => {
-              setPopupModal((prev) => ({ ...prev, visible: false }));
-              void VoiceCapabilityService.getInstance().requestOverlayPermission();
-            },
-          },
-        ],
-      });
-      return;
-    }
-
-    const shown = await GlobalAgentOverlay.getInstance().show();
-    setOverlayVisible(shown);
-  };
-
-  const handleRequestMicPermission = async () => {
-    if (Platform.OS !== 'android') return;
-    const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-    if (res === PermissionsAndroid.RESULTS.GRANTED) {
-      setRecordAudioGranted(true);
-    } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
-      await Linking.openSettings();
-    }
-  };
-
-  const handleOpenAccessibilitySettings = () => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const mod = require('../../../../modules/expo-agent-tools/src');
-      const agentTools = mod.default || mod;
-      agentTools?.openAccessibilitySettings?.();
-    } catch {
-      void Linking.openSettings();
-    }
-  };
-
   const isSherpa = preferences.enginePreference === 'sherpa-onnx';
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SettingsHeader
-        title="Speech & Voice"
-        subtitle="Speech-to-text, offline models & voice replies"
+        title="Speech & Audio"
+        subtitle="How it listens & speaks"
         onBack={onBack}
       />
 
@@ -461,7 +397,13 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
               <View style={styles.bottomCol}>
                 <Text style={[styles.bottomLabel, { color: theme.textMuted }]}>Acoustic Model</Text>
                 <Text style={[styles.bottomValue, { color: theme.textPrimary }]}>
-                  {preferences.selectedModelId ? 'Zipformer INT8' : 'English Zipformer 20M'}
+                  {(() => {
+                    const activeId = preferences.selectedModelId || 'sherpa-zipformer-en-20m-int8';
+                    if (!installedModels.has(activeId)) {
+                      return installedModels.size === 0 ? 'Not downloaded' : 'Select a model';
+                    }
+                    return OFFLINE_MODELS.find((m) => m.id === activeId)?.name || activeId;
+                  })()}
                 </Text>
               </View>
               <View style={[styles.bottomCol, { alignItems: 'flex-end' }]}>
@@ -474,8 +416,8 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
           </View>
         </SettingsSection>
 
-        {/* Engine Switcher */}
-        <SettingsSection title="Recognition Engine">
+        {/* Voice Input */}
+        <SettingsSection title="Voice Input">
           <View style={styles.segmentedWrapper}>
             <SettingsSegmentedControl
               options={
@@ -524,9 +466,13 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
         {/* Offline Speech Models (Sherpa-ONNX) */}
         <SettingsSection title="Offline Speech Models (Sherpa-ONNX)">
           {OFFLINE_MODELS.map((model, idx) => {
+            const isInstalled = installedModels.has(model.id);
             const isActive =
-              preferences.selectedModelId === model.id ||
-              (!preferences.selectedModelId && model.id === 'sherpa-zipformer-en-20m-int8');
+              isInstalled &&
+              (preferences.selectedModelId === model.id ||
+                (!preferences.selectedModelId && model.id === 'sherpa-zipformer-en-20m-int8'));
+            const dlState = downloadStates[model.id];
+            const isDownloading = dlState?.status === 'downloading';
 
             return (
               <SettingsRow
@@ -538,14 +484,19 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
                 right={
                   !isActive ? (
                     <TouchableOpacity
+                      disabled={isDownloading}
                       onPress={() => void handleSelectModel(model.id)}
                       style={[styles.useButton, { backgroundColor: theme.chipBg }]}
                       accessibilityRole="button"
-                      accessibilityLabel={`Use speech model ${model.name}`}
+                      accessibilityLabel={`${isInstalled ? 'Use' : 'Download'} speech model ${model.name}`}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     >
                       <Text style={[styles.useButtonText, { color: theme.accentPrimary }]}>
-                        Use
+                        {isDownloading
+                          ? `${dlState?.progress ?? 0}%`
+                          : isInstalled
+                            ? 'Use'
+                            : 'Download'}
                       </Text>
                     </TouchableOpacity>
                   ) : undefined
@@ -582,127 +533,89 @@ export const SpeechSettingsScreen: React.FC<SpeechSettingsScreenProps> = ({
           />
         </SettingsSection>
 
-        {Platform.OS === 'android' ? (
-          <SettingsSection title="Global Assistant Orb">
-            <SettingsRow
-              icon="sparkles"
-              title="Global assistant orb"
-              description="Tap-activated assistant orb over other apps"
-              right={
-                <SettingsSwitch
-                  value={overlayVisible}
-                  onValueChange={(val) => {
-                    void handleToggleFloatingIcon(val);
-                  }}
-                />
-              }
-            />
-            <SettingsRow
-              icon="shield"
-              title="Display over other apps"
-              description="Required to show the global assistant orb"
-              right={
-                <TouchableOpacity
-                  onPress={() => {
-                    void VoiceCapabilityService.getInstance().requestOverlayPermission();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    overlayPermissionGranted
-                      ? 'Display over other apps enabled'
-                      : 'Grant display over other apps permission'
-                  }
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text
-                    style={[
-                      styles.actionText,
-                      { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
-                    ]}
-                  >
-                    {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
-                  </Text>
-                </TouchableOpacity>
-              }
-            />
-            <SettingsRow
-              icon="mic"
-              title="Microphone permission"
-              description="Used only when you tap to speak"
-              right={
-                <TouchableOpacity
-                  onPress={() => {
-                    void handleRequestMicPermission();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
-                  }
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text
-                    style={[
-                      styles.actionText,
-                      { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
-                    ]}
-                  >
-                    {recordAudioGranted ? 'Granted' : 'Grant Access'}
-                  </Text>
-                </TouchableOpacity>
-              }
-              last={distributionProfile !== 'direct'}
-            />
-            {distributionProfile === 'direct' ? (
-              <SettingsRow
-                icon="zap"
-                title="UI Automation (Direct)"
-                description="Optional Accessibility service for Direct APK builds"
-                right={
-                  <TouchableOpacity
-                    onPress={handleOpenAccessibilitySettings}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
-                    }
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text
-                      style={[
-                        styles.actionText,
-                        { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
-                      ]}
-                    >
-                      {accessibilityRunning ? 'Enabled' : 'Enable'}
-                    </Text>
-                  </TouchableOpacity>
-                }
-                last={!accessibilityRunning}
+        {/* Microphone & Sound Cues */}
+        <SettingsSection title="Microphone & Sound Cues">
+          <SettingsRow
+            icon="mic"
+            title="Silent microphone mode"
+            description="Operate microphone without start/stop sounds"
+            right={
+              <SettingsSwitch
+                value={silentMicrophoneMode}
+                onValueChange={(val) => {
+                  setSilentMicrophoneMode(val);
+                  syncPolicy();
+                }}
               />
-            ) : null}
-            {distributionProfile === 'direct' ? (
-              <View
-                style={[
-                  styles.automationGuideBox,
-                  {
-                    backgroundColor: theme.glassBgSecondary,
-                    borderColor: theme.glassBorder,
-                  },
-                ]}
-              >
-                <Text style={[styles.automationGuideTitle, { color: theme.textPrimary }]}>
-                  How to enable UI Automation (Android 13+)
-                </Text>
-                <Text style={[styles.automationGuideText, { color: theme.textSecondary }]}>
-                  1. Open Android Settings → Apps → K Voice → ⋮ → Allow restricted settings.
-                  {'\n'}2. Tap Enable above → Downloaded apps → Kyvanta Dictation Insertion → Turn ON.
-                </Text>
-                <Text style={[styles.automationWarningText, { color: theme.accentWarning }]}>
-                  Note: Banking & UPI apps may show a security warning while Accessibility is ON. Keep UI Automation OFF during payments.
-                </Text>
-              </View>
-            ) : null}
-          </SettingsSection>
-        ) : null}
+            }
+          />
+          <SettingsRow
+            icon="volume"
+            title="Microphone start sound"
+            description={
+              silentMicrophoneMode
+                ? 'Suppressed while Silent microphone mode is ON'
+                : 'Play sound when microphone activates'
+            }
+            right={
+              <SettingsSwitch
+                value={micStartSoundEnabled}
+                disabled={silentMicrophoneMode}
+                onValueChange={(val) => {
+                  setMicStartSoundEnabled(val);
+                  syncPolicy();
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            icon="volume"
+            title="Microphone stop sound"
+            description={
+              silentMicrophoneMode
+                ? 'Suppressed while Silent microphone mode is ON'
+                : 'Play sound when microphone stops'
+            }
+            right={
+              <SettingsSwitch
+                value={micStopSoundEnabled}
+                disabled={silentMicrophoneMode}
+                onValueChange={(val) => {
+                  setMicStopSoundEnabled(val);
+                  syncPolicy();
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            icon="bell"
+            title="Recording notification sound"
+            description={
+              silentMicrophoneMode
+                ? 'Suppressed while Silent microphone mode is ON'
+                : 'Play recording status feedback'
+            }
+            right={
+              <SettingsSwitch
+                value={recordingNotificationSoundEnabled}
+                disabled={silentMicrophoneMode}
+                onValueChange={setRecordingNotificationSoundEnabled}
+              />
+            }
+          />
+          <SettingsRow
+            icon="bell"
+            title="General notification sound"
+            description="Play application notification sounds"
+            right={
+              <SettingsSwitch
+                value={generalNotificationSoundEnabled}
+                onValueChange={setGeneralNotificationSoundEnabled}
+              />
+            }
+            last
+          />
+        </SettingsSection>
       </SettingsScrollView>
 
       {/* Picker Modals */}

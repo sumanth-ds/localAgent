@@ -355,20 +355,12 @@ const DownloadJobCard: React.FC<DownloadJobCardProps> = ({
         ) : null}
 
         {job.status === 'completed' ? (
-          <>
-            <SettingsButton
-              label="Install update"
-              icon="check-circle"
-              onPress={onInstall}
-              style={styles.jobButton}
-            />
-            <SettingsButton
-              label="Delete APK"
-              variant="ghost"
-              onPress={onDelete}
-              style={styles.jobButton}
-            />
-          </>
+          <SettingsButton
+            label="Install update"
+            icon="check-circle"
+            onPress={onInstall}
+            style={styles.jobButton}
+          />
         ) : null}
 
         {job.status === 'failed' || job.status === 'cancelled' ? (

@@ -33,6 +33,10 @@ Before beginning any task, read the main skill file and the appropriate modular 
 7. **Automated Verification Law**:
    - Never claim a test passed unless you have actually executed it and verified its exit code 0.
    - Required quality commands before finishing: `npm run typecheck`, `npm run lint`, `npm test`.
+8. **Understand Plain-Language Requests**:
+   - Infer the intended outcome from the user's words and the repository; do not require nontechnical users to specify implementation details.
+   - Proceed when one safe, conventional interpretation exists. Ask in plain language only when ambiguity materially affects behavior, scope, privacy, security, cost, data integrity, or irreversible actions.
+   - Implement and verify the smallest complete solution, then explain it clearly without unnecessary jargon.
 
 ---
 

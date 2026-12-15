@@ -99,3 +99,10 @@ test('byte and speed formatting stays readable', () => {
   assert.equal(formatSpeed(0), '');
   assert.equal(formatSpeed(1024 * 1024), '1.0 MB/s');
 });
+
+test('installed build version is not treated as newer than release tag without build suffix', () => {
+  // When app is updated to 1.2.0-build.45 from release 1.2.0, !isNewerVersion triggers APK cleanup.
+  assert.equal(isNewerVersion('1.2.0', '1.2.0-build.45'), false);
+  assert.equal(isNewerVersion('1.2.0', '1.2.0'), false);
+  assert.equal(isNewerVersion('1.2.1', '1.2.0-build.45'), true);
+});

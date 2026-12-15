@@ -69,12 +69,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const renderActiveScreen = () => {
     switch (activeCategory) {
       case 'general':
-        return (
-          <GeneralSettingsScreen
-            onBack={handleBack}
-            onOpenSpeechSettings={() => pushCategory('speech-settings')}
-          />
-        );
+        return <GeneralSettingsScreen onBack={handleBack} />;
       case 'speech-settings':
         return (
           <SpeechSettingsScreen

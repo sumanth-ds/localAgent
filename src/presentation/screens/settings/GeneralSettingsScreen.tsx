@@ -3,36 +3,21 @@ import { Text, StyleSheet, TouchableOpacity, Alert, AppState, Platform, Permissi
 import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
-import { AudioFeedbackManager } from '../../../engine/voice/AudioFeedbackManager';
 import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 
 interface GeneralSettingsScreenProps {
   onBack: () => void;
-  onOpenSpeechSettings?: () => void;
 }
 
 export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   onBack,
-  onOpenSpeechSettings,
 }) => {
   const theme = useTheme();
   const {
     globalOrbEnabled,
     setGlobalOrbEnabled,
-    silentMicrophoneMode,
-    micStartSoundEnabled,
-    micStopSoundEnabled,
-    recordingNotificationSoundEnabled,
-    audioFeedbackEnabled,
-    generalNotificationSoundEnabled,
-    setSilentMicrophoneMode,
-    setMicStartSoundEnabled,
-    setMicStopSoundEnabled,
-    setRecordingNotificationSoundEnabled,
-    setAudioFeedback,
-    setGeneralNotificationSoundEnabled,
   } = useSettingsStore();
   const [isDefaultAssistant, setIsDefaultAssistant] = React.useState(false);
   const [overlayPermissionGranted, setOverlayPermissionGranted] = React.useState(false);
@@ -40,10 +25,6 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
   const [distributionProfile, setDistributionProfile] = React.useState<'play' | 'direct'>('play');
   const [accessibilityRunning, setAccessibilityRunning] = React.useState(false);
   const [alwaysShowFloatingMic, setAlwaysShowFloatingMic] = React.useState(false);
-
-  const syncPolicy = () => {
-    void AudioFeedbackManager.getInstance().syncNativePolicy();
-  };
 
   const refreshCapabilities = React.useCallback(async (isMountedCheck?: () => boolean) => {
     try {
@@ -237,285 +218,229 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
 
   return (
     <SettingsPageLayout
-      title="Voice"
-      subtitle="Assistant speech and voice settings"
+      title="Floating Assistant"
+      subtitle="Use Kyvanta over other apps"
       onBack={onBack}
     >
       {Platform.OS === 'android' ? (
-        <SettingsSection title="Global Floating Agent">
-          <SettingsRow
-            icon="mic"
-            title="Global Assistant Orb"
-            description="Show or hide the floating AI assistant orb across all apps"
-            right={
-              <SettingsSwitch
-                value={globalOrbEnabled}
-                onValueChange={(val) => {
-                  void handleToggleGlobalOrb(val);
-                }}
-              />
-            }
-          />
-          <SettingsRow
-            icon="mic"
-            title="Always show floating mic"
-            description="Keep the dictation mic visible without Accessibility (copies to clipboard for 1-tap paste)"
-            right={
-              <SettingsSwitch
-                value={alwaysShowFloatingMic}
-                onValueChange={(val) => {
-                  void handleToggleAlwaysShowFloatingMic(val);
-                }}
-              />
-            }
-          />
-          <SettingsRow
-            icon="shield"
-            title="Display over other apps"
-            description="Required to show the Global Assistant Orb"
-            right={
-              <TouchableOpacity
-                onPress={() => {
-                  void VoiceCapabilityService.getInstance().requestOverlayPermission();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  overlayPermissionGranted
-                    ? 'Display over other apps enabled'
-                    : 'Grant display over other apps permission'
-                }
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  style={[
-                    styles.actionText,
-                    { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
-                  ]}
-                >
-                  {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
-                </Text>
-              </TouchableOpacity>
-            }
-          />
-          <SettingsRow
-            icon="settings"
-            title="Open setup wizard"
-            description="Review permissions, accessibility, battery, and offline speech model"
-            onPress={() => {
-              useSettingsStore.getState().setSetupStep(3);
-              useSettingsStore.getState().setOnboarded(false);
-            }}
-          />
-          <SettingsRow
-            icon="mic"
-            title="Microphone permission"
-            description="Used only when you tap to speak"
-            right={
-              <TouchableOpacity
-                onPress={() => {
-                  void handleRequestMicPermission();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
-                }
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  style={[
-                    styles.actionText,
-                    { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
-                  ]}
-                >
-                  {recordAudioGranted ? 'Granted' : 'Grant Access'}
-                </Text>
-              </TouchableOpacity>
-            }
-            last={distributionProfile !== 'direct'}
-          />
-          {distributionProfile === 'direct' ? (
+        <>
+          <SettingsSection title="Floating Controls">
             <SettingsRow
-              icon="zap"
-              title="UI Automation (Direct)"
-              description="Optional Accessibility service for Direct APK builds"
+              icon="mic"
+              title="Global Assistant Orb"
+              description="Show or hide the floating AI assistant orb across all apps"
+              right={
+                <SettingsSwitch
+                  value={globalOrbEnabled}
+                  onValueChange={(val) => {
+                    void handleToggleGlobalOrb(val);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="mic"
+              title="Always show floating mic"
+              description="Keep the dictation mic visible without Accessibility (copies to clipboard for 1-tap paste)"
+              right={
+                <SettingsSwitch
+                  value={alwaysShowFloatingMic}
+                  onValueChange={(val) => {
+                    void handleToggleAlwaysShowFloatingMic(val);
+                  }}
+                />
+              }
+            />
+            <SettingsRow
+              icon="mic"
+              title="Default digital assistant"
               right={
                 <TouchableOpacity
-                  onPress={handleOpenAccessibilitySettings}
+                  onPress={chooseSystemAssistant}
+                  accessibilityRole="button"
+                  accessibilityLabel={isDefaultAssistant ? 'Default digital assistant selected' : 'Set as default digital assistant'}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: isDefaultAssistant ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {isDefaultAssistant ? 'Selected' : 'Set Default'}
+                  </Text>
+                </TouchableOpacity>
+              }
+              footer={
+                !isDefaultAssistant ? (
+                  <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
+                    Set as system assistant to enable power button, home button, and lock screen voice invocation.
+                  </Text>
+                ) : (
+                  <Text style={[styles.rowSubtitle, { color: theme.accentSecondary }]}>
+                    Active as system assistant. Can be launched from lock screen and system assistant triggers.
+                  </Text>
+                )
+              }
+              last
+            />
+          </SettingsSection>
+
+          <SettingsSection title="Permissions">
+            <SettingsRow
+              icon="shield"
+              title="Display over other apps"
+              description="Required to show the Global Assistant Orb"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void VoiceCapabilityService.getInstance().requestOverlayPermission();
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
+                    overlayPermissionGranted
+                      ? 'Display over other apps enabled'
+                      : 'Grant display over other apps permission'
                   }
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Text
                     style={[
                       styles.actionText,
-                      { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
+                      { color: overlayPermissionGranted ? theme.accentSecondary : theme.accentPrimary },
                     ]}
                   >
-                    {accessibilityRunning ? 'Enabled' : 'Enable'}
+                    {overlayPermissionGranted ? 'Enabled' : 'Grant Access'}
                   </Text>
                 </TouchableOpacity>
               }
             />
-          ) : null}
+            <SettingsRow
+              icon="mic"
+              title="Microphone permission"
+              description="Used only when you tap to speak"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void handleRequestMicPermission();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    recordAudioGranted ? 'Microphone permission granted' : 'Grant microphone permission'
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[
+                      styles.actionText,
+                      { color: recordAudioGranted ? theme.accentSecondary : theme.accentPrimary },
+                    ]}
+                  >
+                    {recordAudioGranted ? 'Granted' : 'Grant Access'}
+                  </Text>
+                </TouchableOpacity>
+              }
+              last={distributionProfile !== 'direct'}
+            />
+            {distributionProfile === 'direct' ? (
+              <>
+                <SettingsRow
+                  icon="zap"
+                  title="UI Automation (Direct)"
+                  description="Optional Accessibility service for Direct APK builds"
+                  right={
+                    <TouchableOpacity
+                      onPress={handleOpenAccessibilitySettings}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        accessibilityRunning ? 'Accessibility automation enabled' : 'Enable accessibility automation'
+                      }
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text
+                        style={[
+                          styles.actionText,
+                          { color: accessibilityRunning ? theme.accentSecondary : theme.accentPrimary },
+                        ]}
+                      >
+                        {accessibilityRunning ? 'Enabled' : 'Enable'}
+                      </Text>
+                    </TouchableOpacity>
+                  }
+                  last={accessibilityRunning}
+                />
+                {!accessibilityRunning ? (
+                  <SettingsRow
+                    icon="shield"
+                    title="Allow Restricted Settings"
+                    description="If Kyvanta Dictation Insertion shows 'App was denied access', open App Info → ⋮ → Allow restricted settings first"
+                    right={
+                      <TouchableOpacity
+                        onPress={() => {
+                          void Linking.openSettings();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Open App Info to allow restricted settings"
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
+                          App Info
+                        </Text>
+                      </TouchableOpacity>
+                    }
+                    last
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </SettingsSection>
+
+          <SettingsSection title="Safety & Setup">
+            <SettingsRow
+              icon="shield"
+              title="Pause for UPI / Banking"
+              description="Disable Accessibility & overlays so UPI Lite and banking apps work cleanly"
+              right={
+                <TouchableOpacity
+                  onPress={() => {
+                    void handleDisableForBankingApps();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Disable accessibility and overlays for UPI and banking apps"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
+                    Disable Now
+                  </Text>
+                </TouchableOpacity>
+              }
+            />
+            <SettingsRow
+              icon="settings"
+              title="Open setup wizard"
+              description="Review permissions, accessibility, battery, and offline speech model"
+              onPress={() => {
+                useSettingsStore.getState().setSetupStep(3);
+                useSettingsStore.getState().setOnboarded(false);
+              }}
+              last
+            />
+          </SettingsSection>
+        </>
+      ) : (
+        <SettingsSection title="Setup">
           <SettingsRow
-            icon="shield"
-            title="Pause for UPI / Banking"
-            description="Disable Accessibility & overlays so UPI Lite and banking apps work cleanly"
-            right={
-              <TouchableOpacity
-                onPress={() => {
-                  void handleDisableForBankingApps();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Disable accessibility and overlays for UPI and banking apps"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={[styles.actionText, { color: theme.accentPrimary }]}>
-                  Disable Now
-                </Text>
-              </TouchableOpacity>
-            }
+            icon="settings"
+            title="Open setup wizard"
+            description="Review permissions and offline speech model"
+            onPress={() => {
+              useSettingsStore.getState().setSetupStep(3);
+              useSettingsStore.getState().setOnboarded(false);
+            }}
             last
           />
         </SettingsSection>
-      ) : null}
-
-      <SettingsSection title="Microphone & Sound Settings">
-        <SettingsRow
-          icon="mic"
-          title="Silent microphone mode"
-          description="Operate microphone without start/stop sounds"
-          right={
-            <SettingsSwitch
-              value={silentMicrophoneMode}
-              onValueChange={(val) => {
-                setSilentMicrophoneMode(val);
-                syncPolicy();
-              }}
-            />
-          }
-        />
-        <SettingsRow
-          icon="volume"
-          title="Microphone start sound"
-          description={
-            silentMicrophoneMode
-              ? 'Suppressed while Silent microphone mode is ON'
-              : 'Play sound when microphone activates'
-          }
-          right={
-            <SettingsSwitch
-              value={micStartSoundEnabled}
-              disabled={silentMicrophoneMode}
-              onValueChange={(val) => {
-                setMicStartSoundEnabled(val);
-                syncPolicy();
-              }}
-            />
-          }
-        />
-        <SettingsRow
-          icon="volume"
-          title="Microphone stop sound"
-          description={
-            silentMicrophoneMode
-              ? 'Suppressed while Silent microphone mode is ON'
-              : 'Play sound when microphone stops'
-          }
-          right={
-            <SettingsSwitch
-              value={micStopSoundEnabled}
-              disabled={silentMicrophoneMode}
-              onValueChange={(val) => {
-                setMicStopSoundEnabled(val);
-                syncPolicy();
-              }}
-            />
-          }
-        />
-        <SettingsRow
-          icon="bell"
-          title="Recording notification sound"
-          description={
-            silentMicrophoneMode
-              ? 'Suppressed while Silent microphone mode is ON'
-              : 'Play recording status feedback'
-          }
-          right={
-            <SettingsSwitch
-              value={recordingNotificationSoundEnabled}
-              disabled={silentMicrophoneMode}
-              onValueChange={setRecordingNotificationSoundEnabled}
-            />
-          }
-        />
-        <SettingsRow
-          icon="volume"
-          title="Voice response sound"
-          description="Play assistant voice responses"
-          right={<SettingsSwitch value={audioFeedbackEnabled} onValueChange={setAudioFeedback} />}
-        />
-        <SettingsRow
-          icon="bell"
-          title="General notification sound"
-          description="Play application notification sounds"
-          right={
-            <SettingsSwitch
-              value={generalNotificationSoundEnabled}
-              onValueChange={setGeneralNotificationSoundEnabled}
-            />
-          }
-          last
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Voice & Assistant">
-        {onOpenSpeechSettings ? (
-          <SettingsRow
-            icon="sliders"
-            title="Speech Recognition"
-            onPress={onOpenSpeechSettings}
-            last={Platform.OS !== 'android'}
-          />
-        ) : null}
-        {Platform.OS === 'android' ? (
-          <SettingsRow
-            icon="mic"
-            title="Default digital assistant"
-            right={
-              <TouchableOpacity
-                onPress={chooseSystemAssistant}
-                accessibilityRole="button"
-                accessibilityLabel={isDefaultAssistant ? 'Default digital assistant selected' : 'Set as default digital assistant'}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  style={[
-                    styles.actionText,
-                    { color: isDefaultAssistant ? theme.accentSecondary : theme.accentPrimary },
-                  ]}
-                >
-                  {isDefaultAssistant ? 'Selected' : 'Set Default'}
-                </Text>
-              </TouchableOpacity>
-            }
-            footer={
-              !isDefaultAssistant ? (
-                <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>
-                  Set as system assistant to enable power button, home button, and lock screen voice invocation.
-                </Text>
-              ) : (
-                <Text style={[styles.rowSubtitle, { color: theme.accentSecondary }]}>
-                  Active as system assistant. Can be launched from lock screen and system assistant triggers.
-                </Text>
-              )
-            }
-            last
-          />
-        ) : null}
-      </SettingsSection>
+      )}
     </SettingsPageLayout>
   );
 };
