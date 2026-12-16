@@ -19,6 +19,23 @@ An enterprise-grade, privacy-first, on-device AI voice assistant engineered to r
 
 ---
 
+## App Screenshots
+
+<table>
+  <tr>
+    <td align="center"><strong>Home</strong></td>
+    <td align="center"><strong>History</strong></td>
+    <td align="center"><strong>Settings</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="./assets/home.png" alt="Home Screen" width="240" /></td>
+    <td align="center"><img src="./assets/history.png" alt="Conversation History" width="240" /></td>
+    <td align="center"><img src="./assets/settings.png" alt="Settings Screen" width="240" /></td>
+  </tr>
+</table>
+
+---
+
 ## Architectural Pipeline
 
 ```text

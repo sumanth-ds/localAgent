@@ -9,6 +9,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.localai.profiler.DeviceProfiler
 import expo.modules.localai.profiler.MemoryDetector
 import expo.modules.localai.profiler.ThermalDetector
+import expo.modules.localai.runtime.IntentClassifierBridge
 import expo.modules.localai.runtime.LiteRtLmBridge
 import expo.modules.localai.runtime.RuntimeBackend
 import expo.modules.localai.runtime.RuntimeConfig
@@ -27,6 +28,10 @@ class ExpoLocalAiModule : Module() {
 
     private val bridge: LiteRtLmBridge by lazy {
         LiteRtLmBridge()
+    }
+
+    private val intentBridge: IntentClassifierBridge by lazy {
+        IntentClassifierBridge()
     }
 
     private val trimCallbacks = object : ComponentCallbacks2 {
@@ -60,6 +65,7 @@ class ExpoLocalAiModule : Module() {
             } catch (_: Throwable) {
             }
             bridge.shutdown()
+            intentBridge.shutdown()
         }
 
         AsyncFunction("getDeviceProfileAsync") Coroutine { forceRefresh: Boolean? ->
@@ -138,6 +144,71 @@ class ExpoLocalAiModule : Module() {
         AsyncFunction("unloadRuntimeAsync") Coroutine { ->
             withContext(Dispatchers.IO) {
                 bridge.unload()
+            }
+        }
+
+        AsyncFunction("initializeIntentClassifierAsync") Coroutine { modelPath: String ->
+            withContext(Dispatchers.IO) {
+                val startMs = System.currentTimeMillis()
+                val resolvedPath = if (modelPath.startsWith("asset://")) {
+                    val assetName = modelPath.removePrefix("asset://").trim()
+                    if (assetName.isEmpty() || assetName.contains("..") || assetName.contains("/")) {
+                        return@withContext mapOf(
+                            "success" to false,
+                            "loadTimeMs" to (System.currentTimeMillis() - startMs),
+                            "error" to "Invalid asset model name"
+                        )
+                    }
+                    val outFile = java.io.File(context.filesDir, assetName)
+                    try {
+                        context.applicationContext.assets.open(assetName).use { input ->
+                            outFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        outFile.absolutePath
+                    } catch (t: Throwable) {
+                        return@withContext mapOf(
+                            "success" to false,
+                            "loadTimeMs" to (System.currentTimeMillis() - startMs),
+                            "error" to (t.message ?: "Failed to extract asset model")
+                        )
+                    }
+                } else {
+                    modelPath
+                }
+
+                val (ok, err) = intentBridge.initialize(resolvedPath)
+                mapOf(
+                    "success" to ok,
+                    "loadTimeMs" to (System.currentTimeMillis() - startMs),
+                    "error" to err
+                )
+            }
+        }
+
+        AsyncFunction("classifyIntentAsync") Coroutine { params: Map<String, Any?> ->
+            withContext(Dispatchers.Default) {
+                val wordList = (params["wordIds"] as? List<*>)
+                    ?.mapNotNull { (it as? Number)?.toInt() }
+                    ?.toIntArray()
+                    ?: IntArray(0)
+                val charList = (params["charIds"] as? List<*>)
+                    ?.mapNotNull { (it as? Number)?.toInt() }
+                    ?.toIntArray()
+                    ?: IntArray(0)
+                val maxWords = (params["maxWords"] as? Number)?.toInt() ?: 24
+                val maxCharsPerWord = (params["maxCharsPerWord"] as? Number)?.toInt() ?: 16
+
+                val logits = intentBridge.classify(wordList, charList, maxWords, maxCharsPerWord)
+                logits.map { it.toDouble() }
+            }
+        }
+
+        AsyncFunction("unloadIntentClassifierAsync") Coroutine { ->
+            withContext(Dispatchers.IO) {
+                intentBridge.shutdown()
+                true
             }
         }
     }
