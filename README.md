@@ -189,3 +189,10 @@ A comprehensive, evidence-based engineering audit covering 16 technical dimensio
 - [Quantitative Engineering Scorecard](./audit/engineering-scorecard.md)
 - [Findings Register (100 Validated Issues)](./audit/findings-register.md)
 - [Remediation Roadmap (P0–P3)](./audit/remediation-roadmap.md)
+
+---
+
+## Contributing & License
+
+- Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
+- Licensed under the **Apache License, Version 2.0** — see [LICENSE](./LICENSE) for details.
