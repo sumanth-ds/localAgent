@@ -19,7 +19,17 @@ export const UPDATE_REPOSITORY = env.EXPO_PUBLIC_UPDATE_REPO?.trim() || DEFAULT_
 let cachedRelease: { at: number; release: LatestRelease } | null = null;
 
 export function getCurrentAppVersion(): string {
-  return normalizeVersion(Constants.expoConfig?.version ?? '0.0.1');
+  const baseVersion = normalizeVersion(Constants.expoConfig?.version ?? '0.0.1');
+  const rawBuild =
+    Constants.nativeBuildVersion ??
+    (Constants.expoConfig?.android?.versionCode !== undefined
+      ? String(Constants.expoConfig.android.versionCode)
+      : null);
+  const buildNum = rawBuild ? Number.parseInt(rawBuild, 10) : NaN;
+  if (Number.isFinite(buildNum) && buildNum > 0 && !/-build\.\d+$/i.test(baseVersion)) {
+    return `${baseVersion}-build.${buildNum}`;
+  }
+  return baseVersion;
 }
 
 interface FetchOptions {

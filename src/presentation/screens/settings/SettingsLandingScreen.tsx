@@ -6,13 +6,14 @@ import {
 } from 'react-native';
 import { useTheme, DesignTokens, SettingsTypography } from '../../../shared/theme';
 import { type IconName } from '../../components/AppIcon';
-import { KVoiceOrb } from '../../components/KVoiceOrb';
 import { SettingsScrollView as ScrollView } from './SettingsScrollView';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsStatusBadge } from './components';
 import { diagnosticsEnabled } from '../../../config/featureFlags';
 import { useLLMHealthStore } from '../../../state/useLLMHealthStore';
+import { useSettingsStore } from '../../../state/useSettingsStore';
+import { useSpeechPreferencesStore } from '../../../state/useSpeechPreferencesStore';
 
 export type SettingsCategoryKey =
   | 'general'
@@ -61,31 +62,35 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
 }) => {
   const theme = useTheme();
   const modelStatus = useLLMHealthStore((s) => s.modelStatus);
+  const globalOrbEnabled = useSettingsStore((s) => s.globalOrbEnabled);
+  const speechLanguage = useSpeechPreferencesStore((s) => s.preferences.language);
   const isHealthy = modelStatus === 'Ready' || modelStatus === 'Unavailable';
 
   const settingGroups: SettingsGroup[] = [
     {
       id: 'ai-group',
-      title: 'AI & Speech Engines',
+      title: 'AI & Voice',
       items: [
         {
           key: 'llm-model',
           icon: 'cpu',
-          title: 'AI Models & Inference',
-          description: 'On-device LLM models, parameters & hardware modes',
+          title: 'AI Brain',
+          description: 'Active AI model, downloads & tuning',
           badge: isHealthy ? 'healthy' : undefined,
         },
         {
           key: 'speech-settings',
           icon: 'mic',
-          title: 'Speech & Voice Engine',
-          description: 'Sherpa-ONNX offline ASR, language & voice replies',
+          title: 'Speech & Audio',
+          description: 'Voice input, offline speech models & sound cues',
+          badge: speechLanguage || 'en-IN',
         },
         {
           key: 'general',
           icon: 'apps',
-          title: 'Voice & Floating Agent',
-          description: 'Global floating icon, overlay, mic & accessibility permissions',
+          title: 'Floating Assistant',
+          description: 'Floating orb, dictation mic & permissions',
+          badge: globalOrbEnabled ? 'Orb On' : 'Orb Off',
         },
         {
           key: 'skills-hub',
@@ -121,25 +126,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           key: 'privacy-security',
           icon: 'shield',
           title: 'Privacy & Data Vault',
-          description: 'Network air-gap, memory controls & data shredder',
-        },
-        {
-          key: 'audit-log',
-          icon: 'activity',
-          title: 'Activity & Audit Log',
-          description: 'Local event timeline, privacy checks & export',
-        },
-        {
-          key: 'app-lock',
-          icon: 'shield',
-          title: 'Biometric App Lock',
-          description: 'Fingerprint lock & Android Keystore gating',
-        },
-        {
-          key: 'app-permissions',
-          icon: 'settings',
-          title: 'App Permissions',
-          description: 'WhatsApp, Phone, SMS & device automation policies',
+          description: 'Network air-gap, app lock, permissions, audit log & data shredder',
         },
       ],
     },
@@ -157,13 +144,7 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
           key: 'about',
           icon: 'info',
           title: 'About Device & App',
-          description: 'Version, hardware specs & offline verification',
-        },
-        {
-          key: 'app-update',
-          icon: 'download',
-          title: 'App Updates',
-          description: 'Download the latest signed release APK',
+          description: 'Version, app updates, hardware specs & offline verification',
         },
       ],
     },
@@ -192,22 +173,6 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section: Blended Orb + Title (matches reference image style) */}
-        <View style={styles.heroSection}>
-          <View style={styles.orbContainer}>
-            {/* isStatic=false so orbital ring, aura glow, and waveform bars are visible */}
-            <KVoiceOrb size={96} isStatic={false} state="idle" />
-          </View>
-
-          <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
-            Voice Assistant
-          </Text>
-
-          <Text style={[styles.heroSubtitle, { color: theme.textSecondary }]}>
-            100% Private, On-Device AI & System Controls
-          </Text>
-        </View>
-
         {/* Sub-Grouped Settings List */}
         {settingGroups.map((group) => (
           <SettingsSection key={group.id} title={group.title}>
@@ -219,7 +184,11 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
                 onPress={() => onSelectCategory(item.key)}
                 right={
                   item.badge === 'healthy' ? (
-                    <SettingsStatusBadge label="Healthy" tone="secondary" showDot />
+                    <SettingsStatusBadge label="Ready" tone="secondary" showDot />
+                  ) : item.badge ? (
+                    <Text style={[styles.badgeText, { color: theme.textSecondary }]}>
+                      {item.badge}
+                    </Text>
                   ) : undefined
                 }
                 last={index === group.items.length - 1}
@@ -238,32 +207,11 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: DesignTokens.spacing.md,
-    paddingTop: DesignTokens.spacing.xs,
+    paddingTop: DesignTokens.spacing.sm,
     paddingBottom: 110,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: DesignTokens.spacing.sm,
-    paddingBottom: DesignTokens.spacing.lg,
-  },
-  orbContainer: {
-    marginVertical: DesignTokens.spacing.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 140,
-    minHeight: 136,
-  },
-  heroTitle: {
-    ...SettingsTypography.screenTitle,
-    textAlign: 'center',
-    marginTop: DesignTokens.spacing.md,
-    marginBottom: DesignTokens.spacing.xs,
-  },
-  heroSubtitle: {
+  badgeText: {
     ...SettingsTypography.rowSubtitle,
-    textAlign: 'center',
-    paddingHorizontal: DesignTokens.spacing.lg,
-    maxWidth: 320,
+    fontWeight: '500',
   },
 });

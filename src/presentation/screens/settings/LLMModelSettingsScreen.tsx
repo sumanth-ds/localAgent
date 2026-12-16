@@ -81,6 +81,7 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
   } = useLLMModelManagement();
 
   const [detailModel, setDetailModel] = useState<ModelInfo | null>(null);
+  const [advancedExpanded, setAdvancedExpanded] = useState(false);
 
   const activeModel =
     AvailableModels.find((item) => item.id === activeModelId) || AvailableModels[0];
@@ -111,14 +112,14 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <SettingsHeader
-        title="AI Models"
-        subtitle={`On-device LLM inference · ${installedCount}/${MODEL_STORAGE_LIMIT} downloaded`}
+        title="AI Brain"
+        subtitle={`How the assistant thinks · ${installedCount}/${MODEL_STORAGE_LIMIT} downloaded`}
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Active Model & Hardware Status Card */}
-        <SettingsSection>
+        {/* Unified Active Model Card */}
+        <SettingsSection title="Active Model">
           <View
             style={[
               styles.activeCard,
@@ -270,44 +271,183 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
                 </Text>
               </View>
             ) : null}
-          </View>
-        </SettingsSection>
 
-        {/* Hardware Acceleration Target */}
-        <SettingsSection title="Hardware Acceleration Delegate">
-          <View
-            style={[
-              styles.delegateCard,
-              { backgroundColor: theme.surface, borderColor: theme.cardBorder },
-            ]}
-          >
-            <View style={styles.delegateHeader}>
-              <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
-                Inference Target
-              </Text>
-              <Text style={[styles.delegateActive, { color: theme.accentPrimary }]}>
-                Active: {backendName}
-              </Text>
-            </View>
-            <SettingsSegmentedControl
-              options={
-                [
-                  { value: 'AUTO', label: 'Auto' },
-                  { value: 'GPU', label: 'GPU' },
-                  { value: 'NPU', label: 'NPU' },
-                  { value: 'CPU', label: 'CPU' },
-                ] as readonly SegmentedOption<'AUTO' | 'GPU' | 'NPU' | 'CPU'>[]
-              }
-              value={userPreference}
-              onChange={(pref) => {
-                setUserPreference(pref);
-                void RuntimeFactory.getRuntime().unload?.().catch((err: unknown) => {
-                  Logger.debug('LLMModelSettingsScreen', 'Runtime unload on preference change threw', {
-                    error: err instanceof Error ? err.message : String(err),
-                  });
-                });
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            {/* Collapsible Advanced Tuning inside Active Model Card */}
+            <TouchableOpacity
+              onPress={() => {
+                triggerHaptic('selection');
+                setAdvancedExpanded((prev) => !prev);
               }}
-            />
+              style={styles.advancedToggleRow}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: advancedExpanded }}
+              accessibilityLabel="Advanced Tuning"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={[styles.advancedToggleTitle, { color: theme.textPrimary }]}>
+                Advanced Tuning
+              </Text>
+              <Text style={[styles.advancedToggleHint, { color: theme.textSecondary }]}>
+                {advancedExpanded ? 'Hide ▲' : 'Show ▼'}
+              </Text>
+            </TouchableOpacity>
+
+            {advancedExpanded ? (
+              <View style={styles.advancedBody}>
+                <View style={styles.advancedBlock}>
+                  <View style={styles.delegateHeader}>
+                    <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
+                      Hardware Mode
+                    </Text>
+                    <Text style={[styles.delegateActive, { color: theme.accentPrimary }]}>
+                      Active: {backendName}
+                    </Text>
+                  </View>
+                  <SettingsSegmentedControl
+                    options={
+                      [
+                        { value: 'AUTO', label: 'Auto' },
+                        { value: 'GPU', label: 'GPU' },
+                        { value: 'NPU', label: 'NPU' },
+                        { value: 'CPU', label: 'CPU' },
+                      ] as readonly SegmentedOption<'AUTO' | 'GPU' | 'NPU' | 'CPU'>[]
+                    }
+                    value={userPreference}
+                    onChange={(pref) => {
+                      setUserPreference(pref);
+                      void RuntimeFactory.getRuntime().unload?.().catch((err: unknown) => {
+                        Logger.debug('LLMModelSettingsScreen', 'Runtime unload on preference change threw', {
+                          error: err instanceof Error ? err.message : String(err),
+                        });
+                      });
+                    }}
+                  />
+                </View>
+
+                <View style={styles.advancedBlock}>
+                  <View style={styles.delegateHeader}>
+                    <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
+                      Reasoning Mode
+                    </Text>
+                    <Text style={[styles.delegateActive, { color: theme.textSecondary }]}>
+                      {generationConfig.reasoningMode}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.segmentedContainer,
+                      { backgroundColor: theme.chipBg, borderColor: theme.chipBorder },
+                    ]}
+                  >
+                    {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
+                      const isSelected = generationConfig.reasoningMode === mode;
+                      return (
+                        <TouchableOpacity
+                          key={mode}
+                          onPress={() => updateConfig({ reasoningMode: mode })}
+                          style={[
+                            styles.segmentedButton,
+                            isSelected && [
+                              styles.segmentedButtonActive,
+                              { backgroundColor: theme.accentPrimary },
+                            ],
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Reasoning mode ${mode}`}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Text
+                            style={[
+                              styles.segmentedButtonText,
+                              { color: isSelected ? theme.primaryActionText : theme.textSecondary },
+                              isSelected && { fontWeight: '700' },
+                            ]}
+                          >
+                            {mode}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.advancedStepperRow}>
+                  <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
+                    Creativity (Temperature)
+                  </Text>
+                  <View style={styles.stepperRow}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        updateConfig({
+                          temperature: Math.max(0, Number((generationConfig.temperature - 0.1).toFixed(1))),
+                        })
+                      }
+                      style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Decrease creativity temperature"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
+                    </TouchableOpacity>
+                    <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
+                      {generationConfig.temperature.toFixed(1)}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() =>
+                        updateConfig({
+                          temperature: Math.min(2, Number((generationConfig.temperature + 0.1).toFixed(1))),
+                        })
+                      }
+                      style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Increase creativity temperature"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.advancedStepperRow}>
+                  <Text style={[styles.delegateTitle, { color: theme.textPrimary }]}>
+                    Max Reply Tokens
+                  </Text>
+                  <View style={styles.stepperRow}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        updateConfig({
+                          maxTokens: Math.max(64, generationConfig.maxTokens - 64),
+                        })
+                      }
+                      style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Decrease maximum reply tokens"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
+                    </TouchableOpacity>
+                    <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
+                      {generationConfig.maxTokens}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() =>
+                        updateConfig({
+                          maxTokens: Math.min(2048, generationConfig.maxTokens + 64),
+                        })
+                      }
+                      style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Increase maximum reply tokens"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            ) : null}
           </View>
         </SettingsSection>
 
@@ -405,132 +545,6 @@ export const LLMModelSettingsScreen: React.FC<LLMModelSettingsScreenProps> = ({ 
               />
             );
           })}
-        </SettingsSection>
-
-        {/* Generation Response Tuning */}
-        <SettingsSection title="Response Tuning">
-          <SettingsRow
-            icon="zap"
-            title="Reasoning Mode"
-            value={generationConfig.reasoningMode}
-            footer={
-              <View
-                style={[
-                  styles.segmentedContainer,
-                  { backgroundColor: theme.chipBg, borderColor: theme.chipBorder, marginTop: 8 },
-                ]}
-              >
-                {(['AUTO', 'ON', 'OFF'] as const).map((mode) => {
-                  const isSelected = generationConfig.reasoningMode === mode;
-                  return (
-                    <TouchableOpacity
-                      key={mode}
-                      onPress={() => updateConfig({ reasoningMode: mode })}
-                      style={[
-                        styles.segmentedButton,
-                        isSelected && [
-                          styles.segmentedButtonActive,
-                          { backgroundColor: theme.accentPrimary },
-                        ],
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Reasoning mode ${mode}`}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Text
-                        style={[
-                          styles.segmentedButtonText,
-                          { color: isSelected ? theme.primaryActionText : theme.textSecondary },
-                          isSelected && { fontWeight: '700' },
-                        ]}
-                      >
-                        {mode}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            }
-          />
-
-          <SettingsRow
-            icon="sliders"
-            title="Creativity (Temperature)"
-            value={generationConfig.temperature.toFixed(1)}
-            right={
-              <View style={styles.stepperRow}>
-                <TouchableOpacity
-                  onPress={() =>
-                    updateConfig({
-                      temperature: Math.max(0, Number((generationConfig.temperature - 0.1).toFixed(1))),
-                    })
-                  }
-                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Decrease creativity temperature"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
-                </TouchableOpacity>
-                <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
-                  {generationConfig.temperature.toFixed(1)}
-                </Text>
-                <TouchableOpacity
-                  onPress={() =>
-                    updateConfig({
-                      temperature: Math.min(2, Number((generationConfig.temperature + 0.1).toFixed(1))),
-                    })
-                  }
-                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Increase creativity temperature"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
-                </TouchableOpacity>
-              </View>
-            }
-          />
-
-          <SettingsRow
-            icon="file-text"
-            title="Max Reply Tokens"
-            value={`${generationConfig.maxTokens}`}
-            right={
-              <View style={styles.stepperRow}>
-                <TouchableOpacity
-                  onPress={() =>
-                    updateConfig({
-                      maxTokens: Math.max(64, generationConfig.maxTokens - 64),
-                    })
-                  }
-                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Decrease maximum reply tokens"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>−</Text>
-                </TouchableOpacity>
-                <Text style={[styles.stepperVal, { color: theme.textPrimary }]}>
-                  {generationConfig.maxTokens}
-                </Text>
-                <TouchableOpacity
-                  onPress={() =>
-                    updateConfig({
-                      maxTokens: Math.min(2048, generationConfig.maxTokens + 64),
-                    })
-                  }
-                  style={[styles.stepperBtn, { backgroundColor: theme.chipBg }]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Increase maximum reply tokens"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Text style={[styles.stepperBtnText, { color: theme.textPrimary }]}>+</Text>
-                </TouchableOpacity>
-              </View>
-            }
-            last
-          />
         </SettingsSection>
       </ScrollView>
 
@@ -969,5 +983,31 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     marginTop: 2,
+  },
+  advancedToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  advancedToggleTitle: {
+    ...SettingsTypography.rowTitle,
+    fontSize: 14,
+  },
+  advancedToggleHint: {
+    ...SettingsTypography.rowSubtitle,
+    fontSize: 12,
+  },
+  advancedBody: {
+    marginTop: 12,
+    gap: 14,
+  },
+  advancedBlock: {
+    gap: 6,
+  },
+  advancedStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
 });

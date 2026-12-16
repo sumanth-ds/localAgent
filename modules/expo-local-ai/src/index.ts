@@ -35,6 +35,14 @@ interface ExpoLocalAiNativeModule {
   startGenerationAsync?(params: RuntimeGenerateParams): Promise<void>;
   cancelGenerationAsync?(requestId?: string): Promise<void>;
   unloadRuntimeAsync?(): Promise<boolean | void>;
+  initializeIntentClassifierAsync?(modelPath: string): Promise<RuntimeInitializeResult>;
+  classifyIntentAsync?(params: {
+    wordIds: number[];
+    charIds: number[];
+    maxWords: number;
+    maxCharsPerWord: number;
+  }): Promise<number[]>;
+  unloadIntentClassifierAsync?(): Promise<boolean>;
   addListener?(
     eventName: string,
     listener: (payload: Record<string, unknown>) => void

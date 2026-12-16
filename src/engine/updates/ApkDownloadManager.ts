@@ -6,9 +6,9 @@ import { getCurrentAppVersion } from './ReleaseUpdateService';
 import {
   buildApkFileName,
   formatBytes,
+  isNewerVersion,
   isTerminalDownloadState,
   mapNativeStatus,
-  normalizeVersion,
 } from './releaseUtils';
 import type { ApkDownloadJob, ApkInstallOutcome } from './types';
 import { Logger } from '../diagnostics/Logger';
@@ -70,20 +70,9 @@ class ApkDownloadManagerImpl {
         // The update was installed: drop the stale job and its APK.
         if (
           job.status === 'completed' &&
-          normalizeVersion(job.version) === getCurrentAppVersion()
+          !isNewerVersion(job.version, getCurrentAppVersion())
         ) {
-          if (job.localUri) {
-            await FileSystem.deleteAsync(job.localUri, { idempotent: true }).catch((err: unknown) => {
-              Logger.debug('ApkDownloadManager', 'deleteAsync localUri threw', {
-                error: err instanceof Error ? err.message : String(err),
-              });
-            });
-          }
-          await FileSystem.deleteAsync(JOB_FILE, { idempotent: true }).catch((err: unknown) => {
-            Logger.debug('ApkDownloadManager', 'deleteAsync JOB_FILE threw', {
-              error: err instanceof Error ? err.message : String(err),
-            });
-          });
+          await this.cleanupInstalledJob(job);
           return;
         }
 
@@ -179,6 +168,15 @@ class ApkDownloadManagerImpl {
 
     // The user may have granted "Install unknown apps" while backgrounded.
     this.syncInstallPermission();
+
+    // If the downloaded APK was installed while the app was backgrounded, clean it up.
+    if (
+      job.status === 'completed' &&
+      !isNewerVersion(job.version, getCurrentAppVersion())
+    ) {
+      await this.cleanupInstalledJob(job);
+      return;
+    }
 
     if (isTerminalDownloadState(job.status)) return;
 
@@ -542,6 +540,30 @@ class ApkDownloadManagerImpl {
       });
       // Ignore: the permission query is best-effort.
     }
+  }
+
+  private async cleanupInstalledJob(job: ApkDownloadJob): Promise<void> {
+    this.stopPolling();
+    if (job.downloadId !== null && this.isNativeSupported() && NativeApkUpdater) {
+      await NativeApkUpdater.cancel(job.downloadId).catch((err: unknown) => {
+        Logger.debug('ApkDownloadManager', 'NativeApkUpdater.cancel threw during cleanup', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
+    if (job.localUri) {
+      await FileSystem.deleteAsync(job.localUri, { idempotent: true }).catch((err: unknown) => {
+        Logger.debug('ApkDownloadManager', 'deleteAsync localUri threw', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
+    await FileSystem.deleteAsync(JOB_FILE, { idempotent: true }).catch((err: unknown) => {
+      Logger.debug('ApkDownloadManager', 'deleteAsync JOB_FILE threw', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+    useApkUpdateStore.getState().clearJob();
   }
 
   private async cancelActiveTransfer(): Promise<void> {

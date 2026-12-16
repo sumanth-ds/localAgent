@@ -235,4 +235,55 @@ describe('Presentation & Configuration Integrity', () => {
 
     checkDir('src');
   });
+
+  it('SettingsLandingScreen does not duplicate Privacy & Data Vault or About sub-items', () => {
+    const landing = fs.readFileSync('src/presentation/screens/settings/SettingsLandingScreen.tsx', 'utf8');
+    for (const duplicateKey of ["key: 'audit-log'", "key: 'app-lock'", "key: 'app-permissions'", "key: 'app-update'"]) {
+      assert.equal(
+        landing.includes(duplicateKey),
+        false,
+        `SettingsLandingScreen must not duplicate ${duplicateKey}`
+      );
+    }
+  });
+
+  it('AppUpdateScreen does not show Delete APK action for completed downloads', () => {
+    const appUpdate = fs.readFileSync('src/presentation/screens/settings/AppUpdateScreen.tsx', 'utf8');
+    assert.equal(
+      appUpdate.includes('label="Delete APK"'),
+      false,
+      'AppUpdateScreen must not render Delete APK button on completed downloads'
+    );
+  });
+
+  it('SpeechSettingsScreen hydrates SpeechModelRepository and distinguishes Download vs Use', () => {
+    const speech = fs.readFileSync('src/features/voice/screens/SpeechSettingsScreen.tsx', 'utf8');
+    assert.ok(speech.includes('installedModels'), 'SpeechSettingsScreen must track installedModels');
+    assert.ok(speech.includes("'Download'"), 'SpeechSettingsScreen must show Download for uninstalled models');
+    assert.ok(speech.includes("'Use'"), 'SpeechSettingsScreen must show Use for installed models');
+    assert.equal(
+      speech.includes('title="Global Assistant Orb"'),
+      false,
+      'SpeechSettingsScreen must not duplicate Global Assistant Orb section'
+    );
+  });
+
+  it('AI Brain, Speech & Audio, and Floating Assistant have clear non-overlapping roles', () => {
+    const landing = fs.readFileSync('src/presentation/screens/settings/SettingsLandingScreen.tsx', 'utf8');
+    assert.ok(landing.includes("title: 'AI Brain'"), 'SettingsLandingScreen must use AI Brain');
+    assert.ok(landing.includes("title: 'Speech & Audio'"), 'SettingsLandingScreen must use Speech & Audio');
+    assert.ok(landing.includes("title: 'Floating Assistant'"), 'SettingsLandingScreen must use Floating Assistant');
+
+    const llm = fs.readFileSync('src/presentation/screens/settings/LLMModelSettingsScreen.tsx', 'utf8');
+    assert.ok(llm.includes('title="AI Brain"'), 'LLMModelSettingsScreen must be titled AI Brain');
+    assert.ok(llm.includes('Advanced Tuning'), 'LLMModelSettingsScreen must have collapsible Advanced Tuning');
+
+    const floating = fs.readFileSync('src/presentation/screens/settings/GeneralSettingsScreen.tsx', 'utf8');
+    assert.ok(floating.includes('title="Floating Assistant"'), 'GeneralSettingsScreen must be titled Floating Assistant');
+    assert.equal(
+      floating.includes('Microphone & Sound Settings'),
+      false,
+      'GeneralSettingsScreen must not duplicate Microphone & Sound Settings'
+    );
+  });
 });

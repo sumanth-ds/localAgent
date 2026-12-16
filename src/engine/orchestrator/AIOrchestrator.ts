@@ -18,6 +18,7 @@ import { AudioSessionCoordinator } from '../voice/modular/AudioSessionCoordinato
 import { MicrophoneController } from '../voice/modular/MicrophoneController';
 import { NativeSpeechEngine } from '../voice/NativeSpeechEngine';
 import { SkillRegistry } from '../skills/SkillRegistry';
+import { generateSecureId } from '../../shared/utils/secureId';
 import { SkillQueryReasoner } from '../skills/SkillQueryReasoner';
 import { IntentRouter } from '../agent/IntentRouter';
 import { NativeDeviceAgent } from '../agent/NativeDeviceAgent';
@@ -27,6 +28,11 @@ import { VoiceInstructionService } from '../agent/VoiceInstructionService';
 import { ConversationTaskManager } from '../agent/ConversationTaskManager';
 import { ApplicationAutomationEngine } from '../automation/ApplicationAutomationEngine';
 import { DialogueIntentClassifier } from '../agent/DialogueIntentClassifier';
+import { SiameseIntentClassifier } from '../agent/SiameseIntentClassifier';
+import { SiameseSlotExtractor } from '../agent/SiameseSlotExtractor';
+import { loadNativeIntentClassifier } from '../ai/NativeIntentClassifierLoader';
+import type { LidsNetManifest } from '../ai/OnnxIntentClassifierRuntime';
+import lidsnetManifest from '../ai/lidsnet_manifest.json';
 import { cleanChatResponse } from '../ai/ChatResponse';
 import {
   classifyConfirmationReply,
@@ -157,6 +163,14 @@ export class AIOrchestrator {
       }
       AIOrchestrator.toolsRegistered = true;
     }
+
+    // Fire-and-forget offline LIDSNet ONNX initialization (falls back to LocalSiameseIntentRuntime)
+    void loadNativeIntentClassifier({
+      modelPath: 'asset://lidsnet_intent.onnx',
+      manifest: lidsnetManifest as LidsNetManifest,
+    }).catch((err) => {
+      console.debug('[LIDSNet] Native ONNX intent classifier fallback active:', err);
+    });
   }
 
   getRegistry(): ToolRegistry {
@@ -957,7 +971,7 @@ export class AIOrchestrator {
           ? 'SUCCESS'
           : 'HANDED_OFF';
       const devPayload: AgentActionPayload = {
-        id: `native-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id: generateSecureId('native'),
         app: 'system',
         action: devResult.action.toLowerCase(),
         title: `Device · ${devResult.action.replace(/_/g, ' ')}`,
@@ -989,13 +1003,49 @@ export class AIOrchestrator {
       return devResult.message;
     }
 
-    // 2. LLM-first Skill Query Understanding (with deterministic fallback when model is unavailable)
+    // 2. Semantic + LLM Skill Query Understanding (with deterministic & Siamese fast-paths)
     const deterministicIntent = SkillRegistry.getInstance().classifyIntent(sanitized);
     let intent: { skillId: import('../../types/skills').SkillId; action: string; params: Record<string, unknown> } | null =
       deterministicIntent;
 
+    let siameseHint = deterministicIntent;
+    let skipLlmSkillReasoning = false;
+
+    if (!deterministicIntent) {
+      const siamese = await SiameseIntentClassifier.getInstance().classify(sanitized, { signal });
+      if (turnVersion !== this.turnVersion || signal.aborted) return '';
+
+      if (siamese?.isConfident) {
+        if (siamese.entry.domain === 'dialogue') {
+          // Confident general chat / informational query: skip SkillQueryReasoner LLM overhead
+          skipLlmSkillReasoning = true;
+        } else if (
+          siamese.entry.domain === 'skill' &&
+          siamese.entry.skillId &&
+          siamese.entry.skillAction
+        ) {
+          const extracted = SiameseSlotExtractor.extract(siamese.prediction.intentId, sanitized);
+          const candidate = {
+            skillId: siamese.entry.skillId,
+            action: siamese.entry.skillAction,
+            params: extracted.params,
+          };
+          if (extracted.complete) {
+            // Required slots extracted deterministically: execute without LLM round-trip
+            intent = candidate;
+            skipLlmSkillReasoning = true;
+          } else {
+            siameseHint = candidate;
+          }
+        }
+      }
+    }
+
     const shouldUseLlmForSkill =
-      deterministicIntent !== null || SkillQueryReasoner.isPotentialSkillQuery(sanitized);
+      !skipLlmSkillReasoning &&
+      (deterministicIntent !== null ||
+        siameseHint !== null ||
+        SkillQueryReasoner.isPotentialSkillQuery(sanitized));
 
     if (shouldUseLlmForSkill && !this.runtime.isReady() && useModelStore.getState().activeModelId) {
       await this.ensureRuntimeReady();
@@ -1005,7 +1055,7 @@ export class AIOrchestrator {
     if (shouldUseLlmForSkill && this.runtime.isReady()) {
       const reasoned = await SkillQueryReasoner.understand(sanitized, this.runtime, {
         signal,
-        fallbackHint: deterministicIntent,
+        fallbackHint: siameseHint,
       });
       if (turnVersion !== this.turnVersion || signal.aborted) return '';
       if (reasoned?.matched) {
@@ -1108,7 +1158,7 @@ export class AIOrchestrator {
                 ? `Open an email draft to ${emailTo || 'the requested recipient'}${emailSubject ? ` with subject "${emailSubject}"` : ''}? Review it in your email app before sending; nothing will be sent now.`
                 : res.message;
         const actionPayload: AgentActionPayload = {
-          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: generateSecureId('skill'),
           app,
           action: intent.action,
           title: `${actionTitle} · ${intent.action}`,
@@ -1148,7 +1198,7 @@ export class AIOrchestrator {
           ('fallbackUsed' in res.data || 'settingOpened' in res.data)
         );
         const skillPayload: AgentActionPayload = {
-          id: `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: generateSecureId('skill'),
           app:
             intent.skillId === 'phone'
               ? 'phone'
@@ -1810,7 +1860,7 @@ export class AIOrchestrator {
     const resolvedSecurityTier = skill?.securityTier ?? nativeTool?.securityTier ?? 3;
 
     return {
-      id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: generateSecureId('tool'),
       app,
       action: typeof params.action === 'string' ? params.action : toolCall.tool,
       title: `${title} · ${typeof params.action === 'string' ? params.action : toolCall.tool.replace(/_/g, ' ')}`,
@@ -1833,7 +1883,7 @@ export class AIOrchestrator {
     succeeded: boolean,
     handedOff = false
   ): void {
-    const recordId = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const recordId = generateSecureId('inv');
     const status: ToolInvocationRecord['status'] = succeeded ? 'success' : 'failed';
     const display = buildToolDisplayMetadata(
       {

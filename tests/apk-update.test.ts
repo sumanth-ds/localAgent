@@ -21,6 +21,11 @@ test('version comparison handles release tags and pre-releases', () => {
   assert.equal(compareVersions('1.10.0', '1.9.9'), 1);
   assert.equal(isNewerVersion('v1.0.2', '1.0.1'), true);
   assert.equal(isNewerVersion('1.0.1', '1.0.1'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1-build.39'), true);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1-build.9'), true);
+  assert.equal(isNewerVersion('v1.0.1-build.39', '1.0.1-build.39'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.39', '1.0.1-build.42'), false);
+  assert.equal(isNewerVersion('v1.0.1-build.42', '1.0.1'), true);
   assert.equal(normalizeVersion(' V2.0.0+build.4 '), '2.0.0');
 });
 
@@ -93,4 +98,11 @@ test('byte and speed formatting stays readable', () => {
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
   assert.equal(formatSpeed(0), '');
   assert.equal(formatSpeed(1024 * 1024), '1.0 MB/s');
+});
+
+test('installed build version is not treated as newer than release tag without build suffix', () => {
+  // When app is updated to 1.2.0-build.45 from release 1.2.0, !isNewerVersion triggers APK cleanup.
+  assert.equal(isNewerVersion('1.2.0', '1.2.0-build.45'), false);
+  assert.equal(isNewerVersion('1.2.0', '1.2.0'), false);
+  assert.equal(isNewerVersion('1.2.1', '1.2.0-build.45'), true);
 });

@@ -6,10 +6,48 @@ import ExpoAgentTools from '../../../modules/expo-agent-tools/src';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_EXTRACTED_CHARS = 12000;
 
-const decodeXml = (value: string) => value
-  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+const XML_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+};
+
+const decodeXml = (value: string) =>
+  value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (entity) => {
+    const lower = entity.toLowerCase();
+    if (lower in XML_ENTITIES) return XML_ENTITIES[lower];
+    if (lower.startsWith('&#x')) return String.fromCodePoint(parseInt(lower.slice(3, -1), 16));
+    if (lower.startsWith('&#')) return String.fromCodePoint(Number(lower.slice(2, -1)));
+    return entity;
+  });
+
+function stripTagBlock(html: string, tagName: string): string {
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}`;
+  let result = html;
+  let lower = result.toLowerCase();
+  let start = lower.indexOf(openToken);
+  while (start !== -1) {
+    const afterChar = lower[start + openToken.length];
+    if (afterChar && !/[\s>/]/.test(afterChar)) {
+      start = lower.indexOf(openToken, start + openToken.length);
+      continue;
+    }
+    const closeIdx = lower.indexOf(closeToken, start + openToken.length);
+    if (closeIdx === -1) {
+      result = result.slice(0, start);
+      break;
+    }
+    const closeEnd = lower.indexOf('>', closeIdx + closeToken.length);
+    const endIdx = closeEnd === -1 ? closeIdx + closeToken.length : closeEnd + 1;
+    result = `${result.slice(0, start)} ${result.slice(endIdx)}`;
+    lower = result.toLowerCase();
+    start = lower.indexOf(openToken);
+  }
+  return result;
+}
 
 const xmlText = (value: string) => decodeXml(value
   .replace(/<\/((?:w:)?p|(?:a:)?p|row|tr|table:table-row|text:p)>/gi, '\n')
@@ -71,7 +109,7 @@ function extractPlainText(bytes: Uint8Array, extension: string): string {
     text = text.replace(/\\'[\da-f]{2}/gi, ' ').replace(/\\[a-z]+-?\d* ?/gi, ' ')
       .replace(/[{}]/g, ' ').replace(/\\~/g, ' ').replace(/\\-/g, ' ');
   } else if (extension === 'html' || extension === 'htm' || extension === 'xml' || extension === 'xhtml') {
-    text = xmlText(text.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi, ' '));
+    text = xmlText(stripTagBlock(stripTagBlock(text, 'script'), 'style'));
   }
   return text.replace(/\r/g, '').replace(/[\t ]+\n/g, '\n').trim();
 }
