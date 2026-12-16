@@ -58,7 +58,12 @@ class ExpoApkUpdaterModule : Module() {
     AsyncFunction("query") { downloadId: Long -> query(downloadId) }
 
     AsyncFunction("cancel") { downloadId: Long ->
+      val existing = resolveDownloadedFile(downloadId)
       downloadManager.remove(downloadId)
+      if (existing != null && existing.exists()) {
+        existing.delete()
+      }
+      preferences.edit().remove(fileKey(downloadId)).apply()
       true
     }
 

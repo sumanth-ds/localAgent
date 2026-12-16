@@ -2,6 +2,7 @@ import { RuntimeFactory } from '../ai/RuntimeFactory';
 import { DeterministicActionParser } from './DeterministicActionParser';
 import { DialogueIntentClassifier } from './DialogueIntentClassifier';
 import { IntentRouter } from './IntentRouter';
+import { SiameseIntentClassifier } from './SiameseIntentClassifier';
 import type { StructuredCommand } from './contracts/TaskContext';
 
 const WORD_NUMBERS: Record<string, number> = {
@@ -326,6 +327,38 @@ export class CommandInterpreter {
         isModification,
         confidence: 0.9,
       };
+    }
+
+    // 12b. Tier 1.5 LIDSNet-style Siamese semantic intent classifier (<20ms, offline)
+    const siamese = await SiameseIntentClassifier.getInstance().classify(cleaned, {
+      signal: options.signal,
+    });
+    if (siamese?.isConfident && siamese.entry.commandIntent) {
+      const mappedIntent = siamese.entry.commandIntent;
+      const requiresEntitySlots =
+        mappedIntent === 'OPEN_APP' ||
+        mappedIntent === 'SWITCH_APP' ||
+        mappedIntent === 'SEARCH' ||
+        mappedIntent === 'PLAY_ITEM';
+
+      // Only short-circuit parameterless control/navigation/Q&A intents here;
+      // entity-bearing commands fall through to LLM slot extraction if needed.
+      if (!requiresEntitySlots) {
+        const direction =
+          siamese.entry.id === 'command.scroll_down'
+            ? 'down'
+            : siamese.entry.id === 'command.scroll_up'
+              ? 'up'
+              : undefined;
+        return {
+          rawUtterance,
+          intent: mappedIntent,
+          app: options.currentApp ?? undefined,
+          direction,
+          isModification,
+          confidence: siamese.prediction.confidence,
+        };
+      }
     }
 
     // 13. Local LLM structured JSON fallback (never cloud)

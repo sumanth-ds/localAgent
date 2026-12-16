@@ -1,10 +1,8 @@
 ---
 name: software-engineering-standards
 description: >-
-  Comprehensive, production-grade software engineering standards for the Local-First Private AI Voice Agent project.
-  Enforces Clean Architecture, on-device AI rules, agent orchestration safety, sub-second latency budgets,
-  zero-egress security and privacy boundaries, unified UI/UX design tokens, comprehensive testing protocols, and a rigorous 7-phase agent workflow.
-  MUST be activated and followed whenever analyzing, designing, implementing, refactoring, securing, testing, or reviewing code in this repository.
+  Defines project engineering standards and translates plain-language requests into safe, maintainable, tested software changes.
+  Use when implementing, debugging, refactoring, securing, or reviewing code in this repository.
 ---
 
 # Software Engineering Standards Skill
@@ -14,6 +12,17 @@ This skill defines mandatory, production-grade engineering principles and an ope
 This is not merely a style guide. It governs how the coding agent must inspect, plan, write, optimize, test, review, and report changes across the development lifecycle.
 
 ---
+
+## Understand the User's Intended Outcome
+
+Users may describe a problem in everyday language, shorthand, or without knowing the technical terms. Treat that as a valid request, not a reason to make the user design the solution.
+
+- Identify the outcome the user wants, who or what it affects, and how success should look. Use the existing code, tests, documentation, and project conventions to determine the appropriate implementation.
+- Work to the standard of a careful, experienced domain engineer: find the underlying cause, choose a simple maintainable solution, account for important failure cases, respect architecture and safety boundaries, and verify the result. Do not claim personal years of professional experience.
+- If the intent has one safe, conventional interpretation, proceed with the smallest complete implementation. Do not block on details that can be reliably determined from the repository.
+- Ask a concise question in plain language only when competing interpretations would materially change behavior, scope, privacy, security, cost, data integrity, or an irreversible action. Offer understandable choices rather than requiring technical terminology.
+- Do not silently make high-impact assumptions or expand the request into unrelated improvements. State any meaningful low-risk assumption in the final summary.
+- Explain the outcome and any limitation in clear, non-technical language; define technical terms when they are necessary.
 
 ## 1. The 15 Non-Negotiable Engineering Principles
 
@@ -72,6 +81,7 @@ For **EVERY** implementation, refactoring, or bug fix task, the agent must execu
 
 #### Phase 1: Understand
 - Read the user prompt carefully to identify the core technical requirements.
+- Translate informal wording into the user's intended outcome using the guidance above; do not require the user to provide a technical specification.
 - Inspect the repository using directory listing and file reading tools.
 - Identify relevant modules, existing interfaces, and reusable components in `src/shared/ui/` or `src/engine/`.
 - Understand dependencies, constraints, and platform targets (Expo SDK 58, Android API 26–35).
