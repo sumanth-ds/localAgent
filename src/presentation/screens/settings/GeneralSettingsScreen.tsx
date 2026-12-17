@@ -4,6 +4,7 @@ import { useSettingsStore } from '../../../state/useSettingsStore';
 import { useTheme, SettingsTypography } from '../../../shared/theme';
 import { AssistantRoleBridge } from '../../../engine/voice/AssistantRoleBridge';
 import { VoiceCapabilityService } from '../../../services/VoiceCapabilityService';
+import { GlobalAgentOverlay } from '../../../services/GlobalAgentOverlay';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import { SettingsPageLayout, SettingsSwitch } from './components';
 
@@ -103,6 +104,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
     if (!enabled) {
       setGlobalOrbEnabled(false);
       await dictationMod?.setGlobalOrbEnabled?.(false);
+      await GlobalAgentOverlay.getInstance().hide();
       return;
     }
 
@@ -125,6 +127,7 @@ export const GeneralSettingsScreen: React.FC<GeneralSettingsScreenProps> = ({
 
     setGlobalOrbEnabled(true);
     await dictationMod?.setGlobalOrbEnabled?.(true);
+    await GlobalAgentOverlay.getInstance().show();
   };
 
   const handleToggleAlwaysShowFloatingMic = async (enabled: boolean) => {

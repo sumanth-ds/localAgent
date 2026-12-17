@@ -159,11 +159,23 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       style={[
         styles.card,
         {
-          backgroundColor: theme.glassBgElevated,
-          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorder,
+          backgroundColor: theme.glassTintElevated,
+          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorderStrong,
+          overflow: 'hidden',
         },
       ]}
     >
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: StyleSheet.hairlineWidth * 2,
+          backgroundColor: theme.glassHighlight,
+        }}
+      />
       {/* App Header */}
       <View style={styles.header}>
         <View style={styles.appRow}>

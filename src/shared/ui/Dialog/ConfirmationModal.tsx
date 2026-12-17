@@ -87,13 +87,25 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
           style={[
             styles.dialog,
             {
-              backgroundColor: theme.glassBgElevated,
-              borderColor: theme.glassBorder,
+              backgroundColor: theme.glassTintElevated,
+              borderColor: theme.glassBorderStrong,
               shadowColor: theme.shadowColor,
+              overflow: 'hidden',
             },
             dialogAnimStyle,
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: theme.glassHighlight,
+            }}
+          />
           <View style={styles.header}>
             <View
               style={[

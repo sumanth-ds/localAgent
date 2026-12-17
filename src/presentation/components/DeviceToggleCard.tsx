@@ -153,14 +153,26 @@ export const DeviceToggleCard: React.FC<DeviceToggleCardProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: theme.glassBgElevated,
-          borderColor: theme.glassBorder,
+          backgroundColor: theme.glassTintElevated,
+          borderColor: theme.glassBorderStrong,
           shadowColor: theme.shadowColor,
+          overflow: 'hidden',
           opacity: fadeAnim,
           transform: [{ scale: scaleAnim }],
         },
       ]}
     >
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: StyleSheet.hairlineWidth * 2,
+          backgroundColor: theme.glassHighlight,
+        }}
+      />
       {/* Left Icon with glow indicator */}
       <View
         style={[

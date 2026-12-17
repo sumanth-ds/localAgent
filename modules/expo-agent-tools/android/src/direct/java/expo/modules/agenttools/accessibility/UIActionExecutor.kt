@@ -41,11 +41,17 @@ object UIActionExecutor {
             }
         }
 
-        // 2. Resolve target node from active hierarchy
+        // 2. Resolve target node from active hierarchy (with semantic fallback if list shifted)
         val root = service.getRootNode()
             ?: return UIActionResult(false, upperAction, "Cannot access active window root node", "NONE")
 
         val targetNode = UIHierarchyInspector.findNodeByPath(root, nodeId)
+            ?: UIHierarchyInspector.findNodeFallback(
+                root = root,
+                resourceId = params["resourceId"] as? String,
+                text = params["targetText"] as? String ?: params["label"] as? String,
+                contentDescription = params["contentDescription"] as? String
+            )
         if (targetNode == null) {
             try { root.recycle() } catch (_: Exception) {}
             return UIActionResult(false, upperAction, "Node not found at path: $nodeId", "NONE")

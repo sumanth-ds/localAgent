@@ -75,8 +75,14 @@ export class AgentSessionCoordinator {
   async handleOverlayTap(): Promise<MicCaptureAuthorizationResult | null> {
     const audioState = this.audioCoordinator.getState();
 
-    // Tap while listening -> stop recording
-    if (audioState === 'LISTENING' || audioState === 'STARTING_LISTENING') {
+    // 1-tap stop while active (listening, processing, or speaking)
+    if (
+      audioState === 'LISTENING' ||
+      audioState === 'STARTING_LISTENING' ||
+      audioState === 'PROCESSING' ||
+      audioState === 'ASSISTANT_SPEAKING'
+    ) {
+      this.activeSessionId = null;
       await this.voiceController.endSession();
       return null;
     }
@@ -117,9 +123,9 @@ export class AgentSessionCoordinator {
     }
 
     this.activeSessionId = sessionId;
-    // Start capture only if not using trampoline (trampoline emits onVoiceCaptureAuthorized)
+    // Start continuous hands-free capture until 1-tap stop
     if (!authResult.usedTrampoline) {
-      await this.voiceController.startSession(false);
+      await this.voiceController.startSession(true);
     }
     return { ...authResult, sessionId };
   }
@@ -128,7 +134,7 @@ export class AgentSessionCoordinator {
     if (this.activeSessionId && this.activeSessionId !== sessionId) {
       return;
     }
-    await this.voiceController.startSession(false);
+    await this.voiceController.startSession(true);
   }
 
   handleCaptureBlocked(code: string, reason: string): void {

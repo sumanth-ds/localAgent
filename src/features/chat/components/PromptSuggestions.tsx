@@ -26,7 +26,7 @@ export const PromptSuggestions: React.FC<PromptSuggestionsProps> = ({
           styles.iconCircle,
           {
             backgroundColor: theme.accentSoft,
-            borderColor: theme.glassBorder,
+            borderColor: theme.glassBorderStrong,
             borderWidth: 1,
           },
         ]}
@@ -48,8 +48,8 @@ export const PromptSuggestions: React.FC<PromptSuggestionsProps> = ({
             style={[
               styles.chip,
               {
-                backgroundColor: theme.glassBg,
-                borderColor: theme.glassBorder,
+                backgroundColor: theme.glassTint,
+                borderColor: theme.glassBorderStrong,
               },
             ]}
             onPress={() => {

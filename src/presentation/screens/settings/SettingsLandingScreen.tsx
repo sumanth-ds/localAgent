@@ -95,8 +95,8 @@ export const SettingsLandingScreen: React.FC<SettingsLandingScreenProps> = ({
         {
           key: 'skills-hub',
           icon: 'apps',
-          title: 'Skills Hub',
-          description: '14 offline skills, device automation & tools',
+          title: 'Tools',
+          description: '17 offline tools, device automation & mini-apps',
         },
       ],
     },

@@ -24,7 +24,18 @@ export type SkillsActiveView =
   | 'calendar'
   | 'calculator'
   | 'translation'
-  | 'memory';
+  | 'memory'
+  | 'contacts'
+  | 'file_search'
+  | 'document_summary'
+  | 'writing_assistant'
+  | 'device_commands'
+  | 'notifications'
+  | 'phone'
+  | 'sms'
+  | 'whatsapp'
+  | 'email'
+  | 'agent_orchestrator';
 
 export interface SkillCategoryMeta {
   title: string;
