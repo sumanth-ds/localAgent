@@ -228,19 +228,22 @@ export class IntentRouter {
 
     // ─── 1. YouTube ────────────────────────────────────────────────────────
     if (lower.includes('youtube')) {
-      if (lower.includes('open')) {
+      const isPureOpen = /^(?:open|launch|start)\s+youtube$/i.test(lower.trim());
+      if (isPureOpen) {
         return {
           actionPayload: this.createPayload('youtube', 'open', 'YouTube · Open', undefined, {}, 'low'),
         };
       }
-      // "search youtube for React tutorials" or "play Coldplay on youtube"
-      const queryMatch = cleaned.match(/(?:search\s+youtube\s+(?:for\s+)?|play\s+(.*?)\s+(?:on|in)\s+youtube|youtube\s+(?:for\s+)?)(.*)/i);
+      // "search youtube for React tutorials" or "open youtube and play Coldplay"
+      const queryMatch = cleaned.match(
+        /(?:search\s+youtube\s+(?:for\s+)?|play\s+(.*?)\s+(?:on|in)\s+youtube|youtube\s+(?:and\s+)?(?:play|search(?:\s+for)?)\s+(.*)|youtube\s+(?:for\s+)?(.*))/i
+      );
       let query = '';
       if (queryMatch) {
-        query = (queryMatch[1] || queryMatch[2] || '').trim();
+        query = (queryMatch[1] || queryMatch[2] || queryMatch[3] || '').trim();
       }
       if (!query) {
-        query = cleaned.replace(/.*(?:youtube)\s*(?:for\s*)?/i, '').trim();
+        query = cleaned.replace(/.*(?:youtube)\s*(?:and\s*)?(?:play|search|for)?\s*/i, '').trim();
       }
 
       const action = lower.includes('play') ? 'search_and_play' : 'search';
@@ -252,7 +255,7 @@ export class IntentRouter {
           action,
           title,
           query ? `"${query}"` : undefined,
-          { query },
+          { query, instruction: cleaned } as Record<string, unknown>,
           'low'
         ),
       };
@@ -274,7 +277,14 @@ export class IntentRouter {
     }
 
     // ─── 3. Google Search ──────────────────────────────────────────────────
-    if (lower.includes('google') || lower.startsWith('search web for ') || lower.startsWith('search for ')) {
+    if (
+      (lower.includes('google') &&
+        !lower.includes('google maps') &&
+        !lower.includes('google chrome') &&
+        !lower.includes('google play')) ||
+      lower.startsWith('search web for ') ||
+      lower.startsWith('search for ')
+    ) {
       if (lower === 'open google search') {
         return {
           actionPayload: this.createPayload('google', 'open', 'Google · Open', undefined, {}, 'low'),
@@ -537,14 +547,14 @@ export class IntentRouter {
 
     // ─── 7. Maps / Navigation ──────────────────────────────────────────────
     if (lower.startsWith('navigate to ') || lower.startsWith('directions to ') || lower.includes('google maps')) {
-      const destination = cleaned.replace(/.*(?:navigate to|directions to|google maps for)\s+/i, '').trim();
+      const destination = cleaned.replace(/.*(?:navigate to|directions to|google maps(?:\s+(?:and|for))?)\s+/i, '').trim();
       return {
         actionPayload: this.createPayload(
           'maps',
           'navigate',
           'Google Maps · Navigate',
           destination ? `"${destination}"` : undefined,
-          { query: destination },
+          { query: destination, instruction: cleaned } as Record<string, unknown>,
           'low'
         ),
       };

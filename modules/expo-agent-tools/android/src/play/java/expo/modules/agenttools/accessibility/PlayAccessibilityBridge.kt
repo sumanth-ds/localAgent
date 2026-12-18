@@ -77,6 +77,20 @@ object PlayAccessibilityBridge : AccessibilityBridge {
         expectedElementText: String?,
         timeoutMs: Long
     ): Boolean = false
+
+    override fun executeUiAction(
+        nodeId: String,
+        action: String,
+        params: Map<String, Any>
+    ): BridgeActionResult =
+        BridgeActionResult(
+            success = false,
+            message = POLICY_REASON,
+            evidenceLevel = "NOT_ATTEMPTED",
+            blockedByPolicy = true
+        )
+
+    override fun verifyUiStateChanged(expectedPackage: String?, timeoutMs: Long): Boolean = false
 }
 
 object AccessibilityBridgeProvider {

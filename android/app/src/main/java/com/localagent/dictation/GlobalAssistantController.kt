@@ -55,6 +55,7 @@ class GlobalAssistantController private constructor(
     private var commandDispatcher: ((requestId: String, text: String) -> Unit)? = null
     private var pendingRequestId: String? = null
     private var pendingTimeoutJob: Job? = null
+    private var listenRestartJob: Job? = null
 
     fun setCommandDispatcher(dispatcher: ((requestId: String, text: String) -> Unit)?) {
         commandDispatcher = dispatcher
@@ -65,7 +66,7 @@ class GlobalAssistantController private constructor(
         pendingRequestId = null
         pendingTimeoutJob?.cancel()
         pendingTimeoutJob = null
-        speakAndFinish(responseText)
+        speakAndContinue(responseText)
     }
 
     init {
@@ -83,6 +84,13 @@ class GlobalAssistantController private constructor(
             return
         }
         isActive = true
+        listenRestartJob?.cancel()
+        listenRestartJob = null
+        startListeningCycle()
+    }
+
+    private fun startListeningCycle() {
+        if (!isActive) return
         val overlay = GlobalAssistantOverlayService.getInstance(context)
         overlay.updateState(DictationState.RECORDING)
 
@@ -90,7 +98,11 @@ class GlobalAssistantController private constructor(
             .getString("language", Locale.getDefault().toLanguageTag())
             ?: Locale.getDefault().toLanguageTag()
 
-        val engine = SpeechRecognizerEngine(context).also { srEngine = it }
+        cleanupSr()
+        val engine = SpeechRecognizerEngine(context).also {
+            it.continuousDictationMode = true
+            srEngine = it
+        }
         engine.initialize(null, lang)
         engine.setListener(object : SpeechRecognitionEngine.RecognitionListener {
             override fun onPartialResult(text: String, confidence: Float) {
@@ -100,58 +112,104 @@ class GlobalAssistantController private constructor(
             override fun onFinalResult(text: String, confidence: Float) {
                 if (!isActive) return
                 val trimmed = text.trim()
+                if (trimmed.isEmpty()) {
+                    scheduleRestartListening(150L)
+                    return
+                }
+
                 Log.i(TAG, "Assistant command received (len=${trimmed.length})")
                 overlay.updateState(DictationState.PROCESSING)
                 cleanupSr()
 
                 val dispatcher = commandDispatcher
-                if (!isDirectUiCommand(trimmed)) {
+                if (!isInstantSystemNavCommand(trimmed)) {
                     scope.launch {
                         val resolvedDispatcher = dispatcher ?: warmAndAwaitBridgeDispatcher()
+                        if (!isActive) return@launch
                         if (resolvedDispatcher != null) {
                             val reqId = UUID.randomUUID().toString()
                             pendingRequestId = reqId
+                            pendingTimeoutJob?.cancel()
                             pendingTimeoutJob = scope.launch {
-                                delay(12_000L)
-                                if (pendingRequestId == reqId) {
+                                delay(45_000L)
+                                if (isActive && pendingRequestId == reqId) {
                                     pendingRequestId = null
                                     val fallback = executeCommandChain(trimmed)
-                                    speakAndFinish(fallback)
+                                    speakAndContinue(fallback)
                                 }
                             }
                             resolvedDispatcher(reqId, trimmed)
                         } else {
                             val reply = executeCommandChain(trimmed)
-                            speakAndFinish(reply)
+                            speakAndContinue(reply)
                         }
                     }
                 } else {
                     scope.launch {
                         val reply = executeCommandChain(trimmed)
-                        speakAndFinish(reply)
+                        speakAndContinue(reply)
                     }
                 }
             }
 
             override fun onError(errorCode: String, message: String) {
-                Log.w(TAG, "Assistant SR error: $errorCode")
-                isActive = false
-                cleanupSr()
-                overlay.updateState(DictationState.ERROR)
-                scope.launch {
-                    delay(1200)
-                    overlay.updateState(DictationState.IDLE)
+                if (!isActive) return
+                // ERROR_INSUFFICIENT_PERMISSIONS (9) or unavailable recognizer are fatal;
+                // silence/no-match/client/busy errors must keep the 1-tap session alive.
+                val isFatal = errorCode == "SR_ERROR_9" ||
+                    (errorCode == "START_ERROR" && !android.speech.SpeechRecognizer.isRecognitionAvailable(context))
+                if (isFatal) {
+                    Log.w(TAG, "Fatal Assistant SR error: $errorCode")
+                    stopAssistantSessionWithError()
+                    return
                 }
+                Log.d(TAG, "Transient Assistant SR event ($errorCode) — staying alive")
+                scheduleRestartListening(300L)
             }
         })
         engine.startRecognition()
     }
 
+    private fun scheduleRestartListening(delayMs: Long) {
+        if (!isActive) return
+        listenRestartJob?.cancel()
+        listenRestartJob = scope.launch {
+            delay(delayMs)
+            if (isActive) {
+                startListeningCycle()
+            }
+        }
+    }
+
+    private fun stopAssistantSessionWithError() {
+        isActive = false
+        listenRestartJob?.cancel()
+        pendingTimeoutJob?.cancel()
+        pendingRequestId = null
+        cleanupSr()
+        val overlay = GlobalAssistantOverlayService.getInstance(context)
+        overlay.updateState(DictationState.ERROR)
+        scope.launch {
+            delay(1200)
+            if (!isActive) {
+                overlay.updateState(DictationState.IDLE)
+            }
+        }
+    }
+
     fun stopAssistantSession() {
         isActive = false
+        listenRestartJob?.cancel()
+        listenRestartJob = null
+        pendingTimeoutJob?.cancel()
+        pendingTimeoutJob = null
+        pendingRequestId = null
         cleanupSr()
         runCatching { tts?.stop() }
         GlobalAssistantOverlayService.getInstance(context).updateState(DictationState.IDLE)
+        runCatching {
+            context.stopService(Intent(context, DictationForegroundService::class.java))
+        }
     }
 
     private suspend fun warmAndAwaitBridgeDispatcher(): ((String, String) -> Unit)? {
@@ -170,28 +228,23 @@ class GlobalAssistantController private constructor(
         return commandDispatcher
     }
 
-    private fun isDirectUiCommand(raw: String): Boolean {
-        val cmd = raw.lowercase(Locale.ROOT)
-        val explicitExternalSearch =
-            (cmd.contains("on youtube") || cmd.contains("youtube ") || cmd.contains("on google") || cmd.contains("google ") || cmd.contains("on web"))
-        val isInAppSearch =
-            !explicitExternalSearch &&
-                (cmd.startsWith("search ") || cmd.startsWith("find ") || cmd.startsWith("look up "))
-
-        return isInAppSearch ||
-            cmd.startsWith("open ") ||
-            cmd.contains("select ") ||
-            cmd.contains("click ") ||
-            cmd.contains("tap ") ||
-            cmd.contains("type ") ||
-            cmd.contains("enter ") ||
-            cmd.contains("write ") ||
-            cmd.contains("go home") ||
-            cmd.contains("go back") ||
-            cmd.contains("scroll ") ||
-            cmd.contains("volume ") ||
-            cmd.contains("recent") ||
-            cmd.contains("notification")
+    private fun isInstantSystemNavCommand(raw: String): Boolean {
+        val cmd = raw.lowercase(Locale.ROOT).trim()
+        // Only fast-path single standalone hardware/nav commands; route all app & UI automation
+        // commands through AIOrchestrator + ScreenAgentLoop.
+        if (cmd.contains(",") || cmd.contains(" and ") || cmd.contains(" then ")) {
+            return false
+        }
+        return cmd == "go home" ||
+            cmd == "home" ||
+            cmd == "go back" ||
+            cmd == "back" ||
+            cmd == "recents" ||
+            cmd == "recent apps" ||
+            cmd == "notifications" ||
+            cmd == "open notifications" ||
+            cmd == "volume up" ||
+            cmd == "volume down"
     }
 
     // ─── Multi-step UI automation ─────────────────────────────────────────────
@@ -439,32 +492,36 @@ class GlobalAssistantController private constructor(
         return false
     }
 
-    private fun speakAndFinish(text: String) {
+    private fun speakAndContinue(text: String) {
+        if (!isActive) return
         val overlay = GlobalAssistantOverlayService.getInstance(context)
         overlay.updateState(DictationState.COMPLETED)
 
         if (!ttsReady || text.isEmpty()) {
-            finishSessionSoon()
+            resumeListeningSoon()
             return
         }
 
         val utteranceId = UUID.randomUUID().toString()
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { finishSessionSoon() }
+            override fun onDone(id: String?) { resumeListeningSoon() }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { finishSessionSoon() }
+            override fun onError(id: String?) { resumeListeningSoon() }
         })
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
     }
 
-    private fun finishSessionSoon() {
-        isActive = false
+    private fun resumeListeningSoon() {
         scope.launch {
-            delay(800)
-            GlobalAssistantOverlayService.getInstance(context).updateState(DictationState.IDLE)
-            runCatching {
-                context.stopService(Intent(context, DictationForegroundService::class.java))
+            delay(500L)
+            if (isActive) {
+                startListeningCycle()
+            } else {
+                GlobalAssistantOverlayService.getInstance(context).updateState(DictationState.IDLE)
+                runCatching {
+                    context.stopService(Intent(context, DictationForegroundService::class.java))
+                }
             }
         }
     }

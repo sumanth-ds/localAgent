@@ -6,6 +6,8 @@ import { LocalActionReasoner } from '../ai/LocalActionReasoner';
 import { DeviceTelemetry, type ExecutionPath } from '../ai/DeviceTelemetry';
 import { VoiceFeedbackFormatter } from '../voice/VoiceFeedbackFormatter';
 import { CompoundActionChainer } from './CompoundActionChainer';
+import { ScreenAgentLoop } from './ScreenAgentLoop';
+import { NativeScreenPerceptionAdapter } from './NativeScreenPerceptionAdapter';
 import type { DeviceActionPayload, DeviceActionResult } from '../../types/deviceAutomation';
 
 export class NativeDeviceAgent {
@@ -132,6 +134,17 @@ export class NativeDeviceAgent {
     }
 
     if (!actionPayload) {
+      const screenAdapter = new NativeScreenPerceptionAdapter();
+      if (screenAdapter.isAccessibilityAvailable()) {
+        const loopResult = await new ScreenAgentLoop().run(raw, screenAdapter);
+        return {
+          success: loopResult.success,
+          action: 'UI_CLICK',
+          target: raw,
+          verified: loopResult.success,
+          message: loopResult.message,
+        };
+      }
       return {
         success: false,
         action: 'OPEN_APP',
@@ -221,6 +234,26 @@ export class NativeDeviceAgent {
       // Format feedback concisely for voice mode
       if (parsed.success && !parsed.message) {
         parsed.message = VoiceFeedbackFormatter.formatFeedback('completed');
+      }
+
+      // If deterministic UI action failed and Accessibility is active, retry with AI ScreenAgentLoop
+      if (!parsed.success && payload.action.startsWith('UI_')) {
+        const screenAdapter = new NativeScreenPerceptionAdapter();
+        if (screenAdapter.isAccessibilityAvailable()) {
+          const goal = [payload.action.replace(/^UI_/, '').toLowerCase(), payload.target]
+            .filter(Boolean)
+            .join(' ');
+          const loopResult = await new ScreenAgentLoop().run(goal, screenAdapter);
+          if (loopResult.success) {
+            return {
+              success: true,
+              action: payload.action,
+              target: payload.target,
+              verified: true,
+              message: loopResult.message,
+            };
+          }
+        }
       }
 
       return parsed;

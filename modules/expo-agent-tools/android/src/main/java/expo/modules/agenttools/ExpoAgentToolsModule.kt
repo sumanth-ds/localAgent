@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -495,109 +496,113 @@ class ExpoAgentToolsModule : Module() {
                     val seenPaths = HashSet<String>()
                     val candidateFiles = mutableListOf<JSONObject>()
 
-                    val mediaUri = MediaStore.Files.getContentUri("external")
-                    val projection = arrayOf(
-                        MediaStore.Files.FileColumns.DISPLAY_NAME,
-                        MediaStore.Files.FileColumns.DATA,
-                        MediaStore.Files.FileColumns.SIZE,
-                        MediaStore.Files.FileColumns.DATE_MODIFIED
-                    )
-
-                    // ─── Step 1: Exact Name Match First ───
-                    if (query.isNotEmpty()) {
-                        try {
-                            val exactSelection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} = ? OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
-                            val exactArgs = arrayOf(query, "$query.%")
-                            val exactCursor = context.contentResolver.query(
-                                mediaUri,
-                                projection,
-                                exactSelection,
-                                exactArgs,
-                                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
-                            )
-                            exactCursor?.use {
-                                val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                                val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
-                                val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
-                                val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
-                                while (it.moveToNext()) {
-                                    val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
-                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
-                                        seenPaths.add(path)
-                                        val item = JSONObject().apply {
-                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
-                                            put("path", path)
-                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
-                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
-                                            put("matchType", "exact")
-                                        }
-                                        candidateFiles.add(item)
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) {}
+                    val allowedExts: Set<String> = when (fileType) {
+                        "" -> emptySet()
+                        "doc", "docs", "document" -> setOf("doc", "docx", "txt", "rtf", "odt", "pdf")
+                        "image", "images", "img" -> setOf("jpg", "jpeg", "png", "webp", "gif", "heic")
+                        "audio", "music" -> setOf("mp3", "wav", "m4a", "aac", "ogg", "flac")
+                        "video" -> setOf("mp4", "mkv", "mov", "avi", "webm")
+                        else -> setOf(fileType.removePrefix("."))
                     }
 
-                    // ─── Step 2: Partial Match if no exact match ───
-                    if (candidateFiles.isEmpty()) {
+                    fun matchesFilter(name: String): Boolean {
+                        val lower = name.lowercase()
+                        val queryOk = query.isEmpty() || query == "*" || lower.contains(query.lowercase())
+                        if (!queryOk) return false
+                        if (allowedExts.isEmpty()) return true
+                        val ext = lower.substringAfterLast('.', "")
+                        return ext in allowedExts
+                    }
+
+                    fun queryMediaUri(uri: Uri, matchLabel: String, limit: Int) {
+                        val projection = arrayOf(
+                            MediaStore.Files.FileColumns.DISPLAY_NAME,
+                            MediaStore.Files.FileColumns.DATA,
+                            MediaStore.Files.FileColumns.SIZE,
+                            MediaStore.Files.FileColumns.DATE_MODIFIED
+                        )
                         try {
-                            val selection = if (query.isNotEmpty()) "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?" else null
-                            val args = if (query.isNotEmpty()) arrayOf("%$query%") else null
+                            val selection = if (query.isNotEmpty() && query != "*") {
+                                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+                            } else null
+                            val args = if (selection != null) arrayOf("%$query%") else null
                             val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
-                            val cursor = context.contentResolver.query(mediaUri, projection, selection, args, sortOrder)
+                            val cursor = context.contentResolver.query(uri, projection, selection, args, sortOrder)
                             cursor?.use {
                                 val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
                                 val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
                                 val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
                                 val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
-                                while (it.moveToNext() && candidateFiles.size < 20) {
+                                while (it.moveToNext() && candidateFiles.size < limit) {
+                                    val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "" else ""
                                     val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
-                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
+                                    val resolvedName = name.ifBlank { File(path).name }
+                                    if (path.isNotEmpty() && !seenPaths.contains(path) && matchesFilter(resolvedName)) {
                                         seenPaths.add(path)
-                                        val item = JSONObject().apply {
-                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
-                                            put("path", path)
-                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
-                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
-                                            put("matchType", "partial")
-                                        }
-                                        candidateFiles.add(item)
+                                        candidateFiles.add(
+                                            JSONObject().apply {
+                                                put("name", resolvedName)
+                                                put("path", path)
+                                                put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
+                                                put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
+                                                put("matchType", matchLabel)
+                                            }
+                                        )
                                     }
                                 }
                             }
                         } catch (_: Exception) {}
                     }
 
-                    // ─── Step 3: Fallback recent files if query empty ───
-                    if (candidateFiles.isEmpty() && query.isEmpty()) {
-                        try {
-                            val cursor = context.contentResolver.query(
-                                mediaUri,
-                                projection,
-                                null,
-                                null,
-                                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC LIMIT 30"
-                            )
-                            cursor?.use {
-                                val nameIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                                val pathIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATA)
-                                val sizeIdx = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
-                                val dateIdx = it.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
-                                while (it.moveToNext()) {
-                                    val path = if (pathIdx >= 0) it.getString(pathIdx) ?: "" else ""
-                                    if (path.isNotEmpty() && !seenPaths.contains(path)) {
+                    // 1. Query MediaStore.Downloads (Android 10+) and MediaStore.Files
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        queryMediaUri(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "downloads", 25)
+                    }
+                    queryMediaUri(MediaStore.Files.getContentUri("external"), "mediastore", 35)
+
+                    // 2. Broad device-wide file scan when All Files Access (direct) or legacy storage is granted
+                    val hasBroadStorage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        Environment.isExternalStorageManager()
+                    } else {
+                        ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                    }
+                    if (hasBroadStorage && candidateFiles.size < 40) {
+                        fun scanDir(dir: File, depth: Int) {
+                            if (depth > 3 || candidateFiles.size >= 40 || !dir.exists() || !dir.isDirectory) return
+                            val children = dir.listFiles() ?: return
+                            for (child in children) {
+                                if (candidateFiles.size >= 40) break
+                                if (child.name.startsWith(".")) continue
+                                if (child.isDirectory) {
+                                    if (child.name.equals("Android", ignoreCase = true)) continue
+                                    scanDir(child, depth + 1)
+                                } else if (child.isFile && matchesFilter(child.name)) {
+                                    val path = child.absolutePath
+                                    if (!seenPaths.contains(path)) {
                                         seenPaths.add(path)
-                                        val item = JSONObject().apply {
-                                            put("name", if (nameIdx >= 0) it.getString(nameIdx) ?: "" else "")
-                                            put("path", path)
-                                            put("sizeBytes", if (sizeIdx >= 0) it.getLong(sizeIdx) else 0L)
-                                            put("dateModified", if (dateIdx >= 0) it.getLong(dateIdx) else 0L)
-                                        }
-                                        candidateFiles.add(item)
+                                        candidateFiles.add(
+                                            JSONObject().apply {
+                                                put("name", child.name)
+                                                put("path", path)
+                                                put("sizeBytes", child.length())
+                                                put("dateModified", child.lastModified() / 1000L)
+                                                put("matchType", "storage_scan")
+                                            }
+                                        )
                                     }
                                 }
                             }
-                        } catch (_: Exception) {}
+                        }
+
+                        val roots = listOfNotNull(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                            Environment.getExternalStorageDirectory()
+                        )
+                        for (root in roots) {
+                            if (candidateFiles.size >= 40) break
+                            scanDir(root, 0)
+                        }
                     }
 
                     candidateFiles.forEach { filesList.put(it) }
@@ -909,8 +914,42 @@ class ExpoAgentToolsModule : Module() {
             AndroidActionExecutor.execute(context, action, target, paramsJson ?: "{}")
         }
 
+        Function("isAccessibilityAvailable") {
+            AccessibilityBridgeProvider.bridge.isAvailable()
+        }
+
         Function("inspectUI") {
             AccessibilityBridgeProvider.bridge.inspectUiJson()
+        }
+
+        AsyncFunction("executeUIAction") { nodeId: String, action: String, paramsJson: String? ->
+            val parsed = try {
+                val obj = JSONObject(paramsJson ?: "{}")
+                val map = mutableMapOf<String, Any>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = obj.get(k)
+                }
+                map
+            } catch (_: Exception) {
+                emptyMap<String, Any>()
+            }
+            val res = AccessibilityBridgeProvider.bridge.executeUiAction(nodeId, action, parsed)
+            JSONObject().apply {
+                put("success", res.success)
+                put("message", res.message)
+                put("evidenceLevel", res.evidenceLevel)
+                put("method", res.method)
+                put("blockedByPolicy", res.blockedByPolicy)
+            }.toString()
+        }
+
+        AsyncFunction("verifyUIStateChanged") { expectedPackage: String?, timeoutMs: Double? ->
+            AccessibilityBridgeProvider.bridge.verifyUiStateChanged(
+                expectedPackage,
+                timeoutMs?.toLong() ?: 1000L
+            )
         }
 
         Function("resolveApp") { query: String ->

@@ -150,9 +150,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           style={[
             styles.backToChatButton,
             {
-              backgroundColor: theme.glassBg,
-              borderColor: theme.glassBorder,
+              backgroundColor: theme.glassTintElevated,
+              borderColor: theme.glassBorderStrong,
               shadowColor: theme.shadowColor,
+              overflow: 'hidden',
             },
           ]}
           activeOpacity={0.75}
@@ -160,6 +161,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           accessibilityLabel="Back to chat"
           accessibilityHint="Return to the chat workspace"
         >
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: theme.glassHighlight,
+            }}
+          />
           <AppIcon name="back" size={21} color={titleColor} strokeWidth={2.1} />
         </TouchableOpacity>
       )}
@@ -243,12 +255,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={[
               styles.followUpCard,
               {
-                backgroundColor: theme.glassBgElevated,
-                borderColor: theme.glassBorder,
+                backgroundColor: theme.glassTintElevated,
+                borderColor: theme.glassBorderStrong,
                 shadowColor: theme.shadowColor,
+                overflow: 'hidden',
               },
             ]}
           >
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: StyleSheet.hairlineWidth * 2,
+                backgroundColor: theme.glassHighlight,
+              }}
+            />
             {Boolean(lastAssistantReply) && (
               <Text
                 style={[styles.followUpReply, { color: theme.textPrimary }]}

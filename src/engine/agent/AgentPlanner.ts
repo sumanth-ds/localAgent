@@ -1,8 +1,30 @@
+import { z } from 'zod';
 import { DeterministicActionParser } from './DeterministicActionParser';
 import { IntentRouter } from './IntentRouter';
 import { AppCapabilityRegistry } from './AppCapabilityRegistry';
 import { RuntimeFactory } from '../ai/RuntimeFactory';
+import { PromptSanitizer } from '../ai/PromptSanitizer';
 import type { ProposedAction } from './contracts/AgentAction';
+
+const PlannedActionSchema = z.object({
+  app: z.string().min(1),
+  operation: z.string().min(1),
+  target: z.string().nullable().optional(),
+  parameters: z.record(z.unknown()).optional(),
+});
+
+const ScreenActionSchema = z.object({
+  action: z.enum(['CLICK', 'TYPE', 'SCROLL', 'SWIPE', 'BACK', 'HOME', 'DONE', 'FAIL']),
+  nodeId: z.string().optional(),
+  resourceId: z.string().optional(),
+  targetText: z.string().optional(),
+  text: z.string().optional(),
+  direction: z.enum(['forward', 'backward', 'up', 'down', 'left', 'right']).optional(),
+  reason: z.string().optional(),
+  requiresConfirmation: z.boolean().optional(),
+});
+
+export type ScreenStepProposal = z.infer<typeof ScreenActionSchema>;
 
 export interface PlannerResult {
   success: boolean;
@@ -85,21 +107,18 @@ export class AgentPlanner {
         .map((c) => `${c.id}: [${c.supportedActions.join(', ')}]`)
         .join('; ');
 
-      const prompt = `Capabilities: ${capabilities}\nInstruction: "${cmd}"\nReturn JSON {"app":string,"operation":string,"target":string|null,"parameters":object}.`;
+      const sanitizedCmd = PromptSanitizer.sanitizeUserInput(cmd).sanitized;
+      const prompt = `Capabilities: ${capabilities}\nInstruction: ${JSON.stringify(sanitizedCmd)}\nReturn JSON {"app":string,"operation":string,"target":string|null,"parameters":object}.`;
       try {
         const output = await runtime.generate(prompt, { maxTokens: 120, signal: options.signal });
         const match = output.match(/\{[\s\S]*\}/);
         if (match) {
-          const parsed = JSON.parse(match[0]) as {
-            app?: string;
-            operation?: string;
-            target?: string | null;
-            parameters?: Record<string, unknown>;
-          };
-          if (parsed.app && parsed.operation) {
+          const parsedResult = PlannedActionSchema.safeParse(JSON.parse(match[0]));
+          if (parsedResult.success) {
+            const parsed = parsedResult.data;
             proposed.push({
-              app: String(parsed.app).toLowerCase(),
-              operation: String(parsed.operation).toUpperCase(),
+              app: parsed.app.toLowerCase(),
+              operation: parsed.operation.toUpperCase(),
               target: parsed.target ?? undefined,
               parameters: parsed.parameters ?? {},
               confidence: 0.75,
@@ -120,5 +139,62 @@ export class AgentPlanner {
     }
 
     return { success: true, proposedActions: proposed };
+  }
+
+  /**
+   * Proposes the next atomic UI automation step from a normalized Accessibility UI tree.
+   * Sanitizes user goal and validates the JSON proposal with Zod.
+   */
+  async proposeNextScreenAction(
+    goal: string,
+    uiTreeJson: string,
+    history: string[],
+    options: { localModelAvailable?: boolean; signal?: AbortSignal } = {}
+  ): Promise<{ success: boolean; step?: ScreenStepProposal; errorCode?: string; reason?: string }> {
+    if (options.signal?.aborted) {
+      return { success: false, reason: 'Screen planning aborted.' };
+    }
+
+    const runtime = RuntimeFactory.getRuntime();
+    const modelReady =
+      options.localModelAvailable !== undefined ? options.localModelAvailable : runtime.isReady();
+    if (!modelReady) {
+      return {
+        success: false,
+        errorCode: 'LOCAL_MODEL_UNAVAILABLE',
+        reason: 'Local AI model is unavailable for screen-aware planning.',
+      };
+    }
+
+    const sanitizedGoal = PromptSanitizer.sanitizeUserInput(goal).sanitized;
+    const trimmedTree = uiTreeJson.slice(0, 6000);
+    const recentHistory = history.slice(-5).join(' -> ');
+
+    const prompt = [
+      `Goal: ${JSON.stringify(sanitizedGoal)}`,
+      recentHistory ? `Previous steps: ${recentHistory}` : '',
+      `Screen UI JSON: ${trimmedTree}`,
+      'Return ONLY JSON: {"action":"CLICK"|"TYPE"|"SCROLL"|"SWIPE"|"BACK"|"HOME"|"DONE"|"FAIL","nodeId":string,"resourceId":string,"targetText":string,"text":string,"direction":"forward"|"backward"|"up"|"down","requiresConfirmation":boolean,"reason":string}.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const output = await runtime.generate(prompt, { maxTokens: 160, signal: options.signal });
+      const match = output.match(/\{[\s\S]*\}/);
+      if (!match) {
+        return { success: false, reason: 'No JSON action returned by local model.' };
+      }
+      const parsed = ScreenActionSchema.safeParse(JSON.parse(match[0]));
+      if (!parsed.success) {
+        return { success: false, reason: 'Model returned invalid screen action schema.' };
+      }
+      return { success: true, step: parsed.data };
+    } catch (err) {
+      return {
+        success: false,
+        reason: err instanceof Error ? err.message : 'Screen planning failed.',
+      };
+    }
   }
 }

@@ -80,13 +80,25 @@ export const CustomPopupModal: React.FC<CustomPopupModalProps> = ({
           style={[
             styles.box,
             {
-              backgroundColor: theme.glassBgElevated,
-              borderColor: theme.glassBorder,
+              backgroundColor: theme.glassTintElevated,
+              borderColor: theme.glassBorderStrong,
               shadowColor: theme.shadowColor,
+              overflow: 'hidden',
             },
             boxAnimStyle,
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: theme.glassHighlight,
+            }}
+          />
           {/* Header */}
           <View style={styles.header}>
             {icon ? (

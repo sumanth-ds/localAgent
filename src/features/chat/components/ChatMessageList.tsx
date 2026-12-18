@@ -9,7 +9,6 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
-import { KeyboardChatScrollView } from 'react-native-keyboard-controller';
 import { ChatMessage } from '../../../presentation/components/ChatMessage';
 import { PromptSuggestions } from './PromptSuggestions';
 import type { ChatMessageItem } from '../../../state/useConversationStore';
@@ -33,6 +32,7 @@ export interface ChatMessageListProps {
   hydrated?: boolean;
   storageError?: string | null;
   isGenerating?: boolean;
+  keyboardVisible?: boolean;
   headerPaddingTop: number;
 }
 
@@ -52,6 +52,7 @@ export const ChatMessageList = forwardRef<FlashListRef<ChatMessageItem>, ChatMes
       hydrated = true,
       storageError = null,
       isGenerating = false,
+      keyboardVisible = false,
       headerPaddingTop,
     },
     ref
@@ -170,13 +171,21 @@ export const ChatMessageList = forwardRef<FlashListRef<ChatMessageItem>, ChatMes
         keyExtractor={keyExtractor}
         getItemType={getItemType}
         renderItem={renderItem}
-        renderScrollComponent={KeyboardChatScrollView}
         style={styles.list}
         contentContainerStyle={[styles.contentContainer, { paddingTop: headerPaddingTop }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         onScroll={handleScroll}
         scrollEventThrottle={16}
+        onLayout={() => {
+          if (keyboardVisible && isNearBottomRef.current && ref && typeof ref !== 'function' && ref.current) {
+            try {
+              ref.current.scrollToEnd({ animated: false });
+            } catch {
+              // Ignore transient layout scroll errors
+            }
+          }
+        }}
         maintainVisibleContentPosition={{
           autoscrollToBottomThreshold: 0.2,
         }}

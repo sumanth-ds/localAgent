@@ -10,6 +10,8 @@ import { YouTubeNavigationAdapter } from '../../integrations/youtube/YouTubeNavi
 import { WhatsAppIntentAdapter } from '../../integrations/whatsapp/WhatsAppIntentAdapter';
 import { SettingsAdapter } from '../../integrations/settings/SettingsAdapter';
 import type { AppCapability } from '../../types/agentControl';
+import { ScreenAgentLoop } from '../agent/ScreenAgentLoop';
+import { NativeScreenPerceptionAdapter } from '../agent/NativeScreenPerceptionAdapter';
 
 export interface IApplicationAutomationEngine {
   getCapabilities(): Promise<AppCapability[]>;
@@ -83,9 +85,26 @@ export class ApplicationAutomationEngine implements IApplicationAutomationEngine
           return this.executeNativeAppAction(action);
         }
         return SettingsAdapter.execute(action, context);
-      default:
-        if (['OPEN_APP', 'LAUNCH_APP', 'SWITCH_APP'].includes(action.operation.toUpperCase())) {
+      default: {
+        const op = action.operation.toUpperCase();
+        if (['OPEN_APP', 'LAUNCH_APP', 'SWITCH_APP', 'BACK', 'GO_BACK', 'UI_SCROLL', 'SCROLL'].includes(op)) {
           return this.executeNativeAppAction(action);
+        }
+        const screenAdapter = new NativeScreenPerceptionAdapter();
+        if (screenAdapter.isAccessibilityAvailable()) {
+          const targetDesc = action.target || (action.parameters?.query as string | undefined) || '';
+          const goal = [action.operation, action.app, targetDesc].filter(Boolean).join(' ');
+          const loopResult = await new ScreenAgentLoop().run(goal, screenAdapter);
+          return {
+            schemaVersion: 1,
+            success: loopResult.success,
+            status: loopResult.success ? 'SUCCESS' : 'FAILED',
+            executionMethod: 'ACCESSIBILITY',
+            evidenceLevel: loopResult.success ? 'VERIFIED_COMPLETED' : 'NOT_ATTEMPTED',
+            message: loopResult.message,
+            verified: loopResult.success,
+            data: { ...loopResult },
+          };
         }
         return {
           schemaVersion: 1,
@@ -97,6 +116,7 @@ export class ApplicationAutomationEngine implements IApplicationAutomationEngine
           verified: false,
           errorCode: 'UNSUPPORTED_APP',
         };
+      }
     }
   }
 

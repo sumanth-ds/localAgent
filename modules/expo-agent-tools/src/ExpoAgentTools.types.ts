@@ -65,7 +65,10 @@ export interface ExpoAgentToolsModuleContract {
   decryptWithKeystore(ivBase64: string, ciphertextBase64: string): string;
   restartApp(): boolean;
   executeDeviceAction(action: string, target?: string | null, paramsJson?: string): Promise<string>;
+  isAccessibilityAvailable(): boolean;
   inspectUI(): string;
+  executeUIAction(nodeId: string, action: string, paramsJson?: string): Promise<string>;
+  verifyUIStateChanged(expectedPackage?: string | null, timeoutMs?: number): Promise<boolean>;
   resolveApp(query: string): string;
   getDeviceAutomationStatus(): string;
   openAccessibilitySettings(): boolean;

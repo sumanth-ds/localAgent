@@ -33,4 +33,6 @@ interface AccessibilityBridge {
     fun clickNodeById(nodeId: String): BridgeActionResult
     fun verifyMediaPlayback(expectedPackage: String?, timeoutMs: Long = 1500L): BridgeActionResult
     fun awaitWindowReadiness(expectedPackage: String, expectedElementText: String?, timeoutMs: Long): Boolean
+    fun executeUiAction(nodeId: String, action: String, params: Map<String, Any> = emptyMap()): BridgeActionResult
+    fun verifyUiStateChanged(expectedPackage: String? = null, timeoutMs: Long = 1000L): Boolean
 }

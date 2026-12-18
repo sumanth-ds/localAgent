@@ -1,0 +1,111 @@
+import React, { useState } from 'react';
+import { Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { useTheme, DesignTokens } from '../../../../shared/theme';
+import { triggerHaptic } from '../../../../shared/utils/haptics';
+import { AppIcon } from '../../../components/AppIcon';
+import { SkillRegistry } from '../../../../engine/skills/SkillRegistry';
+import { ToolWorkspaceLayout } from '../components/ToolWorkspaceLayout';
+
+interface WhatsAppToolViewProps {
+  onBack: () => void;
+  onOpenDetails?: () => void;
+}
+
+export const WhatsAppToolView: React.FC<WhatsAppToolViewProps> = ({
+  onBack,
+  onOpenDetails,
+}) => {
+  const theme = useTheme();
+  const [contact, setContact] = useState('');
+  const [message, setMessage] = useState('');
+  const [status, setStatus] = useState<string | null>(null);
+
+  const handleOpenWhatsApp = async () => {
+    if (!contact.trim()) return;
+    triggerHaptic('medium');
+    try {
+      const res = await SkillRegistry.getInstance().executeSkill(
+        'whatsapp',
+        message.trim() ? 'send' : 'open',
+        { contact: contact.trim(), message: message.trim() || undefined },
+        { sessionId: `wa-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: true }
+      );
+      setStatus(res.message);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Unable to launch WhatsApp.');
+    }
+  };
+
+  return (
+    <ToolWorkspaceLayout
+      title="WhatsApp"
+      subtitle="Quick chat & message launcher"
+      icon="message-circle"
+      onBack={onBack}
+      onOpenDetails={onOpenDetails}
+    >
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <TextInput
+          style={[styles.input, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorderStrong, color: theme.textPrimary }]}
+          value={contact}
+          onChangeText={setContact}
+          placeholder="Contact name or phone with country code..."
+          placeholderTextColor={theme.textMuted}
+        />
+
+        <TextInput
+          style={[styles.bodyInput, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorderStrong, color: theme.textPrimary }]}
+          multiline
+          value={message}
+          onChangeText={setMessage}
+          placeholder="Optional pre-filled WhatsApp message..."
+          placeholderTextColor={theme.textMuted}
+        />
+
+        <TouchableOpacity
+          style={[styles.primaryBtn, { backgroundColor: contact.trim() ? theme.accentSecondary : theme.chipBg }]}
+          disabled={!contact.trim()}
+          onPress={() => void handleOpenWhatsApp()}
+          accessibilityRole="button"
+          accessibilityLabel="Open chat in WhatsApp"
+        >
+          <AppIcon name="external-link" size={16} color={contact.trim() ? theme.primaryActionText : theme.textMuted} />
+          <Text style={[styles.primaryBtnText, { color: contact.trim() ? theme.primaryActionText : theme.textMuted }]}>
+            {message.trim() ? 'Send via WhatsApp' : 'Open WhatsApp Chat'}
+          </Text>
+        </TouchableOpacity>
+
+        {status && <Text style={[styles.statusText, { color: theme.textSecondary }]}>{status}</Text>}
+      </ScrollView>
+    </ToolWorkspaceLayout>
+  );
+};
+
+const styles = StyleSheet.create({
+  scrollContent: { padding: DesignTokens.spacing.md, gap: 12 },
+  input: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 14,
+  },
+  bodyInput: {
+    minHeight: 140,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    fontSize: 14,
+    textAlignVertical: 'top',
+  },
+  primaryBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryBtnText: { fontSize: 15, fontWeight: '700' },
+  statusText: { fontSize: 13, textAlign: 'center' },
+});

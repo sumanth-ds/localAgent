@@ -360,7 +360,7 @@ class FloatingOverlayService private constructor(
                     updateState(DictationState.ERROR)
                 }
             }
-            DictationState.RECORDING, DictationState.PROCESSING -> {
+            DictationState.STARTING, DictationState.RECORDING, DictationState.PROCESSING -> {
                 mgr.stopDictation()
             }
             else -> { /* ignore taps during STARTING, FINALIZING, COMMITTING, COMPLETED */ }
