@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, DesignTokens, FontFamily, FontSizes, LineHeights } from '../../theme';
 import { AppIcon } from '../Icon/AppIcon';
+import { GlassSurface } from '../Glass/GlassSurface';
 import { triggerHaptic } from '../../utils/haptics';
 
 export interface ChatGPTInputBoxProps {
@@ -26,6 +27,7 @@ export interface ChatGPTInputBoxProps {
   isAttaching?: boolean;
   isListening?: boolean;
   onToggleMic?: () => void;
+  onOpenVoice?: () => void;
   keyboardVisible?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   maxLength?: number;
@@ -43,6 +45,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
   isAttaching = false,
   isListening = false,
   onToggleMic,
+  onOpenVoice,
   keyboardVisible = false,
   containerStyle,
   maxLength = 4000,
@@ -55,6 +58,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
 
   // Adaptive Glassmorphism composer tokens
   const inputBgColor = theme.inputBg;
+  void inputBgColor;
   const inputBorderColor = isListening
     ? theme.accentSecondary
     : theme.inputBorder;
@@ -71,14 +75,13 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
 
   return (
     <View style={[styles.outerContainer, { paddingBottom: dynamicPaddingBottom }, containerStyle]}>
-      <View
+      <GlassSurface
+        variant="composer"
+        useNativeBlur
         style={[
           styles.pillWrapper,
           {
-            backgroundColor: inputBgColor,
-            borderColor: inputBorderColor,
-            shadowColor: theme.shadowColor,
-            shadowOpacity: theme.isDark ? 0.28 : 0.06,
+            borderColor: isListening ? inputBorderColor : theme.glassBorderStrong,
           },
         ]}
       >
@@ -153,6 +156,31 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
                 strokeWidth={2.6}
               />
             </TouchableOpacity>
+          ) : onOpenVoice ? (
+            <TouchableOpacity
+              onPress={() => {
+                triggerHaptic('light');
+                onOpenVoice();
+              }}
+              style={[
+                styles.m3VoiceButton,
+                {
+                  backgroundColor: theme.accentSoft,
+                  borderRadius: 20,
+                },
+              ]}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel="Open Voice Mode"
+              accessibilityHint="Switch to hands-free voice mode"
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+            >
+              <AppIcon
+                name="graphic-eq-m3"
+                size={20}
+                color={theme.accentPrimary}
+              />
+            </TouchableOpacity>
           ) : onToggleMic ? (
             <TouchableOpacity
               onPress={onToggleMic}
@@ -177,7 +205,7 @@ export const ChatGPTInputBox: React.FC<ChatGPTInputBoxProps> = ({
             </TouchableOpacity>
           ) : null}
         </View>
-      </View>
+      </GlassSurface>
     </View>
   );
 };

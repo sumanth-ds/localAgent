@@ -7,7 +7,7 @@ import {
   BackHandler,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AnimatedOverlay } from '../../../shared/ui';
+import { AnimatedOverlay, BlurTargetView, GlassBackdropProvider } from '../../../shared/ui';
 import { type FlashListRef } from '@shopify/flash-list';
 import { useConversationStore, type ChatMessageItem } from '../../../state/useConversationStore';
 import { useAgentActionStore } from '../../../state/useAgentActionStore';
@@ -141,9 +141,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     };
 
     const executor = async () => {
+      const resolvedAction =
+        type === 'rerun' && action.toolName && !['system', 'phone', 'sms', 'whatsapp'].includes(action.toolName)
+          ? action.toolName
+          : selected.skillAction;
       const result = await skillRegistry.executeSkill(
         selected.skillId,
-        selected.skillAction,
+        resolvedAction,
         params,
         {
           sessionId: actionId,
@@ -167,6 +171,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   }, []);
 
   const flatListRef = useRef<FlashListRef<ChatMessageItem>>(null);
+  const blurTargetRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const activeMessages = useConversationStore((s) => s.activeMessages);
   const hydrated = useConversationStore((s) => s.hydrated);
@@ -290,11 +295,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   // Auto-scroll when keyboard appears or messages update
   useEffect(() => {
     if (keyboardVisible) {
-      requestAnimationFrame(() => {
-        scrollToBottom(true);
-      });
+      triggerScrollSequence([0, 80, 220], isNearBottomRef.current);
     }
-  }, [keyboardVisible, scrollToBottom]);
+  }, [keyboardVisible, triggerScrollSequence]);
 
   useEffect(() => {
     if (activeMessages.length > 2) {
@@ -319,45 +322,46 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     [activeMessages.length, inputText, selectedDocument, clearSelectedDocument, sendMessage, triggerScrollSequence]
   );
 
-  const headerPaddingTop = 8;
+  const headerPaddingTop = 68;
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* 1. Reusable Top Navigation Bar */}
-      <ChatTopNavBar
-        topInset={8}
-        onOpenHistory={() => setHistoryDrawerVisible(true)}
-        onNewChat={() => createConversation()}
-        onOpenHub={() => setAiHubVisible(true)}
-        onOpenVoice={onTabChange ? () => onTabChange('voice') : undefined}
-        onOpenSettings={onTabChange ? () => onTabChange('settings') : undefined}
-      />
-
-      {/* 2. Message List with Keyboard Avoidance */}
-      <KeyboardAvoidingView
-        style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
-      >
-        <ChatMessageList
-          ref={flatListRef}
-          messages={activeMessages}
-          activeAction={activeAction}
-          actionHistory={actionHistory}
-          onRetry={(prompt) => void handleSend(prompt)}
-          onConfirmAction={confirmMessageAction}
-          onCancelAction={cancelMessageAction}
-          onSelectCandidate={selectMessageCandidate}
-          onToolAction={handleToolAction}
-          onSelectSuggestion={(prompt) => void handleSend(prompt)}
-          onNearBottomChange={(near) => {
-            isNearBottomRef.current = near;
-          }}
-          hydrated={hydrated}
-          storageError={storageError}
-          isGenerating={isGenerating}
-          headerPaddingTop={headerPaddingTop}
+    <GlassBackdropProvider blurTarget={blurTargetRef}>
+      <View style={[styles.root, { backgroundColor: theme.background }]}>
+        {/* 1. Reusable Top Navigation Bar */}
+        <ChatTopNavBar
+          topInset={8}
+          onOpenHistory={() => setHistoryDrawerVisible(true)}
+          onNewChat={() => createConversation()}
         />
+
+        {/* 2. Message List with Keyboard Avoidance */}
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
+        >
+          <BlurTargetView ref={blurTargetRef} style={styles.flexOne}>
+            <ChatMessageList
+              ref={flatListRef}
+              messages={activeMessages}
+              activeAction={activeAction}
+              actionHistory={actionHistory}
+              onRetry={(prompt) => void handleSend(prompt)}
+              onConfirmAction={confirmMessageAction}
+              onCancelAction={cancelMessageAction}
+              onSelectCandidate={selectMessageCandidate}
+              onToolAction={handleToolAction}
+              onSelectSuggestion={(prompt) => void handleSend(prompt)}
+              onNearBottomChange={(near) => {
+                isNearBottomRef.current = near;
+              }}
+              hydrated={hydrated}
+              storageError={storageError}
+              isGenerating={isGenerating}
+              keyboardVisible={keyboardVisible}
+              headerPaddingTop={headerPaddingTop}
+            />
+          </BlurTargetView>
 
         {/* Device Toggle Card (Flashlight, etc.) synchronized with Voice */}
         <View style={styles.actionCardContainer}>
@@ -397,6 +401,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           isReadingDocument={isReadingDocument}
           sttState={sttState}
           onToggleMic={toggleMic}
+          onOpenVoice={onTabChange ? () => onTabChange('voice') : undefined}
           slashSkills={slashSkills}
           showSlashSuggestions={slashSkillQuery !== null}
           onSelectSlashSkill={(skillName) =>
@@ -547,7 +552,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           />
         </SafeAreaView>
       </AnimatedOverlay>
-    </View>
+      </View>
+    </GlassBackdropProvider>
   );
 };
 

@@ -154,9 +154,9 @@ test('VaultBackupService: encrypts and restores memories & routines with passphr
   });
 
   assert.equal(encrypted.format, 'kyvanta-vault-v1');
-  const restored = await restoreEncryptedVaultBackup(encrypted, 'strong-passphrase-123');
+  const restored = restoreEncryptedVaultBackup(encrypted, 'strong-passphrase-123');
   assert.equal(restored.memories.length, 1);
   assert.equal(restored.memories[0].factText, 'User prefers dark mode');
 
-  await assert.rejects(() => restoreEncryptedVaultBackup(encrypted, 'wrong-passphrase'));
+  assert.throws(() => restoreEncryptedVaultBackup(encrypted, 'wrong-passphrase'));
 });

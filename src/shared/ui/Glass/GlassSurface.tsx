@@ -2,6 +2,7 @@ import React, { type ComponentProps } from 'react';
 import { Platform, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useTheme, borderRadius, DesignTokens } from '../../theme';
+import { useGlassBackdrop } from './GlassBackdropContext';
 
 export type GlassVariant = 'primary' | 'secondary' | 'elevated' | 'composer' | 'dialog';
 
@@ -10,10 +11,11 @@ export interface GlassSurfaceProps {
   variant?: GlassVariant;
   style?: StyleProp<ViewStyle>;
   noBorder?: boolean;
+  noSpecular?: boolean;
   /**
    * Enables native BlurView on small surfaces (tab bar, floating headers, composer).
-   * On Android, pass `blurTarget` pointing to a `BlurTargetView` ref; otherwise
-   * falls back cleanly to the translucent glass surface.
+   * On Android, reads `blurTarget` from props or `GlassBackdropProvider`; otherwise
+   * falls back cleanly to the translucent glass surface with specular highlight.
    */
   useNativeBlur?: boolean;
   blurIntensity?: number;
@@ -32,24 +34,47 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   variant = 'primary',
   style,
   noBorder = false,
+  noSpecular = false,
   useNativeBlur = false,
-  blurIntensity = DesignTokens.blur.surface,
+  blurIntensity,
   blurTarget,
 }) => {
   const theme = useTheme();
+  const contextBlurTarget = useGlassBackdrop();
+  const resolvedBlurTarget = blurTarget ?? contextBlurTarget;
+
+  const resolvedIntensity =
+    blurIntensity ??
+    (variant === 'elevated' || variant === 'dialog' || variant === 'composer'
+      ? DesignTokens.blur.elevated
+      : variant === 'secondary'
+        ? DesignTokens.blur.subtle
+        : DesignTokens.blur.surface);
+
+  const getTintColor = (): string => {
+    switch (variant) {
+      case 'secondary':
+        return theme.glassTintSecondary;
+      case 'elevated':
+      case 'composer':
+      case 'dialog':
+        return theme.glassTintElevated;
+      case 'primary':
+      default:
+        return theme.glassTint;
+    }
+  };
 
   const getVariantStyle = (): ViewStyle => {
     switch (variant) {
       case 'secondary':
         return {
-          backgroundColor: theme.glassBgSecondary,
           borderColor: theme.glassBorder,
           borderRadius: borderRadius.lg,
         };
       case 'elevated':
         return {
-          backgroundColor: theme.glassBgElevated,
-          borderColor: theme.glassBorder,
+          borderColor: theme.glassBorderStrong,
           borderRadius: 20,
           shadowColor: theme.shadowColor,
           shadowOffset: { width: 0, height: 4 },
@@ -59,8 +84,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
         };
       case 'composer':
         return {
-          backgroundColor: theme.glassBgElevated,
-          borderColor: theme.glassBorder,
+          borderColor: theme.glassBorderStrong,
           borderRadius: borderRadius.xl,
           shadowColor: theme.shadowColor,
           shadowOffset: { width: 0, height: 4 },
@@ -70,8 +94,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
         };
       case 'dialog':
         return {
-          backgroundColor: theme.glassBgElevated,
-          borderColor: theme.glassBorder,
+          borderColor: theme.glassBorderStrong,
           borderRadius: borderRadius.xl,
           shadowColor: theme.shadowColor,
           shadowOffset: { width: 0, height: 8 },
@@ -82,7 +105,6 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
       case 'primary':
       default:
         return {
-          backgroundColor: theme.glassBg,
           borderColor: theme.glassBorder,
           borderRadius: 20,
           shadowColor: theme.shadowColor,
@@ -95,24 +117,38 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   };
 
   const canRenderNativeBlur =
-    useNativeBlur && (Platform.OS === 'ios' || Boolean(blurTarget));
+    useNativeBlur && (Platform.OS === 'ios' || Boolean(resolvedBlurTarget));
+  const tintColor = getTintColor();
 
   return (
     <View
       style={[
         styles.base,
         getVariantStyle(),
+        !canRenderNativeBlur && { backgroundColor: tintColor },
         noBorder && styles.noBorder,
         style,
       ]}
     >
       {canRenderNativeBlur ? (
-        <BlurView
-          intensity={blurIntensity}
-          tint={theme.isDark ? 'dark' : 'light'}
-          blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
-          blurTarget={Platform.OS === 'android' ? blurTarget : undefined}
-          style={StyleSheet.absoluteFill}
+        <>
+          <BlurView
+            intensity={resolvedIntensity}
+            tint={theme.isDark ? 'dark' : 'light'}
+            blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
+            blurTarget={Platform.OS === 'android' ? resolvedBlurTarget : undefined}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: tintColor }]}
+          />
+        </>
+      ) : null}
+      {!noSpecular ? (
+        <View
+          pointerEvents="none"
+          style={[styles.specularRim, { backgroundColor: theme.glassHighlight }]}
         />
       ) : null}
       {children}
@@ -127,5 +163,13 @@ const styles = StyleSheet.create({
   },
   noBorder: {
     borderWidth: 0,
+  },
+  specularRim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: StyleSheet.hairlineWidth * 2,
+    zIndex: 1,
   },
 });

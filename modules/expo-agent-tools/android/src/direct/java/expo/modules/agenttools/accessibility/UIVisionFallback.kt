@@ -3,14 +3,14 @@
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import android.view.Display
 import androidx.annotation.RequiresApi
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -47,6 +47,39 @@ object UIVisionFallback {
             screenshotBitmap.recycle()
         }
         return false
+    }
+
+    /**
+     * Captures a downscaled JPEG screenshot encoded as Base64 for optional on-device VLM
+     * fallback when both Accessibility tree matching and ML Kit OCR fail.
+     */
+    suspend fun captureCompactScreenshotBase64(maxWidth: Int = 720, quality: Int = 75): String? {
+        val service = AgentAccessibilityService.instance ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+
+        val rawBitmap = captureScreenshot(service) ?: return null
+        var scaledBitmap: Bitmap? = null
+        return try {
+            val targetBitmap = if (rawBitmap.width > maxWidth && maxWidth > 0) {
+                val ratio = maxWidth.toFloat() / rawBitmap.width.toFloat()
+                val targetHeight = (rawBitmap.height * ratio).toInt().coerceAtLeast(1)
+                scaledBitmap = Bitmap.createScaledBitmap(rawBitmap, maxWidth, targetHeight, true)
+                scaledBitmap
+            } else {
+                rawBitmap
+            }
+            val out = ByteArrayOutputStream()
+            targetBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to encode compact screenshot", e)
+            null
+        } finally {
+            if (scaledBitmap != null && scaledBitmap !== rawBitmap) {
+                scaledBitmap.recycle()
+            }
+            rawBitmap.recycle()
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

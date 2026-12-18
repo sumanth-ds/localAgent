@@ -34,6 +34,17 @@ import { CalendarSkillView } from './views/CalendarSkillView';
 import { CalculatorSkillView } from './views/CalculatorSkillView';
 import { TranslationSkillView } from './views/TranslationSkillView';
 import { MemorySkillView } from './views/MemorySkillView';
+import { ContactsToolView } from './views/ContactsToolView';
+import { FileSearchToolView } from './views/FileSearchToolView';
+import { DocumentSummaryToolView } from './views/DocumentSummaryToolView';
+import { WritingStudioToolView } from './views/WritingStudioToolView';
+import { DeviceControlsToolView } from './views/DeviceControlsToolView';
+import { NotificationsToolView } from './views/NotificationsToolView';
+import { PhoneDialerToolView } from './views/PhoneDialerToolView';
+import { SmsComposerToolView } from './views/SmsComposerToolView';
+import { WhatsAppToolView } from './views/WhatsAppToolView';
+import { EmailComposerToolView } from './views/EmailComposerToolView';
+import { AutomationRunnerToolView } from './views/AutomationRunnerToolView';
 
 interface SkillsHubScreenProps {
   onBack?: () => void;
@@ -131,56 +142,48 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
     return groups;
   }, [allSkills]);
 
-  // Handle clicking a skill row
-  const handleSkillPress = (skill: AgentSkill) => {
-    switch (skill.id) {
-      case 'notes':
-        navigateToSubView('notes');
-        break;
-      case 'reminders':
-        navigateToSubView('reminders');
-        break;
-      case 'calendar':
-        navigateToSubView('calendar');
-        break;
-      case 'calculator':
-        navigateToSubView('calculator');
-        break;
-      case 'translation':
-        navigateToSubView('translation');
-        break;
+  const resolveWorkspaceForSkill = (skillId: string): SkillsActiveView | null => {
+    switch (skillId) {
       case 'personal_memory':
-        navigateToSubView('memory');
-        break;
+        return 'memory';
+      case 'notes':
+      case 'reminders':
+      case 'calendar':
+      case 'calculator':
+      case 'translation':
+      case 'contacts':
+      case 'file_search':
+      case 'document_summary':
+      case 'writing_assistant':
+      case 'device_commands':
+      case 'notifications':
+      case 'phone':
+      case 'sms':
+      case 'whatsapp':
+      case 'email':
+      case 'agent_orchestrator':
+        return skillId;
       default:
-        // Opens the interactive Skill Detail & Action Runner modal
-        triggerHaptic('light');
-        setSelectedSkillForModal(skill);
-        break;
+        return null;
     }
+  };
+
+  // Handle clicking a tool row
+  const handleSkillPress = (skill: AgentSkill) => {
+    const view = resolveWorkspaceForSkill(skill.id);
+    if (view) {
+      navigateToSubView(view);
+      return;
+    }
+    triggerHaptic('light');
+    setSelectedSkillForModal(skill);
   };
 
   // Switch to dedicated workspace from modal
   const handleOpenWorkspaceFromModal = (skillId: string) => {
-    switch (skillId) {
-      case 'notes':
-        navigateToSubView('notes');
-        break;
-      case 'reminders':
-        navigateToSubView('reminders');
-        break;
-      case 'calendar':
-        navigateToSubView('calendar');
-        break;
-      case 'calculator':
-        navigateToSubView('calculator');
-        break;
-      case 'translation':
-        navigateToSubView('translation');
-        break;
-      case 'personal_memory':
-        navigateToSubView('memory');
-        break;
+    const view = resolveWorkspaceForSkill(skillId);
+    if (view) {
+      navigateToSubView(view);
     }
   };
 
@@ -221,8 +224,8 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
         {activeSubView === 'hub' && (
           <>
             <SettingsHeader
-              title="AI Skills Hub"
-              subtitle="Explore and launch modular on-device assistant skills"
+              title="Tools"
+              subtitle="Explore and launch on-device tools & mini-apps"
               onBack={onBack}
             />
             {renderHub()}
@@ -284,6 +287,117 @@ export const SkillsHubScreen: React.FC<SkillsHubScreenProps> = ({ onBack, onExec
             onBack={() => navigateToSubView('hub')}
             onOpenDetails={() => {
               const skill = registry.getSkill('personal_memory');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'contacts' && (
+          <ContactsToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('contacts');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+            onExecutePrompt={onExecutePrompt}
+          />
+        )}
+
+        {activeSubView === 'file_search' && (
+          <FileSearchToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('file_search');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'document_summary' && (
+          <DocumentSummaryToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('document_summary');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'writing_assistant' && (
+          <WritingStudioToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('writing_assistant');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'device_commands' && (
+          <DeviceControlsToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('device_commands');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'notifications' && (
+          <NotificationsToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('notifications');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'phone' && (
+          <PhoneDialerToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('phone');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'sms' && (
+          <SmsComposerToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('sms');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'whatsapp' && (
+          <WhatsAppToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('whatsapp');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'email' && (
+          <EmailComposerToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('email');
+              if (skill) setSelectedSkillForModal(skill);
+            }}
+          />
+        )}
+
+        {activeSubView === 'agent_orchestrator' && (
+          <AutomationRunnerToolView
+            onBack={() => navigateToSubView('hub')}
+            onOpenDetails={() => {
+              const skill = registry.getSkill('agent_orchestrator');
               if (skill) setSelectedSkillForModal(skill);
             }}
           />

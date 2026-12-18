@@ -161,10 +161,12 @@ class DictationSessionManager private constructor(
             sherpa.release()
             Log.i(TAG, "Using SpeechRecognizerEngine fallback (no local ONNX model in filesDir)")
             usingSystemRecognizer = true
-            SpeechRecognizerEngine(context).also { sr ->
-                sr.continuousDictationMode = true
-                if (!sr.initialize(null, lang)) {
-                    throw IllegalStateException("No offline ONNX model and SpeechRecognizer unavailable")
+            withContext(Dispatchers.Main) {
+                SpeechRecognizerEngine(context).also { sr ->
+                    sr.continuousDictationMode = true
+                    if (!sr.initialize(null, lang)) {
+                        throw IllegalStateException("No offline ONNX model and SpeechRecognizer unavailable")
+                    }
                 }
             }
         }
@@ -215,7 +217,13 @@ class DictationSessionManager private constructor(
             }
         })
 
-        engine.startRecognition()
+        if (usingSystemRecognizer) {
+            withContext(Dispatchers.Main) {
+                engine.startRecognition()
+            }
+        } else {
+            engine.startRecognition()
+        }
 
         if (!usingSystemRecognizer) {
             // Register audio frame listener — connects AudioCaptureManager to buffer + VAD
@@ -403,9 +411,19 @@ class DictationSessionManager private constructor(
         runCatching {
             context.stopService(android.content.Intent(context, DictationForegroundService::class.java))
         }
+        val engineToRelease = sttEngine
+        val wasSystemSr = usingSystemRecognizer
         usingSystemRecognizer = false
-        sttEngine?.release()
         sttEngine = null
+        if (engineToRelease != null) {
+            if (wasSystemSr) {
+                CoroutineScope(Dispatchers.Main).launch {
+                    runCatching { engineToRelease.release() }
+                }
+            } else {
+                runCatching { engineToRelease.release() }
+            }
+        }
         audioChunkBuffer.clear()
         transcriptionController.reset()
         vadEngine.reset()
@@ -426,7 +444,9 @@ class DictationSessionManager private constructor(
         // 3. Legacy models dir: filesDir/models
         val candidates = listOf(
             context.filesDir.resolve("whisper"),
-            context.filesDir.resolve("speech-models")
+            context.filesDir.resolve("speech-models"),
+            context.filesDir.resolve("speech_models"),
+            context.filesDir.resolve("models")
         )
         for (root in candidates) {
             if (!root.exists()) continue

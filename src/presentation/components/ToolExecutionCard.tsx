@@ -99,13 +99,25 @@ export const ToolExecutionCard: React.FC<Props> = ({ record, onToolAction }) => 
       style={[
         styles.card,
         {
-          backgroundColor: theme.glassBgSecondary,
-          borderColor: theme.glassBorder,
+          backgroundColor: theme.glassTintSecondary,
+          borderColor: theme.glassBorderStrong,
           borderLeftColor: statusMeta.color,
+          overflow: 'hidden',
         },
       ]}
       accessibilityLabel={display ? `${display.title} tool execution` : 'Tool execution'}
     >
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: StyleSheet.hairlineWidth * 2,
+          backgroundColor: theme.glassHighlight,
+        }}
+      />
       <View style={styles.header}>
         <Text style={[styles.toolName, { color: theme.textPrimary }]} numberOfLines={1}>
           {display?.title || record.toolName}

@@ -162,8 +162,8 @@ export const DesignTokens = {
     modal: 10,
   },
   blur: {
-    subtle: 18,
-    surface: 28,
-    elevated: 42,
+    subtle: 20,
+    surface: 32,
+    elevated: 48,
   },
 } as const;

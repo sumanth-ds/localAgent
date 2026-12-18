@@ -8,7 +8,8 @@ import org.json.JSONObject
 
 object UIHierarchyInspector {
     private const val TAG = "UIHierarchyInspector"
-    private const val MAX_DEPTH = 15
+    private const val MAX_DEPTH = 24
+    private const val MAX_SCAN_NODES = 320
     private const val MAX_NODES = 150
 
     private var cachedNodes: List<NormalizedUINode> = emptyList()
@@ -36,9 +37,18 @@ object UIHierarchyInspector {
             } catch (_: Exception) {}
         }
 
-        cachedNodes = results
+        // Prioritize interactive elements over passive labels when capping at MAX_NODES
+        val prioritized = if (results.size > MAX_NODES) {
+            val interactive = results.filter { it.isClickable || it.isEditable || it.isScrollable || it.isCheckable }
+            val passive = results.filterNot { it.isClickable || it.isEditable || it.isScrollable || it.isCheckable }
+            (interactive + passive).take(MAX_NODES)
+        } else {
+            results
+        }
+
+        cachedNodes = prioritized
         lastCacheTimestamp = now
-        return results
+        return prioritized
     }
 
     private fun traverseNode(
@@ -47,7 +57,7 @@ object UIHierarchyInspector {
         path: String,
         results: MutableList<NormalizedUINode>
     ) {
-        if (depth > MAX_DEPTH || results.size >= MAX_NODES) return
+        if (depth > MAX_DEPTH || results.size >= MAX_SCAN_NODES) return
 
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
@@ -86,7 +96,7 @@ object UIHierarchyInspector {
 
         val childCount = node.childCount
         for (i in 0 until childCount) {
-            if (results.size >= MAX_NODES) break
+            if (results.size >= MAX_SCAN_NODES) break
             val child = node.getChild(i) ?: continue
             try {
                 traverseNode(child, depth + 1, "$path/$i", results)
@@ -104,12 +114,56 @@ object UIHierarchyInspector {
         var current: AccessibilityNodeInfo? = root
 
         for (part in parts) {
-            val idx = part.toIntOrNull() ?: return null
-            if (current == null || idx >= current.childCount) return null
+            val idx = part.toIntOrNull()
+            if (idx == null || current == null || idx >= current.childCount) {
+                if (current != null && current !== root) {
+                    try { current.recycle() } catch (_: Exception) {}
+                }
+                return null
+            }
             val next = current.getChild(idx)
+            if (current !== root) {
+                try { current.recycle() } catch (_: Exception) {}
+            }
             current = next
         }
         return current
+    }
+
+    fun findNodeFallback(
+        root: AccessibilityNodeInfo,
+        resourceId: String? = null,
+        text: String? = null,
+        contentDescription: String? = null,
+        depth: Int = 0
+    ): AccessibilityNodeInfo? {
+        if (depth > MAX_DEPTH) return null
+        val resMatch = !resourceId.isNullOrBlank() && nodeMatches(root.viewIdResourceName, resourceId, exact = true)
+        val textMatch = !text.isNullOrBlank() && nodeMatches(root.text?.toString(), text, exact = false)
+        val descMatch = !contentDescription.isNullOrBlank() && nodeMatches(root.contentDescription?.toString(), contentDescription, exact = false)
+
+        if (resMatch || textMatch || descMatch) {
+            return root
+        }
+
+        for (i in 0 until root.childCount) {
+            val child = root.getChild(i) ?: continue
+            val found = findNodeFallback(child, resourceId, text, contentDescription, depth + 1)
+            if (found != null) {
+                if (found !== child) {
+                    try { child.recycle() } catch (_: Exception) {}
+                }
+                return found
+            }
+            try { child.recycle() } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun nodeMatches(candidate: String?, target: String, exact: Boolean): Boolean {
+        if (candidate.isNullOrBlank()) return false
+        return if (exact) candidate.equals(target, ignoreCase = true)
+        else candidate.contains(target, ignoreCase = true)
     }
 
     fun invalidateCache() {

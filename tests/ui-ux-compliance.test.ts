@@ -475,14 +475,40 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
         'New chat icon button must have accessibility label'
       );
 
+      assert.equal(
+        topBar.includes('Kyvanta'),
+        false,
+        'ChatTopNavBar must not render centered Kyvanta button'
+      );
+      assert.equal(
+        topBar.includes('AI Hub'),
+        false,
+        'ChatTopNavBar must not render AI Hub option'
+      );
+
       const drawer = fs.readFileSync('src/presentation/components/ChatHistoryDrawer.tsx', 'utf8');
       assert.ok(
-        drawer.includes('accessibilityLabel="Open Voice Assistant"'),
-        'ChatHistoryDrawer must expose accessible Voice floating button'
+        drawer.includes('>History<') || drawer.includes('History'),
+        'ChatHistoryDrawer must render History title'
+      );
+      assert.equal(
+        drawer.includes('Clear all chat history'),
+        false,
+        'ChatHistoryDrawer must not render Clear all chat history button'
+      );
+      assert.ok(
+        drawer.includes('accessibilityLabel="Search chat history"'),
+        'ChatHistoryDrawer must expose accessible expandable Search button in header'
       );
       assert.ok(
         drawer.includes('accessibilityLabel="Open Settings"'),
-        'ChatHistoryDrawer must expose accessible Settings floating button'
+        'ChatHistoryDrawer must expose accessible Settings button in header'
+      );
+
+      const inputBox = fs.readFileSync('src/shared/ui/Input/ChatGPTInputBox.tsx', 'utf8');
+      assert.ok(
+        inputBox.includes('accessibilityLabel="Open Voice Mode"'),
+        'ChatGPTInputBox must expose accessible Voice Mode button'
       );
     });
 
@@ -816,7 +842,10 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
 
       const topBar = fs.readFileSync('src/features/chat/components/ChatTopNavBar.tsx', 'utf8');
       const chatMessage = fs.readFileSync('src/presentation/components/ChatMessage.tsx', 'utf8');
-      assert.ok(topBar.includes('backgroundColor: theme.inputBg'));
+      assert.ok(
+        topBar.includes('GlassSurface') && topBar.includes('useNativeBlur'),
+        'ChatTopNavBar must use GlassSurface with native blur'
+      );
       assert.equal(chatMessage.includes('Show less'), false);
       assert.equal(chatMessage.includes('Show more'), false);
     });
@@ -840,7 +869,7 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       assert.ok(toolbar.includes('onExploreSkills'), 'ChatInputToolbar must accept onExploreSkills');
       assert.ok(toolbar.includes("label: 'Images'"), 'ChatInputToolbar + menu must include Images option');
       assert.ok(toolbar.includes("label: 'Files'"), 'ChatInputToolbar + menu must include Files option');
-      assert.ok(toolbar.includes("label: 'Explore Skills'"), 'ChatInputToolbar + menu must include Explore Skills option');
+      assert.ok(toolbar.includes("label: 'Explore Tools'"), 'ChatInputToolbar + menu must include Explore Tools option');
 
       const attachmentsHook = fs.readFileSync('src/features/chat/hooks/useChatAttachments.ts', 'utf8');
       assert.ok(
@@ -851,6 +880,29 @@ describe('UI/UX Design System, Accessibility & Touch Target Audit Compliance', (
       assert.ok(
         attachmentsHook.includes("pickDocumentWithTypes(['*/*'])"),
         'useChatAttachments.chooseFile must open file picker with */*'
+      );
+    });
+
+    it('All themes define translucent glassTint and specular tokens, and GlassSurface supports BlurTarget context', () => {
+      const colorsSource = fs.readFileSync('src/shared/theme/colors.ts', 'utf8');
+      for (const token of [
+        'glassTint:',
+        'glassTintSecondary:',
+        'glassTintElevated:',
+        'glassBorderStrong:',
+        'glassHighlight:',
+      ]) {
+        assert.ok(colorsSource.includes(token), `colors.ts must define ${token}`);
+      }
+
+      const glassSurface = fs.readFileSync('src/shared/ui/Glass/GlassSurface.tsx', 'utf8');
+      assert.ok(
+        glassSurface.includes('useGlassBackdrop'),
+        'GlassSurface must read BlurTargetView ref from GlassBackdropContext'
+      );
+      assert.ok(
+        glassSurface.includes('theme.glassHighlight'),
+        'GlassSurface must render top-edge specular rim using theme.glassHighlight'
       );
     });
   });

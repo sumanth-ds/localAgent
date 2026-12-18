@@ -29,6 +29,13 @@ import {
   type CalendarEventItem,
   type RecurrenceRule,
 } from '../../../../types/calendar';
+import {
+  filterFestivals,
+  formatIsoDate,
+  generateFestivalsForMonthWithAI,
+  type IndianFestival,
+  type IndianFestivalCategory,
+} from '../../../../engine/skills/indianFestivals';
 import { Logger } from '../../../../engine/diagnostics/Logger';
 
 interface CalendarSkillViewProps {
@@ -58,6 +65,40 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
   const theme = useTheme();
   const events = useCalendarStore((s) => s.events);
   const reminders = useRemindersStore((s) => s.reminders);
+
+  const [calendarMode, setCalendarMode] = useState<'month' | 'agenda' | 'festivals'>('month');
+  const nowDate = useMemo(() => new Date(), []);
+  const [monthCursor, setMonthCursor] = useState(() => ({
+    year: nowDate.getFullYear(),
+    month: nowDate.getMonth(),
+  }));
+  const [selectedDate, setSelectedDate] = useState(() => ({
+    year: nowDate.getFullYear(),
+    month: nowDate.getMonth(),
+    day: nowDate.getDate(),
+  }));
+  const [festivalQuery, setFestivalQuery] = useState('');
+  const [festivalCategory, setFestivalCategory] = useState<IndianFestivalCategory | 'all'>('all');
+  const [festivalFeedback, setFestivalFeedback] = useState<string | null>(null);
+  const [monthFestivals, setMonthFestivals] = useState<IndianFestival[]>([]);
+  const [festivalsLoading, setFestivalsLoading] = useState(false);
+  const [festivalNotice, setFestivalNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setFestivalsLoading(true);
+      const res = await generateFestivalsForMonthWithAI(monthCursor.year, monthCursor.month);
+      if (!active) return;
+      setMonthFestivals(res.festivals);
+      setFestivalNotice(res.error ?? null);
+      setFestivalsLoading(false);
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [monthCursor.month, monthCursor.year]);
 
   const [selectedDayOffset, setSelectedDayOffset] = useState<number | 'all'>('all');
   const [showComposer, setShowComposer] = useState(false);
@@ -192,6 +233,81 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
     }
   };
 
+  const selectedDateIso = formatIsoDate(selectedDate.year, selectedDate.month, selectedDate.day);
+  const selectedDayFestivals = useMemo(
+    () => monthFestivals.filter((f) => f.date === selectedDateIso),
+    [monthFestivals, selectedDateIso]
+  );
+  const selectedDayEvents = useMemo(() => {
+    const dayStart = new Date(selectedDate.year, selectedDate.month, selectedDate.day, 0, 0, 0, 0).getTime();
+    const dayEnd = dayStart + 86_400_000 - 1;
+    return events.filter((e) => e.startTime >= dayStart && e.startTime <= dayEnd);
+  }, [events, selectedDate.day, selectedDate.month, selectedDate.year]);
+
+  const filteredFestivals = useMemo(
+    () => filterFestivals(monthFestivals, festivalQuery, festivalCategory),
+    [festivalCategory, festivalQuery, monthFestivals]
+  );
+
+  const monthGridCells = useMemo(() => {
+    const firstDayOfWeek = new Date(monthCursor.year, monthCursor.month, 1).getDay();
+    const daysInMonth = new Date(monthCursor.year, monthCursor.month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; iso: string | null }> = [];
+    for (let i = 0; i < firstDayOfWeek; i++) {
+      cells.push({ day: null, iso: null });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({
+        day: d,
+        iso: formatIsoDate(monthCursor.year, monthCursor.month, d),
+      });
+    }
+    while (cells.length % 7 !== 0) {
+      cells.push({ day: null, iso: null });
+    }
+    return cells;
+  }, [monthCursor.month, monthCursor.year]);
+
+  const handleStepMonth = (delta: number) => {
+    triggerHaptic('selection');
+    setMonthCursor((prev) => {
+      const next = new Date(prev.year, prev.month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
+  };
+
+  const handleAddFestivalReminder = async (festival: IndianFestival) => {
+    triggerHaptic('medium');
+    const [y, m, d] = festival.date.split('-').map((n) => Number(n));
+    const dueMs = new Date(y, m - 1, d, 9, 0, 0, 0).getTime();
+    const created = useRemindersStore
+      .getState()
+      .addReminder(`${festival.name} (${festival.region})`, formatScheduleLabel(dueMs), dueMs, {
+        recurrence: 'none',
+        leadTimeMinutes: 0,
+      });
+    if (dueMs > Date.now()) {
+      const scheduled = await scheduleReminderNotifications(
+        festival.name,
+        dueMs,
+        created.id,
+        0,
+        'reminder'
+      ).catch(() => undefined);
+      if (scheduled) {
+        useRemindersStore
+          .getState()
+          .setNotificationIds(created.id, scheduled.notificationId, scheduled.advanceNotificationId);
+      }
+    }
+    setFestivalFeedback(`Added reminder for ${festival.name}`);
+  };
+
+  const monthTitle = new Date(monthCursor.year, monthCursor.month, 1).toLocaleDateString([], {
+    month: 'long',
+    year: 'numeric',
+  });
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
@@ -240,10 +356,292 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
         )}
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.weekStripScroll}
+      {/* Mode Switcher: Month / Agenda / Indian Festivals */}
+      <View style={[styles.modeBar, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorder }]}>
+        {(
+          [
+            { key: 'month', label: 'Month' },
+            { key: 'agenda', label: 'Agenda' },
+            { key: 'festivals', label: 'Indian Festivals' },
+          ] as const
+        ).map((tab) => {
+          const active = calendarMode === tab.key;
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              onPress={() => {
+                triggerHaptic('selection');
+                setCalendarMode(tab.key);
+              }}
+              style={[
+                styles.modeTab,
+                active && { backgroundColor: theme.accentPrimary },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Switch to ${tab.label} view`}
+              accessibilityState={{ selected: active }}
+            >
+              <Text
+                style={[
+                  styles.modeTabText,
+                  { color: active ? theme.primaryActionText : theme.textSecondary },
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {calendarMode === 'month' && (
+        <ScrollView contentContainerStyle={styles.monthScrollContent} showsVerticalScrollIndicator={false}>
+          <View style={[styles.monthCard, { backgroundColor: theme.glassTintElevated, borderColor: theme.glassBorderStrong }]}>
+            <View style={styles.monthHeaderRow}>
+              <TouchableOpacity
+                onPress={() => handleStepMonth(-1)}
+                style={[styles.monthNavBtn, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorder }]}
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <AppIcon name="arrow-left" size={16} color={theme.textPrimary} />
+              </TouchableOpacity>
+              <Text style={[styles.monthTitleText, { color: theme.textPrimary }]}>{monthTitle}</Text>
+              <TouchableOpacity
+                onPress={() => handleStepMonth(1)}
+                style={[styles.monthNavBtn, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorder }]}
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <AppIcon name="chevron-right" size={18} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.weekdayRow}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((wd) => (
+                <Text key={wd} style={[styles.weekdayLabel, { color: theme.textMuted }]}>
+                  {wd}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.gridWrap}>
+              {monthGridCells.map((cell, idx) => {
+                if (!cell.day || !cell.iso) {
+                  return <View key={`empty-${idx}`} style={styles.gridCell} />;
+                }
+                const isToday =
+                  cell.day === nowDate.getDate() &&
+                  monthCursor.month === nowDate.getMonth() &&
+                  monthCursor.year === nowDate.getFullYear();
+                const isSelected = cell.iso === selectedDateIso;
+                const hasFest = monthFestivals.some((f) => f.date === cell.iso);
+                const cellStart = new Date(monthCursor.year, monthCursor.month, cell.day, 0, 0, 0, 0).getTime();
+                const cellEnd = cellStart + 86_400_000 - 1;
+                const hasEv = events.some((e) => e.startTime >= cellStart && e.startTime <= cellEnd);
+
+                return (
+                  <TouchableOpacity
+                    key={cell.iso}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setSelectedDate({
+                        year: monthCursor.year,
+                        month: monthCursor.month,
+                        day: cell.day!,
+                      });
+                    }}
+                    style={[
+                      styles.gridCell,
+                      isToday && !isSelected && { borderColor: theme.accentPrimary, borderWidth: 1 },
+                      isSelected && { backgroundColor: theme.accentPrimary },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select ${cell.iso}`}
+                  >
+                    <Text
+                      style={[
+                        styles.gridDayNum,
+                        { color: isSelected ? theme.primaryActionText : theme.textPrimary },
+                      ]}
+                    >
+                      {cell.day}
+                    </Text>
+                    <View style={styles.dotRow}>
+                      {hasEv && (
+                        <View
+                          style={[
+                            styles.cellDot,
+                            { backgroundColor: isSelected ? theme.primaryActionText : theme.accentPrimary },
+                          ]}
+                        />
+                      )}
+                      {hasFest && (
+                        <View
+                          style={[
+                            styles.cellDot,
+                            { backgroundColor: isSelected ? theme.primaryActionText : theme.accentWarning },
+                          ]}
+                        />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={[styles.selectedDayPanel, { backgroundColor: theme.glassTint, borderColor: theme.glassBorderStrong }]}>
+            <View style={styles.selectedDayHeader}>
+              <Text style={[styles.selectedDayTitle, { color: theme.textPrimary }]}>
+                {new Date(selectedDate.year, selectedDate.month, selectedDate.day).toLocaleDateString([], {
+                  weekday: 'long',
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setTimeInput(`${selectedDateIso} 10:00`);
+                  setShowComposer(true);
+                  setCalendarMode('agenda');
+                }}
+                style={[styles.miniAddBtn, { backgroundColor: theme.accentSoft }]}
+                accessibilityRole="button"
+                accessibilityLabel="Add event on selected date"
+              >
+                <AppIcon name="plus" size={14} color={theme.accentPrimary} />
+                <Text style={[styles.miniAddText, { color: theme.accentPrimary }]}>New Event</Text>
+              </TouchableOpacity>
+            </View>
+
+            {selectedDayFestivals.map((fest) => (
+              <View
+                key={fest.id}
+                style={[styles.festivalInlineRow, { backgroundColor: theme.warningSoft, borderColor: theme.accentWarning }]}
+              >
+                <View style={styles.festivalInlineInfo}>
+                  <Text style={[styles.festivalInlineTitle, { color: theme.textPrimary }]}>{fest.name}</Text>
+                  <Text style={[styles.festivalInlineMeta, { color: theme.textSecondary }]}>
+                    {fest.region} · {fest.description}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => void handleAddFestivalReminder(fest)}
+                  style={[styles.remindChip, { backgroundColor: theme.accentPrimary }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remind me about ${fest.name}`}
+                >
+                  <Text style={[styles.remindChipText, { color: theme.primaryActionText }]}>Remind</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+
+            {selectedDayEvents.length > 0 ? (
+              selectedDayEvents.map((ev) => (
+                <View key={ev.id} style={[styles.inlineEventRow, { borderColor: theme.border }]}>
+                  <Text style={[styles.inlineEventTitle, { color: theme.textPrimary }]}>{ev.title}</Text>
+                  <Text style={[styles.inlineEventTime, { color: theme.accentSecondary }]}>
+                    {formatScheduleLabel(ev.startTime)}
+                  </Text>
+                </View>
+              ))
+            ) : selectedDayFestivals.length === 0 ? (
+              <Text style={[styles.emptyInlineText, { color: theme.textSecondary }]}>
+                No events or festivals on this date.
+              </Text>
+            ) : null}
+          </View>
+        </ScrollView>
+      )}
+
+      {calendarMode === 'festivals' && (
+        <View style={styles.festivalsContainer}>
+          <View style={[styles.festSearchBox, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorderStrong }]}>
+            <AppIcon name="search" size={16} color={theme.textMuted} />
+            <TextInput
+              value={festivalQuery}
+              onChangeText={setFestivalQuery}
+              placeholder="Search Indian festivals or regions..."
+              placeholderTextColor={theme.textMuted}
+              style={[styles.festSearchInput, { color: theme.textPrimary }]}
+            />
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.festFilterRow} contentContainerStyle={styles.festFilterContent}>
+            {(['all', 'national', 'festival', 'observance'] as const).map((cat) => {
+              const active = festivalCategory === cat;
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setFestivalCategory(cat);
+                  }}
+                  style={[
+                    styles.festFilterChip,
+                    {
+                      backgroundColor: active ? theme.activeTabBg : theme.chipBg,
+                      borderColor: active ? theme.accentPrimary : theme.chipBorder,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Filter ${cat} festivals`}
+                >
+                  <Text style={[styles.festFilterText, { color: active ? theme.accentPrimary : theme.textSecondary }]}>
+                    {cat === 'all' ? 'All' : cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {festivalFeedback && (
+            <Text style={[styles.festFeedbackText, { color: theme.accentSecondary }]}>{festivalFeedback}</Text>
+          )}
+          {festivalNotice && (
+            <Text style={[styles.festFeedbackText, { color: theme.textSecondary }]}>
+              {festivalsLoading ? 'Loading festivals from AI model...' : festivalNotice}
+            </Text>
+          )}
+
+          <FlatList
+            data={filteredFestivals}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.festListContent}
+            renderItem={({ item }) => (
+              <View style={[styles.festCard, { backgroundColor: theme.glassTint, borderColor: theme.glassBorderStrong }]}>
+                <View style={styles.festCardHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.festCardTitle, { color: theme.textPrimary }]}>{item.name}</Text>
+                    <Text style={[styles.festCardMeta, { color: theme.accentWarning }]}>
+                      {item.date} · {item.region}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => void handleAddFestivalReminder(item)}
+                    style={[styles.remindChip, { backgroundColor: theme.accentPrimary }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add reminder for ${item.name}`}
+                  >
+                    <Text style={[styles.remindChipText, { color: theme.primaryActionText }]}>Remind</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={[styles.festCardDesc, { color: theme.textSecondary }]}>{item.description}</Text>
+              </View>
+            )}
+          />
+        </View>
+      )}
+
+      {calendarMode === 'agenda' && (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.weekStripScroll}
         contentContainerStyle={styles.weekStripContent}
       >
         <TouchableOpacity
@@ -616,6 +1014,8 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
           </View>
         }
       />
+        </>
+      )}
     </View>
   );
 };
@@ -762,4 +1162,121 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   emptyText: { fontSize: 14 },
+  modeBar: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginBottom: 10,
+    padding: 4,
+    borderRadius: DesignTokens.borderRadius.lg,
+    borderWidth: 1,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: DesignTokens.borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeTabText: { fontSize: 13, fontWeight: '600' },
+  monthScrollContent: { paddingHorizontal: 16, paddingBottom: 32, gap: 12 },
+  monthCard: { borderRadius: 18, borderWidth: 1, padding: 12 },
+  monthHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  monthNavBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthTitleText: { fontSize: 16, fontWeight: '700' },
+  weekdayRow: { flexDirection: 'row', marginBottom: 6 },
+  weekdayLabel: { flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '600' },
+  gridWrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  gridCell: {
+    width: '14.285%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  gridDayNum: { fontSize: 13, fontWeight: '600' },
+  dotRow: { flexDirection: 'row', gap: 3, marginTop: 2, height: 5 },
+  cellDot: { width: 5, height: 5, borderRadius: 2.5 },
+  selectedDayPanel: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 10 },
+  selectedDayHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  selectedDayTitle: { fontSize: 15, fontWeight: '700' },
+  miniAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: DesignTokens.borderRadius.full,
+  },
+  miniAddText: { fontSize: 12, fontWeight: '700' },
+  festivalInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  festivalInlineInfo: { flex: 1 },
+  festivalInlineTitle: { fontSize: 14, fontWeight: '700' },
+  festivalInlineMeta: { fontSize: 12, marginTop: 2 },
+  remindChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: DesignTokens.borderRadius.full,
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  remindChipText: { fontSize: 12, fontWeight: '700' },
+  inlineEventRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  inlineEventTitle: { fontSize: 14, fontWeight: '600', flex: 1 },
+  inlineEventTime: { fontSize: 12, fontWeight: '600' },
+  emptyInlineText: { fontSize: 13 },
+  festivalsContainer: { flex: 1 },
+  festSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 44,
+    gap: 8,
+  },
+  festSearchInput: { flex: 1, fontSize: 14 },
+  festFilterRow: { maxHeight: 46, marginTop: 10 },
+  festFilterContent: { paddingHorizontal: 16, gap: 8 },
+  festFilterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: DesignTokens.borderRadius.full,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  festFilterText: { fontSize: 12, fontWeight: '600' },
+  festFeedbackText: { fontSize: 12, fontWeight: '600', marginHorizontal: 16, marginTop: 6 },
+  festListContent: { padding: 16, gap: 10, paddingBottom: 32 },
+  festCard: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 6 },
+  festCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  festCardTitle: { fontSize: 15, fontWeight: '700' },
+  festCardMeta: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+  festCardDesc: { fontSize: 13 },
 });

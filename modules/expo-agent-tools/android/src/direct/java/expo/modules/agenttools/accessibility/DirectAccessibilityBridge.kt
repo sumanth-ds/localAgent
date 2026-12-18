@@ -262,6 +262,25 @@ object DirectAccessibilityBridge : AccessibilityBridge {
         }
         return false
     }
+
+    override fun executeUiAction(
+        nodeId: String,
+        action: String,
+        params: Map<String, Any>
+    ): BridgeActionResult {
+        val execRes = UIActionExecutor.executeAction(nodeId, action, params)
+        return BridgeActionResult(
+            success = execRes.success,
+            message = execRes.message,
+            evidenceLevel = if (execRes.success) "VERIFIED_COMPLETED" else "ATTEMPTED",
+            method = execRes.method
+        )
+    }
+
+    override fun verifyUiStateChanged(expectedPackage: String?, timeoutMs: Long): Boolean {
+        val snapshot = UIVerifier.captureSnapshot()
+        return UIVerifier.verifyStateChanged(snapshot, expectedPackage, timeoutMs)
+    }
 }
 
 object AccessibilityBridgeProvider {

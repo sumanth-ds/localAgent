@@ -32,6 +32,7 @@ export interface ChatInputToolbarProps {
   isReadingDocument: boolean;
   sttState: STTState;
   onToggleMic: () => void;
+  onOpenVoice?: () => void;
   slashSkills: Array<{ id: string; name: string; description: string }>;
   showSlashSuggestions: boolean;
   onSelectSlashSkill: (skillName: string) => void;
@@ -62,6 +63,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
   isReadingDocument,
   sttState: _sttState,
   onToggleMic: _onToggleMic,
+  onOpenVoice,
   slashSkills,
   showSlashSuggestions,
   onSelectSlashSkill,
@@ -96,10 +98,10 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
 
   const skillOption: AttachMenuOption = {
     key: 'skills',
-    label: 'Explore Skills',
-    description: 'Browse on-device tools and automations',
+    label: 'Explore Tools',
+    description: 'Browse on-device tools and mini-apps',
     icon: 'sparkles',
-    accessibilityLabel: 'Explore assistant skills',
+    accessibilityLabel: 'Explore assistant tools',
     onPress: onExploreSkills,
   };
 
@@ -111,14 +113,14 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
           style={[
             styles.slashSkillsContainer,
             {
-              backgroundColor: theme.glassBgElevated,
-              borderColor: theme.glassBorder,
+              backgroundColor: theme.glassTintElevated,
+              borderColor: theme.glassBorderStrong,
             },
           ]}
         >
           <View style={styles.slashSkillsHeader}>
             <Text style={[styles.slashSkillsTitle, { color: theme.textSecondary }]}>
-              Built-in Offline Skills
+              Built-in Offline Tools
             </Text>
             <TouchableOpacity
               onPress={onCloseSlashSuggestions}
@@ -161,7 +163,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
       {/* 2. Draft Document Chip */}
       {selectedDocument && (
         <View style={styles.documentChipWrapper}>
-          <View style={[styles.documentChip, { backgroundColor: theme.glassBg, borderColor: theme.glassBorder }]}>
+          <View style={[styles.documentChip, { backgroundColor: theme.glassTint, borderColor: theme.glassBorderStrong }]}>
             {selectedDocument.attachment.type === 'image' ? (
               <Image
                 source={{ uri: selectedDocument.attachment.localUri }}
@@ -202,6 +204,7 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
         isGenerating={isGenerating}
         onAttach={() => setAttachMenuVisible(true)}
         isAttaching={isReadingDocument}
+        onOpenVoice={onOpenVoice}
         keyboardVisible={keyboardVisible}
         placeholder="Message Kyvanta…"
       />
@@ -224,12 +227,24 @@ export const ChatInputToolbar: React.FC<ChatInputToolbarProps> = ({
             style={[
               styles.attachMenuSheet,
               {
-                backgroundColor: theme.surface,
-                borderColor: theme.cardBorder,
+                backgroundColor: theme.glassTintElevated,
+                borderColor: theme.glassBorderStrong,
                 paddingBottom: Math.max(insets.bottom, DesignTokens.spacing.lg),
+                overflow: 'hidden',
               },
             ]}
           >
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: StyleSheet.hairlineWidth * 2,
+                backgroundColor: theme.glassHighlight,
+              }}
+            />
             {/* Drag Handle */}
             <View style={styles.sheetHandleRow}>
               <View style={[styles.sheetHandle, { backgroundColor: theme.border }]} />

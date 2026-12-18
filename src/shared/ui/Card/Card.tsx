@@ -46,9 +46,9 @@ export const Card: React.FC<CardProps> = ({
   const getBackgroundColor = () => {
     switch (variant) {
       case 'glass':
-        return theme.glassBg;
+        return theme.glassTint;
       case 'elevated':
-        return theme.glassBgElevated;
+        return theme.glassTintElevated;
       case 'outlined':
         return 'transparent';
       case 'surface':
@@ -59,8 +59,9 @@ export const Card: React.FC<CardProps> = ({
 
   const getBorderColor = () => {
     switch (variant) {
-      case 'glass':
       case 'elevated':
+        return theme.glassBorderStrong;
+      case 'glass':
       case 'outlined':
       case 'surface':
         return theme.glassBorder;
@@ -100,6 +101,8 @@ export const Card: React.FC<CardProps> = ({
       : {}),
   };
 
+  const isGlassVariant = variant === 'glass' || variant === 'elevated';
+
   if (onPress) {
     return (
       <Pressable
@@ -123,17 +126,41 @@ export const Card: React.FC<CardProps> = ({
         accessibilityLabel={accessibilityLabel}
       >
         <Animated.View style={[styles.base, cardStyle, animatedPressStyle, style]}>
+          {isGlassVariant && (
+            <View
+              pointerEvents="none"
+              style={[styles.specularRim, { backgroundColor: theme.glassHighlight }]}
+            />
+          )}
           {children}
         </Animated.View>
       </Pressable>
     );
   }
 
-  return <View style={[styles.base, cardStyle, style]}>{children}</View>;
+  return (
+    <View style={[styles.base, cardStyle, style]}>
+      {isGlassVariant && (
+        <View
+          pointerEvents="none"
+          style={[styles.specularRim, { backgroundColor: theme.glassHighlight }]}
+        />
+      )}
+      {children}
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
   base: {
     overflow: 'hidden',
+  },
+  specularRim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: StyleSheet.hairlineWidth * 2,
+    zIndex: 1,
   },
 });

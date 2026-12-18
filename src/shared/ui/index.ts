@@ -13,4 +13,6 @@ export * from './Layout/ScreenContainer';
 export * from './Layout/AnimatedOverlay';
 export * from './Layout/AnimatedStackView';
 export * from './Glass/GlassSurface';
+export * from './Glass/GlassBackdropContext';
+export { BlurTargetView } from 'expo-blur';
 export * from './hooks/useReduceMotion';
