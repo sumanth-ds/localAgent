@@ -30,9 +30,9 @@ import {
   type RecurrenceRule,
 } from '../../../../types/calendar';
 import {
+  filterFestivals,
   formatIsoDate,
-  getFestivalsForMonth,
-  searchIndianFestivals,
+  generateFestivalsForMonthWithAI,
   type IndianFestival,
   type IndianFestivalCategory,
 } from '../../../../engine/skills/indianFestivals';
@@ -80,6 +80,25 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
   const [festivalQuery, setFestivalQuery] = useState('');
   const [festivalCategory, setFestivalCategory] = useState<IndianFestivalCategory | 'all'>('all');
   const [festivalFeedback, setFestivalFeedback] = useState<string | null>(null);
+  const [monthFestivals, setMonthFestivals] = useState<IndianFestival[]>([]);
+  const [festivalsLoading, setFestivalsLoading] = useState(false);
+  const [festivalNotice, setFestivalNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setFestivalsLoading(true);
+      const res = await generateFestivalsForMonthWithAI(monthCursor.year, monthCursor.month);
+      if (!active) return;
+      setMonthFestivals(res.festivals);
+      setFestivalNotice(res.error ?? null);
+      setFestivalsLoading(false);
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [monthCursor.month, monthCursor.year]);
 
   const [selectedDayOffset, setSelectedDayOffset] = useState<number | 'all'>('all');
   const [showComposer, setShowComposer] = useState(false);
@@ -214,9 +233,20 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
     }
   };
 
-  const monthFestivals = useMemo(
-    () => getFestivalsForMonth(monthCursor.year, monthCursor.month),
-    [monthCursor.month, monthCursor.year]
+  const selectedDateIso = formatIsoDate(selectedDate.year, selectedDate.month, selectedDate.day);
+  const selectedDayFestivals = useMemo(
+    () => monthFestivals.filter((f) => f.date === selectedDateIso),
+    [monthFestivals, selectedDateIso]
+  );
+  const selectedDayEvents = useMemo(() => {
+    const dayStart = new Date(selectedDate.year, selectedDate.month, selectedDate.day, 0, 0, 0, 0).getTime();
+    const dayEnd = dayStart + 86_400_000 - 1;
+    return events.filter((e) => e.startTime >= dayStart && e.startTime <= dayEnd);
+  }, [events, selectedDate.day, selectedDate.month, selectedDate.year]);
+
+  const filteredFestivals = useMemo(
+    () => filterFestivals(monthFestivals, festivalQuery, festivalCategory),
+    [festivalCategory, festivalQuery, monthFestivals]
   );
 
   const monthGridCells = useMemo(() => {
@@ -237,22 +267,6 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
     }
     return cells;
   }, [monthCursor.month, monthCursor.year]);
-
-  const selectedDateIso = formatIsoDate(selectedDate.year, selectedDate.month, selectedDate.day);
-  const selectedDayFestivals = useMemo(
-    () => monthFestivals.filter((f) => f.date === selectedDateIso),
-    [monthFestivals, selectedDateIso]
-  );
-  const selectedDayEvents = useMemo(() => {
-    const dayStart = new Date(selectedDate.year, selectedDate.month, selectedDate.day, 0, 0, 0, 0).getTime();
-    const dayEnd = dayStart + 86_400_000 - 1;
-    return events.filter((e) => e.startTime >= dayStart && e.startTime <= dayEnd);
-  }, [events, selectedDate.day, selectedDate.month, selectedDate.year]);
-
-  const filteredFestivals = useMemo(
-    () => searchIndianFestivals(festivalQuery, festivalCategory),
-    [festivalCategory, festivalQuery]
-  );
 
   const handleStepMonth = (delta: number) => {
     triggerHaptic('selection');
@@ -586,6 +600,11 @@ export const CalendarSkillView: React.FC<CalendarSkillViewProps> = ({ onBack, on
 
           {festivalFeedback && (
             <Text style={[styles.festFeedbackText, { color: theme.accentSecondary }]}>{festivalFeedback}</Text>
+          )}
+          {festivalNotice && (
+            <Text style={[styles.festFeedbackText, { color: theme.textSecondary }]}>
+              {festivalsLoading ? 'Loading festivals from AI model...' : festivalNotice}
+            </Text>
           )}
 
           <FlatList

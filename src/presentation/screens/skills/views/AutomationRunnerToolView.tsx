@@ -19,12 +19,6 @@ interface AutomationRunnerToolViewProps {
   onOpenDetails?: () => void;
 }
 
-const PRESETS = [
-  'Check battery level and summarize notifications',
-  'Turn on Wi-Fi and open Calendar',
-  'Remind me to drink water in 1 hour',
-] as const;
-
 export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> = ({
   onBack,
   onOpenDetails,
@@ -34,16 +28,16 @@ export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> =
   const [output, setOutput] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const runAutomation = async (cmdText = command) => {
-    const clean = cmdText.trim();
+  const runAutomation = async () => {
+    const clean = command.trim();
     if (!clean) return;
     triggerHaptic('medium');
     setLoading(true);
     try {
       const res = await SkillRegistry.getInstance().executeSkill(
         'agent_orchestrator',
-        'run',
-        { command: clean, query: clean },
+        'orchestrate',
+        { task: clean, command: clean },
         { sessionId: `orch-${Date.now()}`, timestamp: Date.now(), isConfirmedByUser: true }
       );
       setOutput(res.message);
@@ -57,37 +51,29 @@ export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> =
   return (
     <ToolWorkspaceLayout
       title="Automation Studio"
-      subtitle="Multi-step on-device workflows"
+      subtitle="AI-planned on-device workflows"
       icon="layers"
       onBack={onBack}
       onOpenDetails={onOpenDetails}
     >
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>Quick Workflows</Text>
-        <View style={styles.presetList}>
-          {PRESETS.map((preset) => (
-            <TouchableOpacity
-              key={preset}
-              style={[styles.presetCard, { backgroundColor: theme.glassTint, borderColor: theme.glassBorderStrong }]}
-              onPress={() => {
-                setCommand(preset);
-                void runAutomation(preset);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`Run workflow ${preset}`}
-            >
-              <AppIcon name="play" size={14} color={theme.accentPrimary} />
-              <Text style={[styles.presetText, { color: theme.textPrimary }]}>{preset}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+          Describe any task in natural language. The on-device AI model will plan the steps and automate them across tools or apps.
+        </Text>
 
         <TextInput
-          style={[styles.input, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorderStrong, color: theme.textPrimary }]}
+          style={[
+            styles.input,
+            {
+              backgroundColor: theme.glassTintSecondary,
+              borderColor: theme.glassBorderStrong,
+              color: theme.textPrimary,
+            },
+          ]}
           multiline
           value={command}
           onChangeText={setCommand}
-          placeholder="Describe a multi-step phone or tool workflow..."
+          placeholder="Describe what you want the AI agent to plan and automate..."
           placeholderTextColor={theme.textMuted}
         />
 
@@ -96,7 +82,7 @@ export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> =
           disabled={!command.trim() || loading}
           onPress={() => void runAutomation()}
           accessibilityRole="button"
-          accessibilityLabel="Run custom automation"
+          accessibilityLabel="Plan and run AI automation"
         >
           {loading ? (
             <ActivityIndicator color={theme.primaryActionText} />
@@ -104,7 +90,7 @@ export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> =
             <>
               <AppIcon name="zap" size={16} color={command.trim() ? theme.primaryActionText : theme.textMuted} />
               <Text style={[styles.primaryBtnText, { color: command.trim() ? theme.primaryActionText : theme.textMuted }]}>
-                Run Workflow
+                Plan & Automate
               </Text>
             </>
           )}
@@ -123,19 +109,9 @@ export const AutomationRunnerToolView: React.FC<AutomationRunnerToolViewProps> =
 
 const styles = StyleSheet.create({
   scrollContent: { padding: DesignTokens.spacing.md, gap: 12, paddingBottom: 32 },
-  sectionLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
-  presetList: { gap: 8 },
-  presetCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  presetText: { fontSize: 13, fontWeight: '600', flex: 1 },
+  hintText: { fontSize: 13, lineHeight: 19 },
   input: {
-    minHeight: 100,
+    minHeight: 130,
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,

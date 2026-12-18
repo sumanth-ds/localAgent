@@ -147,8 +147,8 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
               ) : null}
             </View>
           ) : null}
-          {/* 1. Inline Tool Execution Cards (along with chat flow) */}
-          {!isUser && message.toolInvocations && message.toolInvocations.length > 0 && (
+          {/* 1. Inline Tool Execution Cards (only when no AgentActionCard is present) */}
+          {!isUser && !message.actionPayload && message.toolInvocations && message.toolInvocations.length > 0 && (
             <View style={styles.inlineToolGroup}>
               {message.toolInvocations.map((inv, idx) => (
                 <View key={inv.id || idx} style={styles.inlineToolItem}>
@@ -169,6 +169,30 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({
                 onConfirm={onConfirmAction ? () => onConfirmAction(message.id, message.actionPayload!) : undefined}
                 onCancel={onCancelAction ? () => onCancelAction(message.id, message.actionPayload!) : undefined}
                 onSelectCandidate={onSelectCandidate ? (candidate) => onSelectCandidate(message.id, message.actionPayload!, candidate) : undefined}
+                onTriggerAction={
+                  onToolAction
+                    ? () => {
+                        const ap = message.actionPayload!;
+                        const type =
+                          ap.app === 'phone'
+                            ? 'call'
+                            : ap.app === 'sms'
+                              ? 'sms'
+                              : ap.app === 'whatsapp'
+                                ? 'whatsapp'
+                                : 'rerun';
+                        onToolAction({
+                          type,
+                          label: ap.title,
+                          toolName: ap.app === 'system' ? ap.action : ap.app,
+                          contactName: ap.details.contact,
+                          phoneNumber: ap.details.phone,
+                          message: ap.details.message || ap.details.query,
+                          params: { ...ap.details, action: ap.action },
+                        });
+                      }
+                    : undefined
+                }
               />
             </View>
           )}

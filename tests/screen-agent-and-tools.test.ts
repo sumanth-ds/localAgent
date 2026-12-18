@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import { ScreenAgentLoop, type ScreenPerceptionAdapter } from '../src/engine/agent/ScreenAgentLoop';
 import { AgentPlanner } from '../src/engine/agent/AgentPlanner';
 import {
-  getFestivalsForDate,
-  getFestivalsForMonth,
-  searchIndianFestivals,
+  filterFestivals,
+  formatIsoDate,
+  generateFestivalsForMonthWithAI,
 } from '../src/engine/skills/indianFestivals';
+import { IntentRouter } from '../src/engine/agent/IntentRouter';
 
 describe('ScreenAgentLoop, Indian Festivals & Tools Hub', () => {
   it('ScreenAgentLoop degrades gracefully when AccessibilityService is unavailable', async () => {
@@ -92,16 +93,40 @@ describe('ScreenAgentLoop, Indian Festivals & Tools Hub', () => {
     assert.equal(executed, false);
   });
 
-  it('Indian Festival Calendar provides offline 2025-2027 festival lookup and search', () => {
-    const jan2026 = getFestivalsForMonth(2026, 0);
-    assert.ok(jan2026.some((f) => f.name === 'Republic Day'));
+  it('Indian Festival Calendar uses dynamic AI generation without hardcoded tables', async () => {
+    assert.equal(formatIsoDate(2026, 0, 26), '2026-01-26');
 
-    const republicDay = getFestivalsForDate(2026, 0, 26);
-    assert.equal(republicDay.length, 1);
-    assert.equal(republicDay[0].category, 'national');
+    const res = await generateFestivalsForMonthWithAI(2026, 0);
+    assert.equal(res.modelAvailable, false);
+    assert.deepEqual(res.festivals, []);
 
-    const diwaliMatches = searchIndianFestivals('diwali', 'festival');
-    assert.ok(diwaliMatches.length >= 3);
+    const filtered = filterFestivals(
+      [
+        {
+          id: '1',
+          name: 'Republic Day',
+          date: '2026-01-26',
+          category: 'national',
+          region: 'India',
+          description: 'National holiday',
+        },
+      ],
+      'republic',
+      'national'
+    );
+    assert.equal(filtered.length, 1);
+  });
+
+  it('IntentRouter preserves full multi-step YouTube and Maps instructions for AI execution', () => {
+    const router = IntentRouter.getInstance();
+    const yt = router.parseIntent('open youtube and play lo-fi beats');
+    assert.equal(yt?.actionPayload?.app, 'youtube');
+    assert.equal(yt?.actionPayload?.action, 'search_and_play');
+    assert.equal((yt?.actionPayload?.details as Record<string, unknown>)?.instruction, 'open youtube and play lo-fi beats');
+
+    const maps = router.parseIntent('open google maps and navigate to Hyderabad airport');
+    assert.equal(maps?.actionPayload?.app, 'maps');
+    assert.equal(maps?.actionPayload?.action, 'navigate');
   });
 
   it('Settings uses Tools label and SkillsHubScreen routes all 17 tools to real views', () => {

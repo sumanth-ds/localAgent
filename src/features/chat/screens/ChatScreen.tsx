@@ -141,9 +141,13 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     };
 
     const executor = async () => {
+      const resolvedAction =
+        type === 'rerun' && action.toolName && !['system', 'phone', 'sms', 'whatsapp'].includes(action.toolName)
+          ? action.toolName
+          : selected.skillAction;
       const result = await skillRegistry.executeSkill(
         selected.skillId,
-        selected.skillAction,
+        resolvedAction,
         params,
         {
           sessionId: actionId,

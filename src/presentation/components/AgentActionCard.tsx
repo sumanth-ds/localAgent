@@ -17,6 +17,7 @@ interface AgentActionCardProps {
   onCancel?: () => void;
   onSelectCandidate?: (candidate: ContactCandidate) => void;
   onRetry?: () => void;
+  onTriggerAction?: () => void;
   compact?: boolean;
 }
 
@@ -26,6 +27,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   onCancel,
   onSelectCandidate,
   onRetry,
+  onTriggerAction,
   compact: _compact = false,
 }) => {
   const theme = useTheme();
@@ -154,17 +156,12 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     );
   }
 
-  return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: theme.glassTintElevated,
-          borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorderStrong,
-          overflow: 'hidden',
-        },
-      ]}
-    >
+  const isCardTappable =
+    Boolean(onTriggerAction) &&
+    (action.state === 'COMPLETED' || action.state === 'HANDED_OFF');
+
+  const cardInner = (
+    <>
       <View
         pointerEvents="none"
         style={{
@@ -335,8 +332,33 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           </TouchableOpacity>
         </View>
       )}
-    </View>
+    </>
   );
+
+  const cardStyle = [
+    styles.card,
+    {
+      backgroundColor: theme.glassTintElevated,
+      borderColor: action.state === 'CONFIRMATION_REQUIRED' ? theme.accentWarning : theme.glassBorderStrong,
+      overflow: 'hidden' as const,
+    },
+  ];
+
+  if (isCardTappable) {
+    return (
+      <TouchableOpacity
+        style={cardStyle}
+        onPress={onTriggerAction}
+        activeOpacity={0.78}
+        accessibilityRole="button"
+        accessibilityLabel={`${appMeta.label} ${action.details.contact || action.details.query || 'action'}`}
+      >
+        {cardInner}
+      </TouchableOpacity>
+    );
+  }
+
+  return <View style={cardStyle}>{cardInner}</View>;
 };
 
 const styles = StyleSheet.create({

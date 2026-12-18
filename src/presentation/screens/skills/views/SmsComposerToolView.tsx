@@ -11,8 +11,6 @@ interface SmsComposerToolViewProps {
   onOpenDetails?: () => void;
 }
 
-const TEMPLATES = ['On my way!', 'Call you in 5 mins', 'Running slightly late'] as const;
-
 export const SmsComposerToolView: React.FC<SmsComposerToolViewProps> = ({
   onBack,
   onOpenDetails,
@@ -55,23 +53,6 @@ export const SmsComposerToolView: React.FC<SmsComposerToolViewProps> = ({
           placeholderTextColor={theme.textMuted}
         />
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {TEMPLATES.map((tpl) => (
-            <TouchableOpacity
-              key={tpl}
-              onPress={() => {
-                triggerHaptic('selection');
-                setMessage(tpl);
-              }}
-              style={[styles.chip, { backgroundColor: theme.chipBg, borderColor: theme.chipBorder }]}
-              accessibilityRole="button"
-              accessibilityLabel={`Use template ${tpl}`}
-            >
-              <Text style={[styles.chipText, { color: theme.textSecondary }]}>{tpl}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
         <TextInput
           style={[styles.bodyInput, { backgroundColor: theme.glassTintSecondary, borderColor: theme.glassBorderStrong, color: theme.textPrimary }]}
           multiline
@@ -112,15 +93,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     fontSize: 14,
   },
-  chipRow: { gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    minHeight: 36,
-    borderRadius: DesignTokens.borderRadius.full,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  chipText: { fontSize: 12, fontWeight: '600' },
   bodyInput: {
     minHeight: 140,
     borderRadius: 16,
