@@ -9,6 +9,7 @@ import {
 import { useTheme, DesignTokens, FontFamily, FontSizes, FontWeights, LineHeights, LetterSpacings, brandColors } from '../../shared/theme';
 import { AppIcon, type IconName } from './AppIcon';
 import { ContactDisambiguationCard } from './ContactDisambiguationCard';
+import { openDeviceNetworkSettings } from '../../engine/orchestrator/AgenticWorkflowEngine';
 import type { AgentActionPayload, ContactCandidate } from '../../types/agentControl';
 
 interface AgentActionCardProps {
@@ -17,6 +18,7 @@ interface AgentActionCardProps {
   onCancel?: () => void;
   onSelectCandidate?: (candidate: ContactCandidate) => void;
   onRetry?: () => void;
+  onOpenNetworkSettings?: () => void;
   onTriggerAction?: () => void;
   compact?: boolean;
 }
@@ -27,6 +29,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   onCancel,
   onSelectCandidate,
   onRetry,
+  onOpenNetworkSettings,
   onTriggerAction,
   compact: _compact = false,
 }) => {
@@ -92,6 +95,12 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
         return (
           <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
             <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>PERMISSION NEEDED</Text>
+          </View>
+        );
+      case 'WAITING_FOR_NETWORK':
+        return (
+          <View style={[styles.stateBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)', borderColor: theme.accentWarning }]}>
+            <Text style={[styles.stateBadgeText, { color: theme.accentWarning }]}>NETWORK OFF</Text>
           </View>
         );
       case 'CONFIRMATION_REQUIRED':
@@ -256,7 +265,69 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             {action.errorMessage}
           </Text>
         ) : null}
+
+        {action.workflowSteps && action.workflowSteps.length > 0 ? (
+          <View style={styles.body}>
+            {action.workflowSteps.map((step) => (
+              <View key={step.id} style={styles.detailRow}>
+                <Text style={[styles.detailKey, { color: theme.textMuted }]}>{step.stage}:</Text>
+                <Text style={[styles.detailVal, { color: theme.textPrimary }]}>
+                  {step.label} ({step.status})
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
+
+      {/* Network Required Actions */}
+      {action.state === 'WAITING_FOR_NETWORK' && (
+        <View style={[styles.actionFooter, { borderTopColor: theme.border }]}>
+          {onCancel ? (
+            <TouchableOpacity
+              style={[styles.btn, styles.cancelBtn, { borderColor: theme.border }]}
+              onPress={onCancel}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel network-dependent task"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.btn, styles.confirmBtn, { backgroundColor: theme.accentPrimary }]}
+            onPress={() => {
+              if (onOpenNetworkSettings) {
+                onOpenNetworkSettings();
+                return;
+              }
+              const opened = openDeviceNetworkSettings();
+              if (!opened) {
+                void import('react-native').then(({ Linking }) => Linking.openSettings());
+              }
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Turn on device network settings"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Turn On Network</Text>
+          </TouchableOpacity>
+          {onRetry ? (
+            <TouchableOpacity
+              style={[styles.btn, styles.confirmBtn, { backgroundColor: theme.accentSecondary }]}
+              onPress={onRetry}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Resume task after enabling network"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Text style={[styles.confirmBtnText, { color: DesignTokens.colors.white }]}>Resume</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
 
       {/* Permission Required Actions */}
       {action.state === 'AWAITING_PERMISSION' && (

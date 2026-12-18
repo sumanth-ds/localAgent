@@ -72,6 +72,8 @@ export interface ExpoAgentToolsModuleContract {
   resolveApp(query: string): string;
   getDeviceAutomationStatus(): string;
   openAccessibilitySettings(): boolean;
+  isNetworkAvailable?: () => boolean;
+  openNetworkSettingsPanel?: () => boolean;
   getSecurityReport(): string;
   addListener?: (eventName: string, listener: (event: Record<string, unknown>) => void) => { remove: () => void };
 }

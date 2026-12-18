@@ -55,10 +55,11 @@ export function buildToolSchemasDescription<T extends {
   userInput: string | undefined,
   skills: readonly T[],
   nativeTools: readonly AgentTool[] = [],
+  maxSkills = 12,
 ): string {
   const relevantSkills = userInput === undefined
-    ? [...skills]
-    : findRelevantSkills(userInput, skills).slice(0, 4);
+    ? [...skills].slice(0, maxSkills)
+    : findRelevantSkills(userInput, skills).slice(0, maxSkills);
   if (relevantSkills.length === 0) {
     return 'No tools are available for this request. Respond conversationally and do not invent tool calls.';
   }

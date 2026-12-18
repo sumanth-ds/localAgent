@@ -373,12 +373,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           !activeMessages.some((m) => m.actionPayload?.id === activeAction.id) &&
           (activeAction.state === 'CONFIRMATION_REQUIRED' ||
             activeAction.state === 'AWAITING_SELECTION' ||
-            activeAction.state === 'AWAITING_PERMISSION') && (
+            activeAction.state === 'AWAITING_PERMISSION' ||
+            activeAction.state === 'WAITING_FOR_NETWORK') && (
           <View style={styles.actionCardContainer}>
             <AgentActionCard
               action={activeAction}
               onConfirm={() => confirmMessageAction(activeAction.id, activeAction)}
               onCancel={() => cancelMessageAction(activeAction.id, activeAction)}
+              onRetry={() => confirmMessageAction(activeAction.id, activeAction)}
               onSelectCandidate={(candidate: ContactCandidate) =>
                 void selectMessageCandidate(activeAction.id, activeAction, candidate)
               }

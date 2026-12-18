@@ -9,6 +9,7 @@ import {
   normalizeVersion,
   type LatestRelease,
 } from '../../../engine/updates/releaseUtils';
+import { formatVersionForDisplay } from '../../../engine/updates/ReleaseUpdateService';
 import type { ApkDownloadJob } from '../../../engine/updates/types';
 import { SettingsRow, SettingsSection } from './SettingsList';
 import {
@@ -95,7 +96,7 @@ export const AppUpdateScreen: React.FC<AppUpdateScreenProps> = ({ onBack }) => {
           icon="info"
           title="K Voice"
           description="Private on-device AI assistant"
-          value={`v${currentVersion}`}
+          value={formatVersionForDisplay(currentVersion)}
           last
         />
       </SettingsSection>
@@ -156,8 +157,19 @@ export const AppUpdateScreen: React.FC<AppUpdateScreenProps> = ({ onBack }) => {
                     You're on the latest version
                   </Text>
                   <Text style={[styles.releaseMeta, { color: theme.textSecondary }]}>
-                    Latest release: v{release.version}
+                    {release.name} · {formatVersionForDisplay(release.version)}
+                    {release.publishedAt
+                      ? ` · ${new Date(release.publishedAt).toLocaleDateString()}`
+                      : ''}
+                    {release.apk.sizeBytes > 0
+                      ? ` · ${formatBytes(release.apk.sizeBytes)}`
+                      : ''}
                   </Text>
+                  {release.notes ? (
+                    <Text style={[styles.releaseMeta, { color: theme.textSecondary, marginTop: DesignTokens.spacing.xs }]}>
+                      {release.notes}
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <View style={styles.upToDateBlock}>

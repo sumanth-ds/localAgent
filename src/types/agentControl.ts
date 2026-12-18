@@ -20,6 +20,7 @@ export type ActionExecutionState =
   | 'INTENT_DETECTED'
   | 'AWAITING_SELECTION'
   | 'AWAITING_PERMISSION'
+  | 'WAITING_FOR_NETWORK'
   | 'CONFIRMATION_REQUIRED'
   | 'ATTEMPTED'
   | 'EXECUTING'
@@ -29,6 +30,24 @@ export type ActionExecutionState =
   | 'CANCELLED'
   | 'FAILED'
   | 'RECOVERY';
+
+export type WorkflowStage =
+  | 'UNDERSTAND'
+  | 'PLAN'
+  | 'RESEARCH'
+  | 'ANALYZE'
+  | 'CREATE'
+  | 'EXECUTE_VERIFY'
+  | 'WAITING_FOR_NETWORK'
+  | 'COMPLETED'
+  | 'FAILED';
+
+export interface WorkflowStepSummary {
+  id: string;
+  stage: WorkflowStage;
+  label: string;
+  status: 'pending' | 'running' | 'completed' | 'waiting_network' | 'failed';
+}
 
 export type ExecutionEvidenceLevel =
   | 'NONE'
@@ -90,6 +109,7 @@ export type PendingActionExecutor = () => Promise<{
   needsSelection?: boolean;
   candidates?: ContactCandidate[];
   permissionRequired?: string[];
+  waitingForNetwork?: boolean;
   errorCode?: string;
 }>;
 
@@ -103,6 +123,9 @@ export interface AgentActionPayload {
   riskLevel: RiskLevel;
   securityTier?: SecurityTier;
   state: ActionExecutionState;
+  workflowStage?: WorkflowStage;
+  workflowSteps?: WorkflowStepSummary[];
+  requiresInternet?: boolean;
   evidenceLevel?: ExecutionEvidenceLevel;
   handedOffApp?: string;
   disambiguation?: ActionDisambiguation;

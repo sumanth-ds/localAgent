@@ -1042,6 +1042,16 @@ class ExpoAgentToolsModule : Module() {
             val context = appContext.reactContext ?: return@Function false
             PermissionController.openAccessibilitySettings(context)
         }
+
+        Function("isNetworkAvailable") {
+            val context = appContext.reactContext ?: return@Function false
+            expo.modules.agenttools.executor.NetworkPreFlightGate.isInternetAvailable(context)
+        }
+
+        Function("openNetworkSettingsPanel") {
+            val context = appContext.reactContext ?: return@Function false
+            expo.modules.agenttools.executor.NetworkPreFlightGate.openNetworkSettingsPanel(context)
+        }
     }
 }
 

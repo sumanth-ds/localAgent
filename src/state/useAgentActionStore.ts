@@ -36,6 +36,9 @@ interface AgentActionState {
 function resolveOutcome(
   result: Awaited<ReturnType<PendingActionExecutor>>
 ): { state: ActionExecutionState; evidenceLevel: ExecutionEvidenceLevel } {
+  if (result.waitingForNetwork) {
+    return { state: 'WAITING_FOR_NETWORK', evidenceLevel: 'NONE' };
+  }
   if (result.needsSelection) {
     return { state: 'AWAITING_SELECTION', evidenceLevel: 'NONE' };
   }
@@ -184,15 +187,16 @@ export const useAgentActionStore = create<AgentActionState>((set, get) => ({
           : action.disambiguation,
         errorMessage: result.success ? undefined : result.message,
       };
+      const keepPending =
+        nextState === 'AWAITING_SELECTION' || nextState === 'WAITING_FOR_NETWORK';
       return {
         activeAction: updatedAction,
-        pendingAction: nextState === 'AWAITING_SELECTION' ? updatedAction : s.pendingAction,
-        pendingActionExecutor: nextState === 'AWAITING_SELECTION' ? executor : s.pendingActionExecutor,
+        pendingAction: keepPending ? updatedAction : s.pendingAction,
+        pendingActionExecutor: keepPending ? executor : s.pendingActionExecutor,
         inFlightActionIds: nextInFlight,
-        actionHistory:
-          nextState === 'AWAITING_SELECTION'
-            ? s.actionHistory
-            : [updatedAction, ...s.actionHistory].slice(0, 50),
+        actionHistory: keepPending
+          ? s.actionHistory
+          : [updatedAction, ...s.actionHistory].slice(0, 50),
       };
     });
     return result.success;
