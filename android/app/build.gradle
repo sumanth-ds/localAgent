@@ -277,7 +277,7 @@ dependencies {
     implementation "androidx.work:work-runtime-ktx:2.9.1"
 
     // Local JVM tests (JUnit 5) for pure Kotlin app logic.
-    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.14.5"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 
     // On-device instrumentation and Espresso UI tests.
