@@ -278,7 +278,7 @@ dependencies {
 
     // Local JVM tests (JUnit 5) for pure Kotlin app logic.
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
-    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.5"
 
     // On-device instrumentation and Espresso UI tests.
     androidTestImplementation "junit:junit:4.13.2"
